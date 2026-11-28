@@ -1055,11 +1055,27 @@ const statusView = () => ui.live && Object.assign({}, ui.live, {cleared: ui.clea
 // Where the fight state shows (Options): a light and the fight time at the right of the footer
 // (green in combat, red out of it, grey with no core or after Clear fight), or the old text in
 // the title bar. A window without a footer (a big number) keeps the text.
+// A merged window shows the fight state once: on its bottom-right member with a footer (or, with
+// the state in the title bar, its top-left member); the other members show none.
+const mainFoot = w => w.body.querySelector(".foot:not(.share)");
+function showsFightState(w) {
+  const g = groupOf(w);
+  if (!g) return true;
+  const atFoot = saved.fightAt !== "title";
+  const cells = g.cells.filter(x => !x.ghost && memberWin(x.k) && (!atFoot || mainFoot(memberWin(x.k))));
+  if (!cells.length) return g.cells.find(x => !x.ghost && x.k === w.key) === g.cells.find(x => !x.ghost);
+  const pick = cells.reduce((a, b) => atFoot
+    ? (b.r > a.r || (b.r === a.r && b.c > a.c) ? b : a)
+    : (b.r < a.r || (b.r === a.r && b.c < a.c) ? b : a));
+  return pick.k === w.key;
+}
 function fightState(w) {
   const s = axidpsKit.fightStatus(statusView());
-  const foot = saved.fightAt !== "title" && w.body.querySelector(".foot:not(.share)");
+  const shown = showsFightState(w);
+  const foot = shown && saved.fightAt !== "title" && mainFoot(w);
   let fst = w.body.querySelector(".foot > .fst");
   if (fst && fst.parentNode !== foot) { fst.parentNode.classList.remove("hasfst"); fst.remove(); fst = null; }
+  if (!shown) { w.state.className = "state"; w.state.textContent = ""; return; }
   if (foot) {
     if (!fst) {
       fst = foot.appendChild(Object.assign(document.createElement("span"), {className: "fst"}));
