@@ -1372,6 +1372,17 @@ impl LiveStats {
         if self.exact_condi.remove(&id) {
             self.exact_condi.insert(to);
         }
+        let q = &mut self.quiet;
+        merge(&mut q.seen, id, to, |a, b| a.extend(b));
+        merge(&mut q.pending, id, to, |a, b| {
+            a.extend(b);
+            // Settling takes them oldest first.
+            a.make_contiguous().sort_by_key(|e| e.0);
+        });
+        merge(&mut q.condi, id, to, |a, b| *a = a.saturating_add(b));
+        merge(&mut q.series, id, to, vec_add);
+        merge(&mut q.skills, id, to, skills_add);
+        merge(&mut q.skill_series, id, to, series_add);
         if let Some(w) = self.idents.remove(&id) {
             self.idents.entry(to).or_insert(w);
         }
@@ -1832,6 +1843,7 @@ impl LiveStats {
             && self.pov != Some(sender)
         {
             let i = self.bucket(t);
+            let sender = self.key(sender);
             self.quiet.seen.entry(sender).or_default().insert(i);
         }
     }
@@ -1840,7 +1852,7 @@ impl LiveStats {
     /// own reach us; once it relays its own this fight, only the settled stretches its relay was
     /// quiet; none for the POV.
     fn est_view(&self, id: u32) -> EstView<'_> {
-        if self.pov == Some(id) {
+        if self.pov.map(|p| self.key(p)) == Some(id) {
             return EstView::default();
         }
         let (condi, series, skills, skill_series) = if self.exact_condi.contains(&id) {
@@ -4252,6 +4264,61 @@ mod tests {
             (x["power"].as_u64(), x["strips"].as_u64()),
             (Some(30), Some(0))
         );
+    }
+
+    /// With accounts known (numbers kept under the account's id): a sharer's relayed traffic
+    /// still covers its estimates, a stretch it was quiet still counts, and the POV's own
+    /// estimate never shows.
+    #[test]
+    fn quiet_sharer_estimates_follow_the_account() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        for e in world_events() {
+            run(&mut p, &mut l, Step::Push(0, e));
+        }
+        for e in squad_events(6, 3) {
+            run(&mut p, &mut l, Step::Push(0, e));
+        }
+        run(&mut p, &mut l, Step::Push(0, map_event()));
+        let enter = Event::Combat {
+            id: 1,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(0, enter));
+        assert_eq!(l.state(), LiveState::Fight);
+        let relayed = Event::RelayBuffDamage {
+            sender: 6,
+            src: 6,
+            dst: ENEMY,
+            buff: 736,
+            value: 100,
+            barrier: 0,
+        };
+        let est = |src, time| crate::condi::Tick {
+            time,
+            src,
+            dst: ENEMY,
+            buff: 736,
+            damage: 10,
+            stacks: 1,
+        };
+        // Relay up for seconds 1-10 and from 30 on; quiet 11-29.
+        for sec in 1..=40u64 {
+            if sec <= 10 || sec >= 30 {
+                l.event(sec * 1000, &relayed);
+            }
+            let ticks = vec![est(6, sec * 1000 + 200), est(1, sec * 1000 + 300)];
+            l.count_estimates(p.registry(), ticks);
+            l.advance(sec * 1000 + 500);
+        }
+        l.advance(60_000);
+        let v = l.snapshot(p.registry(), 0);
+        let c6 = player(&v, "Char 6").unwrap();
+        assert_eq!(
+            (c6["condi"].as_u64(), c6["condi_est"].as_u64()),
+            (Some(2200), Some(100))
+        );
+        assert_eq!(player(&v, "Char 1").unwrap()["condi_est"], 0);
     }
 
     /// Player 7's boons start before its account name arrives: they count for the account, as
