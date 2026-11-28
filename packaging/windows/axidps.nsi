@@ -102,6 +102,26 @@ SetCompressor /SOLID lzma
   ${EndIf}
 !macroend
 
+; Removes what the installer put in $INSTDIR. A folder named axidps is ours, so it goes with
+; whatever is in it (also files earlier versions left). Any other folder (/D=D:\Games) may hold
+; other things: only our files and folders go, and the folder itself only if that empties it.
+!macro RemoveOurFiles
+  ${GetFileName} "$INSTDIR" $R7
+  ${If} $R7 == "axidps"
+    RMDir /r "$INSTDIR"
+  ${Else}
+    Delete "$INSTDIR\axidps.exe"
+    Delete "$INSTDIR\axidps-core.exe"
+    Delete "$INSTDIR\uninstall.exe"
+    ${If} ${FileExists} "$INSTDIR\overlay\axidps-overlay.exe"
+      RMDir /r "$INSTDIR\overlay"
+    ${EndIf}
+    Delete "$INSTDIR\game\d3d11.dll"
+    RMDir "$INSTDIR\game"
+    RMDir "$INSTDIR"
+  ${EndIf}
+!macroend
+
 ; Refuses (before anything is killed or changed) while Guild Wars 2 runs.
 !macro GameGuard un
 Function ${un}GameGuard
@@ -138,8 +158,10 @@ Section "Install"
   Call GameGuard
   !insertmacro StopApp
 
-  ; drop stale Servo/page files from earlier versions
-  RMDir /r "$INSTDIR\overlay"
+  ; drop stale Servo/page files from earlier versions (only from a folder that holds our overlay)
+  ${If} ${FileExists} "$INSTDIR\overlay\axidps-overlay.exe"
+    RMDir /r "$INSTDIR\overlay"
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\*"
 
@@ -187,7 +209,7 @@ Section "Uninstall"
     Abort
   ${EndIf}
   SetOutPath "$TEMP"
-  RMDir /r "$INSTDIR"
+  !insertmacro RemoveOurFiles
   DeleteRegValue HKCU "${RUN_KEY}" "axidps"
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "Software\axidps"
