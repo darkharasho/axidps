@@ -17,7 +17,12 @@ pub const HEADER_SIZE: usize = 64;
 pub const PAYLOAD_SIZE: usize = 40;
 /// Total mapped size: header + slots.
 pub const SHM_SIZE: usize = HEADER_SIZE + SLOT_SIZE * SLOT_COUNT;
+/// The ring files' name: each game process writes its own, `<RING_FILE_NAME>-<pid>-<nonce>` in
+/// the shared folder ([`ring_file_name`]); readers read them all ([`is_ring_file_name`]). DLLs
+/// from before that wrote one ring with exactly this name ([`legacy_ring_path`]).
 pub const RING_FILE_NAME: &str = "axidps_ring_v2";
+/// How often a producer refreshes the header's `heartbeat_ms`.
+pub const HEARTBEAT_MS: u64 = 1000;
 /// Maximum number of capture groups reported in the header's `group_state`.
 pub const MAX_GROUPS: usize = 16;
 /// `dll_version` reserved for `axidps-mock-producer`. Logs carrying it are not real captures,
@@ -31,11 +36,11 @@ pub const FLAG_ACTIVE: u32 = 0x1;
 /// Where the ring lives. The DLL and the reader must agree on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RingHost {
-    /// A Linux/macOS reader: `/tmp`.
+    /// A Linux/macOS reader: `/dev/shm/axidps-<uid>` (see [`crate::shared`]).
     Unix,
-    /// The DLL under Wine/Proton: `Z:\tmp`, which is the host's `/tmp`.
+    /// The DLL under Wine/Proton: `Z:\dev\shm\axidps-<uid>`, the same folder.
     Wine,
-    /// Native Windows (DLL and reader): the user's temp folder.
+    /// Native Windows (DLL and reader): `axidps` in the user's temp folder.
     Windows,
 }
 
@@ -62,8 +67,44 @@ impl RingHost {
     }
 }
 
-/// Path of the v2 ring file for `host`.
-pub fn ring_path(host: RingHost) -> PathBuf {
+/// The ring file name for the game process `pid`. `nonce` tells apart processes whose pids
+/// collide: two Wine prefixes number their processes alike.
+pub fn ring_file_name(pid: u32, nonce: u64) -> String {
+    format!("{RING_FILE_NAME}-{pid}-{nonce:016x}")
+}
+
+/// Whether `name` is one of [`ring_file_name`]'s.
+pub fn is_ring_file_name(name: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix(RING_FILE_NAME)
+        .and_then(|r| r.strip_prefix('-'))
+    else {
+        return false;
+    };
+    let Some((pid, nonce)) = rest.split_once('-') else {
+        return false;
+    };
+    !pid.is_empty()
+        && pid.bytes().all(|b| b.is_ascii_digit())
+        && nonce.len() == 16
+        && nonce.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A new ring path for this process in the shared folder for `host` ([`crate::shared::dir`],
+/// created and checked by this call), with a random nonce.
+pub fn process_ring_path(host: RingHost) -> std::io::Result<PathBuf> {
+    use std::hash::{BuildHasher, Hasher};
+    // std seeds RandomState from the OS: enough to keep two processes' names apart.
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u32(std::process::id());
+    let name = ring_file_name(std::process::id(), h.finish());
+    crate::shared::file(host, &name)
+}
+
+/// Where DLLs from before the shared folder put the ring for `host` (world-writable `/tmp`:
+/// a reader must check the file's owner). Readers still look there, so a game running such a
+/// DLL is still recorded.
+pub fn legacy_ring_path(host: RingHost) -> PathBuf {
     match host {
         RingHost::Unix => PathBuf::from("/tmp").join(RING_FILE_NAME),
         RingHost::Wine => PathBuf::from(format!("Z:\\tmp\\{RING_FILE_NAME}")),
@@ -84,7 +125,10 @@ pub struct RingHeader {
     /// bit 0 = producer active.
     pub flags: u32,
     pub group_state: [u8; MAX_GROUPS],
-    pub _reserved: [u8; 24],
+    /// Wall-clock Unix ms the producer last said it is alive (every [`HEARTBEAT_MS`]); 0 from
+    /// producers that predate it. A reader can tell a crashed game's ring by it going still.
+    pub heartbeat_ms: u64,
+    pub _reserved: [u8; 16],
 }
 
 /// One ring slot.
@@ -2602,14 +2646,55 @@ mod tests {
     #[test]
     fn ring_path_per_host() {
         use std::path::Path;
-        assert_eq!(ring_path(RingHost::Unix), Path::new("/tmp/axidps_ring_v2"));
+        let p = process_ring_path(RingHost::Windows).unwrap();
+        assert_eq!(p.parent().unwrap(), std::env::temp_dir().join("axidps"));
+        let name = p.file_name().unwrap().to_str().unwrap();
+        assert!(is_ring_file_name(name), "{name}");
+        assert!(
+            name.starts_with(&format!("axidps_ring_v2-{}-", std::process::id())),
+            "{name}"
+        );
+        // Each call names a new ring: a second client never takes the first one's file.
+        assert_ne!(process_ring_path(RingHost::Windows).unwrap(), p);
         assert_eq!(
-            ring_path(RingHost::Wine),
+            legacy_ring_path(RingHost::Unix),
+            Path::new("/tmp/axidps_ring_v2")
+        );
+        assert_eq!(
+            legacy_ring_path(RingHost::Wine),
             Path::new(r"Z:\tmp\axidps_ring_v2")
         );
-        let w = ring_path(RingHost::Windows);
+        let w = legacy_ring_path(RingHost::Windows);
         assert!(w.starts_with(std::env::temp_dir()), "{w:?}");
         assert!(w.ends_with("axidps_ring_v2"), "{w:?}");
+    }
+
+    #[test]
+    fn ring_file_names() {
+        assert_eq!(
+            ring_file_name(4242, 0xab),
+            "axidps_ring_v2-4242-00000000000000ab"
+        );
+        assert!(is_ring_file_name(&ring_file_name(1, u64::MAX)));
+        for not in [
+            "axidps_ring_v2",
+            "axidps_ring_v2-",
+            "axidps_ring_v2-12",
+            "axidps_ring_v2-12-abc",
+            "axidps_ring_v2--00000000000000ab",
+            "axidps_ring_v2-x1-00000000000000ab",
+            "axidps_ring_v2-1-00000000000000ag",
+            "axidps_ring_v2-1-00000000000000ab.tmp",
+            "axidps-overlay",
+        ] {
+            assert!(!is_ring_file_name(not), "{not}");
+        }
+    }
+
+    #[test]
+    fn heartbeat_sits_in_the_reserved_header_bytes() {
+        assert_eq!(std::mem::offset_of!(RingHeader, heartbeat_ms), 40);
+        assert_eq!(size_of::<RingHeader>(), HEADER_SIZE);
     }
 
     #[test]

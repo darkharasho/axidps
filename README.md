@@ -45,8 +45,11 @@ GW2 process (Windows or Proton)               Host
 
 `axidps-core` writes logs to `Documents/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`, the folder log
 uploaders already watch, so they pick them up with no setup. The ring is multi-producer and
-lock-free. On Proton the DLL writes `Z:\tmp\axidps_ring_v2` (`/tmp/axidps_ring_v2` on the host).
-On Windows both sides use `%TEMP%\axidps_ring_v2`; pass `--ring <path>` to `axidps-core` to point it elsewhere.
+lock-free. Each game process writes its own ring, so several clients (multiboxing) are all
+logged. The rings and the overlay's files live in a folder only you can use: `/dev/shm/axidps-<uid>`
+on Linux (`Z:\dev\shm\axidps-<uid>` for the DLL under Proton; not `$XDG_RUNTIME_DIR`, which Steam's
+container keeps private), `%TEMP%\axidps` on Windows. A folder by that name that another user owns is
+refused. Pass `--ring <path>` to `axidps-core` to point it elsewhere.
 
 ## Development
 

@@ -108,11 +108,27 @@ fn ask_user(store: &Store) -> Option<PathBuf> {
     Some(game)
 }
 
-/// The marker the DLL keeps while the game runs under Wine. `None` on Windows, where the DLL
-/// starts the launcher itself.
-fn game_marker() -> Option<PathBuf> {
-    cfg!(unix)
-        .then(|| axidps_protocol::paths::game_marker_path(axidps_protocol::v2::RingHost::Unix))
+/// The markers a DLL keeps while the game runs under Wine (`autostart::game_markers`). None on
+/// Windows, where the DLL starts the launcher itself.
+fn game_markers() -> Vec<PathBuf> {
+    #[cfg(unix)]
+    return crate::autostart::game_markers();
+    #[cfg(not(unix))]
+    Vec::new()
+}
+
+/// Whether `marker` is there and this user's: another user's file at the legacy name in
+/// `/dev/shm` says nothing about this user's game.
+fn marker_present(marker: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        std::fs::symlink_metadata(marker).is_ok_and(|m| m.uid() == me)
+    }
+    #[cfg(not(unix))]
+    marker.exists()
 }
 
 /// Deletes the game marker a crashed game left behind; otherwise the path unit would start the
@@ -372,8 +388,8 @@ pub fn run(
         Duration::ZERO
     };
     let deadline = Instant::now() + wait;
-    let marker = game_marker();
-    let marker_up = || marker.as_deref().is_some_and(Path::exists);
+    let markers = game_markers();
+    let marker_up = || markers.iter().any(|m| marker_present(m));
     // Started by the path unit while another launcher runs (one started by hand): this one must
     // stay up while the marker exists, or the path unit would start it again at once.
     let mut waited = false;
@@ -524,7 +540,7 @@ pub fn run(
                     &mut keeper,
                     &mut updater,
                     &mut supervisor,
-                    marker.as_deref(),
+                    &markers,
                 ) {
                     break;
                 }
@@ -560,7 +576,7 @@ fn finish_after_game(
     keeper: &mut Keeper,
     updater: &mut Updater,
     supervisor: &mut Supervisor,
-    marker: Option<&Path>,
+    markers: &[PathBuf],
 ) -> bool {
     if gw2_running() {
         return false;
@@ -571,7 +587,7 @@ fn finish_after_game(
     if gw2_running() {
         return false;
     }
-    if let Some(marker) = marker {
+    for marker in markers.iter().filter(|m| marker_present(m)) {
         remove_marker(marker);
     }
     updater.apply_pending(Instant::now(), supervisor);
@@ -955,13 +971,35 @@ mod tests {
         remove_marker(&marker);
     }
 
+    #[cfg(unix)]
     #[test]
-    fn game_marker_is_the_shared_one_on_linux() {
-        #[cfg(unix)]
-        assert_eq!(
-            game_marker().as_deref(),
-            Some(Path::new("/dev/shm/axidps-game"))
-        );
+    fn only_this_users_marker_counts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = tmp.path().join("axidps-game");
+        assert!(!marker_present(&marker));
+        fs::write(&marker, b"").unwrap();
+        assert!(marker_present(&marker));
+        // SAFETY: geteuid has no preconditions.
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(!marker_present(Path::new("/etc/passwd")), "root's file");
+        }
+    }
+
+    #[test]
+    fn game_markers_are_the_shared_ones_on_linux() {
+        let m = game_markers();
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(m.len(), 2, "{m:?}");
+            assert!(
+                m[0].to_string_lossy().starts_with("/dev/shm/axidps-"),
+                "{m:?}"
+            );
+            assert!(m[0].ends_with("axidps-game"), "{m:?}");
+            assert_eq!(m[1], Path::new("/dev/shm/axidps-game"));
+        }
+        #[cfg(windows)]
+        assert!(m.is_empty());
     }
 
     #[test]

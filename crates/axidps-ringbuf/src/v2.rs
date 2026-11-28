@@ -23,8 +23,8 @@
 //! true, a `read` delivers only claims below it; `ReadStats::history` tells the phases apart.
 
 use axidps_protocol::v2::{
-    ring_path, Event, RingHost, RingHeader, Slot, FLAG_ACTIVE, HEADER_SIZE, MAGIC, MAX_GROUPS, PAYLOAD_SIZE,
-    PROTOCOL_VERSION, SHM_SIZE, SLOT_COUNT, SLOT_SIZE,
+    Event, FLAG_ACTIVE, HEADER_SIZE, MAGIC, MAX_GROUPS, PAYLOAD_SIZE, PROTOCOL_VERSION, RingHeader,
+    RingHost, SHM_SIZE, SLOT_COUNT, SLOT_SIZE, Slot, is_ring_file_name, process_ring_path,
 };
 use memmap2::{Mmap, MmapOptions, MmapRaw};
 use std::fs::{self, File, OpenOptions};
@@ -44,6 +44,7 @@ const OFF_RESERVE: usize = offset_of!(RingHeader, reserve);
 const OFF_DLL_VERSION: usize = offset_of!(RingHeader, dll_version);
 const OFF_FLAGS: usize = offset_of!(RingHeader, flags);
 const OFF_GROUP_STATE: usize = offset_of!(RingHeader, group_state);
+const OFF_HEARTBEAT: usize = offset_of!(RingHeader, heartbeat_ms);
 const SLOT_SEQ: usize = offset_of!(Slot, seq);
 const SLOT_TIME: usize = offset_of!(Slot, time_ms);
 const SLOT_KIND: usize = offset_of!(Slot, kind);
@@ -66,6 +67,7 @@ const _: () = {
     assert!(aligned(OFF_DLL_VERSION, align_of::<AtomicU32>()));
     assert!(aligned(OFF_FLAGS, align_of::<AtomicU32>()));
     assert!(aligned(OFF_GROUP_STATE, align_of::<AtomicU64>()) && MAX_GROUPS == 16);
+    assert!(aligned(OFF_HEARTBEAT, align_of::<AtomicU64>()));
     assert!(aligned(SLOT_SEQ, align_of::<AtomicU64>()));
     assert!(aligned(SLOT_TIME, align_of::<AtomicU64>()));
     assert!(aligned(SLOT_KIND, align_of::<AtomicU16>()));
@@ -147,9 +149,9 @@ pub struct EventWriter {
 }
 
 impl EventWriter {
-    /// Create the ring at the default platform path ([`ring_path`]).
+    /// Create this process's ring in the shared folder ([`process_ring_path`]).
     pub fn create() -> io::Result<Self> {
-        Self::create_at(ring_path(RingHost::current_build()))
+        Self::create_at(process_ring_path(RingHost::current_build())?)
     }
 
     /// Create the ring file at `path` and mark the producer active. Any existing file is
@@ -174,9 +176,22 @@ impl EventWriter {
         unsafe {
             atomic_u32(base, OFF_PROTOCOL).store(PROTOCOL_VERSION, Ordering::Relaxed);
             atomic_u32(base, OFF_FLAGS).store(FLAG_ACTIVE, Ordering::Relaxed);
+            atomic_u64(base, OFF_HEARTBEAT).store(unix_ms(), Ordering::Relaxed);
             atomic_u32(base, OFF_MAGIC).store(MAGIC, Ordering::Release);
         }
         Ok(w)
+    }
+
+    /// The ring file's path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Say the producer is alive (call every [`HEARTBEAT_MS`](axidps_protocol::v2::HEARTBEAT_MS)).
+    /// A reader treats a ring whose heartbeat stays still as a crashed game's.
+    pub fn heartbeat(&self) {
+        // SAFETY: OFF_HEARTBEAT is 8-aligned and inside the mapping.
+        unsafe { atomic_u64(self.base(), OFF_HEARTBEAT) }.store(unix_ms(), Ordering::Release);
     }
 
     #[inline]
@@ -257,6 +272,77 @@ impl Drop for EventWriter {
     }
 }
 
+/// Wall-clock Unix ms (0 before 1970).
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// The per-process rings in `dir` ([`is_ring_file_name`]), sorted by name.
+pub fn list_rings(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut out: Vec<PathBuf> = fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_str().is_some_and(is_ring_file_name))
+        .map(|e| e.path())
+        .collect();
+    out.sort();
+    Ok(out)
+}
+
+/// The ring a status display should show: the most recently started per-process ring in the
+/// shared folder for `host`, else the legacy ring (a DLL from before per-process rings).
+pub fn newest_ring(host: RingHost) -> PathBuf {
+    axidps_protocol::shared::dir(host)
+        .and_then(|d| list_rings(&d))
+        .ok()
+        .and_then(|v| {
+            v.into_iter()
+                .max_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok())
+        })
+        .unwrap_or_else(|| axidps_protocol::v2::legacy_ring_path(host))
+}
+
+/// Tells a ring whose producer died without clearing its active flag (a crashed game) from a
+/// live one: its heartbeat stops changing. Stillness is measured on the reader's monotonic
+/// clock, which stops while the machine sleeps, so a resume never makes a live ring look dead.
+#[derive(Debug, Default)]
+pub struct Liveness {
+    /// The heartbeat last seen and when it was first seen.
+    last: Option<(u64, Instant)>,
+}
+
+impl Liveness {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The ring delivered events at `now`: its producer is alive, whatever its heartbeat says
+    /// (one whose heartbeat thread could not start still beats only at create).
+    pub fn busy(&mut self, now: Instant) {
+        if let Some((_, since)) = self.last.as_mut() {
+            *since = now;
+        }
+    }
+
+    /// How long `heartbeat` has stayed the same (and the ring quiet, see [`busy`](Self::busy)),
+    /// as of `now`. `None` for a producer without a heartbeat (0): only its flag and its file
+    /// tell it is gone.
+    pub fn still_for(&mut self, heartbeat: u64, now: Instant) -> Option<Duration> {
+        if heartbeat == 0 {
+            self.last = None;
+            return None;
+        }
+        match self.last {
+            Some((hb, since)) if hb == heartbeat => Some(now.saturating_duration_since(since)),
+            _ => {
+                self.last = Some((heartbeat, now));
+                Some(Duration::ZERO)
+            }
+        }
+    }
+}
+
 fn split16(b: [u8; 16]) -> (u64, u64) {
     let mut lo = [0u8; 8];
     let mut hi = [0u8; 8];
@@ -300,13 +386,9 @@ pub struct EventReader {
 type RawSlot = (u64, u16, [u8; PAYLOAD_SIZE]);
 
 impl EventReader {
-    /// Open the ring at the default platform path ([`ring_path`]).
-    pub fn open() -> io::Result<Self> {
-        Self::open_at(ring_path(RingHost::current_build()))
-    }
-
-    /// Open an existing ring file. Anything that is not a complete v2 ring is
-    /// `io::ErrorKind::InvalidData`.
+    /// Open an existing ring file. A file another user owns is `io::ErrorKind::PermissionDenied`
+    /// (the legacy ring lives in world-writable `/tmp`); anything that is not a complete v2 ring
+    /// is `io::ErrorKind::InvalidData`.
     ///
     /// The reader starts at the oldest event the ring still retains
     /// (`reserve - SLOT_COUNT`), so events pushed before the app attached (agents, map) are
@@ -315,6 +397,7 @@ impl EventReader {
     pub fn open_at(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref().to_path_buf();
         let file = File::open(&path)?;
+        axidps_protocol::shared::check_owner(&file)?;
         let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
         let meta = file.metadata()?;
         let len = meta.len();
@@ -394,6 +477,17 @@ impl EventReader {
     /// reopen with [`EventReader::open_at`] when it returns true.
     pub fn is_replaced(&self) -> bool {
         !path_has_id(&self.path, self.id)
+    }
+
+    /// The ring file's path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The producer's last heartbeat (wall-clock Unix ms), 0 from producers without one.
+    pub fn heartbeat_ms(&self) -> u64 {
+        // SAFETY: OFF_HEARTBEAT is 8-aligned and inside the mapping.
+        unsafe { atomic_u64(self.base(), OFF_HEARTBEAT) }.load(Ordering::Acquire)
     }
 
     pub fn is_producer_active(&self) -> bool {
@@ -660,6 +754,19 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 
+    /// A ring planted by another user (the legacy ring is in world-writable `/tmp`) is never
+    /// read: its events would end up in this user's logs.
+    #[cfg(unix)]
+    #[test]
+    fn reader_refuses_another_users_file() {
+        // SAFETY: geteuid has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let e = EventReader::open_at("/etc/passwd").err().unwrap();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+    }
+
     #[test]
     fn reader_rejects_bad_protocol_and_short_file() {
         let f = TmpFile::new("badproto");
@@ -918,5 +1025,72 @@ mod tests {
         assert!(r.is_producer_active());
         drop(w2);
         assert!(!f.0.exists());
+    }
+
+    /// Two game clients each write their own ring in one folder: a reader of each sees only its
+    /// client's events, and the folder listing finds both and nothing else.
+    #[test]
+    fn two_producers_keep_their_own_rings() {
+        let dir = std::env::temp_dir().join(format!("axidps_v2_multi_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let a = dir.join(axidps_protocol::v2::ring_file_name(100, 1));
+        let b = dir.join(axidps_protocol::v2::ring_file_name(100, 2));
+        fs::write(dir.join("axidps-overlay"), b"x").unwrap();
+        fs::write(dir.join("axidps_ring_v2"), b"x").unwrap();
+        let wa = EventWriter::create_at(&a).unwrap();
+        let wb = EventWriter::create_at(&b).unwrap();
+        assert_eq!(list_rings(&dir).unwrap(), vec![a.clone(), b.clone()]);
+        wa.push(1, &pov(1));
+        wb.push(2, &pov(2));
+        let mut ra = EventReader::open_at(&a).unwrap();
+        let mut rb = EventReader::open_at(&b).unwrap();
+        let (mut ea, mut eb) = (Vec::new(), Vec::new());
+        ra.read(&mut ea);
+        rb.read(&mut eb);
+        assert_eq!(ea, vec![(1, pov(1))]);
+        assert_eq!(eb, vec![(2, pov(2))]);
+        // The first client quitting leaves the second one's ring alone. (The reader goes
+        // first: Windows keeps a deleted file listed while it is still open.)
+        drop(ra);
+        drop(wa);
+        assert!(!rb.is_replaced());
+        assert_eq!(list_rings(&dir).unwrap(), vec![b.clone()]);
+        drop(rb);
+        drop(wb);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn heartbeat_reaches_the_reader() {
+        let f = TmpFile::new("heartbeat");
+        let w = EventWriter::create_at(&f.0).unwrap();
+        let r = EventReader::open_at(&f.0).unwrap();
+        let t0 = r.heartbeat_ms();
+        assert!(t0 > 1_700_000_000_000, "set at create: {t0}");
+        std::thread::sleep(Duration::from_millis(5));
+        w.heartbeat();
+        assert!(r.heartbeat_ms() > t0);
+    }
+
+    #[test]
+    fn liveness_counts_only_a_still_heartbeat() {
+        let t = Instant::now();
+        let s = |n| t + Duration::from_secs(n);
+        let mut l = Liveness::new();
+        assert_eq!(l.still_for(0, s(0)), None, "no heartbeat: unknown");
+        assert_eq!(l.still_for(5, s(0)), Some(Duration::ZERO));
+        assert_eq!(l.still_for(5, s(30)), Some(Duration::from_secs(30)));
+        // It moved: alive again, counted from now.
+        assert_eq!(l.still_for(6, s(31)), Some(Duration::ZERO));
+        assert_eq!(l.still_for(6, s(40)), Some(Duration::from_secs(9)));
+        // A heartbeat that jumps (the machine slept) is a change, never a death.
+        assert_eq!(l.still_for(9_000_000, s(41)), Some(Duration::ZERO));
+        // Events count as life too.
+        l.busy(s(100));
+        assert_eq!(
+            l.still_for(9_000_000, s(130)),
+            Some(Duration::from_secs(30))
+        );
     }
 }

@@ -2,8 +2,8 @@
 //! icons (commander tags, squad markers, targets). Plugins with the `textures` permission send
 //! rules through the SDK; the host checks the grant, clamps every value and writes them here.
 //!
-//! The rules live in their own small shared file, `/dev/shm/axidps-texstyle` on Linux (the temp
-//! folder on Windows), so the frame layout stays as it is:
+//! The rules live in their own small shared file, `axidps-texstyle` in the shared folder
+//! (`axidps_protocol::shared`), so the frame layout stays as it is:
 //!
 //! ```text
 //! 0   u32 magic, u32 version, u64 seq (bumped after each complete write; odd while writing)

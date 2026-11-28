@@ -2,4 +2,5 @@
 
 pub mod ident;
 pub mod paths;
+pub mod shared;
 pub mod v2;

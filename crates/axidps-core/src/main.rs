@@ -1,9 +1,11 @@
 //! `axidps-core`: reads the shared-memory event ring, decides when fights start and end, and
 //! writes `.zevtc` logs.
 
+use std::cell::RefCell;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -19,10 +21,12 @@ use axidps_core::relay::wire::{WireCombat, room_id};
 use axidps_core::relay::{DEFAULT_RELAY_URL, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
 use axidps_core::rules::{Trigger, WvwRules};
-use axidps_protocol::v2::{Event, RingHost, ring_path};
+use axidps_protocol::v2::{Event, RingHost};
 use axidps_ringbuf::v2::{EventReader, STUCK_TIMEOUT_MS};
 use chrono::TimeZone;
 use clap::{Parser, ValueEnum};
+
+mod rings;
 
 const POLL: Duration = Duration::from_millis(20);
 const REOPEN: Duration = Duration::from_millis(500);
@@ -41,7 +45,8 @@ struct Args {
     /// Log folder (default: the GW2 arcdps.cbtlogs folder in the Documents folder).
     #[arg(long)]
     log_dir: Option<PathBuf>,
-    /// Event ring path (default: the platform's standard ring).
+    /// Read only this event ring. Default: every game client's ring in the shared folder
+    /// (`/dev/shm/axidps-<uid>` on Linux), and the one older DLLs keep in the temp folder.
     #[arg(long)]
     ring: Option<PathBuf>,
     /// What starts a log.
@@ -65,9 +70,10 @@ struct Args {
     #[arg(long, conflicts_with_all = ["ring", "record", "exit_when_idle"])]
     replay: Option<PathBuf>,
     /// Live stats feed for the overlay meter, rewritten atomically at most every 500 ms while
-    /// it changes; `none` disables it. Not written with `--replay`.
-    #[arg(long, default_value_os_t = axidps_protocol::paths::live_feed_path(RingHost::current_build()))]
-    live_out: PathBuf,
+    /// it changes; `none` disables it. Not written with `--replay`. Default: `axidps-live.json`
+    /// in the shared folder (`/dev/shm/axidps-<uid>` on Linux).
+    #[arg(long)]
+    live_out: Option<PathBuf>,
     /// Write the condition model's estimated ticks for other players. Without it the model only
     /// runs its self-check against your own exact ticks and reports it after each log.
     #[arg(long)]
@@ -319,15 +325,28 @@ fn open_recording(dir: &std::path::Path) -> std::io::Result<(PathBuf, RecFile)> 
     Ok((path.clone(), Recorder::new(std::io::BufWriter::new(f))?))
 }
 
-fn ring_of(ring: &Option<PathBuf>) -> PathBuf {
-    ring.clone()
-        .unwrap_or_else(|| ring_path(RingHost::current_build()))
+/// The `--live-out` path: given, `none` (no feed), or the shared folder's (none when that folder
+/// is refused, said once).
+fn live_out_of(arg: &Option<PathBuf>) -> Option<PathBuf> {
+    match arg {
+        Some(p) if p.as_os_str() == "none" => None,
+        Some(p) => Some(p.clone()),
+        None => axidps_protocol::paths::live_feed_path(RingHost::current_build())
+            .inspect_err(|e| err(format_args!("no live feed: no shared folder: {e}")))
+            .ok(),
+    }
 }
 
 /// The one-time line printed while no ring can be opened yet.
-fn waiting_line(path: &std::path::Path) -> String {
+/// `path` is the `--ring` given, else (`folder`) the shared folder the rings appear in.
+fn waiting_line(path: &std::path::Path, folder: bool) -> String {
+    let what = if folder {
+        "an event ring in"
+    } else {
+        "the event ring at"
+    };
     let mut s = format!(
-        "waiting for the event ring at {} (start the game with axidps, or pass --ring <path>)",
+        "waiting for {what} {} (start the game with axidps, or pass --ring <path>)",
         path.display()
     );
     if cfg!(windows) {
@@ -443,8 +462,9 @@ struct App {
     dir: PathBuf,
     /// Last event time seen (game ms) and when it was read, to estimate "now" for `tick`.
     clock: Option<(u64, Instant)>,
-    /// Writes finished fights' logs off the reading thread.
-    writer: LogWriter,
+    /// Writes finished fights' logs off the reading thread; one for every game client's ring, so
+    /// logs are written one at a time and never pick the same name.
+    writer: Rc<RefCell<LogWriter>>,
     /// `--record`: where the steps go. Dropped (with one message) after a write error.
     rec: Option<RecFile>,
     /// The last header status applied, so an unchanged one is not recorded every read.
@@ -456,6 +476,21 @@ struct App {
 }
 
 impl App {
+    /// An app for another game client's ring: its own processor and clock, the same log folder
+    /// and log writer, and no live feed, relay or recording (those follow one client).
+    fn sibling(&self, rules: WvwRules) -> App {
+        App {
+            processor: Processor::new(rules),
+            dir: self.dir.clone(),
+            clock: None,
+            writer: Rc::clone(&self.writer),
+            rec: None,
+            header: None,
+            live: None,
+            relay: None,
+        }
+    }
+
     /// Record a step, apply it, and report its outcome.
     fn step(&mut self, s: Step) {
         // Motion outside a fight changes nothing (no state, no log), and is most of the traffic:
@@ -653,7 +688,7 @@ impl App {
                     None => now_unix_s(),
                 };
                 let dir = self.dir.clone();
-                self.writer.submit(Box::new(move || {
+                self.writer.borrow_mut().submit(Box::new(move || {
                     let (log, condi) = build_log_report(&fight, &registry);
                     match write_fight(&dir, &log, end_unix_s, to_local) {
                         Ok(p) => {
@@ -762,7 +797,7 @@ fn replay(app: &mut App, path: &std::path::Path) -> ExitCode {
     }
     // A recording cut off by a killed core has no final flush.
     app.step(Step::Flush);
-    if app.writer.finish() || failed {
+    if app.writer.borrow_mut().finish() || failed {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
@@ -846,7 +881,7 @@ fn main() -> ExitCode {
         processor: Processor::new(rules),
         dir,
         clock: None,
-        writer: LogWriter::start(),
+        writer: Rc::new(RefCell::new(LogWriter::start())),
         rec: None,
         header: None,
         live: None,
@@ -856,11 +891,11 @@ fn main() -> ExitCode {
     if let Some(path) = &args.replay {
         return replay(&mut app, path);
     }
-    if args.live_out.as_os_str() != "none" {
+    if let Some(live_out) = live_out_of(&args.live_out) {
         app.live = Some(Live {
             stats: LiveStats::new(),
             around: Around::new(),
-            writer: LiveWriter::new(args.live_out.clone()),
+            writer: LiveWriter::new(live_out),
             failing: false,
             settings: ui_json_path(),
             settings_checked: None,
@@ -885,15 +920,10 @@ fn main() -> ExitCode {
             Err(e) => err(format_args!("cannot record to {}: {e}", dir.display())),
         }
     }
-    let ring = ring_of(&args.ring);
-    let mut said_waiting = false;
-    let mut last_open_err: Option<std::io::ErrorKind> = None;
-    let mut reader: Option<EventReader> = None;
-    let mut last_open = Instant::now()
+    let mut rings = rings::Rings::new(args.ring.clone(), app, rules);
+    let mut last_scan = Instant::now()
         .checked_sub(REOPEN)
         .unwrap_or_else(Instant::now);
-    // The producer went inactive and the processor has been flushed for it.
-    let mut flushed = false;
     let mut buf = Vec::new();
 
     // SIGINT/SIGTERM (and Ctrl+Break on Windows): finish the fight in progress, then exit.
@@ -902,106 +932,29 @@ fn main() -> ExitCode {
     let mut stop_file = StopFile::new(args.stop_file.clone(), Instant::now());
 
     loop {
-        app.write_live(false);
+        rings.holder().write_live(false);
         std::thread::sleep(POLL);
         if stop.load(Ordering::SeqCst) || stop_file.requested(Instant::now()) {
-            if let Some(r) = reader.as_mut() {
-                app.drain(r, &mut buf);
-            }
-            app.step(Step::Flush);
-            app.flush_recording();
-            app.write_live(true);
-            return if app.writer.finish() {
-                ExitCode::FAILURE
-            } else {
-                ExitCode::SUCCESS
-            };
+            return finish(rings.finish(&mut buf));
         }
-        let Some(r) = reader.as_mut() else {
-            if last_open.elapsed() >= REOPEN {
-                last_open = Instant::now();
-                let opened = EventReader::open_at(&ring);
-                if let Err(e) = &opened {
-                    if !said_waiting {
-                        said_waiting = true;
-                        out(format_args!("{}", waiting_line(&ring)));
-                    }
-                    // A file that exists but is not a usable ring is reported once per kind.
-                    if e.kind() != std::io::ErrorKind::NotFound && last_open_err != Some(e.kind()) {
-                        err(format_args!(
-                            "cannot open the ring at {}: {e}",
-                            ring.display()
-                        ));
-                    }
-                    last_open_err = Some(e.kind());
-                }
-                if let Ok(r) = opened {
-                    // A new game run: the meter must not show the previous run's last fight.
-                    if let Some(l) = app.live.as_mut() {
-                        l.stats.clear();
-                        l.around.clear();
-                    }
-                    said_waiting = false;
-                    last_open_err = None;
-                    out(format_args!(
-                        "reading ring (producer {})",
-                        if r.is_producer_active() {
-                            "active"
-                        } else {
-                            "inactive"
-                        }
-                    ));
-                    reader = Some(r);
-                    flushed = false;
-                    app.clock = None;
-                    // A new game run restarts game time.
-                    if let Some(link) = app.relay.as_mut() {
-                        link.clock = None;
-                        link.last_time = 0;
-                    }
-                }
-            }
-            continue;
-        };
-
-        // Sample the flags before reading: the producer clears its flag after its last push, so
-        // a read after seeing the flag clear drains the ring.
-        let replaced = r.is_replaced();
-        let inactive = !r.is_producer_active();
-
-        if app.pump(r, &mut buf) {
-            flushed = false;
+        if last_scan.elapsed() >= REOPEN {
+            last_scan = Instant::now();
+            rings.scan();
         }
-        app.pump_relay();
-
-        if replaced || inactive {
-            if !flushed {
-                app.drain(r, &mut buf);
-                app.step(Step::Flush);
-                app.flush_recording();
-                flushed = true;
-                // The game stopped: leave the room and stop placing peer heals (the clock no
-                // longer advances). The next run's GroupKey joins again.
-                if let Some(link) = app.relay.as_mut() {
-                    link.set_room(None);
-                    link.clock = None;
-                }
-            }
-            if args.exit_when_idle {
-                app.write_live(true);
-                return if app.writer.finish() {
-                    ExitCode::FAILURE
-                } else {
-                    ExitCode::SUCCESS
-                };
-            }
-            // A replaced ring (new game run, new inode) is reopened. An inactive ring that
-            // still exists is kept: reopening it would replay its events.
-            if replaced {
-                reader = None;
-                last_open = Instant::now();
-            }
+        rings.poll(Instant::now(), &mut buf);
+        if args.exit_when_idle && rings.all_gone() {
+            rings.holder().write_live(true);
+            return finish(rings.into_writer());
         }
+    }
+}
+
+/// The exit code once every log has been written (`writer` is the only one left).
+fn finish(writer: Rc<RefCell<LogWriter>>) -> ExitCode {
+    if writer.borrow_mut().finish() {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }
 

@@ -2,8 +2,8 @@
 //! player's own character. The host checks the plugin's grant, clamps every value and writes
 //! them here.
 //!
-//! The settings live in their own small shared file, `/dev/shm/axidps-outline` on Linux (the
-//! temp folder on Windows), next to the texstyle file:
+//! The settings live in their own small shared file, `axidps-outline` in the shared folder
+//! (`axidps_protocol::shared`: `/dev/shm/axidps-<uid>` on Linux), next to the texstyle file:
 //!
 //! ```text
 //! 0   u32 magic, u32 version, u64 seq (bumped after each complete write; odd while writing)

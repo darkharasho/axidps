@@ -1,7 +1,7 @@
 //! axidps overlay host: Servo renders the in-game UI page offscreen and publishes frames to the
-//! game through a shared file (`/dev/shm/axidps-overlay` on Linux, the temp folder on Windows),
-//! which the DLL (feature `overlay`, `src/overlay.rs`) maps (as `Z:\dev\shm\axidps-overlay`
-//! under Proton), uploads to a texture and draws over the game. Mouse input
+//! game through a shared file (`axidps-overlay` in the shared folder: `/dev/shm/axidps-<uid>` on
+//! Linux, see `axidps_protocol::shared`), which the DLL (feature `overlay`, `src/overlay.rs`)
+//! maps (as `Z:\dev\shm\axidps-<uid>\axidps-overlay` under Proton), uploads to a texture and draws over the game. Mouse input
 //! comes back through a ring in the same file. Live numbers come from core's
 //! `axidps-live.json` beside it, pushed into the page as `axidps.update(json)`.
 //!
@@ -20,7 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering, fence};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -117,6 +117,10 @@ impl Shm {
         read_us: u32,
     ) {
         let seq = self.atomic(fmt::SEQ_OFF).load(Ordering::Relaxed) + 1;
+        // Say which frame is being written before touching its buffer, so a DLL copying the
+        // frame two before it from the same buffer sees the overlap (`fmt::frame_torn`).
+        self.atomic(fmt::WRITING_OFF).store(seq, Ordering::Relaxed);
+        fence(Ordering::Release);
         let b = (seq & 1) as usize;
         let base = fmt::FRAME_OFF + b * fmt::FRAME_LEN;
         let stride = fmt::MAX_W as usize * 4;
@@ -1166,8 +1170,8 @@ fn main() -> anyhow::Result<()> {
     let mut user_dir = None;
     let mut sdk_dir = None;
     let mut devtools = false;
-    let mut live = axidps_protocol::paths::live_feed_path(RingHost::current_build());
-    let mut shm_path = axidps_protocol::paths::overlay_frames_path(RingHost::current_build());
+    let mut live = None;
+    let mut shm_path = None;
     let mut ui = ui_path();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -1192,17 +1196,19 @@ fn main() -> anyhow::Result<()> {
                 ))
             }
             "--live" => {
-                live = args
-                    .next()
-                    .ok_or_else(|| anyhow!("--live needs a path"))?
-                    .into()
+                live = Some(
+                    args.next()
+                        .ok_or_else(|| anyhow!("--live needs a path"))?
+                        .into(),
+                )
             }
             // For testing without the game (tools/overlay-fake-dll.py).
             "--shm" => {
-                shm_path = args
-                    .next()
-                    .ok_or_else(|| anyhow!("--shm needs a path"))?
-                    .into()
+                shm_path = Some(
+                    args.next()
+                        .ok_or_else(|| anyhow!("--shm needs a path"))?
+                        .into(),
+                )
             }
             "--ui" => {
                 ui = args
@@ -1213,6 +1219,16 @@ fn main() -> anyhow::Result<()> {
             p => page = Some(p.to_string()),
         }
     }
+    // The shared folder is created and checked here: one another user owns is refused.
+    let host = RingHost::current_build();
+    let live = match live {
+        Some(p) => p,
+        None => axidps_protocol::paths::live_feed_path(host).context("shared folder")?,
+    };
+    let shm_path = match shm_path {
+        Some(p) => p,
+        None => axidps_protocol::paths::overlay_frames_path(host).context("shared folder")?,
+    };
     let exe_dir = std::env::current_exe()?
         .parent()
         .ok_or_else(|| anyhow!("exe has no dir"))?
