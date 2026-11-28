@@ -132,6 +132,8 @@
   /* ---- merged windows: the members' tables in a grid, each member's bar its header ---- */
   .win.group > .bar { height: calc(var(--bh) * .75); }
   .win.group > .bar b { font-size: .92em; color: var(--dim); }
+  /* The merged bar is only a handle for moving the group, so it shows only while moving windows. */
+  body:not(.editing) .win.group > .bar { display: none; }
   .mgrid { display: grid; align-items: stretch; justify-items: stretch; }
   .mgrid > .win.cell { border: 0; border-radius: 0; box-shadow: inset 1px 1px 0 var(--line); }
   .mgrid > .win.cell .bar { background: transparent; }
