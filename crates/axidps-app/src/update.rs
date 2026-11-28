@@ -28,11 +28,9 @@ const PUBLISHER_SHA256: [u8; 32] =
 /// The Ed25519 public key `SHA256SUMS.sig` must verify under before Linux installs an update
 /// (see [`verify_sums_signature`]). Its private half is kept offline in 1Password and never
 /// reaches CI, so whoever can publish a release still can't make Linux clients install it.
-/// Placeholder until `tools/sign-release --keygen` is run: no signature verifies under it, so a
-/// build with it never self-updates on Linux, and release.yml refuses to tag-build while the
-/// line below still carries its marker. Put the printed key in and drop the marker.
+/// Made by `tools/sign-release --keygen`; a new key would orphan every client built with this one.
 pub const SUMS_PUBLIC_KEY: [u8; 32] =
-    hex32("0000000000000000000000000000000000000000000000000000000000000000"); // TODO(sums-key) public-check:ok
+    hex32("1a621a40edd3e915d4ed91a7f65a9456c5e60841cf1c4ee53d812f6e7781fff2"); // public-check:ok
 /// The release asset holding the signature over `SHA256SUMS`'s exact bytes: the 64-byte
 /// Ed25519 signature in standard base64 (padded) on one line; surrounding whitespace is ignored.
 pub const SUMS_SIG: &str = "SHA256SUMS.sig";

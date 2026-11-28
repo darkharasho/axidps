@@ -57,7 +57,7 @@ if $keygen; then
     | tail -c 32 | od -An -tx1 -v | tr -d ' \n')"
   printf %s "$priv" | jq -Rc --arg title "$title" '{title: $title, category: "PASSWORD",
     fields: [{id: "password", type: "CONCEALED", purpose: "PASSWORD", label: "password",
-    value: .}]}' | op item create --vault "$vault" --template /dev/stdin >/dev/null
+    value: .}]}' | op item create --vault "$vault" >/dev/null
   unset priv
   [ ${#pub} -eq 64 ] || { echo "unexpected public key length" >&2; exit 1; }
   echo "Stored the private key in 1Password: op://$vault/$title/password"
