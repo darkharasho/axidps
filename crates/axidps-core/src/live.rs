@@ -103,6 +103,9 @@ struct Acc {
     cleanses: u64,
     /// Conditions removed from oneself (one per remove-all row), apart from `cleanses`.
     cleanses_self: u64,
+    /// Strips and cleanses by the player's pets and minions (arcdps's "from npcs").
+    strips_npc: u64,
+    cleanses_npc: u64,
     /// Damage that led to enemy players' downs (axilog's down contribution method).
     down_contrib: u64,
 }
@@ -119,6 +122,8 @@ impl Acc {
         self.strips += o.strips;
         self.cleanses += o.cleanses;
         self.cleanses_self += o.cleanses_self;
+        self.strips_npc += o.strips_npc;
+        self.cleanses_npc += o.cleanses_npc;
         self.down_contrib = self.down_contrib.saturating_add(o.down_contrib);
     }
 }
@@ -255,6 +260,9 @@ enum Removal {
     Strip,
     Cleanse,
     SelfCleanse,
+    /// A pet's or minion's strip or cleanse, for its master.
+    StripNpc,
+    CleanseNpc,
 }
 
 /// Boons (Elite Insights' list): removing one from a foe is a strip.
@@ -822,19 +830,24 @@ impl LiveStats {
         if self.state != LiveState::Fight {
             return;
         }
-        // The remover as is: axilog does not fold a pet's removals into its master.
+        // The remover as is: axilog does not fold a pet's removals into its master. Its
+        // master gets them apart, as the arcdps meter counts them with "from npcs" on.
         if let Some((remover, dst, buff)) = removed
             && remover != 0
             && let Some(kind) = self.removal(remover, dst, buff)
         {
             let at = self.bucket(t);
-            let remover = self.key(remover);
+            let remover = self.key(self.owner(remover));
             let a = self.acc.entry(remover).or_default();
             match kind {
                 Removal::Strip => a.strips += 1,
                 Removal::Cleanse => a.cleanses += 1,
-                Removal::SelfCleanse => {
-                    a.cleanses_self += 1;
+                Removal::SelfCleanse | Removal::StripNpc | Removal::CleanseNpc => {
+                    match kind {
+                        Removal::SelfCleanse => a.cleanses_self += 1,
+                        Removal::StripNpc => a.strips_npc += 1,
+                        _ => a.cleanses_npc += 1,
+                    }
                     self.generation += 1;
                     return;
                 }
@@ -1053,6 +1066,11 @@ impl LiveStats {
                     .insert(id, (kind == AgentKind::Player, team, subgroup));
             }
             Event::Pov { id } => self.roster_pov = Some(id),
+            Event::Team { id, team } => {
+                if let Some(r) = self.roster.get_mut(&id) {
+                    r.1 = team;
+                }
+            }
             Event::AgentRemove { id } => {
                 self.roster.remove(&id);
                 self.retire_account(id);
@@ -1141,9 +1159,14 @@ impl LiveStats {
             .map(|r| r.1)
     }
 
-    /// Whether `id` is a foe: on a known team other than the POV's (axilog's enemies).
+    /// Whether `id` is a foe (axilog's enemies): on a known team other than the POV's, or a
+    /// player with no team.
     fn hostile(&self, id: u32) -> bool {
-        matches!((self.roster.get(&id), self.pov_team()), (Some(r), Some(t)) if r.1 != t)
+        match self.roster.get(&id) {
+            None => false,
+            Some(&(player, 0, _)) => player,
+            Some(&(_, team, _)) => self.pov_team().is_some_and(|t| t != team),
+        }
     }
 
     /// Whether `id` is a squad player (a subgroup, not on another team), or the POV: axilog
@@ -1158,6 +1181,19 @@ impl LiveStats {
     /// What `remover` taking `buff` off `dst` with a remove-all row counts as, by axilog's Elite
     /// Insights rule.
     fn removal(&self, remover: u32, dst: u32, buff: u32) -> Option<Removal> {
+        let master = self.owner(remover);
+        if master != remover {
+            // A pet's or minion's: a boon off a foe, or a condition off itself, its master or
+            // a squad player.
+            return if BOONS.contains(&buff) {
+                self.hostile(dst).then_some(Removal::StripNpc)
+            } else if !CONDITIONS.contains(&buff) {
+                None
+            } else {
+                let own = dst == remover || self.canon(dst) == self.canon(master);
+                (own || self.squad_player(dst)).then_some(Removal::CleanseNpc)
+            };
+        }
         if BOONS.contains(&buff) {
             self.hostile(dst).then_some(Removal::Strip)
         } else if !CONDITIONS.contains(&buff) {
@@ -1898,6 +1934,8 @@ impl LiveStats {
                     "strips": n.strips,
                     "cleanses": n.cleanses,
                     "cleanses_self": n.cleanses_self,
+                    "strips_npc": n.strips_npc,
+                    "cleanses_npc": n.cleanses_npc,
                     "down_contrib": n.down_contrib,
                     "healing": given.healing,
                     "barrier": given.barrier,
@@ -2969,6 +3007,95 @@ mod tests {
         assert_eq!(counts("Char 4"), [Some(0), Some(0), Some(1)]);
     }
 
+    /// Beside the Elite Insights counts, `strips_npc` and `cleanses_npc` credit a pet's or
+    /// minion's strips and cleanses to its master, as the arcdps meter does with "from npcs" on.
+    #[test]
+    fn pet_strips_and_cleanses_count_for_the_master_apart() {
+        const MIGHT: u32 = 740;
+        const BLEEDING: u32 = 736;
+        let r = world();
+        let mut l = LiveStats::new();
+        for e in world_events() {
+            l.event(0, &e);
+        }
+        l.event(0, &Event::AgentMaster { id: PET, master: 1 });
+        let all = |dst, remover, buff| Event::BuffRemoveAll { dst, remover, buff };
+        l.begin(1000, 38);
+        feed(
+            &mut l,
+            &r,
+            &[
+                // The pet strips a foe and cleanses a squadmate and its master.
+                (1100, all(ENEMY, PET, MIGHT)),
+                (1101, all(4, PET, BLEEDING)),
+                (1102, all(1, PET, BLEEDING)),
+                // Not counted: a boon off an ally, a condition off a foe.
+                (1103, all(4, PET, MIGHT)),
+                (1104, all(ENEMY, PET, BLEEDING)),
+                // Player 1's own strip stays in `strips` only.
+                (1105, all(ENEMY, 1, MIGHT)),
+            ],
+        );
+        let v = l.snapshot(&r, 42);
+        let p = player(&v, "Char 1").unwrap();
+        let got = [
+            "strips",
+            "strips_npc",
+            "cleanses",
+            "cleanses_npc",
+            "cleanses_self",
+        ]
+        .map(|k| p[k].as_u64());
+        assert_eq!(got, [Some(1), Some(1), Some(0), Some(2), Some(0)]);
+    }
+
+    /// A boon taken off a player with no known team is a strip (axilog: a player with no team
+    /// is an enemy); off a non-player with no team, or an agent never seen, it is not.
+    #[test]
+    fn a_player_with_no_team_counts_as_a_foe() {
+        let r = world();
+        let mut l = LiveStats::new();
+        for e in world_events() {
+            l.event(0, &e);
+        }
+        let agent = |id, kind| Event::AgentAdd {
+            id,
+            kind,
+            prof: 2,
+            elite: 0,
+            species: 0,
+            team: 0,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        };
+        l.event(0, &agent(20, AgentKind::Player));
+        l.event(0, &agent(21, AgentKind::Npc));
+        l.begin(1000, 38);
+        for (t, dst) in [(1100, 20), (1101, 21), (1102, 22)] {
+            l.event(
+                t,
+                &Event::BuffRemoveAll {
+                    dst,
+                    remover: 1,
+                    buff: 740,
+                },
+            );
+        }
+        // Once it is seen on the POV's team, it is no foe.
+        l.event(1200, &Event::Team { id: 20, team: 1 });
+        l.event(
+            1201,
+            &Event::BuffRemoveAll {
+                dst: 20,
+                remover: 1,
+                buff: 740,
+            },
+        );
+        let v = l.snapshot(&r, 42);
+        assert_eq!(player(&v, "Char 1").unwrap()["strips"], 1);
+    }
+
     #[test]
     fn dps_is_zero_for_zero_duration() {
         let r = world();
@@ -3294,6 +3421,8 @@ mod tests {
             "strips",
             "cleanses",
             "cleanses_self",
+            "cleanses_npc",
+            "strips_npc",
             "down_contrib",
             "healing",
             "barrier",
@@ -3349,14 +3478,16 @@ mod tests {
             "taken",
             "cleanses",
             "cleanses_self",
+            "cleanses_npc",
             "strips",
+            "strips_npc",
             "healing",
             "barrier",
             "hps",
             "healing_in",
             "barrier_in",
         ];
-        assert_eq!(catalog.len(), 18);
+        assert_eq!(catalog.len(), 20);
         let mut want: Vec<String> = identity
             .iter()
             .chain(catalog.iter())

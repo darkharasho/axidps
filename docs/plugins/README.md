@@ -418,6 +418,7 @@ Each player row:
 | `deaths`, `downed` | Times died and times downed. |
 | `taken` | Damage taken. |
 | `strips`, `cleanses`, `cleanses_self` | Boons stripped from enemies; conditions cleansed from squad mates; conditions cleansed from oneself. Each counts one per removal, however many stacks it took, as Elite Insights and axilog do; a pet's removals are not its master's. |
+| `strips_npc`, `cleanses_npc` | The strips and cleanses the player's pets and minions made, counted the same way and credited to the master apart from `strips` and `cleanses` (the arcdps meter's "from npcs"). |
 | `healing`, `barrier`, `hps` | Healing and barrier given, and both per second. |
 | `healing_in`, `barrier_in` | Healing and barrier received. |
 | `heal_full` | `true` if the healing numbers are complete (you, and players sharing their heals). Otherwise they only count what passed between that player and you. |
