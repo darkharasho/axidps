@@ -1,0 +1,25 @@
+name: Prune caches
+
+# After CI or cache-warm saves new caches, delete the ones they replaced (tools/prune-caches), so
+# stale copies don't push the overlay host's build cache out of GitHub's 10 GB limit.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [CI, Warm release caches]
+    types: [completed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: prune-caches
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/prune-caches --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

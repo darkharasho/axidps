@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Deletes Actions caches nothing will restore again, so the repo stays under GitHub's 10 GB cache
+# limit. Past it, GitHub evicts the least recently used caches, and that was the Windows overlay
+# host's build cache (a cold Servo build is ~35 min against ~10 warm).
+#
+#   tools/prune-caches [--repo <owner/name>] [--dry-run]
+#
+# A cache's kind is its key without the trailing hash (cargo-test-Linux-<hash> is kind
+# cargo-test-Linux). Per kind and ref only the newest is kept: restore-keys fall back to the
+# newest anyway, and an exact key only ever matches the current inputs. Caches a tag run saved
+# (refs/tags/*) are deleted after an hour: no later run can restore them.
+set -euo pipefail
+
+repo=darkharasho/axidps
+dry=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) repo="$2"; shift ;;
+    --dry-run) dry=true ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    *) echo "unknown argument $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+cutoff="$(date -u -d '1 hour ago' +%FT%TZ)"
+gh api --paginate "repos/$repo/actions/caches?per_page=100" -q '.actions_caches[]' \
+  | jq -rs --arg cutoff "$cutoff" '
+      map(. + {kind: (.key | sub("-[0-9a-f]{16,}$"; ""))})
+      | (map(select((.ref | startswith("refs/tags/")) and .created_at < $cutoff)))
+        + (map(select(.ref | startswith("refs/tags/") | not))
+           | group_by([.kind, .ref])
+           | map(sort_by(.created_at) | reverse | .[1:]) | add // [])
+      | .[] | "\(.id) \(.size_in_bytes) \(.ref) \(.key)"' \
+  | while read -r id size ref key; do
+      echo "delete $key ($ref, $((size / 1000000)) MB)"
+      $dry || gh api -X DELETE "repos/$repo/actions/caches/$id" >/dev/null
+    done

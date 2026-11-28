@@ -3,6 +3,7 @@
 .github/workflows/ci.yml
 .github/workflows/release.yml
 .github/workflows/cache-warm.yml
+.github/workflows/prune-caches.yml
 .github/private-ref
 .gitignore
 .gitattributes
@@ -31,6 +32,7 @@ tools/bump-private
 tools/sign-release
 tools/overlay-host-key
 tools/quiet-build
+tools/prune-caches
 packaging
 docs/plugins
 docs/RELEASING.md

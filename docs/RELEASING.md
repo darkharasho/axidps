@@ -83,7 +83,10 @@ cache, and the overlay host binary itself, keyed by its sources (`tools/overlay-
 release whose overlay host matches restores that binary and skips Servo entirely; one that
 changed it builds it from the restored cache. Tag the commit after cache-warm's run for it
 finishes, or the release builds the overlay host itself. Release, test and pull request runs only
-restore caches; only `main` saves them, so they stay under the repo's 10 GB cache limit. Bump
+restore caches; only `main` saves them, so they stay under the repo's 10 GB cache limit, and
+`prune-caches.yml` deletes the ones a newer save replaced after each CI and cache-warm run
+(`tools/prune-caches`). Past the limit GitHub evicts the least recently used, which was the
+Windows overlay host's build cache: a cold Servo build takes ~35 minutes against ~10 warm. Bump
 `SALT` in `tools/overlay-host-key` when the overlay host's build setup changes in a way its files
 don't show (LLVM, MozTools, the runner image). The `dll` job builds without a cache every time
 (see above).
