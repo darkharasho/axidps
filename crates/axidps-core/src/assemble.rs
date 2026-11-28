@@ -1795,11 +1795,20 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     let mut ids: Vec<u32> = ids.into_iter().collect();
     ids.sort_by_key(|id| (rank.get(id).copied().unwrap_or(usize::MAX), *id));
     // One entry per agent: an id's earlier lives that rows in this log name (another agent the
-    // game gave the id to), then its current one.
+    // game gave the id to), then its current one. An agent the DLL never announced is listed
+    // only for rows beyond its despawn: the rest of those say nothing (placeholders left from
+    // rows before the fight, despawns of agents never read), and their despawns go with them.
+    // (An agent field carries its instid; a value that only looks like an addr does not.)
     let named: BTreeSet<u64> = events
         .iter()
-        .flat_map(|e| [e.src_agent, e.dst_agent])
+        .filter(|e| e.is_statechange != DESPAWN)
+        .flat_map(|e| {
+            let src = (e.src_instid != 0).then_some(e.src_agent);
+            src.into_iter()
+                .chain((e.dst_instid != 0).then_some(e.dst_agent))
+        })
         .collect();
+    let unknown = |a: Option<&AgentInfo>| a.is_none_or(|a| a.kind == AgentKind::Unknown);
     let entries: Vec<(u32, u64, Option<&AgentInfo>)> = ids
         .iter()
         .flat_map(|&id| {
@@ -1808,9 +1817,15 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
                 .iter()
                 .filter(|l| l.last_ms >= f.start_ms && named.contains(&l.addr))
                 .map(move |l| (id, l.addr, Some(&l.info)));
-            earlier.chain(ctx.addr(id).map(|addr| (id, addr, reg.agent(id))))
+            let current = ctx
+                .addr(id)
+                .map(|addr| (id, addr, reg.agent(id)))
+                .filter(|&(_, addr, info)| named.contains(&addr) || !unknown(info));
+            earlier.chain(current)
         })
         .collect();
+    let listed: BTreeSet<u64> = entries.iter().map(|&(_, addr, _)| addr).collect();
+    events.retain(|e| e.is_statechange != DESPAWN || listed.contains(&e.src_agent));
     // A team row for every agent in the table, as EVTC logs carry one whenever it starts tracking
     // an agent. One that despawned before the fight and acts in it without an add (the poll
     // did not read it again: WvW enemies after a loading screen, 2026-11-27) has none from the
@@ -2680,6 +2695,46 @@ mod tests {
         let s: Vec<_> = l.events.iter().filter(|e| e.is_statechange == 0).collect();
         assert_eq!(s.len(), 2);
         assert_eq!((s[0].iff, s[1].iff), (2, 2));
+    }
+
+    /// An id the DLL never announced is in the table only when the log has rows for it beyond a
+    /// despawn: a placeholder left from rows before the fight (replay 2026-11-26: 1,251 of 1,696
+    /// unknown agents), or one whose only row would be its despawn, says nothing.
+    #[test]
+    fn unannounced_ids_without_rows_are_left_out() {
+        let mut r = world();
+        for id in [50, 51, 52] {
+            r.apply(0, &strike(id, 1, 10));
+        }
+        // A value that happens to equal its addr (health in dst_agent) does not name it.
+        let pct_x100 = r.addr(50).unwrap() as u16;
+        let mut f = fight(vec![
+            (2000, Event::AgentRemove { id: 51 }),
+            (
+                2050,
+                Event::Health {
+                    id: 3,
+                    pct_x100,
+                    max: 100,
+                },
+            ),
+            (2100, strike(52, 1, 10)),
+            (2200, Event::AgentRemove { id: 52 }),
+        ]);
+        f.start_snapshot = [1, 50]
+            .iter()
+            .map(|&i| r.agent(i).unwrap().clone())
+            .collect();
+        for (t, e) in &f.events {
+            r.apply(*t, e);
+        }
+        let l = build_log(&f, &r);
+        let listed = |id| l.agents.iter().any(|a| Some(a.addr) == r.addr(id));
+        assert!(!listed(50), "snapshot placeholder without rows");
+        assert!(!listed(51), "despawn only");
+        assert!(listed(52));
+        let despawns: Vec<u16> = sc_rows(&l, DESPAWN).iter().map(|e| e.src_instid).collect();
+        assert_eq!(despawns, vec![52]);
     }
 
     #[test]
