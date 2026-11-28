@@ -149,7 +149,7 @@ pub struct EventWriter {
 impl EventWriter {
     /// Create the ring at the default platform path ([`ring_path`]).
     pub fn create() -> io::Result<Self> {
-        Self::create_at(ring_path(RingHost::current_build()))
+        Self::create_at(ring_path(RingHost::current_build())?)
     }
 
     /// Create the ring file at `path` and mark the producer active. Any existing file is
@@ -302,11 +302,12 @@ type RawSlot = (u64, u16, [u8; PAYLOAD_SIZE]);
 impl EventReader {
     /// Open the ring at the default platform path ([`ring_path`]).
     pub fn open() -> io::Result<Self> {
-        Self::open_at(ring_path(RingHost::current_build()))
+        Self::open_at(ring_path(RingHost::current_build())?)
     }
 
-    /// Open an existing ring file. Anything that is not a complete v2 ring is
-    /// `io::ErrorKind::InvalidData`.
+    /// Open an existing ring file. A file another user owns is `io::ErrorKind::PermissionDenied`
+    /// (the legacy ring lives in world-writable `/tmp`); anything that is not a complete v2 ring
+    /// is `io::ErrorKind::InvalidData`.
     ///
     /// The reader starts at the oldest event the ring still retains
     /// (`reserve - SLOT_COUNT`), so events pushed before the app attached (agents, map) are
@@ -315,6 +316,7 @@ impl EventReader {
     pub fn open_at(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref().to_path_buf();
         let file = File::open(&path)?;
+        axidps_protocol::shared::check_owner(&file)?;
         let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
         let meta = file.metadata()?;
         let len = meta.len();
@@ -658,6 +660,19 @@ mod tests {
         std::fs::write(&f.0, &bytes).unwrap();
         let err = EventReader::open_at(&f.0).err().unwrap();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    /// A ring planted by another user (the legacy ring is in world-writable `/tmp`) is never
+    /// read: its events would end up in this user's logs.
+    #[cfg(unix)]
+    #[test]
+    fn reader_refuses_another_users_file() {
+        // SAFETY: geteuid has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let e = EventReader::open_at("/etc/passwd").err().unwrap();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
     }
 
     #[test]

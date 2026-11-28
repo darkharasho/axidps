@@ -28,7 +28,10 @@ struct Args {
 
 fn main() -> std::io::Result<()> {
     let args = Args::parse();
-    let path = args.ring.unwrap_or_else(|| ring_path(RingHost::current_build()));
+    let path = match args.ring {
+        Some(p) => p,
+        None => ring_path(RingHost::current_build())?,
+    };
     let writer = EventWriter::create_at(&path)?;
     eprintln!("writing to {}", path.display());
 

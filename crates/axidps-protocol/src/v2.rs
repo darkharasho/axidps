@@ -31,11 +31,11 @@ pub const FLAG_ACTIVE: u32 = 0x1;
 /// Where the ring lives. The DLL and the reader must agree on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RingHost {
-    /// A Linux/macOS reader: `/tmp`.
+    /// A Linux/macOS reader: `/dev/shm/axidps-<uid>` (see [`crate::shared`]).
     Unix,
-    /// The DLL under Wine/Proton: `Z:\tmp`, which is the host's `/tmp`.
+    /// The DLL under Wine/Proton: `Z:\dev\shm\axidps-<uid>`, the same folder.
     Wine,
-    /// Native Windows (DLL and reader): the user's temp folder.
+    /// Native Windows (DLL and reader): `axidps` in the user's temp folder.
     Windows,
 }
 
@@ -62,8 +62,16 @@ impl RingHost {
     }
 }
 
-/// Path of the v2 ring file for `host`.
-pub fn ring_path(host: RingHost) -> PathBuf {
+/// Path of the v2 ring file for `host`, in the shared folder ([`crate::shared::dir`], created
+/// and checked by this call).
+pub fn ring_path(host: RingHost) -> std::io::Result<PathBuf> {
+    crate::shared::file(host, RING_FILE_NAME)
+}
+
+/// Where DLLs from before the shared folder put the ring for `host` (world-writable `/tmp`:
+/// a reader must check the file's owner). Readers still look there, so a game running such a
+/// DLL is still recorded.
+pub fn legacy_ring_path(host: RingHost) -> PathBuf {
     match host {
         RingHost::Unix => PathBuf::from("/tmp").join(RING_FILE_NAME),
         RingHost::Wine => PathBuf::from(format!("Z:\\tmp\\{RING_FILE_NAME}")),
@@ -2600,12 +2608,19 @@ mod tests {
     #[test]
     fn ring_path_per_host() {
         use std::path::Path;
-        assert_eq!(ring_path(RingHost::Unix), Path::new("/tmp/axidps_ring_v2"));
         assert_eq!(
-            ring_path(RingHost::Wine),
+            ring_path(RingHost::Windows).unwrap(),
+            std::env::temp_dir().join("axidps").join("axidps_ring_v2")
+        );
+        assert_eq!(
+            legacy_ring_path(RingHost::Unix),
+            Path::new("/tmp/axidps_ring_v2")
+        );
+        assert_eq!(
+            legacy_ring_path(RingHost::Wine),
             Path::new(r"Z:\tmp\axidps_ring_v2")
         );
-        let w = ring_path(RingHost::Windows);
+        let w = legacy_ring_path(RingHost::Windows);
         assert!(w.starts_with(std::env::temp_dir()), "{w:?}");
         assert!(w.ends_with("axidps_ring_v2"), "{w:?}");
     }

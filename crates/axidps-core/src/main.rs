@@ -19,7 +19,7 @@ use axidps_core::relay::wire::{WireCombat, room_id};
 use axidps_core::relay::{DEFAULT_RELAY_URL, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
 use axidps_core::rules::{Trigger, WvwRules};
-use axidps_protocol::v2::{Event, RingHost, ring_path};
+use axidps_protocol::v2::{Event, RingHost, legacy_ring_path, ring_path};
 use axidps_ringbuf::v2::{EventReader, STUCK_TIMEOUT_MS};
 use chrono::TimeZone;
 use clap::{Parser, ValueEnum};
@@ -41,7 +41,8 @@ struct Args {
     /// Log folder (default: the GW2 arcdps.cbtlogs folder in the Documents folder).
     #[arg(long)]
     log_dir: Option<PathBuf>,
-    /// Event ring path (default: the platform's standard ring).
+    /// Event ring path (default: the ring in the shared folder, then the one older DLLs keep in
+    /// the temp folder).
     #[arg(long)]
     ring: Option<PathBuf>,
     /// What starts a log.
@@ -65,9 +66,10 @@ struct Args {
     #[arg(long, conflicts_with_all = ["ring", "record", "exit_when_idle"])]
     replay: Option<PathBuf>,
     /// Live stats feed for the overlay meter, rewritten atomically at most every 500 ms while
-    /// it changes; `none` disables it. Not written with `--replay`.
-    #[arg(long, default_value_os_t = axidps_protocol::paths::live_feed_path(RingHost::current_build()))]
-    live_out: PathBuf,
+    /// it changes; `none` disables it. Not written with `--replay`. Default: `axidps-live.json`
+    /// in the shared folder (`/dev/shm/axidps-<uid>` on Linux).
+    #[arg(long)]
+    live_out: Option<PathBuf>,
     /// Write the condition model's estimated ticks for other players. Without it the model only
     /// runs its self-check against your own exact ticks and reports it after each log.
     #[arg(long)]
@@ -319,9 +321,32 @@ fn open_recording(dir: &std::path::Path) -> std::io::Result<(PathBuf, RecFile)> 
     Ok((path.clone(), Recorder::new(std::io::BufWriter::new(f))?))
 }
 
-fn ring_of(ring: &Option<PathBuf>) -> PathBuf {
-    ring.clone()
-        .unwrap_or_else(|| ring_path(RingHost::current_build()))
+/// The rings to look for, in order: `--ring`, else the shared folder's ring (when the folder
+/// is usable) and the one DLLs from before it keep in the temp folder.
+fn rings_of(ring: &Option<PathBuf>) -> Vec<PathBuf> {
+    if let Some(r) = ring {
+        return vec![r.clone()];
+    }
+    let host = RingHost::current_build();
+    let mut out = Vec::new();
+    match ring_path(host) {
+        Ok(p) => out.push(p),
+        Err(e) => err(format_args!("no shared folder for the event ring: {e}")),
+    }
+    out.push(legacy_ring_path(host));
+    out
+}
+
+/// The `--live-out` path: given, `none` (no feed), or the shared folder's (none when that folder
+/// is refused, said once).
+fn live_out_of(arg: &Option<PathBuf>) -> Option<PathBuf> {
+    match arg {
+        Some(p) if p.as_os_str() == "none" => None,
+        Some(p) => Some(p.clone()),
+        None => axidps_protocol::paths::live_feed_path(RingHost::current_build())
+            .inspect_err(|e| err(format_args!("no live feed: no shared folder: {e}")))
+            .ok(),
+    }
 }
 
 /// The one-time line printed while no ring can be opened yet.
@@ -856,11 +881,11 @@ fn main() -> ExitCode {
     if let Some(path) = &args.replay {
         return replay(&mut app, path);
     }
-    if args.live_out.as_os_str() != "none" {
+    if let Some(live_out) = live_out_of(&args.live_out) {
         app.live = Some(Live {
             stats: LiveStats::new(),
             around: Around::new(),
-            writer: LiveWriter::new(args.live_out.clone()),
+            writer: LiveWriter::new(live_out),
             failing: false,
             settings: ui_json_path(),
             settings_checked: None,
@@ -885,7 +910,8 @@ fn main() -> ExitCode {
             Err(e) => err(format_args!("cannot record to {}: {e}", dir.display())),
         }
     }
-    let ring = ring_of(&args.ring);
+    let rings = rings_of(&args.ring);
+    let ring = rings[0].clone();
     let mut said_waiting = false;
     let mut last_open_err: Option<std::io::ErrorKind> = None;
     let mut reader: Option<EventReader> = None;
@@ -920,7 +946,15 @@ fn main() -> ExitCode {
         let Some(r) = reader.as_mut() else {
             if last_open.elapsed() >= REOPEN {
                 last_open = Instant::now();
-                let opened = EventReader::open_at(&ring);
+                // The first ring there is read; a missing one is the same as none.
+                let opened = rings
+                    .iter()
+                    .map(EventReader::open_at)
+                    .find(|r| {
+                        !r.as_ref()
+                            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    })
+                    .unwrap_or_else(|| EventReader::open_at(&ring));
                 if let Err(e) = &opened {
                     if !said_waiting {
                         said_waiting = true;

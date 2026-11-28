@@ -388,12 +388,17 @@ dependencies = [
 [[package]]
 name = "axidps-protocol"
 version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows 0.58.0",
+]
 
 [[package]]
 name = "axidps-ringbuf"
 version = "0.1.0"
 dependencies = [
  "axidps-protocol",
+ "libc",
  "memmap2",
  "windows 0.58.0",
 ]

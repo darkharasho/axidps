@@ -2,8 +2,9 @@
 //! (`CAP_STARTS_LAUNCHER`), the game starts it and it quits after the game closes (see
 //! `lifetime`). Otherwise it starts at login and stays running, as before.
 //!
-//! - Linux: the DLL keeps a marker file in `/dev/shm` while the game runs. A systemd user path
-//!   unit ([`PATH_UNIT`]) starts [`SERVICE_UNIT`] when the marker appears; the service runs a
+//! - Linux: the DLL keeps a marker file in the shared folder (`/dev/shm/axidps-<uid>`; DLLs from
+//!   before it, in `/dev/shm`) while the game runs. A systemd user path unit ([`PATH_UNIT`])
+//!   starts [`SERVICE_UNIT`] when either marker appears; the service runs a
 //!   symlink in the config folder ([`APPIMAGE_LINK`]) that the launcher points at the AppImage on
 //!   every run. Without `systemctl --user`, or before the game folder has such a DLL, the
 //!   launcher keeps an XDG autostart entry instead.
@@ -81,16 +82,20 @@ fn desktop_exec_escape(path: &Path) -> String {
     out
 }
 
-/// The text of [`PATH_UNIT`], watching `marker`.
+/// The text of [`PATH_UNIT`], watching `markers` (any of them starts the service).
 #[cfg_attr(windows, allow(dead_code))]
-pub fn path_unit(marker: &Path) -> String {
+pub fn path_unit(markers: &[PathBuf]) -> String {
+    let watch: String = markers
+        .iter()
+        .map(|m| format!("PathExists={}\n", m.display()))
+        .collect();
     format!(
-        "[Unit]\nDescription=Start AxiDPS when Guild Wars 2 starts\n\n[Path]\nPathExists={}\nUnit={SERVICE_UNIT}\n\n[Install]\nWantedBy=default.target\n",
-        marker.display()
+        "[Unit]\nDescription=Start AxiDPS when Guild Wars 2 starts\n\n[Path]\n{watch}Unit={SERVICE_UNIT}\n\n[Install]\nWantedBy=default.target\n"
     )
 }
 
-/// The text of [`SERVICE_UNIT`], running `link` (the [`APPIMAGE_LINK`]) while `marker` exists.
+/// The text of [`SERVICE_UNIT`], running `link` (the [`APPIMAGE_LINK`]) while one of `markers`
+/// exists.
 ///
 /// Through `sh`: when the AppImage behind `link` is gone (deleted, or moved by hand), the service
 /// must not fail. A failing start would be retried at once (the marker still exists) until the
@@ -101,10 +106,14 @@ pub fn path_unit(marker: &Path) -> String {
 /// `KillMode=process`: a Linux update starts the new AppImage and exits, and the new one must
 /// outlive it. The launcher's own children die with it anyway (they get a parent-death signal).
 #[cfg_attr(windows, allow(dead_code))]
-pub fn service_unit(link: &Path, marker: &Path) -> String {
+pub fn service_unit(link: &Path, markers: &[PathBuf]) -> String {
+    let up = markers
+        .iter()
+        .map(|m| format!("[ -e {} ]", m.display()))
+        .collect::<Vec<_>>()
+        .join(" || ");
     format!(
-        "[Unit]\nDescription=AxiDPS while Guild Wars 2 runs\n\n[Service]\nType=simple\nExecStart=/bin/sh -c '[ -x \"$$0\" ] && exec \"$$0\" {FROM_GAME_FLAG}; echo \"axidps: $$0 is missing; start AxiDPS once from AxiOM\" >&2; while [ -e {} ]; do sleep 5; done' {}\nKillMode=process\n",
-        marker.display(),
+        "[Unit]\nDescription=AxiDPS while Guild Wars 2 runs\n\n[Service]\nType=simple\nExecStart=/bin/sh -c '[ -x \"$$0\" ] && exec \"$$0\" {FROM_GAME_FLAG}; echo \"axidps: $$0 is missing; start AxiDPS once from AxiOM\" >&2; while {up}; do sleep 5; done' {}\nKillMode=process\n",
         exec_quote(link)
     )
 }
@@ -214,12 +223,12 @@ fn remove_in(config_home: &Path) -> io::Result<()> {
 /// Points the link at `exec` and writes both units under `config_home`. Returns whether either
 /// unit changed.
 #[cfg(unix)]
-fn write_units_in(config_home: &Path, exec: &Path, marker: &Path) -> io::Result<bool> {
+fn write_units_in(config_home: &Path, exec: &Path, markers: &[PathBuf]) -> io::Result<bool> {
     let link = link_path(config_home);
     point_link(&link, exec)?;
     let dir = units_dir(config_home);
-    let service = write_if_changed(&dir.join(SERVICE_UNIT), &service_unit(&link, marker))?;
-    let path = write_if_changed(&dir.join(PATH_UNIT), &path_unit(marker))?;
+    let service = write_if_changed(&dir.join(SERVICE_UNIT), &service_unit(&link, markers))?;
+    let path = write_if_changed(&dir.join(PATH_UNIT), &path_unit(markers))?;
     Ok(service || path)
 }
 
@@ -268,13 +277,28 @@ pub fn session_env(get: impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<&'st
     }
 }
 
+/// The markers a DLL keeps while the game runs under Wine: the one in the shared folder (none
+/// when that folder is refused), then the one DLLs from before it keep in `/dev/shm`.
+#[cfg(unix)]
+pub fn game_markers() -> Vec<PathBuf> {
+    let host = axidps_protocol::v2::RingHost::Unix;
+    let mut out = Vec::new();
+    match axidps_protocol::paths::game_marker_path(host) {
+        Ok(p) => out.push(p),
+        Err(e) => eprintln!("axidps: no shared folder for the game marker: {e}"),
+    }
+    out.push(PathBuf::from(axidps_protocol::paths::LEGACY_GAME_MARKER));
+    out
+}
+
 /// What [`Starter::keep_in`] works from on Linux.
 #[cfg(unix)]
 struct LinuxIn<'a> {
     config_home: Option<&'a Path>,
     /// The running AppImage.
     exec: Option<&'a Path>,
-    marker: &'a Path,
+    /// The game markers to watch ([`game_markers`]).
+    markers: &'a [PathBuf],
     /// The game folder's DLL tells the launcher the game runs.
     dll_starts_launcher: bool,
     /// [`session_env`] of this process.
@@ -333,14 +357,13 @@ impl Starter {
         #[cfg(unix)]
         {
             let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
-            let marker =
-                axidps_protocol::paths::game_marker_path(axidps_protocol::v2::RingHost::Unix);
+            let markers = game_markers();
             let home = config_home();
             let session = session_env(|n| std::env::var_os(n));
             let input = LinuxIn {
                 config_home: home.as_deref(),
                 exec: appimage.as_deref(),
-                marker: &marker,
+                markers: &markers,
                 dll_starts_launcher,
                 session: &session,
             };
@@ -385,7 +408,7 @@ impl Starter {
             }
             return self.lifetime();
         }
-        let started = match write_units_in(home, exec, i.marker) {
+        let started = match write_units_in(home, exec, i.markers) {
             Ok(changed) if changed || !self.enabled => {
                 // Before the units are relied on: the launcher the service starts gets its
                 // environment from the user manager, and some sessions do not put the display
@@ -684,7 +707,7 @@ mod tests {
         let input = LinuxIn {
             config_home: Some(home),
             exec: Some(Path::new(exec)),
-            marker: Path::new(MARKER),
+            markers: &[PathBuf::from(MARKER)],
             dll_starts_launcher: capable,
             session,
         };
@@ -720,7 +743,7 @@ mod tests {
     #[test]
     fn path_unit_text() {
         assert_eq!(
-            path_unit(Path::new(MARKER)),
+            path_unit(&[PathBuf::from(MARKER)]),
             "[Unit]\nDescription=Start AxiDPS when Guild Wars 2 starts\n\n[Path]\nPathExists=/dev/shm/axidps-game\nUnit=axidps-launch.service\n\n[Install]\nWantedBy=default.target\n"
         );
     }
@@ -730,7 +753,7 @@ mod tests {
         assert_eq!(
             service_unit(
                 Path::new("/home/u/.config/axidps/axidps.AppImage"),
-                Path::new(MARKER)
+                &[PathBuf::from(MARKER)]
             ),
             "[Unit]\nDescription=AxiDPS while Guild Wars 2 runs\n\n[Service]\nType=simple\nExecStart=/bin/sh -c '[ -x \"$$0\" ] && exec \"$$0\" --from-game; echo \"axidps: $$0 is missing; start AxiDPS once from AxiOM\" >&2; while [ -e /dev/shm/axidps-game ]; do sleep 5; done' \"/home/u/.config/axidps/axidps.AppImage\"\nKillMode=process\n"
         );
@@ -743,7 +766,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let marker = tmp.path().join("marker");
         let link = tmp.path().join("axidps.AppImage");
-        let unit = service_unit(&link, &marker);
+        let unit = service_unit(&link, &[marker.clone(), tmp.path().join("old-marker")]);
         let line = unit.lines().find(|l| l.starts_with("ExecStart=")).unwrap();
         let script = line.split('\'').nth(1).unwrap().replace("$$", "$");
         let run = |arg: &Path| {
@@ -766,6 +789,36 @@ mod tests {
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
         let out = run(&target);
         assert_eq!(String::from_utf8_lossy(&out.stdout), "ran --from-game\n");
+    }
+
+    /// Both markers are watched: the shared folder's, and the one older DLLs keep in `/dev/shm`.
+    #[test]
+    fn units_watch_every_marker() {
+        let m = [
+            PathBuf::from("/dev/shm/axidps-1000/axidps-game"),
+            PathBuf::from("/dev/shm/axidps-game"),
+        ];
+        let p = path_unit(&m);
+        assert!(
+            p.contains(
+                "PathExists=/dev/shm/axidps-1000/axidps-game\nPathExists=/dev/shm/axidps-game\n"
+            ),
+            "{p}"
+        );
+        let s = service_unit(Path::new("/l"), &m);
+        assert!(
+            s.contains(
+                "while [ -e /dev/shm/axidps-1000/axidps-game ] || [ -e /dev/shm/axidps-game ]; do"
+            ),
+            "{s}"
+        );
+        let markers = game_markers();
+        assert_eq!(markers.last().unwrap(), Path::new("/dev/shm/axidps-game"));
+        #[cfg(target_os = "linux")]
+        assert!(
+            markers[0].to_string_lossy().starts_with("/dev/shm/axidps-"),
+            "{markers:?}"
+        );
     }
 
     #[test]
@@ -831,11 +884,11 @@ mod tests {
         let dir = tmp.path().join("systemd/user");
         assert_eq!(
             std::fs::read_to_string(dir.join(SERVICE_UNIT)).unwrap(),
-            service_unit(&link(tmp.path()), Path::new(MARKER))
+            service_unit(&link(tmp.path()), &[PathBuf::from(MARKER)])
         );
         assert_eq!(
             std::fs::read_to_string(dir.join(PATH_UNIT)).unwrap(),
-            path_unit(Path::new(MARKER))
+            path_unit(&[PathBuf::from(MARKER)])
         );
         assert_eq!(
             std::fs::read_link(link(tmp.path())).unwrap(),
@@ -1004,7 +1057,7 @@ mod tests {
         let input = LinuxIn {
             config_home: Some(tmp.path()),
             exec: None,
-            marker: Path::new(MARKER),
+            markers: &[PathBuf::from(MARKER)],
             dll_starts_launcher: true,
             session: &[],
         };

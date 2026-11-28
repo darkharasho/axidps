@@ -1,7 +1,8 @@
 //! Where axidps keeps its IPC files and its config folder, per host.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::PathBuf;
 
 use crate::v2::RingHost;
 
@@ -29,40 +30,44 @@ pub fn parse_launcher_path(text: &str) -> Option<PathBuf> {
     (!line.is_empty()).then(|| PathBuf::from(line))
 }
 
-/// The overlay frame file (host-to-game shared frames) for `host`.
-pub fn overlay_frames_path(host: RingHost) -> PathBuf {
-    shared_file(host, "axidps-overlay")
+/// The overlay frame file (host-to-game shared frames) for `host`, in the shared folder
+/// ([`crate::shared::dir`], created and checked by this call, as by the ones below).
+pub fn overlay_frames_path(host: RingHost) -> io::Result<PathBuf> {
+    crate::shared::file(host, OVERLAY_FILE)
 }
 
 /// The texture styling rules (host-to-game, `axidps_overlay_shm::texstyle`) for `host`.
-pub fn texstyle_path(host: RingHost) -> PathBuf {
-    shared_file(host, "axidps-texstyle")
+pub fn texstyle_path(host: RingHost) -> io::Result<PathBuf> {
+    crate::shared::file(host, TEXSTYLE_FILE)
 }
 
 /// The character outline settings (host-to-game, `axidps_overlay_shm::outline`) for `host`.
-pub fn outline_path(host: RingHost) -> PathBuf {
-    shared_file(host, "axidps-outline")
+pub fn outline_path(host: RingHost) -> io::Result<PathBuf> {
+    crate::shared::file(host, OUTLINE_FILE)
 }
 
 /// The live stats feed the overlay meter reads, for `host`.
-pub fn live_feed_path(host: RingHost) -> PathBuf {
-    shared_file(host, "axidps-live.json")
+pub fn live_feed_path(host: RingHost) -> io::Result<PathBuf> {
+    crate::shared::file(host, LIVE_FILE)
 }
 
 /// The file the DLL keeps while it is loaded in the game, for `host`. Under Wine it is how the
 /// Linux launcher's systemd path unit learns that the game started; a game that crashed leaves
 /// it behind, so the launcher removes it when it quits after the game.
-pub fn game_marker_path(host: RingHost) -> PathBuf {
-    shared_file(host, "axidps-game")
+pub fn game_marker_path(host: RingHost) -> io::Result<PathBuf> {
+    crate::shared::file(host, MARKER_FILE)
 }
 
-fn shared_file(host: RingHost, name: &str) -> PathBuf {
-    match host {
-        RingHost::Unix => Path::new("/dev/shm").join(name),
-        RingHost::Wine => PathBuf::from(format!("Z:\\dev\\shm\\{name}")),
-        RingHost::Windows => std::env::temp_dir().join(name),
-    }
-}
+/// The names of the shared files in the shared folder (the names they had in `/dev/shm`).
+pub const OVERLAY_FILE: &str = "axidps-overlay";
+pub const TEXSTYLE_FILE: &str = "axidps-texstyle";
+pub const OUTLINE_FILE: &str = "axidps-outline";
+pub const LIVE_FILE: &str = "axidps-live.json";
+pub const MARKER_FILE: &str = "axidps-game";
+
+/// Where DLLs from before the shared folder keep their game marker (Linux view). The
+/// launcher's path unit still watches it, so a game running such a DLL still starts it.
+pub const LEGACY_GAME_MARKER: &str = "/dev/shm/axidps-game";
 
 /// axidps's config folder: `%APPDATA%\axidps` on Windows, else `$XDG_CONFIG_HOME/axidps` or
 /// `$HOME/.config/axidps`.
@@ -98,28 +103,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frames_path_per_host() {
-        assert_eq!(overlay_frames_path(RingHost::Unix), Path::new("/dev/shm/axidps-overlay"));
-        assert_eq!(overlay_frames_path(RingHost::Wine), Path::new(r"Z:\dev\shm\axidps-overlay"));
-        assert!(overlay_frames_path(RingHost::Windows).starts_with(std::env::temp_dir()));
-    }
-    #[test]
-    fn live_path_per_host() {
-        assert_eq!(live_feed_path(RingHost::Unix), Path::new("/dev/shm/axidps-live.json"));
-        assert_eq!(live_feed_path(RingHost::Wine), Path::new(r"Z:\dev\shm\axidps-live.json"));
-        assert!(live_feed_path(RingHost::Windows).ends_with("axidps-live.json"));
-    }
-    #[test]
-    fn game_marker_path_per_host() {
-        assert_eq!(
-            game_marker_path(RingHost::Unix),
-            Path::new("/dev/shm/axidps-game")
-        );
-        assert_eq!(
-            game_marker_path(RingHost::Wine),
-            Path::new(r"Z:\dev\shm\axidps-game")
-        );
-        assert!(game_marker_path(RingHost::Windows).ends_with("axidps-game"));
+    fn shared_files_are_in_the_shared_folder() {
+        let names: [(fn(RingHost) -> io::Result<PathBuf>, &str); 5] = [
+            (overlay_frames_path, "axidps-overlay"),
+            (texstyle_path, "axidps-texstyle"),
+            (outline_path, "axidps-outline"),
+            (live_feed_path, "axidps-live.json"),
+            (game_marker_path, "axidps-game"),
+        ];
+        for (f, name) in names {
+            let p = f(RingHost::Windows).unwrap();
+            assert_eq!(p, std::env::temp_dir().join("axidps").join(name));
+            #[cfg(target_os = "linux")]
+            {
+                let uid = crate::shared::uid_from_status(
+                    &std::fs::read_to_string("/proc/self/status").unwrap(),
+                )
+                .unwrap();
+                assert_eq!(
+                    f(RingHost::Unix).unwrap(),
+                    std::path::Path::new(&format!("/dev/shm/axidps-{uid}/{name}"))
+                );
+            }
+        }
     }
     #[test]
     fn launcher_path_text() {
