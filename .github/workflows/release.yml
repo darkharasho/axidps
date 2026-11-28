@@ -46,6 +46,23 @@ jobs:
             exit 1
           fi
 
+      # Linux clients install only a SHA256SUMS signed with the offline key (tools/sign-release),
+      # checked against SUMS_PUBLIC_KEY. Its placeholder verifies nothing, so a release built with
+      # it would leave every Linux install unable to self-update.
+      - uses: actions/checkout@v4
+        if: env.IS_TAG == 'true'
+        with:
+          sparse-checkout: crates/axidps-app/src/update.rs
+          sparse-checkout-cone-mode: false
+
+      - name: Check the Linux update key is set
+        if: env.IS_TAG == 'true'
+        run: |
+          if grep -q 'TODO(sums-key)' crates/axidps-app/src/update.rs; then
+            echo "::error::SUMS_PUBLIC_KEY is still the placeholder; run tools/sign-release --keygen (see docs/RELEASING.md)"
+            exit 1
+          fi
+
       - name: Create the draft prerelease (or reuse it on a rerun)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -525,7 +542,8 @@ jobs:
           for want in "axidps-$version-Setup.exe" "axidps-$version.AppImage" SHA256SUMS; do
             grep -qxF "$want" <<<"$assets" || { echo "::error::$RELEASE_TAG has no $want"; exit 1; }
           done
-          if grep -v -x -F -e "axidps-$version-Setup.exe" -e "axidps-$version.AppImage" -e SHA256SUMS <<<"$assets"; then
+          # SHA256SUMS.sig is only there on a rerun after tools/sign-release.
+          if grep -v -x -F -e "axidps-$version-Setup.exe" -e "axidps-$version.AppImage" -e SHA256SUMS -e SHA256SUMS.sig <<<"$assets"; then
             echo "::error::$RELEASE_TAG has assets of another version (listed above)"
             exit 1
           fi
@@ -534,6 +552,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$RELEASE_TAG" -R "$RELEASES_REPO" --draft=false
+
+      # The signing key never reaches CI: Windows clients update now (Authenticode), Linux
+      # clients once SHA256SUMS.sig is uploaded from the maintainer's machine.
+      - name: Remind to sign SHA256SUMS
+        run: |
+          msg="Linux clients won't install $RELEASE_TAG until you run: tools/sign-release $RELEASE_TAG"
+          echo "::warning::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
 
   # Copies the published release to MIRROR_REPO with the notes it has now (edit both when you
   # change them). Its own job, so an expired RELEASES_TOKEN fails only this; rerun it once the

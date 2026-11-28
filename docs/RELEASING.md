@@ -16,7 +16,13 @@ Windows." until you edit them.
 3. Set the Windows signing secrets (Azure Artifact Signing; the script reads the client secret from
    1Password and never prints it):
    `~/.claude/templates/windows-signing/set-azure-signing-secrets.sh darkharasho/axidps`
-4. Set `PUBLIC_CHECK_PATTERNS` (one regex per line: names and addresses that must never appear
+4. Make the key that signs `SHA256SUMS` for Linux updates (once; a second key would strand
+   every client built with the first): `tools/sign-release --keygen`. It stores the private key
+   in 1Password (`op://Private/axidps SHA256SUMS signing key/password`) and prints only the
+   public key. Put that in `SUMS_PUBLIC_KEY` in `crates/axidps-app/src/update.rs` and drop its
+   `TODO(sums-key)` marker; tag builds fail while the marker is there. The private key never
+   goes to CI or a GitHub secret.
+5. Set `PUBLIC_CHECK_PATTERNS` (one regex per line: names and addresses that must never appear
    in this repo) as a secret, for `tools/public-check`.
 
 ## The private crates
@@ -54,6 +60,21 @@ After changing the private crates: push `private/`, then run `tools/bump-private
    the version and tag again, or rerun `tests` (then `publish`) if the failure was flaky. Edit the notes
    once you've checked the build in game, on both repos while `mirror` runs (it copies the notes
    as they are at publish time).
+
+5. Sign it: `tools/sign-release v<x.y.z>` (needs `gh`, `op` signed in, `openssl`, `jq`). It
+   downloads `SHA256SUMS` and the files it lists, checks them with `sha256sum -c`, signs
+   `SHA256SUMS` with the key read by `op read` (piped to openssl, never written to disk),
+   checks the signature against `SUMS_PUBLIC_KEY` and uploads `SHA256SUMS.sig` (the 64-byte
+   Ed25519 signature, base64, one line). The `publish` job's summary reminds you. Set
+   `AXIDPS_SUMS_KEY_REF` or pass `--key-ref` if the key lives elsewhere in 1Password.
+
+   Until it's signed, Linux clients log `update v<x.y.z> not installed: SHA256SUMS is not
+   signed (...)`, show "Download failed its check; will retry" and check again in 6 hours;
+   nothing is downloaded or installed, and the running version is untouched. Windows clients
+   don't wait: they trust the installer's Authenticode signature. Builds before signed sums
+   existed ignore `SHA256SUMS.sig`, so the first signed release reaches them as an ordinary
+   update. The `mirror` job copies the release before it is signed; only those old builds
+   read the mirror, and they don't need the signature.
 
 A tag build takes about 7 to 10 minutes when the overlay host (Servo) hasn't changed. GitHub only
 lets a tag's run restore caches saved on `main` or on the tag itself, so `cache-warm.yml` builds

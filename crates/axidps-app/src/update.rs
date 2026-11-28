@@ -25,6 +25,17 @@ pub const RELEASES_URL: &str =
 #[cfg_attr(any(not(windows), test), allow(dead_code))]
 const PUBLISHER_SHA256: [u8; 32] =
     hex32("377dbaa704dddf7ba546359940e6e2680bd2a27a3589de531bf1b68cfbcc4524");
+/// The Ed25519 public key `SHA256SUMS.sig` must verify under before Linux installs an update
+/// (see [`verify_sums_signature`]). Its private half is kept offline in 1Password and never
+/// reaches CI, so whoever can publish a release still can't make Linux clients install it.
+/// Placeholder until `tools/sign-release --keygen` is run: no signature verifies under it, so a
+/// build with it never self-updates on Linux, and release.yml refuses to tag-build while the
+/// line below still carries its marker. Put the printed key in and drop the marker.
+pub const SUMS_PUBLIC_KEY: [u8; 32] =
+    hex32("0000000000000000000000000000000000000000000000000000000000000000"); // TODO(sums-key) public-check:ok
+/// The release asset holding the signature over `SHA256SUMS`'s exact bytes: the 64-byte
+/// Ed25519 signature in standard base64 (padded) on one line; surrounding whitespace is ignored.
+pub const SUMS_SIG: &str = "SHA256SUMS.sig";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const WAIT_RECHECK: Duration = Duration::from_secs(60);
 const STATUS_FILE: &str = "update-status.json";
@@ -71,6 +82,8 @@ pub enum UpdateError {
     Network(String),
     Parse(String),
     VerifyFailed,
+    /// SHA256SUMS.sig is missing or does not verify; the reason is logged.
+    Unsigned(&'static str),
     Io(io::Error),
 }
 
@@ -81,6 +94,7 @@ impl std::fmt::Display for UpdateError {
             UpdateError::Network(e) => write!(f, "network: {e}"),
             UpdateError::Parse(e) => write!(f, "bad response: {e}"),
             UpdateError::VerifyFailed => write!(f, "checksum or signature check failed"),
+            UpdateError::Unsigned(why) => write!(f, "SHA256SUMS {why}"),
             UpdateError::Io(e) => write!(f, "{e}"),
         }
     }
@@ -210,6 +224,35 @@ pub fn check(current: &str, os: Os, fetch: Fetch) -> (Status, Option<Release>) {
             }
         },
     }
+}
+
+/// Checks `sig` (the contents of [`SUMS_SIG`], `None` when the release has none) over the exact
+/// bytes of `sums` under `key`. Strict verification: weak keys and malleable signatures fail.
+pub fn verify_sums_signature(
+    sums: &[u8],
+    sig: Option<&[u8]>,
+    key: &[u8; 32],
+) -> Result<(), UpdateError> {
+    use base64::Engine;
+    use ed25519_dalek::{Signature, VerifyingKey};
+    let sig = sig.ok_or(UpdateError::Unsigned(
+        "is not signed (the release has no SHA256SUMS.sig yet)",
+    ))?;
+    let raw = std::str::from_utf8(sig)
+        .ok()
+        .and_then(|t| {
+            base64::engine::general_purpose::STANDARD
+                .decode(t.trim())
+                .ok()
+        })
+        .and_then(|b| <[u8; 64]>::try_from(b).ok())
+        .ok_or(UpdateError::Unsigned(
+            "signature is malformed (SHA256SUMS.sig is not a base64 Ed25519 signature)",
+        ))?;
+    let key = VerifyingKey::from_bytes(key)
+        .map_err(|_| UpdateError::Unsigned("signature can't be checked: bad built-in key"))?;
+    key.verify_strict(sums, &Signature::from_bytes(&raw))
+        .map_err(|_| UpdateError::Unsigned("signature does not verify under the release key"))
 }
 
 /// Whether a signer's display name, trimmed, hashes to `sha256`.
@@ -569,6 +612,7 @@ struct Plan {
     /// The tag already downloaded and waiting.
     have: Option<String>,
     dir: PathBuf,
+    sums_key: [u8; 32],
 }
 
 /// One background cycle: check, then (when allowed) download and verify.
@@ -598,7 +642,17 @@ fn cycle(plan: &Plan, fetch: Fetch, download: Download) -> Msg {
             .iter()
             .find(|a| a.name == "SHA256SUMS")
             .ok_or(UpdateError::VerifyFailed)?;
-        let sums = parse_sha256sums(&String::from_utf8_lossy(&fetch(&sums.url)?));
+        let sums = fetch(&sums.url)?;
+        // Linux has nothing else to trust (no Authenticode), so SHA256SUMS must carry the offline
+        // key's signature before any hash in it is used. Checked before the download.
+        if plan.os == Os::Linux {
+            let sig = match release.assets.iter().find(|a| a.name == SUMS_SIG) {
+                Some(a) => Some(fetch(&a.url)?),
+                None => None,
+            };
+            verify_sums_signature(&sums, sig.as_deref(), &plan.sums_key)?;
+        }
+        let sums = parse_sha256sums(&String::from_utf8_lossy(&sums));
         let file = download_verified(asset, &sums, &plan.dir, download)?;
         let sha = sums[&asset.name].clone();
         Ok((file, sha))
@@ -615,7 +669,7 @@ fn cycle(plan: &Plan, fetch: Fetch, download: Download) -> Msg {
         Err(e) => {
             eprintln!("axidps: update {} not installed: {e}", release.tag);
             status.state = match e {
-                UpdateError::VerifyFailed => State::VerifyFailed,
+                UpdateError::VerifyFailed | UpdateError::Unsigned(_) => State::VerifyFailed,
                 _ => State::CheckFailed,
             };
             Msg::Status(status)
@@ -735,6 +789,7 @@ impl Updater {
                 .is_some_and(|a| gear_lever_managed(a, &crate::run::home())),
             have: self.ready.as_ref().map(|r| r.tag.clone()),
             dir: download_dir(os, self.appimage.as_deref(), &config),
+            sums_key: SUMS_PUBLIC_KEY,
         };
         let tx = self.tx.clone();
         std::thread::spawn(move || {
@@ -1129,7 +1184,122 @@ mod tests {
             managed,
             have: None,
             dir: dir.into(),
+            sums_key: test_key().verifying_key().to_bytes(),
         }
+    }
+
+    /// A keypair made for the tests; the release key is never in the repo.
+    fn test_key() -> ed25519_dalek::SigningKey {
+        ed25519_dalek::SigningKey::from_bytes(&[7; 32])
+    }
+
+    /// `SHA256SUMS.sig` as `tools/sign-release` writes it: the signature in base64, one line.
+    fn sign_sums(key: &ed25519_dalek::SigningKey, sums: &[u8]) -> Vec<u8> {
+        use base64::Engine;
+        use ed25519_dalek::Signer;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(key.sign(sums).to_bytes());
+        format!("{b64}\n").into_bytes()
+    }
+
+    #[test]
+    fn sums_signature_valid_is_accepted() {
+        let key = test_key();
+        let sums = b"ab12  axidps.AppImage\n";
+        let pk = key.verifying_key().to_bytes();
+        let sig = sign_sums(&key, sums);
+        assert!(verify_sums_signature(sums, Some(&sig), &pk).is_ok());
+    }
+
+    #[test]
+    fn sums_signature_tampered_sums_is_rejected() {
+        let key = test_key();
+        let pk = key.verifying_key().to_bytes();
+        let sig = sign_sums(&key, b"ab12  axidps.AppImage\n");
+        let tampered = b"cd34  axidps.AppImage\n";
+        assert!(matches!(
+            verify_sums_signature(tampered, Some(&sig), &pk),
+            Err(UpdateError::Unsigned(_))
+        ));
+        // Even a byte the parser ignores counts: the signature covers the exact file.
+        let extra = b"ab12  axidps.AppImage\n\n";
+        assert!(verify_sums_signature(extra, Some(&sig), &pk).is_err());
+    }
+
+    #[test]
+    fn sums_signature_missing_or_malformed_is_rejected() {
+        let pk = test_key().verifying_key().to_bytes();
+        let sums = b"ab12  axidps.AppImage\n";
+        assert!(matches!(
+            verify_sums_signature(sums, None, &pk),
+            Err(UpdateError::Unsigned(_))
+        ));
+        for bad in [&b""[..], b"not base64!", b"AAAA"] {
+            assert!(verify_sums_signature(sums, Some(bad), &pk).is_err());
+        }
+    }
+
+    #[test]
+    fn sums_signature_wrong_key_is_rejected() {
+        let sums = b"ab12  axidps.AppImage\n";
+        let sig = sign_sums(&test_key(), sums);
+        let other = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        let other_pk = other.verifying_key().to_bytes();
+        assert!(verify_sums_signature(sums, Some(&sig), &other_pk).is_err());
+        // The shipped key is not the test key, so a test-signed file never passes it.
+        assert!(verify_sums_signature(sums, Some(&sig), &SUMS_PUBLIC_KEY).is_err());
+    }
+
+    /// What `tools/sign-release` (openssl) made from this SHA256SUMS with the test key's seed, so
+    /// the tool and the client agree on the format.
+    #[test]
+    fn sign_release_output_verifies() {
+        let sums = concat!(
+            "9095bdb859308b62acf04036ffd4adfe366d7f737d276eb6c46ae434f3816c9b  axidps-0.2.0-Setup.exe\n",
+            "e5e59d10f196504b6e08ac7785f84430a61e1558fd6246075a9566edaab2e814  axidps-0.2.0.AppImage\n",
+        );
+        let sig = concat!(
+            "UH74JNDwHysRXf31N5wXiD8dWmPOVwvQbQCdfkGe5rbNLwxYsYS5XxFy84GqbFPDk6HOy3SbiPbSn3EGUNw6DA==", // public-check:ok
+            "\n",
+        );
+        let pk = test_key().verifying_key().to_bytes();
+        assert!(verify_sums_signature(sums.as_bytes(), Some(sig.as_bytes()), &pk).is_ok());
+        assert_eq!(sign_sums(&test_key(), sums.as_bytes()), sig.as_bytes());
+    }
+
+    /// The release list, SHA256SUMS for `bits`, and (when given) that file's .sig.
+    fn signed_fetch(sig: Option<Vec<u8>>) -> impl Fn(&str) -> Result<Vec<u8>, UpdateError> {
+        let sums = format!("{}  axidps.AppImage\n", sha_hex(b"bits"));
+        let mut assets = vec!["axidps.AppImage", "SHA256SUMS"];
+        if sig.is_some() {
+            assets.push("SHA256SUMS.sig");
+        }
+        let list = format!("[{}]", rel("v0.2.0", false, &assets));
+        move |url: &str| {
+            Ok(if url.ends_with("SHA256SUMS") {
+                sums.clone().into_bytes()
+            } else if url.ends_with("SHA256SUMS.sig") {
+                sig.clone().expect("no .sig asset to fetch")
+            } else {
+                list.clone().into_bytes()
+            })
+        }
+    }
+
+    #[test]
+    fn cycle_refuses_unsigned_or_badly_signed_sums_before_downloading() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = plan(tmp.path(), true, false);
+        let state = |m: Msg| match m {
+            Msg::Status(s) => s.state,
+            _ => panic!("expected a status"),
+        };
+        let missing = signed_fetch(None);
+        assert_eq!(state(cycle(&p, &missing, &never)), State::VerifyFailed);
+        let wrong = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        let sums = format!("{}  axidps.AppImage\n", sha_hex(b"bits"));
+        let forged = signed_fetch(Some(sign_sums(&wrong, sums.as_bytes())));
+        assert_eq!(state(cycle(&p, &forged, &never)), State::VerifyFailed);
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
 
     fn never(_: &str, _: &mut dyn Write) -> Result<(), UpdateError> {
@@ -1168,17 +1338,7 @@ mod tests {
     fn cycle_downloads_verified_file() {
         let tmp = tempfile::tempdir().unwrap();
         let sums = format!("{}  axidps.AppImage\n", sha_hex(b"bits"));
-        let list = format!(
-            "[{}]",
-            rel("v0.2.0", false, &["axidps.AppImage", "SHA256SUMS"])
-        );
-        let fetch = |url: &str| {
-            Ok(if url.ends_with("SHA256SUMS") {
-                sums.clone().into_bytes()
-            } else {
-                list.clone().into_bytes()
-            })
-        };
+        let fetch = signed_fetch(Some(sign_sums(&test_key(), sums.as_bytes())));
         let dl = |_: &str, w: &mut dyn Write| w.write_all(b"bits").map_err(UpdateError::Io);
         let mut p = plan(tmp.path(), true, false);
         let Msg::Ready(s, ready) = cycle(&p, &fetch, &dl) else {
