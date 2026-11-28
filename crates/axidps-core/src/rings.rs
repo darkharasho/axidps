@@ -361,7 +361,7 @@ mod tests {
         Event::Pov { id }
     }
 
-    thread_local!(static SHARED: RefCell<PathBuf> = RefCell::new(PathBuf::new()));
+    thread_local!(static SHARED: RefCell<PathBuf> = const { RefCell::new(PathBuf::new()) });
 
     /// Rings read from the test folder `d` as the shared folder, with no legacy ring.
     fn rings_in(d: &Path) -> Rings {

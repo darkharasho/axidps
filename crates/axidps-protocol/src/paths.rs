@@ -102,9 +102,12 @@ pub fn config_dir_from(
 mod tests {
     use super::*;
 
+    /// A path function under test.
+    type PathFn = fn(RingHost) -> io::Result<PathBuf>;
+
     #[test]
     fn shared_files_are_in_the_shared_folder() {
-        let names: [(fn(RingHost) -> io::Result<PathBuf>, &str); 5] = [
+        let names: [(PathFn, &str); 5] = [
             (overlay_frames_path, "axidps-overlay"),
             (texstyle_path, "axidps-texstyle"),
             (outline_path, "axidps-outline"),
