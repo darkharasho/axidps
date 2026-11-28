@@ -148,7 +148,21 @@ const axidpsMerge = (() => {
     return horiz ? `scale(${s},${c})` : `scale(${c},${s})`;
   };
 
-  return {compact, place, removeKey, dockAt, normalizeGroups, SPR, SPR_MS, GL, GL_MS, squish,
+  // What of a merged window the DLL draws: the whole box when its grid is full, otherwise each
+  // table's own rect (relative to the box, widened over the box's border where it reaches the
+  // edge), so an L-shaped group has no backdrop in its empty corner. g: {w, h}, the box; rects:
+  // the members' rects in the box; full: the grid has no empty cells. Null means the whole box.
+  function pieces(g, rects, full) {
+    if (full || !rects.length) return null;
+    const E = 4; // past any border width a theme sets
+    return rects.map(r => {
+      const x0 = r.x <= E ? 0 : r.x, y0 = r.y <= E ? 0 : r.y;
+      const x1 = r.x + r.w >= g.w - E ? g.w : r.x + r.w, y1 = r.y + r.h >= g.h - E ? g.h : r.y + r.h;
+      return {x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1) - Math.floor(x0), h: Math.ceil(y1) - Math.floor(y0)};
+    });
+  }
+
+  return {compact, place, removeKey, dockAt, normalizeGroups, pieces, SPR, SPR_MS, GL, GL_MS, squish,
     TEAR: 70, BAND: 36};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsMerge;

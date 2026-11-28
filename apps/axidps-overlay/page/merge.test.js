@@ -122,3 +122,13 @@ test("dockAt by edge picks the nearest edge of several tables", () => {
   // Lying over a's lower half, its bottom edge 5px above b's top: b's top.
   assert.deepStrictEqual(M.dockAt(900, 900, [T1, T2], M.BAND, { x: 110, y: 160, w: 280, h: 165 }), { id: "b", k: "b", side: "top" });
 });
+
+test("pieces: an L-shaped group draws each table, not its empty corner", () => {
+  // Murderers top-left (short), Cleaning Crew top-right, Pole Dancers bottom-right; 1px border.
+  const g = {w: 602, h: 402};
+  const rects = [{x: 1, y: 1, w: 300, h: 200}, {x: 301, y: 1, w: 300, h: 200}, {x: 301, y: 201, w: 300, h: 200}];
+  assert.deepStrictEqual(M.pieces(g, rects, false), [
+    {x: 0, y: 0, w: 301, h: 201}, {x: 301, y: 0, w: 301, h: 201}, {x: 301, y: 201, w: 301, h: 201}]);
+  assert.strictEqual(M.pieces(g, rects, true), null);
+  assert.strictEqual(M.pieces(g, [], false), null);
+});

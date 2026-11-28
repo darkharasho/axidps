@@ -598,7 +598,7 @@ function report() {
     // Bare windows, and plugin windows set transparent, get no rounded blurred backdrop.
     const flat = (w.def.bare && !w.def.modal) || w.clear === true;
     // No drag zone: windows are locked in place and move only in edit mode (Arrange).
-    windows.push({name: w.id, ax: Math.floor(r.left), ay: Math.floor(r.top),
+    const entry = {name: w.id, ax: Math.floor(r.left), ay: Math.floor(r.top),
       w: Math.ceil(r.width), h: Math.ceil(r.height), sx: Math.round(sx), sy: Math.round(sy),
       // A merged window drags by its bar; a press elsewhere pulls a table off. A torn-off table
       // takes the drag over from its grab point until the DLL reports it (FLAG_GRAB).
@@ -607,7 +607,13 @@ function report() {
         : w === hub ? hubGrip(r) : [0, 0, 0, 0],
       r: flat ? 0 : theme.s.r,
       blur: flat ? 0 : w.def.modal ? Math.max(2, blurLevel()) : blurLevel(),
-      flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)});
+      flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)};
+    // A merged window with an empty cell (an L shape) goes as its tables, square-cornered, so
+    // nothing is drawn in the gap. In Arrange it stays one window: its bar moves it.
+    const parts = w.def.group && !ui.editing ? groupPieces(w, r) : null;
+    if (!parts) { windows.push(entry); continue; }
+    parts.forEach((p, i) => windows.push(Object.assign({}, entry, {name: w.id + "." + i,
+      ax: entry.ax + p.x, ay: entry.ay + p.y, w: p.w, h: p.h, sx: entry.sx + p.x, sy: entry.sy + p.y, r: 0})));
   }
   // Never more than the DLL's table holds; the interactive and modal windows go first, and the hub
   // (popped, it isn't modal).
@@ -619,6 +625,16 @@ function report() {
   const msg = JSON.stringify({windows, edit_seq: ui.editSeq, hide_zones: !!saved.hideZones,
     text_focus: !!ui.text && isOpen(hub), snap_gap: snapGap()});
   if (msg !== lastReport) { lastReport = msg; toHost(msg); }
+}
+
+function groupPieces(g, r) {
+  const cs = g.cells.filter(x => !x.ghost);
+  const rows = new Set(cs.map(x => x.r)).size, cols = new Set(cs.map(x => x.c)).size;
+  const rects = cs.map(x => memberWin(x.k)).filter(Boolean).map(m => {
+    const b = m.el.getBoundingClientRect();
+    return {x: b.left - r.left, y: b.top - r.top, w: b.width, h: b.height};
+  });
+  return XM.pieces({w: Math.ceil(r.width), h: Math.ceil(r.height)}, rects, cs.length >= rows * cols);
 }
 
 // ---- merged windows (Settings: Merge windows that snap together) ---------------------------
