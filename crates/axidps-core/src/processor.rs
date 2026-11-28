@@ -322,8 +322,7 @@ impl Processor {
             },
             _ => {
                 if self.active.is_none() {
-                    let triggers =
-                        matches!(*ev, Event::Combat { id, in_combat: true } if self.squad(id));
+                    let triggers = self.triggers(ev);
                     if triggers && !self.blocked {
                         // The snapshot is taken before the trigger is applied (one ENTER row).
                         self.start(time_ms, Some(ev));
@@ -520,7 +519,25 @@ impl Processor {
         }
     }
 
-    /// Start a fight. `trigger` is the Combat enter that starts it, applied after the snapshot.
+    /// Whether `ev`, while no fight is recording, starts one: a squad member entering combat, or a
+    /// strike or condition tick from or on a squad member who is still in combat. A fight ends
+    /// after `inactive_ms` without squad activity even when nobody left combat; with no combat
+    /// enter to come, hitting again must start the next fight (before, it was dropped until the
+    /// squad left combat and entered it again).
+    fn triggers(&self, ev: &Event) -> bool {
+        let fighting = |id: u32| {
+            self.squad(id) && self.registry.agent(id).is_some_and(|a| a.in_combat)
+        };
+        match *ev {
+            Event::Combat { id, in_combat: true } => self.squad(id),
+            Event::Strike { src, dst, .. } | Event::BuffDamage { src, dst, .. } => {
+                fighting(src) || fighting(dst)
+            }
+            _ => false,
+        }
+    }
+
+    /// Start a fight. `trigger` is the event that starts it, applied after the snapshot.
     fn start(&mut self, time_ms: u64, trigger: Option<&Event>) {
         // Earlier lives of reused ids that ended before now: this fight's rows cannot name them.
         self.registry.prune_lives(time_ms);
@@ -869,6 +886,33 @@ mod tests {
         let (f, _) = ended(p.tick(31_001));
         assert_eq!(f.end_ms, 11_000);
         assert!(p.tick(99_000).is_none());
+    }
+
+    /// Still in combat after the inactivity end (the player stopped hitting for 20 s but never left
+    /// combat): the next squad strike starts a fight and is in it. Out of combat it does not.
+    #[test]
+    fn a_strike_still_in_combat_after_inactivity_starts_a_fight() {
+        let mut p = p();
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        p.push(0, &combat(1, true));
+        p.push(11_000, &strike(1, 100));
+        let (f, _) = ended(p.push(40_000, &strike(1, 100)));
+        assert_eq!(f.end_ms, 11_000);
+        let a = p.active.as_ref().expect("the strike starts the next fight");
+        assert_eq!(a.fight.start_ms, 40_000);
+        assert!(a.fight.events.iter().any(|(t, e)| *t == 40_000 && *e == strike(1, 100)));
+        // An enemy hitting a squad member still in combat starts one too.
+        p.push(41_000, &strike(1, 100));
+        let _ = p.tick(70_000);
+        assert!(p.active.is_none());
+        p.push(71_000, &strike(100, 1));
+        assert_eq!(p.active.as_ref().map(|a| a.fight.start_ms), Some(71_000));
+        // Out of combat, a strike is not a start.
+        p.push(72_000, &combat(1, false));
+        assert!(p.active.is_none());
+        p.push(73_000, &strike(1, 100));
+        assert!(p.active.is_none());
     }
 
     #[test]

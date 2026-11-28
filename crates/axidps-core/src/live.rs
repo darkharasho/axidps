@@ -4648,9 +4648,14 @@ mod tests {
         assert_eq!(c1["damage"], 400);
         assert_eq!(c1["dps"], 400.0);
 
-        // Kept while idle; ticks and strikes outside a fight change nothing.
+        // Kept while idle; ticks, and strikes out of combat, change nothing.
         let g = l.generation();
         run(&mut p, &mut l, Step::Tick(40_000));
+        let leave = Event::Combat {
+            id: 1,
+            in_combat: false,
+        };
+        run(&mut p, &mut l, Step::Push(40_200, leave));
         run(&mut p, &mut l, Step::Push(40_500, strike(1, NPC, 5, 0)));
         assert_eq!(l.generation(), g);
         assert_eq!(l.snapshot(p.registry(), 0)["state"], "last");
@@ -4661,6 +4666,32 @@ mod tests {
         assert_eq!(v["state"], "fight");
         assert_eq!(v["fight"]["duration_ms"], 0);
         assert_eq!(player(&v, "Char 1").unwrap()["damage"], 0);
+    }
+
+    /// Still in combat after the inactivity end (no hits for 20 s, never left combat): hitting
+    /// again starts the next fight, and the hit counts in it.
+    #[test]
+    fn a_hit_still_in_combat_after_inactivity_starts_the_next_fight() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        for e in world_events() {
+            run(&mut p, &mut l, Step::Push(0, e));
+        }
+        let enter = Event::Combat {
+            id: 1,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(1000, enter));
+        run(&mut p, &mut l, Step::Push(2000, strike(1, NPC, 400, 0)));
+        run(&mut p, &mut l, Step::Tick(30_000));
+        assert_eq!(l.state(), LiveState::Last);
+        run(&mut p, &mut l, Step::Push(40_000, strike(1, NPC, 700, 0)));
+        run(&mut p, &mut l, Step::Push(41_000, strike(1, NPC, 50, 0)));
+        run(&mut p, &mut l, Step::Tick(42_000));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(v["state"], "fight");
+        assert_eq!(v["fight"]["duration_ms"], 2000);
+        assert_eq!(player(&v, "Char 1").unwrap()["damage"], 750);
     }
 
     #[test]
