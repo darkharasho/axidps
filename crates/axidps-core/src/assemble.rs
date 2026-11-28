@@ -72,6 +72,7 @@ const TICK: u8 = 84;
 const BREAKBAR_STATE: u8 = 34;
 const BREAKBAR_PERCENT: u8 = 35;
 const GUILD: u8 = 29;
+const BUFF_FORMULA: u8 = 31;
 
 /// Buff-damage results, as EVTC logs carry them: 14 a condition tick, 16 and 18 the on-hit procs its
 /// condition model computes on their own paths. The proc buff ids are every id EVTC logs carried with
@@ -1769,7 +1770,17 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     // Content rows for the log's skills, per skill in id order, just before LOG_END (as EVTC logs
     // writes them at save).
     for &id in &skills {
-        events.extend(content::rows(id));
+        let mut rows = content::rows(id);
+        if !rows.iter().any(|e| e.is_statechange == BUFF_FORMULA) {
+            // After the skill's GUID and buff info rows, where EVTC logs carry its formulas.
+            let at = rows
+                .iter()
+                .position(|e| !matches!(e.is_statechange, 30 | 46))
+                .unwrap_or(rows.len());
+            let live = model.known.modifiers(id).unwrap_or_default();
+            rows.splice(at..at, live.iter().filter_map(|m| formula_row(id, m, mode)));
+        }
+        events.extend(rows);
     }
     let mut end = marker(f, f.end_ms, LOG_END);
     end.dst_agent = u64::from(f.map_exit);
@@ -1949,6 +1960,25 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
         events,
     };
     (log, report)
+}
+
+/// A buff formula row (31) from the game's modifier, as EVTC logs carry it: type, attr1, attr2,
+/// constant, level and variable as f32 from `time` (trait and buff refs, the content reference
+/// and the flags 0). `None` for a modifier that needs a trait or buff (axidps does not read
+/// which), whose refs are unknown (older recordings), or that does not apply in `mode`.
+fn formula_row(buff: u32, m: &condi::Modifier, mode: condi::GameMode) -> Option<EvtcEvent> {
+    if m.prereq != condi::PREREQ_READ || !condi::mode_applies(m.mode, mode) {
+        return None;
+    }
+    let pair = |lo: f32, hi: f32| u64::from(lo.to_bits()) | (u64::from(hi.to_bits()) << 32);
+    Some(EvtcEvent {
+        time: pair(f32::from(m.ftype), m.target as f32),
+        src_agent: pair(0.0, m.base),
+        dst_agent: pair(m.c1, m.c2),
+        skillid: buff,
+        is_statechange: BUFF_FORMULA,
+        ..Default::default()
+    })
 }
 
 /// The activation marker (strike result 11): src 0, dst =
@@ -4032,6 +4062,98 @@ mod tests {
         assert_eq!((src >> 32) & 0xff_ffff, extension::HEALING_REVISION); // public-check:ok
         assert_eq!(src >> 56, 7);
         assert_eq!(&dst.to_le_bytes()[..7], b"2.20rc1");
+    }
+
+    fn formula(
+        buff: u32,
+        index: u8,
+        count: u8,
+        target: i32,
+        base: f32,
+        mode: u32,
+        prereq: u8,
+    ) -> Event {
+        Event::BuffFormula {
+            buff,
+            index,
+            count,
+            category: 7,
+            ftype: 6,
+            target,
+            base: base.to_bits(),
+            c1: 1.0f32.to_bits(),
+            c2: 0,
+            mode,
+            prereq,
+        }
+    }
+
+    /// The buff formula rows (31) of a buff the content table has none for come from the game's
+    /// own (`BuffFormula`), laid out as EVTC logs carry them: type, attr1, attr2, constant,
+    /// level, variable as f32 from `time`. Only modifiers that need nothing (no trait or buff
+    /// refs, which axidps does not read) in this map's game mode; the replay of 2026-11-26
+    /// matched the table on every such modifier it had both for.
+    #[test]
+    fn live_buff_formula_rows_for_buffs_the_table_lacks() {
+        let buff = 999_999;
+        assert!(content::rows(buff).is_empty());
+        let f = fight(vec![
+            (1500, formula(buff, 0, 4, 14, 5.0, 0, 0x80)),
+            (1500, formula(buff, 1, 4, 16, 7.0, 4, 0x80)), // PvE only: the map is WvW
+            (1500, formula(buff, 2, 4, 18, 9.0, 3, 0x81)), // needs a trait
+            (1500, formula(buff, 3, 4, 20, 3.0, 3, 0x80)),
+            (2000, strike(1, 3, buff)),
+        ]);
+        let l = build_log(&f, &world());
+        let rows: Vec<_> = sc_rows(&l, 31)
+            .into_iter()
+            .filter(|e| e.skillid == buff)
+            .collect();
+        let fl = |b: u64, hi: bool| f32::from_bits(if hi { (b >> 32) as u32 } else { b as u32 });
+        let got: Vec<[f32; 6]> = rows
+            .iter()
+            .map(|e| {
+                [
+                    fl(e.time, false),
+                    fl(e.time, true),
+                    fl(e.src_agent, false),
+                    fl(e.src_agent, true),
+                    fl(e.dst_agent, false),
+                    fl(e.dst_agent, true),
+                ]
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                [6.0, 14.0, 0.0, 5.0, 1.0, 0.0],
+                [6.0, 20.0, 0.0, 3.0, 1.0, 0.0]
+            ]
+        );
+        assert!(
+            rows.iter()
+                .all(|e| (e.value, e.buff_dmg, e.overstack) == (0, 0, 0))
+        );
+        // Before LOG_END, after the rest of the log.
+        let at = l
+            .events
+            .iter()
+            .position(|e| e.skillid == buff && e.is_statechange == 31);
+        assert!(at > l.events.iter().position(|e| e.is_statechange == 0));
+        // A buff the table has formulas for keeps the table's.
+        let f = fight(vec![
+            (1500, formula(722, 0, 1, 14, 5.0, 0, 0x80)),
+            (2000, strike(1, 3, 722)),
+        ]);
+        let l = build_log(&f, &world());
+        let n = |l: &Log| sc_rows(l, 31).iter().filter(|e| e.skillid == 722).count();
+        assert_eq!(
+            n(&l),
+            content::rows(722)
+                .iter()
+                .filter(|e| e.is_statechange == 31)
+                .count()
+        );
     }
 
     /// Content rows (30/31/32/33/91) for each skill in the log, from the generated table, just
