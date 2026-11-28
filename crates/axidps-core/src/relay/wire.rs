@@ -1,7 +1,7 @@
 //! Relay wire format (version 1) and room id.
 //!
-//! Messages are JSON text the server relays verbatim:
-//! hello `{"v":1,"hello":{"account":..,"client":..}}`, batch
+//! Messages are JSON text the server relays with `from` set to the sender's bound account:
+//! hello `{"v":1,"hello":{"account":..,"client":..,"token":null|".."}}`, batch
 //! `{"v":1,"from":..,"heals":[[t_unix_ms, src, dst, skill, heal, barrier, flags], ..],
 //! "combat":[[t_unix_ms, in_combat 0|1], ..]}` (`combat` optional: the sender's own enter and
 //! exit combat, which peers need to count its heals the way the healing addon does; the server
@@ -13,6 +13,12 @@
 //! A batch may also carry `"condi":[[t_unix_ms, src, dst, buff, damage, barrier], ..]`: the
 //! sender's own condition ticks (its or its minions'), the game's exact amounts (`damage`
 //! includes `barrier`). Older clients ignore it.
+//!
+//! Accounts are bound per room on first use. The server answers the first hello for an account
+//! with `{"v":1,"welcome":{"token":".."}}`; later hellos for that account in that room must
+//! carry the token. A refused hello gets `{"v":1,"error":{"code":"account_bound",..}}` and the
+//! socket closes; a socket another hello with the token took over gets code `replaced`. Older
+//! clients send no `token` key and ignore both messages.
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -221,8 +227,45 @@ pub struct Batch {
     pub combat: Vec<WireCombat>,
 }
 
-pub fn hello(account: &str, client: &str) -> String {
-    json!({"v": VERSION, "hello": {"account": account, "client": client}}).to_string()
+/// The hello: `token` is the one the server gave this account in this room, `None` on first
+/// use (sent as `null`, which also tells the server this client keeps tokens).
+pub fn hello(account: &str, client: &str, token: Option<&str>) -> String {
+    json!({"v": VERSION, "hello": {"account": account, "client": client, "token": token}})
+        .to_string()
+}
+
+/// A message from the server itself (not relayed from a peer).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerMsg {
+    /// The hello was accepted; present `token` in this room's later hellos.
+    Welcome { token: String },
+    /// The hello was refused (`account_bound`) or the socket was taken over (`replaced`).
+    Error { code: String, message: String },
+}
+
+/// The server's tokens are 64 lowercase hex digits.
+fn token_ok(t: &str) -> bool {
+    t.len() == 64 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// A welcome or error. `None` for anything else, including a token of the wrong shape.
+pub fn parse_server(text: &str) -> Option<ServerMsg> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    if v.get("v")?.as_u64()? != VERSION {
+        return None;
+    }
+    if let Some(w) = v.get("welcome") {
+        let token = w.get("token")?.as_str()?;
+        return token_ok(token).then(|| ServerMsg::Welcome {
+            token: token.to_string(),
+        });
+    }
+    let e = v.get("error")?;
+    let text = |k: &str| e.get(k).and_then(Value::as_str).map(str::to_string);
+    Some(ServerMsg::Error {
+        code: text("code")?,
+        message: text("message").unwrap_or_default(),
+    })
 }
 
 pub fn batch(from: &str, heals: &[WireHeal], condi: &[WireCondi], combat: &[WireCombat]) -> String {
@@ -454,8 +497,58 @@ mod tests {
     fn parse_rejects_other_versions() {
         let text = batch(":a.1", &sample(), &[], &[]).replace(r#""v":1"#, r#""v":2"#);
         assert_eq!(parse(&text), None);
-        assert_eq!(parse(&hello(":a.1", "axidps")), None);
+        assert_eq!(parse(&hello(":a.1", "axidps", None)), None);
+        assert_eq!(parse(&welcome_text("ab")), None);
         assert_eq!(parse("not json"), None);
+    }
+
+    fn welcome_text(token: &str) -> String {
+        json!({"v": 1, "welcome": {"token": token}}).to_string()
+    }
+
+    // A current hello always has `token`: the server tells older clients apart by its absence.
+    #[test]
+    fn hello_carries_the_token_or_null() {
+        let v: Value = serde_json::from_str(&hello(":a.1", "c/1", None)).unwrap();
+        assert_eq!(
+            v,
+            json!({"v": 1, "hello": {"account": ":a.1", "client": "c/1", "token": null}})
+        );
+        let t = "ab".repeat(32);
+        let v: Value = serde_json::from_str(&hello(":a.1", "c/1", Some(&t))).unwrap();
+        assert_eq!(v["hello"]["token"], json!(t));
+    }
+
+    #[test]
+    fn server_messages_parse() {
+        let t = "0f".repeat(32);
+        assert_eq!(
+            parse_server(&welcome_text(&t)),
+            Some(ServerMsg::Welcome { token: t.clone() })
+        );
+        let err = json!({"v": 1, "error": {"code": "account_bound", "message": "taken"}});
+        assert_eq!(
+            parse_server(&err.to_string()),
+            Some(ServerMsg::Error {
+                code: "account_bound".into(),
+                message: "taken".into()
+            })
+        );
+        let bare = json!({"v": 1, "error": {"code": "replaced"}});
+        assert_eq!(
+            parse_server(&bare.to_string()),
+            Some(ServerMsg::Error {
+                code: "replaced".into(),
+                message: String::new()
+            })
+        );
+        // Not a token the server would issue, another version, a batch, junk.
+        assert_eq!(parse_server(&welcome_text("../x")), None);
+        assert_eq!(parse_server(&welcome_text(&"0f".repeat(400))), None);
+        let v2 = json!({"v": 2, "welcome": {"token": t}});
+        assert_eq!(parse_server(&v2.to_string()), None);
+        assert_eq!(parse_server(&batch(":a.1", &sample(), &[], &[])), None);
+        assert_eq!(parse_server("not json"), None);
     }
 
     #[test]

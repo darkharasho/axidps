@@ -6,8 +6,13 @@
 //! sends hello first, then at most one batch per `Timing::batch`, each under the server's
 //! size limit. Heals and condition ticks wait at most `Timing::buffer` for a socket. Lost connections are retried
 //! with backoff 1 s doubling to `Timing::backoff_max` while still wanted.
+//!
+//! The token the server hands back for the account in a room (see `wire`) is kept in memory
+//! for this thread's life, per room and account, and goes in every later hello there. It is not
+//! saved: the server's binding ends with the room, at most a couple of minutes after the
+//! account's socket closes if others stay, so a token would rarely outlive a restart.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -136,6 +141,8 @@ struct Worker {
     conn: Option<Conn>,
     backoff: Duration,
     next_attempt: Instant,
+    /// The server's token for each (room, account) this thread joined.
+    tokens: HashMap<(String, String), String>,
 }
 
 /// A heal or condition tick waiting to be sent.
@@ -189,6 +196,7 @@ impl Worker {
             conn: None,
             backoff: BACKOFF_MIN.min(timing.backoff_max),
             next_attempt: Instant::now(),
+            tokens: HashMap::new(),
         }
     }
 
@@ -315,9 +323,10 @@ impl Worker {
             return;
         };
         let url = format!("{}/v1/room/{room}", self.base.trim_end_matches('/'));
+        let token = self.tokens.get(&(room.clone(), account.clone()));
+        let hello = wire::hello(&account, CLIENT, token.map(String::as_str));
         let opened = open(&url).and_then(|mut ws| {
-            ws.send(Message::text(wire::hello(&account, CLIENT)))
-                .map_err(|e| e.to_string())?;
+            ws.send(Message::text(hello)).map_err(|e| e.to_string())?;
             Ok(ws)
         });
         match opened {
@@ -358,6 +367,7 @@ impl Worker {
             return;
         };
         let mut result = Ok(());
+        let mut server = None;
         if (!self.pending.is_empty() || !self.combat.is_empty())
             && now.duration_since(conn.last_batch) >= self.timing.batch
         {
@@ -374,6 +384,8 @@ impl Worker {
                     if let Some(b) = wire::parse(&t) {
                         self.last_activity = Some(now);
                         let _ = self.out.send(b);
+                    } else {
+                        server = wire::parse_server(&t);
                     }
                 }
                 Ok(_) => {}
@@ -392,6 +404,29 @@ impl Worker {
                 "relay: connection lost: {e}; retrying in {}",
                 fmt_delay(delay)
             );
+        }
+        if let Some(m) = server {
+            self.on_server(m);
+        }
+    }
+
+    /// A welcome keeps the token for this room and account; a refusal forgets it (the server
+    /// does not take it, so it is stale or was never ours). The server closes the socket after
+    /// an error, and the usual backoff applies.
+    fn on_server(&mut self, m: wire::ServerMsg) {
+        let (Some(room), Some(account)) = (self.room.clone(), self.account.clone()) else {
+            return;
+        };
+        match m {
+            wire::ServerMsg::Welcome { token } => {
+                self.tokens.insert((room, account), token);
+            }
+            wire::ServerMsg::Error { code, message } => {
+                if code == "account_bound" {
+                    self.tokens.remove(&(room, account));
+                }
+                eprintln!("relay: server: {code}: {message}");
+            }
         }
     }
 
@@ -649,7 +684,7 @@ mod tests {
         // A heal alone starts the connection and is buffered until it is open.
         r.send(Cmd::Heal(heal(1)));
         assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
         assert_eq!(
             s.next(),
             Ev::Text(wire::batch(":a.1", &[heal(1)], &[], &[]))
@@ -730,7 +765,7 @@ mod tests {
         r.send(Cmd::Room(Some(ROOM_B.into())));
         assert_eq!(s.next(), Ev::Closed);
         assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_B}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
         r.send(Cmd::Room(None));
         assert_eq!(s.next(), Ev::Closed);
         assert!(s.events.recv_timeout(Duration::from_millis(300)).is_err());
@@ -785,12 +820,12 @@ mod tests {
         // for B before sending anything but its hello: the heal queued for A never goes out.
         let mut ev = s.next();
         if ev == Ev::Open(format!("/v1/room/{ROOM_A}")) {
-            assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+            assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
             assert_eq!(s.next(), Ev::Closed);
             ev = s.next();
         }
         assert_eq!(ev, Ev::Open(format!("/v1/room/{ROOM_B}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
         r.send(Cmd::Heal(heal(2)));
         assert_eq!(
             s.next(),
@@ -806,7 +841,7 @@ mod tests {
         r.send(Cmd::Heal(heal(1)));
         r.send(Cmd::Account(":a.1".into()));
         assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
         assert_eq!(
             s.next(),
             Ev::Text(wire::batch(":a.1", &[heal(1)], &[], &[]))
@@ -837,7 +872,7 @@ mod tests {
         s.push.send(CLOSE.into()).unwrap();
         assert_eq!(s.next(), Ev::Closed);
         assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
     }
 
     #[test]
@@ -902,6 +937,90 @@ mod tests {
         assert_eq!(heals, vec![heal(1)]);
         assert_eq!(got, want);
         assert!(msgs >= 2);
+    }
+
+    fn welcome(token: &str) -> String {
+        serde_json::json!({"v": 1, "welcome": {"token": token}}).to_string()
+    }
+
+    const TOKEN_A: &str = "aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11";
+    const TOKEN_B: &str = "bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22";
+
+    // First use sends no token; the one the server hands back goes in every later hello.
+    #[test]
+    fn keeps_the_welcomed_token_for_reconnects() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
+        s.push.send(welcome(TOKEN_A)).unwrap();
+        s.push.send(CLOSE.into()).unwrap();
+        assert_eq!(s.next(), Ev::Closed);
+        assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::hello(":a.1", CLIENT, Some(TOKEN_A)))
+        );
+    }
+
+    // Tokens are per room (and account): another room starts with none, and coming back
+    // presents the first room's again.
+    #[test]
+    fn tokens_are_per_room() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        s.push.send(welcome(TOKEN_A)).unwrap();
+        // Let the welcome land before leaving.
+        thread::sleep(Duration::from_millis(100));
+        r.send(Cmd::Room(Some(ROOM_B.into())));
+        assert_eq!(s.next(), Ev::Closed);
+        assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_B}")));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
+        s.push.send(welcome(TOKEN_B)).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        r.send(Cmd::Room(Some(ROOM_A.into())));
+        assert_eq!(s.next(), Ev::Closed);
+        assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::hello(":a.1", CLIENT, Some(TOKEN_A)))
+        );
+        thread::sleep(Duration::from_millis(100));
+        r.send(Cmd::Account(":c.3".into()));
+        assert_eq!(s.next(), Ev::Closed);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":c.3", CLIENT, None)));
+    }
+
+    // A refused token is not ours (any more): the next hello goes without it.
+    #[test]
+    fn refused_token_is_forgotten() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        s.push.send(welcome(TOKEN_A)).unwrap();
+        s.push.send(CLOSE.into()).unwrap();
+        assert_eq!(s.next(), Ev::Closed);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::hello(":a.1", CLIENT, Some(TOKEN_A)))
+        );
+        let refused = serde_json::json!({"v": 1, "error": {"code": "account_bound",
+            "message": "this account is already in the room"}});
+        s.push.send(refused.to_string()).unwrap();
+        s.push.send(CLOSE.into()).unwrap();
+        assert_eq!(s.next(), Ev::Closed);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
+        // Server messages are never handed to core as peer batches.
+        assert!(r.try_recv().is_empty());
     }
 
     #[test]
