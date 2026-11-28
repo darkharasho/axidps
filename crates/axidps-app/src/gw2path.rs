@@ -447,7 +447,7 @@ mod tests {
     fn grant_target_must_be_a_game_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let gw2 = game(tmp.path(), "Guild Wars 2");
-        let real = fs::canonicalize(&gw2).unwrap();
+        let real = without_verbatim(fs::canonicalize(&gw2).unwrap());
         assert_eq!(check_grant_target(&gw2, "PC\\player"), Ok(real.clone()));
         // Windows allows parentheses in account names; only `:` splits the icacls argument.
         assert_eq!(
