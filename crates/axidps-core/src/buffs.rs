@@ -268,6 +268,15 @@ impl Stacks {
             .collect()
     }
 
+    /// `(src, level)` of every active `buff` stack on `agent` with time left at `now`.
+    pub fn sources_of(&self, agent: u32, buff: u32, now: u64) -> Vec<(u32, u8)> {
+        self.map
+            .range((agent, 0)..=(agent, u32::MAX))
+            .filter(|(_, s)| s.buff == buff && s.active && s.remaining(now) > 0)
+            .map(|(_, s)| (s.src, s.level))
+            .collect()
+    }
+
     /// The game dealt `target` an exact condition tick at `at` (the POV's own, given or taken):
     /// put the target's tick phase on it. The phase is the target's, so every source's
     /// estimated ticks on it follow; the model's own guess drifts when the game restarts it.
