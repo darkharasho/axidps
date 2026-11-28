@@ -8,10 +8,15 @@
 //! origin (`components/script/dom/security/csp.rs:225`, `Url::parse("null")`), and the overlay
 //! page's origin is opaque.
 //!
+//! Only HTML is served as a page (a frame's document, an `<embed>` or `<object>`): any other type
+//! there, an SVG above all, would be a document with script and no CSP. As an image, a script or
+//! a style, every type is served.
+//!
 //! A meta policy does not survive a frame navigating itself away, so `PluginState::guard` (called
 //! from both `load_web_resource` delegates) also refuses every http(s) load whose host no enabled
 //! plugin declared in `network`, and every `file:` load outside the overlay's page and SDK folders
-//! (a `file://host/` URL is a UNC path on Windows: SMB or WebDAV to any server).
+//! (a `file://host/` URL is a UNC path on Windows: SMB or WebDAV to any server). It refuses every
+//! `data:` and `blob:` page too: those documents would carry no policy.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -164,7 +169,7 @@ impl PluginState {
     /// What to refuse (and log) for a load of `url`, or `None` to let it through: an http(s)
     /// load to a host no enabled plugin declared, over plain http, or to a port other than 443; a `file:` load from
     /// anywhere but the overlay's page and SDK folders. Every other scheme (`axidps-plugin://`,
-    /// `data:`, `blob:`, ...) passes.
+    /// `data:`, `blob:`, ...) passes; `refuse_load` refuses `data:` and `blob:` pages.
     fn refuse(&self, url: &url::Url) -> Option<String> {
         // Servo hands this delegate every load, `file:` and the plugin scheme included.
         if url.scheme() == "file" {
@@ -198,7 +203,13 @@ impl PluginState {
     /// host list is every enabled plugin's hosts together, so a plugin could otherwise open a page
     /// another plugin declared, and that page would then run inside the overlay. Plugins only
     /// `fetch` from their hosts, which their own CSP limits.
+    ///
+    /// A `data:` or `blob:` page is refused as well: a plugin frame navigating itself to one would
+    /// run a document its plugin's CSP doesn't reach.
     fn refuse_load(&self, url: &url::Url, is_redirect: bool, dest: Destination) -> Option<String> {
+        if matches!(url.scheme(), "data" | "blob") && is_page(dest) {
+            return Some(format!("page {}:", url.scheme()));
+        }
         if matches!(url.scheme(), "http" | "https") {
             let host = url.host_str().unwrap_or("");
             if is_redirect {
@@ -207,14 +218,7 @@ impl PluginState {
             if builtin_allowed(url, dest) {
                 return None;
             }
-            if matches!(
-                dest,
-                Destination::Document
-                    | Destination::IFrame
-                    | Destination::Frame
-                    | Destination::Embed
-                    | Destination::Object
-            ) {
+            if is_page(dest) {
                 return Some(format!("page {host}"));
             }
         }
@@ -255,6 +259,29 @@ impl PluginState {
     }
 }
 
+/// Whether a load of `dest` becomes a document: a frame's (or the top level's), an `<embed>`'s or
+/// an `<object>`'s.
+fn is_page(dest: Destination) -> bool {
+    matches!(
+        dest,
+        Destination::Document
+            | Destination::IFrame
+            | Destination::Frame
+            | Destination::Embed
+            | Destination::Object
+    )
+}
+
+/// What the plugin scheme answers.
+enum Served {
+    /// The body, CSP injected into HTML, and its type.
+    File(Vec<u8>, &'static str),
+    /// A 404: an unknown or disabled plugin, or a path that does not resolve.
+    NotFound,
+    /// A 403: a page load of anything but HTML.
+    NotAPage,
+}
+
 /// The overlay's own loads from ArenaNet's public API: a skill's icon address (a `fetch` from
 /// `api.guildwars2.com`) and the icon (an image from `render.guildwars2.com`), for the Details
 /// window. HTTPS on the default port, nothing else from either host.
@@ -293,6 +320,28 @@ impl PluginScheme {
         };
         Some((file, serve::csp(manifest)))
     }
+
+    /// The answer to a load of `url` as `dest`: HTML gets its plugin's CSP; a page load
+    /// (`is_page`) of any other type is refused, since only HTML carries that CSP.
+    fn serve(&self, url: &url::Url, dest: Destination) -> Served {
+        let Some((file, csp)) = self.find(url.host_str().unwrap_or(""), url.path()) else {
+            return Served::NotFound;
+        };
+        let mime = serve::mime(&file);
+        let html = mime.starts_with("text/html");
+        if is_page(dest) && !html {
+            return Served::NotAPage;
+        }
+        let Ok(body) = std::fs::read(&file) else {
+            return Served::NotFound;
+        };
+        let body = if html {
+            serve::with_csp_meta(body, &csp)
+        } else {
+            body
+        };
+        Served::File(body, mime)
+    }
 }
 
 impl ProtocolHandler for PluginScheme {
@@ -304,23 +353,19 @@ impl ProtocolHandler for PluginScheme {
     ) -> Pin<Box<dyn Future<Output = Response> + Send + 'a>> {
         let url = request.current_url();
         let mut r = Response::new(url.clone(), ResourceFetchTiming::new(request.timing_type()));
-        let found = self
-            .find(url.host_str().unwrap_or(""), url.path())
-            .and_then(|(f, csp)| Some((std::fs::read(&f).ok()?, f, csp)));
-        match found {
-            Some((body, file, csp)) => {
-                let mime = serve::mime(&file);
+        match self.serve(url.as_url(), request.destination) {
+            Served::File(body, mime) => {
                 r.headers
                     .insert(CONTENT_TYPE, HeaderValue::from_static(mime));
-                let body = if mime.starts_with("text/html") {
-                    serve::with_csp_meta(body, &csp)
-                } else {
-                    body
-                };
                 *r.body.lock() = ResponseBody::Done(body);
                 r.status = HttpStatus::default();
             }
-            None => {
+            Served::NotAPage => {
+                println!("plugin scheme: not a page: {url}");
+                *r.body.lock() = ResponseBody::Done(Vec::new());
+                r.status = HttpStatus::new_raw(403, b"Forbidden".to_vec());
+            }
+            Served::NotFound => {
                 println!("plugin scheme: not found: {url}");
                 *r.body.lock() = ResponseBody::Done(Vec::new());
                 r.status = HttpStatus::new_raw(404, b"Not Found".to_vec());
@@ -571,6 +616,84 @@ mod tests {
         }
         let own = url("axidps-plugin://p.on/index.html");
         assert_eq!(st.refuse_load(&own, false, Destination::IFrame), None, "a plugin's own window");
-        assert_eq!(st.refuse_load(&url("data:text/html,x"), false, Destination::Document), None);
+        let img = url("data:image/png;base64,AA==");
+        assert_eq!(st.refuse_load(&img, false, Destination::Image), None);
+    }
+
+    #[test]
+    fn guard_refuses_data_and_blob_pages() {
+        // A frame navigating itself to a data: or blob: document would leave its plugin's CSP
+        // behind.
+        let (_t, s) = setup();
+        let st = &s.state;
+        st.set_saved(on());
+        for dest in [
+            Destination::Document,
+            Destination::IFrame,
+            Destination::Frame,
+            Destination::Embed,
+            Destination::Object,
+        ] {
+            assert_eq!(
+                st.refuse_load(&url("data:text/html,<script>x</script>"), false, dest).as_deref(),
+                Some("page data:"),
+                "{dest:?}"
+            );
+            assert_eq!(
+                st.refuse_load(&url("blob:axidps-plugin://p.on/0f0e"), false, dest).as_deref(),
+                Some("page blob:"),
+                "{dest:?}"
+            );
+        }
+        let data = url("data:image/png;base64,AA==");
+        let blob = url("blob:axidps-plugin://p.on/0f0e");
+        for dest in [Destination::None, Destination::Image, Destination::Font, Destination::Style] {
+            assert_eq!(st.refuse_load(&data, false, dest), None, "{dest:?}");
+            assert_eq!(st.refuse_load(&blob, false, dest), None, "{dest:?}");
+        }
+    }
+
+    #[test]
+    fn scheme_serves_pages_as_html_only() {
+        let (t, s) = setup();
+        s.state.set_saved(on());
+        let svg_body = "<svg><script>x</script></svg>";
+        fs::write(t.path().join("player/p.on/icon.svg"), svg_body).unwrap();
+        fs::write(t.path().join("player/p.on/a.png"), "png").unwrap();
+        let svg = url("axidps-plugin://p.on/icon.svg");
+        for dest in [
+            Destination::Document,
+            Destination::IFrame,
+            Destination::Frame,
+            Destination::Embed,
+            Destination::Object,
+        ] {
+            assert!(matches!(s.serve(&svg, dest), Served::NotAPage), "{dest:?}");
+            let png = url("axidps-plugin://p.on/a.png");
+            assert!(matches!(s.serve(&png, dest), Served::NotAPage));
+            let sdk = url("axidps-plugin://p.on/_sdk/axidps.js");
+            assert!(matches!(s.serve(&sdk, dest), Served::NotAPage));
+            match s.serve(&url("axidps-plugin://p.on/index.html"), dest) {
+                Served::File(body, mime) => {
+                    assert!(mime.starts_with("text/html"), "{mime}");
+                    let body = String::from_utf8(body).unwrap();
+                    assert!(body.contains("Content-Security-Policy"), "{body}");
+                }
+                _ => panic!("{dest:?}: the plugin's page"),
+            }
+        }
+        match s.serve(&svg, Destination::Image) {
+            Served::File(body, mime) => {
+                assert_eq!(mime, "image/svg+xml");
+                assert_eq!(body, svg_body.as_bytes());
+            }
+            _ => panic!("an SVG as an image runs no script"),
+        }
+        let sdk = url("axidps-plugin://p.on/_sdk/axidps.js");
+        assert!(matches!(s.serve(&sdk, Destination::Script), Served::File(..)));
+        let off = url("axidps-plugin://p.off/icon.svg");
+        assert!(matches!(s.serve(&off, Destination::Image), Served::NotFound));
+        let missing = url("axidps-plugin://p.on/missing.svg");
+        assert!(matches!(s.serve(&missing, Destination::IFrame), Served::NotFound));
     }
 }

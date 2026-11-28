@@ -107,12 +107,10 @@ pub fn init(dir: &Path, version: &str) -> Option<Log> {
         .and_then(|()| rotate(&path, MAX_LEN))
         .and_then(|_| open(&path))
         .and_then(redirect);
-    let kept = match started {
-        Ok(kept) => kept,
-        Err(e) => {
-            eprintln!("axidps: cannot log to {}: {e}", path.display());
-            return None;
-        }
+    let Ok(kept) =
+        started.inspect_err(|e| eprintln!("axidps: cannot log to {}: {e}", path.display()))
+    else {
+        return None;
     };
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -126,7 +124,9 @@ pub fn init(dir: &Path, version: &str) -> Option<Log> {
 }
 
 /// The standard handles still point at the current log when the launcher returns from its loop
-/// and prints its last lines, so that handle is left open (the process is about to end).
+/// and prints its last lines, so that handle is left open (the process is about to end). Unix
+/// keeps nothing open (see [`Kept`]).
+#[cfg(windows)]
 impl Drop for Log {
     fn drop(&mut self) {
         std::mem::forget(self.current.take());

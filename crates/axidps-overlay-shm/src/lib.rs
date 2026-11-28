@@ -639,7 +639,7 @@ mod tests {
     #[test]
     fn layout_fits_header_area() {
         assert!(RING_OFF + RING as usize * INPUT_LEN <= DLL_HB_OFF);
-        assert!(EDIT_OFF + 4 <= GAMEUI_OFF);
+        const { assert!(EDIT_OFF + 4 <= GAMEUI_OFF) };
         assert!(GAMEUI_OFF + 12 <= TABLE_OFF[0]);
         assert!(TABLE_OFF[0] + 16 + MAX_WINDOWS * WIN_LEN <= TABLE_OFF[1]);
         assert!(TABLE_OFF[1] + 16 + MAX_WINDOWS * WIN_LEN <= FRAME_OFF);

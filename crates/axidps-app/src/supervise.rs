@@ -212,7 +212,7 @@ impl Supervisor {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn spawn_count(&self, name: &str) -> u32 {
         self.slots
             .iter()
@@ -228,7 +228,7 @@ impl Supervisor {
             .and_then(|s| s.process.as_ref().map(|p| p.id()))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn is_running(&self, name: &str) -> bool {
         self.slots
             .iter()
