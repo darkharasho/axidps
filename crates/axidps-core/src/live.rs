@@ -107,6 +107,22 @@ struct Acc {
     down_contrib: u64,
 }
 
+impl Acc {
+    fn add(&mut self, o: &Acc) {
+        self.power = self.power.saturating_add(o.power);
+        self.condi = self.condi.saturating_add(o.condi);
+        self.downs += o.downs;
+        self.kills += o.kills;
+        self.deaths += o.deaths;
+        self.downed += o.downed;
+        self.taken = self.taken.saturating_add(o.taken);
+        self.strips += o.strips;
+        self.cleanses += o.cleanses;
+        self.cleanses_self += o.cleanses_self;
+        self.down_contrib = self.down_contrib.saturating_add(o.down_contrib);
+    }
+}
+
 /// Healing and barrier one way between the POV and one other agent (or itself).
 #[derive(Debug, Clone, Copy, Default)]
 struct HealSum {
@@ -123,6 +139,30 @@ struct HealCopy {
     series: Vec<u64>,
     skill_series: SkillSeries,
     peers: BTreeMap<u32, HealSum>,
+}
+
+impl HealCopy {
+    fn merge(&mut self, o: HealCopy) {
+        add_heal_sum(&mut self.sum, o.sum);
+        for (k, (h, b, n)) in o.skills {
+            let e = self.skills.entry(k).or_default();
+            e.0 = e.0.saturating_add(h);
+            e.1 = e.1.saturating_add(b);
+            e.2 = e.2.saturating_add(n);
+        }
+        for (i, n) in o.series.into_iter().enumerate() {
+            add_at(&mut self.series, i, n);
+        }
+        for (k, v) in o.skill_series {
+            let e = self.skill_series.entry(k).or_default();
+            for (i, n) in v.into_iter().enumerate() {
+                add_at(e, i, n);
+            }
+        }
+        for (k, h) in o.peers {
+            add_heal_sum(self.peers.entry(k).or_default(), h);
+        }
+    }
 }
 
 /// One heal as [`CopySums::add`] counts it.
@@ -165,6 +205,28 @@ impl CopySums {
         );
         if h.peer != 0 {
             add_heal_sum(e.peers.entry(h.peer).or_default(), h.sum);
+        }
+    }
+
+    /// Take in `o`, the same player's copies under another id.
+    fn merge(&mut self, o: CopySums) {
+        if let Some(c) = o.own {
+            self.own.get_or_insert_with(HealCopy::default).merge(c);
+        }
+        for (k, c) in o.by_sender {
+            self.by_sender.entry(k).or_default().merge(c);
+        }
+    }
+
+    /// `from` (a sender or a peer) is now known as `to`.
+    fn rename_peer(&mut self, from: u32, to: u32) {
+        if let Some(c) = self.by_sender.remove(&from) {
+            self.by_sender.entry(to).or_default().merge(c);
+        }
+        for c in self.own.iter_mut().chain(self.by_sender.values_mut()) {
+            if let Some(h) = c.peers.remove(&from) {
+                add_heal_sum(c.peers.entry(to).or_default(), h);
+            }
         }
     }
 
@@ -573,7 +635,8 @@ impl LiveStats {
         let mut v: Vec<(u64, Value)> = m
             .iter()
             .map(|(&id, h)| {
-                let (name, prof, elite) = match (self.idents.get(&id), reg.agent(id)) {
+                let live = reg.agent(self.live_id(id));
+                let (name, prof, elite) = match (self.idents.get(&id), live) {
                     (Some(i), _) => (i.name.clone(), i.prof, i.elite),
                     (None, Some(a)) => (a.character.clone(), a.prof, a.elite),
                     (None, None) => (String::new(), 0, 0),
@@ -585,7 +648,7 @@ impl LiveStats {
                         "name": name,
                         "prof": prof,
                         "elite": elite,
-                        "me": self.pov == Some(id),
+                        "me": self.pov.map(|p| self.key(p)) == Some(id),
                         "healing": h.healing,
                         "barrier": h.barrier,
                     }),
@@ -632,6 +695,7 @@ impl LiveStats {
         sum: HealSum,
     ) {
         let at = self.bucket(t);
+        let (sender, by, to) = (self.key(sender), self.key(by), self.key(to));
         if has_src {
             let h = HealHit {
                 sum,
@@ -764,6 +828,7 @@ impl LiveStats {
             && let Some(kind) = self.removal(remover, dst, buff)
         {
             let at = self.bucket(t);
+            let remover = self.key(remover);
             let a = self.acc.entry(remover).or_default();
             match kind {
                 Removal::Strip => a.strips += 1,
@@ -806,15 +871,18 @@ impl LiveStats {
                 ..
             } => {
                 let by = self.owner(src);
+                let own = by == self.owner(dst);
+                let self_hit = src == dst;
+                let (by, dst) = (self.key(by), self.key(dst));
                 if DAMAGE_RESULTS.contains(&result) && value <= 0 && result >= 3 {
                     // A strike avoided: no damage, but the skill panel counts it.
-                    if by == self.owner(dst) || src == 0 {
+                    if own || src == 0 {
                         return;
                     }
                     add_strike(&mut self.skills_out, by, skill, 0, result, 0);
                     add_strike(&mut self.skills_in, dst, skill, 0, result, 0);
                 } else if DAMAGE_RESULTS.contains(&result) && value > 0 {
-                    if by == self.owner(dst) {
+                    if own {
                         return;
                     }
                     let dmg = u64::from(value.unsigned_abs());
@@ -829,7 +897,7 @@ impl LiveStats {
                         add_skill_at(&mut self.skill_series, by, skill, i, dmg);
                     }
                     add_strike(&mut self.skills_in, dst, skill, dmg, result, overstack);
-                } else if (result == STRIKE_DOWN || result == STRIKE_KILL) && src != 0 && src != dst
+                } else if (result == STRIKE_DOWN || result == STRIKE_KILL) && src != 0 && !self_hit
                 {
                     let a = self.acc.entry(by).or_default();
                     if result == STRIKE_DOWN {
@@ -860,7 +928,7 @@ impl LiveStats {
                 ..
             } if self.pov != Some(sender) => {
                 // From now on this fight shows its ticks, not the estimate.
-                if self.exact_condi.insert(sender) {
+                if self.exact_condi.insert(self.key(sender)) {
                     self.generation += 1;
                 }
                 self.count_condi(t, src, dst, buff, value);
@@ -889,11 +957,12 @@ impl LiveStats {
                 self.count_heal(t, sender, src != 0, by, to, skill, sum);
                 // Which side is the POV: the game reports only heals it gives or gets.
                 let pov = self.pov;
+                let (by_k, to_k) = (self.key(by), self.key(to));
                 if src != 0 && pov.is_some_and(|p| p == by) {
-                    add_heal(&mut self.heal_out, to, sum);
+                    add_heal(&mut self.heal_out, to_k, sum);
                 }
                 if pov.is_some_and(|p| p == to) && src != 0 {
-                    add_heal(&mut self.heal_in, by, sum);
+                    add_heal(&mut self.heal_in, by_k, sum);
                 }
                 self.generation += 1;
             }
@@ -926,6 +995,8 @@ impl LiveStats {
                     return;
                 }
                 let at = t.saturating_sub(self.start_ms);
+                // `states` stays per life (a rejoin is a new one); the numbers are the account's.
+                let id = self.key(id);
                 self.state_log.entry(id).or_default().push((at, state));
                 if state == AgentState::Up {
                     self.generation += 1;
@@ -941,7 +1012,7 @@ impl LiveStats {
             // A cast start: a mark on the details chart (no number changes).
             Event::CastStart { agent, skill, .. } if skill != 0 => {
                 let at = t.saturating_sub(self.start_ms);
-                let casts = self.casts.entry(self.owner(agent)).or_default();
+                let casts = self.casts.entry(self.key(self.owner(agent))).or_default();
                 if casts.len() < MAX_CASTS {
                     casts.push((at, skill));
                 }
@@ -1103,6 +1174,93 @@ impl LiveStats {
         self.canon_of.get(&id).copied().unwrap_or(id)
     }
 
+    /// The id a player's numbers are kept under: its account's once known (a player who leaves
+    /// and rejoins gets a new id, but stays one row), else its own.
+    fn key(&self, id: u32) -> u32 {
+        self.canon(id)
+    }
+
+    /// The live id that stands for `key` now (itself when it is not an account's).
+    fn live_id(&self, key: u32) -> u32 {
+        self.live_of.get(&key).copied().unwrap_or(key)
+    }
+
+    /// The numbers kept under `id` before its account `to` was known join the account's.
+    fn merge_numbers(&mut self, id: u32, to: u32) {
+        if id == to {
+            return;
+        }
+        fn merge<V: Default>(m: &mut BTreeMap<u32, V>, id: u32, to: u32, f: impl Fn(&mut V, V)) {
+            if let Some(v) = m.remove(&id) {
+                f(m.entry(to).or_default(), v);
+            }
+        }
+        let vec_add = |a: &mut Vec<u64>, b: Vec<u64>| {
+            for (i, n) in b.into_iter().enumerate() {
+                add_at(a, i, n);
+            }
+        };
+        let skills_add = |a: &mut BySkill, b: BySkill| {
+            for (k, v) in b {
+                a.entry(k).or_default().merge(&v);
+            }
+        };
+        let series_add = |a: &mut SkillSeries, b: SkillSeries| {
+            for (k, v) in b {
+                vec_add(a.entry(k).or_default(), v);
+            }
+        };
+        merge(&mut self.acc, id, to, |a, b| a.add(&b));
+        merge(&mut self.series, id, to, |a, b| {
+            vec_add(&mut a.out, b.out);
+            vec_add(&mut a.inc, b.inc);
+            vec_add(&mut a.out_condi, b.out_condi);
+            vec_add(&mut a.strips, b.strips);
+            vec_add(&mut a.cleanses, b.cleanses);
+        });
+        merge(&mut self.skills_out, id, to, skills_add);
+        merge(&mut self.skills_in, id, to, skills_add);
+        merge(&mut self.est_skills, id, to, skills_add);
+        merge(&mut self.skill_series, id, to, series_add);
+        merge(&mut self.est_skill_series, id, to, series_add);
+        merge(&mut self.est_series, id, to, vec_add);
+        merge(&mut self.est_condi, id, to, |a, b| *a = a.saturating_add(b));
+        let log_add = |a: &mut Vec<(u64, AgentState)>, b: Vec<(u64, AgentState)>| {
+            a.extend(b);
+            a.sort_by_key(|e| e.0);
+        };
+        merge(&mut self.state_log, id, to, log_add);
+        merge(&mut self.casts, id, to, |a, b| {
+            a.extend(b);
+            a.sort_by_key(|e| e.0);
+            a.truncate(MAX_CASTS);
+        });
+        merge(&mut self.heal_out, id, to, add_heal_sum);
+        merge(&mut self.heal_in, id, to, add_heal_sum);
+        for m in [&mut self.given, &mut self.received] {
+            merge(m, id, to, |a, b| a.merge(b));
+            for c in m.values_mut() {
+                c.rename_peer(id, to);
+            }
+        }
+        merge(&mut self.removed, id, to, |a, b| {
+            for (k, n) in b {
+                *a.entry(k).or_default() += n;
+            }
+        });
+        if self.exact_condi.remove(&id) {
+            self.exact_condi.insert(to);
+        }
+        if let Some(w) = self.idents.remove(&id) {
+            self.idents.entry(to).or_insert(w);
+        }
+        for hits in self.recent.values_mut() {
+            for h in hits.iter_mut().filter(|h| h.1 == id) {
+                h.1 = to;
+            }
+        }
+    }
+
     /// The tracker id a row's boons are under: its account's, unless another live id stands for
     /// the account now (that row shows them).
     fn boon_id(&self, id: u32, account: &str) -> u32 {
@@ -1129,6 +1287,9 @@ impl LiveStats {
         if self.uncanon.remove(&id) {
             // Rows fed before the account was known went in under the raw id.
             self.boons.rename(id, c);
+        }
+        if self.canon_of.get(&id) != Some(&c) {
+            self.merge_numbers(id, c);
         }
         if self.boon_active.remove(&id) {
             self.boon_active.insert(c);
@@ -1476,7 +1637,7 @@ impl LiveStats {
         let Some(hits) = self.recent.remove(&target) else {
             return;
         };
-        let side = self.owner(target);
+        let side = self.key(self.owner(target));
         for (at, by, dmg) in hits {
             if at < lo || at > t || by == 0 || by == side {
                 continue;
@@ -1525,7 +1686,7 @@ impl LiveStats {
                     return;
                 }
                 if value > 0 && src != 0 {
-                    let by = self.owner(src);
+                    let by = self.key(self.owner(src));
                     let v = self.recent.entry(dst).or_default();
                     if v.len() < CONTRIB_MAX_HITS {
                         v.push((t, by, u64::from(value.unsigned_abs())));
@@ -1542,7 +1703,7 @@ impl LiveStats {
     /// Whether `id`'s condition damage is estimated: no exact ticks of its own reach us (it is
     /// not the POV and relayed none this fight).
     fn estimated(&self, id: u32) -> bool {
-        self.pov != Some(id) && !self.exact_condi.contains(&id)
+        self.pov.map(|p| self.key(p)) != Some(id) && !self.exact_condi.contains(&id)
     }
 
     /// The estimated condition damage shown for `id`.
@@ -1562,6 +1723,7 @@ impl LiveStats {
                 continue;
             }
             let dmg = u64::from(t.damage.unsigned_abs());
+            let by = self.key(by);
             *self.est_condi.entry(by).or_default() += dmg;
             let i = (t.time.saturating_sub(self.start_ms) / BUCKET_MS) as usize;
             add_at(self.est_series.entry(by).or_default(), i, dmg);
@@ -1580,6 +1742,7 @@ impl LiveStats {
             return;
         }
         let dmg = u64::from(value.unsigned_abs());
+        let (by, dst) = (self.key(by), self.key(dst));
         if src != 0 {
             let a = self.acc.entry(by).or_default();
             a.condi = a.condi.saturating_add(dmg);
@@ -1652,17 +1815,20 @@ impl LiveStats {
         if self.state == LiveState::Fight {
             self.tick_boons(reg);
         }
+        // One row per account (a rejoin's new id is the same player), else per id.
         let mut ids: std::collections::BTreeSet<u32> = self.acc.keys().copied().collect();
         ids.extend(
             reg.live_agents()
                 .map(|a| a.id)
-                .filter(|&id| reg.is_squad(id)),
+                .filter(|&id| reg.is_squad(id))
+                .map(|id| self.key(id)),
         );
         let duration_ms = self.duration_ms();
         let mut rows: Vec<(u64, Value)> = Vec::new();
         for id in ids {
-            if let Some(a) = reg.agent(id) {
-                if reg.is_squad(id) {
+            let live = self.live_id(id);
+            if let Some(a) = reg.agent(live) {
+                if reg.is_squad(live) {
                     self.idents.insert(
                         id,
                         Ident {
@@ -1671,7 +1837,7 @@ impl LiveStats {
                             prof: a.prof,
                             elite: a.elite,
                             group: a.subgroup.unwrap_or(0),
-                            me: reg.pov() == Some(id),
+                            me: reg.pov() == Some(live),
                         },
                     );
                 } else {
@@ -1700,7 +1866,7 @@ impl LiveStats {
                 }
             };
             let dps = per_s(damage);
-            let c = self.boon_id(id, &who.account);
+            let c = self.boon_id(live, &who.account);
             let boons: serde_json::Map<String, Value> = self
                 .boons
                 .totals(c)
@@ -1832,7 +1998,7 @@ impl LiveStats {
                     sum_into(&mut sel_heal, v);
                 }
                 for (&peer, &h) in &c.peers {
-                    add_heal_sum(peers.entry(self.owner(peer)).or_default(), h);
+                    add_heal_sum(peers.entry(peer).or_default(), h);
                 }
             }
             heal_full |= self.given.get(id).is_some_and(|c| c.own.is_some());
@@ -1920,7 +2086,7 @@ impl LiveStats {
                     let (name, account, prof, elite) = match self.idents.get(&id) {
                         Some(w) => (w.name.clone(), w.account.clone(), w.prof, w.elite),
                         None => reg
-                            .agent(id)
+                            .agent(self.live_id(id))
                             .map_or((String::new(), String::new(), 0, 0), |a| {
                                 (a.character.clone(), a.account.clone(), a.prof, a.elite)
                             }),
@@ -3609,6 +3775,115 @@ mod tests {
                 .as_u64()
                 .unwrap()
                 >= 2800
+        );
+    }
+
+    /// Account X is id 7, leaves and rejoins as id 9 (its first hits land before its name
+    /// arrives); then the game gives id 7 to account Y. X is one row with both lives' numbers,
+    /// its pet's included; Y is a row of its own. A map change still starts the next fight from
+    /// zero.
+    #[test]
+    fn rejoin_merges_into_the_accounts_row() {
+        const BLEEDING: u32 = 736;
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        let go = |p: &mut Processor, l: &mut LiveStats, t, e| run(p, l, Step::Push(t, e));
+        for e in world_events() {
+            go(&mut p, &mut l, 0, e);
+        }
+        for e in named(7, 2, "Xena", ":X.0001") {
+            go(&mut p, &mut l, 0, e);
+        }
+        go(&mut p, &mut l, 0, map_event());
+        let enter = Event::Combat {
+            id: 1,
+            in_combat: true,
+        };
+        let all = |dst, remover, buff| Event::BuffRemoveAll { dst, remover, buff };
+        let heal = |dst, value| Event::Heal {
+            src: 1,
+            dst,
+            skill: 9,
+            value,
+            barrier: 0,
+            buff: false,
+        };
+        go(&mut p, &mut l, 1000, enter);
+        go(&mut p, &mut l, 1100, strike(7, NPC, 400, 0));
+        go(&mut p, &mut l, 1200, all(ENEMY, 7, 740));
+        go(&mut p, &mut l, 1300, apply(7, ENEMY, BLEEDING, 80));
+        go(&mut p, &mut l, 1400, all(7, 7, BLEEDING));
+        go(&mut p, &mut l, 1500, heal(7, 200));
+        go(&mut p, &mut l, 2000, Event::AgentRemove { id: 7 });
+        go(&mut p, &mut l, 2100, add(9, 2));
+        go(&mut p, &mut l, 2150, strike(9, NPC, 600, 0));
+        go(&mut p, &mut l, 2160, heal(9, 50));
+        for e in named(9, 2, "Xena", ":X.0001") {
+            go(&mut p, &mut l, 2200, e);
+        }
+        go(
+            &mut p,
+            &mut l,
+            2300,
+            Event::AgentMaster { id: PET, master: 9 },
+        );
+        go(&mut p, &mut l, 2400, strike(PET, NPC, 100, 0));
+        go(&mut p, &mut l, 2500, all(ENEMY, 9, 1122));
+        for e in named(7, 2, "Yara", ":Y.0002") {
+            go(&mut p, &mut l, 3000, e);
+        }
+        go(&mut p, &mut l, 3100, strike(7, NPC, 50, 0));
+        go(&mut p, &mut l, 3200, strike(1, NPC, 10, 0));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(v["state"], "fight");
+        let rows = |v: &Value, name: &str| {
+            v["players"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r["name"] == name)
+                .count()
+        };
+        assert_eq!(rows(&v, "Xena"), 1);
+        let x = player(&v, "Xena").unwrap();
+        assert_eq!(x["power"], 1100);
+        assert_eq!(
+            (x["strips"].as_u64(), x["cleanses_self"].as_u64()),
+            (Some(2), Some(1))
+        );
+        assert_eq!(x["taken"], 0);
+        assert_eq!(x["healing_in"], 250);
+        let y = player(&v, "Yara").unwrap();
+        assert_eq!(
+            (y["power"].as_u64(), y["strips"].as_u64()),
+            (Some(50), Some(0))
+        );
+        // A map change ends the fight; the next one counts from zero.
+        let map = |map_id| Event::Map {
+            map_id,
+            map_type: 11,
+            shard: 0,
+            gw2_build: 1,
+        };
+        go(&mut p, &mut l, 4000, map(95));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(v["state"], "last");
+        assert_eq!(player(&v, "Xena").unwrap()["power"], 1100);
+        for e in world_events() {
+            go(&mut p, &mut l, 5000, e);
+        }
+        for e in named(12, 2, "Xena", ":X.0001") {
+            go(&mut p, &mut l, 5000, e);
+        }
+        go(&mut p, &mut l, 6000, enter);
+        go(&mut p, &mut l, 6100, strike(12, NPC, 30, 0));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(v["state"], "fight");
+        assert_eq!(rows(&v, "Xena"), 1);
+        let x = player(&v, "Xena").unwrap();
+        assert_eq!(
+            (x["power"].as_u64(), x["strips"].as_u64()),
+            (Some(30), Some(0))
         );
     }
 
