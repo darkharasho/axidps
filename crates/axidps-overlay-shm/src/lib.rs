@@ -4,7 +4,8 @@
 //! ```text
 //! 0     u32 magic, u32 version, u32 max_w, u32 max_h (atlas buffer size)
 //! 16    u64 seq (completed frames; latest is buffer seq&1)
-//! 24    u32 paint_us, u32 read_us, u64 reserved, u64 host heartbeat ms
+//! 24    u32 paint_us, u32 read_us, u64 frame being written (host; 0 from older hosts),
+//!       u64 host heartbeat ms
 //! 48    u64 input write counter (DLL), u64 input read counter (host)
 //! 64    input ring: RING entries of INPUT_LEN bytes (see `Input`)
 //! 12352 DLL -> host: u64 DLL heartbeat (frames presented), u32 screen_w, u32 screen_h,
@@ -33,6 +34,9 @@ pub const MAX_H: u32 = 2048;
 pub const SEQ_OFF: usize = 16;
 pub const PAINT_US_OFF: usize = 24;
 pub const READ_US_OFF: usize = 28;
+/// The seq of the frame the host is writing, stored before it touches the buffer (see
+/// [`frame_torn`]).
+pub const WRITING_OFF: usize = 32;
 pub const HOST_HB_OFF: usize = 40;
 pub const IN_WRITE_OFF: usize = 48;
 pub const IN_READ_OFF: usize = 56;
@@ -329,6 +333,27 @@ impl Input {
             name: b[24..48].try_into().unwrap(),
         }
     }
+}
+
+/// The counter the DLL writes its next input entry at, from the ring's write and read counters,
+/// or `None` while the ring is full (the host is not keeping up). A read counter ahead of the
+/// write counter (two game clients pushing to one file can leave it so) restarts writing at the
+/// read counter: wrapping it into a huge distance would read as "full" and drop every input.
+pub fn input_push_at(write: u64, read: u64) -> Option<u64> {
+    if read > write {
+        return Some(read);
+    }
+    (write - read < RING).then_some(write)
+}
+
+/// Whether the DLL's copy of frame `seq` (buffer `seq & 1`) may be torn, from `SEQ_OFF` and
+/// `WRITING_OFF` read after the copy (behind an acquire fence). The host writes frame `seq + 2`
+/// into the same buffer, so the copy is torn once that write may have started.
+/// `SEQ_OFF` alone only shows a rewrite that was published: the host stores the next frame's
+/// seq at `WRITING_OFF` before it writes, so a rewrite still in progress shows there.
+pub fn frame_torn(seq: u64, seq_after: u64, writing_after: u64) -> bool {
+    let rewrite = seq.saturating_add(2);
+    seq_after >= rewrite || writing_after >= rewrite
 }
 
 /// Byte offset of ring slot `n` (a monotonically increasing counter).
@@ -848,6 +873,43 @@ mod tests {
         let a = Rect::new(0, 0, 10, 10);
         assert!(overlaps(a, Rect::new(9, 9, 5, 5)));
         assert!(!overlaps(a, Rect::new(10, 0, 5, 5)));
+    }
+
+    #[test]
+    fn input_push_waits_only_while_full() {
+        assert_eq!(input_push_at(0, 0), Some(0));
+        assert_eq!(input_push_at(RING - 1, 0), Some(RING - 1));
+        assert_eq!(input_push_at(RING, 0), None, "full");
+        assert_eq!(input_push_at(RING + 7, 8), Some(RING + 7));
+    }
+
+    /// The host read past the DLL's write counter (two game clients pushing to one file raced on
+    /// it): the DLL resumes at the host's counter instead of finding the ring "full" forever.
+    #[test]
+    fn input_push_resumes_behind_a_reader_ahead() {
+        assert_eq!(input_push_at(6, 7), Some(7));
+        assert_eq!(input_push_at(0, u64::MAX - 3), Some(u64::MAX - 3));
+    }
+
+    #[test]
+    fn frame_copy_torn_when_its_buffer_is_rewritten() {
+        // Untouched, or only the other buffer written meanwhile: whole.
+        assert!(!frame_torn(5, 5, 5));
+        assert!(!frame_torn(5, 6, 6));
+        // Frame 7 (same buffer as 5) published during the copy: torn.
+        assert!(frame_torn(5, 7, 7));
+        assert!(frame_torn(5, 9, 9));
+        // An older host never sets the writing counter: seq alone decides, as before.
+        assert!(!frame_torn(5, 6, 0));
+        assert!(frame_torn(5, 7, 0));
+    }
+
+    /// The overlap the seq check alone misses: frame 6 was published and the host is already
+    /// writing frame 7 into the buffer being copied, but has not published it yet.
+    #[test]
+    fn frame_copy_torn_while_the_next_write_is_unpublished() {
+        assert!(frame_torn(5, 6, 7));
+        assert!(frame_torn(5, 5, 7), "host wrote 6 and started 7 during the copy");
     }
 
     #[test]

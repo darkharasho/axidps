@@ -20,7 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering, fence};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -117,6 +117,10 @@ impl Shm {
         read_us: u32,
     ) {
         let seq = self.atomic(fmt::SEQ_OFF).load(Ordering::Relaxed) + 1;
+        // Say which frame is being written before touching its buffer, so a DLL copying the
+        // frame two before it from the same buffer sees the overlap (`fmt::frame_torn`).
+        self.atomic(fmt::WRITING_OFF).store(seq, Ordering::Relaxed);
+        fence(Ordering::Release);
         let b = (seq & 1) as usize;
         let base = fmt::FRAME_OFF + b * fmt::FRAME_LEN;
         let stride = fmt::MAX_W as usize * 4;
