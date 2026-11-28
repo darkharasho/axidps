@@ -641,6 +641,36 @@ mod tests {
         assert_eq!(rows[0].value, i32::MAX, "capped as in EVTC logs");
     }
 
+    /// A resurrect (skill 1066, a kind-1 start on the downed ally) writes the sc 67 / 68 pair
+    /// Elite Insights counts resurrects from, with the values arcdps writes (its logs of
+    /// 2026-11-27: value 720, buff_dmg 50640, X in overstack; the end measures from the start).
+    #[test]
+    fn resurrect_start_and_end_rows() {
+        let mut c = Casts::default();
+        let rows = c.apply(1000, &start(5, 9, 1066, 1, 23));
+        assert_eq!(
+            rows,
+            vec![Row {
+                statechange: CAST_START,
+                src: 5,
+                dst: 9,
+                skill: 1066,
+                value: 720,
+                buff_dmg: 50640,
+                overstack: 23,
+                result: 1,
+                ..Row::default()
+            }]
+        );
+        let rows = c.apply(3304, &end_ev(5, site::MSG_33));
+        assert_eq!(rows.len(), 1);
+        let e = &rows[0];
+        assert_eq!(
+            (e.statechange, e.src, e.skill, e.value, e.result),
+            (CAST_END, 5, 1066, 2304, site::MSG_33)
+        );
+    }
+
     /// The marker fires once per armed cast when progress passes `t_a`, even after the cast
     /// ended; a pseudo-skill start while armed fires at once; a start resets progress.
     #[test]
