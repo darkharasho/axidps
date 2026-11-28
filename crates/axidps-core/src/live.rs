@@ -101,8 +101,31 @@ struct Acc {
     taken: u64,
     strips: u64,
     cleanses: u64,
+    /// Conditions removed from oneself (one per remove-all row), apart from `cleanses`.
+    cleanses_self: u64,
+    /// Strips and cleanses by the player's pets and minions (arcdps's "from npcs").
+    strips_npc: u64,
+    cleanses_npc: u64,
     /// Damage that led to enemy players' downs (axilog's down contribution method).
     down_contrib: u64,
+}
+
+impl Acc {
+    fn add(&mut self, o: &Acc) {
+        self.power = self.power.saturating_add(o.power);
+        self.condi = self.condi.saturating_add(o.condi);
+        self.downs += o.downs;
+        self.kills += o.kills;
+        self.deaths += o.deaths;
+        self.downed += o.downed;
+        self.taken = self.taken.saturating_add(o.taken);
+        self.strips += o.strips;
+        self.cleanses += o.cleanses;
+        self.cleanses_self += o.cleanses_self;
+        self.strips_npc += o.strips_npc;
+        self.cleanses_npc += o.cleanses_npc;
+        self.down_contrib = self.down_contrib.saturating_add(o.down_contrib);
+    }
 }
 
 /// Healing and barrier one way between the POV and one other agent (or itself).
@@ -121,6 +144,30 @@ struct HealCopy {
     series: Vec<u64>,
     skill_series: SkillSeries,
     peers: BTreeMap<u32, HealSum>,
+}
+
+impl HealCopy {
+    fn merge(&mut self, o: HealCopy) {
+        add_heal_sum(&mut self.sum, o.sum);
+        for (k, (h, b, n)) in o.skills {
+            let e = self.skills.entry(k).or_default();
+            e.0 = e.0.saturating_add(h);
+            e.1 = e.1.saturating_add(b);
+            e.2 = e.2.saturating_add(n);
+        }
+        for (i, n) in o.series.into_iter().enumerate() {
+            add_at(&mut self.series, i, n);
+        }
+        for (k, v) in o.skill_series {
+            let e = self.skill_series.entry(k).or_default();
+            for (i, n) in v.into_iter().enumerate() {
+                add_at(e, i, n);
+            }
+        }
+        for (k, h) in o.peers {
+            add_heal_sum(self.peers.entry(k).or_default(), h);
+        }
+    }
 }
 
 /// One heal as [`CopySums::add`] counts it.
@@ -166,6 +213,28 @@ impl CopySums {
         }
     }
 
+    /// Take in `o`, the same player's copies under another id.
+    fn merge(&mut self, o: CopySums) {
+        if let Some(c) = o.own {
+            self.own.get_or_insert_with(HealCopy::default).merge(c);
+        }
+        for (k, c) in o.by_sender {
+            self.by_sender.entry(k).or_default().merge(c);
+        }
+    }
+
+    /// `from` (a sender or a peer) is now known as `to`.
+    fn rename_peer(&mut self, from: u32, to: u32) {
+        if let Some(c) = self.by_sender.remove(&from) {
+            self.by_sender.entry(to).or_default().merge(c);
+        }
+        for c in self.own.iter_mut().chain(self.by_sender.values_mut()) {
+            if let Some(h) = c.peers.remove(&from) {
+                add_heal_sum(c.peers.entry(to).or_default(), h);
+            }
+        }
+    }
+
     /// The copy shown: the player's own if any, else the largest sender's.
     fn shown_copy(&self) -> Option<&HealCopy> {
         self.own.as_ref().or_else(|| {
@@ -185,11 +254,22 @@ fn add_heal_sum(e: &mut HealSum, h: HealSum) {
     e.barrier = e.barrier.saturating_add(h.barrier);
 }
 
-/// Boons (Elite Insights' list): stripping one from someone else is a strip.
+/// What a remove-all row counts as for its remover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Removal {
+    Strip,
+    Cleanse,
+    SelfCleanse,
+    /// A pet's or minion's strip or cleanse, for its master.
+    StripNpc,
+    CleanseNpc,
+}
+
+/// Boons (Elite Insights' list): removing one from a foe is a strip.
 const BOONS: &[u32] = &[
     717, 718, 719, 725, 726, 740, 743, 873, 1122, 1187, 26980, 30328,
 ];
-/// Conditions: removing one is a cleanse.
+/// Conditions: removing one from a squad player is a cleanse (from oneself, a self-cleanse).
 pub(crate) const CONDITIONS: &[u32] = &[
     720, 721, 722, 723, 727, 736, 737, 738, 742, 791, 861, 19426, 26766, 27705,
 ];
@@ -215,7 +295,7 @@ struct Series {
     inc: Vec<u64>,
     /// The condition part of `out`.
     out_condi: Vec<u64>,
-    /// Boon stacks stripped and condition stacks cleansed per bucket.
+    /// Strips and cleanses (of others) per bucket.
     strips: Vec<u64>,
     cleanses: Vec<u64>,
 }
@@ -361,8 +441,6 @@ pub struct LiveStats {
     received: BTreeMap<u32, CopySums>,
     /// The ended fight's healing breakdown, kept with its rows.
     last_healing: Value,
-    /// Live buff instances (tracked in and out of fights): instance -> (target, buff).
-    stacks: BTreeMap<u32, (u32, u32)>,
     /// Squad members as last seen in the registry this fight.
     idents: BTreeMap<u32, Ident>,
     /// Damage dealt and taken per agent per [`BUCKET_MS`] of the fight (dealt by owner).
@@ -398,8 +476,9 @@ pub struct LiveStats {
     buff_stacks: buffs::Stacks,
     /// The map the stacks and roster belong to (ids are reused per map).
     boon_map: Option<(u32, u32)>,
-    /// Agent -> (is a player, team) from the poll, to leave enemy holders out of the tracker.
-    roster: BTreeMap<u32, (bool, u32)>,
+    /// Agent -> (is a player, team, subgroup) from the poll, to leave enemy holders out of the
+    /// tracker and to tell strips and cleanses by who lost the buff.
+    roster: BTreeMap<u32, (bool, u32, u8)>,
     roster_pov: Option<u32>,
     /// One id per account for the tracker: agent -> first id seen with its account, and back to
     /// the account's current id.
@@ -436,7 +515,7 @@ pub struct LiveStats {
     est_skills: BTreeMap<u32, BySkill>,
     /// Peers who relayed their own exact condition ticks this fight.
     exact_condi: BTreeSet<u32>,
-    /// Boon and condition stacks each player (owner) removed this fight: buff -> stacks.
+    /// Strips and cleanses (of others) each player made this fight: buff -> remove-all rows.
     removed: BTreeMap<u32, BTreeMap<u32, u64>>,
     /// Ids seen as condition damage (buff ids): the Details window tells them from strikes.
     condi_skills: BTreeSet<u32>,
@@ -466,7 +545,6 @@ impl LiveStats {
             given: BTreeMap::new(),
             received: BTreeMap::new(),
             last_healing: Value::Null,
-            stacks: BTreeMap::new(),
             idents: BTreeMap::new(),
             series: BTreeMap::new(),
             skills_out: BTreeMap::new(),
@@ -565,7 +643,8 @@ impl LiveStats {
         let mut v: Vec<(u64, Value)> = m
             .iter()
             .map(|(&id, h)| {
-                let (name, prof, elite) = match (self.idents.get(&id), reg.agent(id)) {
+                let live = reg.agent(self.live_id(id));
+                let (name, prof, elite) = match (self.idents.get(&id), live) {
                     (Some(i), _) => (i.name.clone(), i.prof, i.elite),
                     (None, Some(a)) => (a.character.clone(), a.prof, a.elite),
                     (None, None) => (String::new(), 0, 0),
@@ -577,7 +656,7 @@ impl LiveStats {
                         "name": name,
                         "prof": prof,
                         "elite": elite,
-                        "me": self.pov == Some(id),
+                        "me": self.pov.map(|p| self.key(p)) == Some(id),
                         "healing": h.healing,
                         "barrier": h.barrier,
                     }),
@@ -624,6 +703,7 @@ impl LiveStats {
         sum: HealSum,
     ) {
         let at = self.bucket(t);
+        let (sender, by, to) = (self.key(sender), self.key(by), self.key(to));
         if has_src {
             let h = HealHit {
                 sum,
@@ -750,24 +830,45 @@ impl LiveStats {
         if self.state != LiveState::Fight {
             return;
         }
-        if let Some((remover, dst, buff, n)) = removed
+        // The remover as is: axilog does not fold a pet's removals into its master. Its
+        // master gets them apart, as the arcdps meter counts them with "from npcs" on.
+        if let Some((remover, dst, buff)) = removed
             && remover != 0
-            && n > 0
+            && let Some(kind) = self.removal(remover, dst, buff)
         {
-            let by = self.owner(remover);
             let at = self.bucket(t);
-            let a = self.acc.entry(by).or_default();
-            let strip = BOONS.contains(&buff) && by != dst;
-            if strip {
-                a.strips += n;
-            } else if CONDITIONS.contains(&buff) {
-                a.cleanses += n;
-            } else {
-                return;
+            let remover = self.key(self.owner(remover));
+            let a = self.acc.entry(remover).or_default();
+            match kind {
+                Removal::Strip => a.strips += 1,
+                Removal::Cleanse => a.cleanses += 1,
+                Removal::SelfCleanse | Removal::StripNpc | Removal::CleanseNpc => {
+                    match kind {
+                        Removal::SelfCleanse => a.cleanses_self += 1,
+                        Removal::StripNpc => a.strips_npc += 1,
+                        _ => a.cleanses_npc += 1,
+                    }
+                    self.generation += 1;
+                    return;
+                }
             }
-            let series = self.series.entry(by).or_default();
-            add_at(if strip { &mut series.strips } else { &mut series.cleanses }, at, n);
-            *self.removed.entry(by).or_default().entry(buff).or_default() += n;
+            let series = self.series.entry(remover).or_default();
+            let strip = kind == Removal::Strip;
+            add_at(
+                if strip {
+                    &mut series.strips
+                } else {
+                    &mut series.cleanses
+                },
+                at,
+                1,
+            );
+            *self
+                .removed
+                .entry(remover)
+                .or_default()
+                .entry(buff)
+                .or_default() += 1;
             self.generation += 1;
             return;
         }
@@ -783,15 +884,18 @@ impl LiveStats {
                 ..
             } => {
                 let by = self.owner(src);
+                let own = by == self.owner(dst);
+                let self_hit = src == dst;
+                let (by, dst) = (self.key(by), self.key(dst));
                 if DAMAGE_RESULTS.contains(&result) && value <= 0 && result >= 3 {
                     // A strike avoided: no damage, but the skill panel counts it.
-                    if by == self.owner(dst) || src == 0 {
+                    if own || src == 0 {
                         return;
                     }
                     add_strike(&mut self.skills_out, by, skill, 0, result, 0);
                     add_strike(&mut self.skills_in, dst, skill, 0, result, 0);
                 } else if DAMAGE_RESULTS.contains(&result) && value > 0 {
-                    if by == self.owner(dst) {
+                    if own {
                         return;
                     }
                     let dmg = u64::from(value.unsigned_abs());
@@ -806,7 +910,7 @@ impl LiveStats {
                         add_skill_at(&mut self.skill_series, by, skill, i, dmg);
                     }
                     add_strike(&mut self.skills_in, dst, skill, dmg, result, overstack);
-                } else if (result == STRIKE_DOWN || result == STRIKE_KILL) && src != 0 && src != dst
+                } else if (result == STRIKE_DOWN || result == STRIKE_KILL) && src != 0 && !self_hit
                 {
                     let a = self.acc.entry(by).or_default();
                     if result == STRIKE_DOWN {
@@ -837,7 +941,7 @@ impl LiveStats {
                 ..
             } if self.pov != Some(sender) => {
                 // From now on this fight shows its ticks, not the estimate.
-                if self.exact_condi.insert(sender) {
+                if self.exact_condi.insert(self.key(sender)) {
                     self.generation += 1;
                 }
                 self.count_condi(t, src, dst, buff, value);
@@ -866,11 +970,12 @@ impl LiveStats {
                 self.count_heal(t, sender, src != 0, by, to, skill, sum);
                 // Which side is the POV: the game reports only heals it gives or gets.
                 let pov = self.pov;
+                let (by_k, to_k) = (self.key(by), self.key(to));
                 if src != 0 && pov.is_some_and(|p| p == by) {
-                    add_heal(&mut self.heal_out, to, sum);
+                    add_heal(&mut self.heal_out, to_k, sum);
                 }
                 if pov.is_some_and(|p| p == to) && src != 0 {
-                    add_heal(&mut self.heal_in, by, sum);
+                    add_heal(&mut self.heal_in, by_k, sum);
                 }
                 self.generation += 1;
             }
@@ -903,6 +1008,8 @@ impl LiveStats {
                     return;
                 }
                 let at = t.saturating_sub(self.start_ms);
+                // `states` stays per life (a rejoin is a new one); the numbers are the account's.
+                let id = self.key(id);
                 self.state_log.entry(id).or_default().push((at, state));
                 if state == AgentState::Up {
                     self.generation += 1;
@@ -918,7 +1025,7 @@ impl LiveStats {
             // A cast start: a mark on the details chart (no number changes).
             Event::CastStart { agent, skill, .. } if skill != 0 => {
                 let at = t.saturating_sub(self.start_ms);
-                let casts = self.casts.entry(self.owner(agent)).or_default();
+                let casts = self.casts.entry(self.key(self.owner(agent))).or_default();
                 if casts.len() < MAX_CASTS {
                     casts.push((at, skill));
                 }
@@ -938,7 +1045,6 @@ impl LiveStats {
                 if self.boon_map.is_some_and(|m| m != (map_id, shard)) {
                     // Instance ids are reused per map.
                     self.buff_stacks.clear();
-                    self.stacks.clear();
                     self.masters.clear();
                     self.roster.clear();
                     self.roster_pov = None;
@@ -949,10 +1055,22 @@ impl LiveStats {
                 }
                 self.boon_map = Some((map_id, shard));
             }
-            Event::AgentAdd { id, kind, team, .. } => {
-                self.roster.insert(id, (kind == AgentKind::Player, team));
+            Event::AgentAdd {
+                id,
+                kind,
+                team,
+                subgroup,
+                ..
+            } => {
+                self.roster
+                    .insert(id, (kind == AgentKind::Player, team, subgroup));
             }
             Event::Pov { id } => self.roster_pov = Some(id),
+            Event::Team { id, team } => {
+                if let Some(r) = self.roster.get_mut(&id) {
+                    r.1 = team;
+                }
+            }
             Event::AgentRemove { id } => {
                 self.roster.remove(&id);
                 self.retire_account(id);
@@ -1030,19 +1148,153 @@ impl LiveStats {
     fn foreign(&self, id: u32) -> bool {
         match self.roster.get(&id) {
             None => false,
-            Some(&(player, team)) => {
-                !player
-                    || self
-                        .roster_pov
-                        .and_then(|p| self.roster.get(&p))
-                        .is_some_and(|&(_, pt)| pt != team)
-            }
+            Some(&(player, team, _)) => !player || self.pov_team().is_some_and(|pt| pt != team),
+        }
+    }
+
+    /// The POV's team, once the poll has given it.
+    fn pov_team(&self) -> Option<u32> {
+        self.roster_pov
+            .and_then(|p| self.roster.get(&p))
+            .map(|r| r.1)
+    }
+
+    /// Whether `id` is a foe (axilog's enemies): on a known team other than the POV's, or a
+    /// player with no team.
+    fn hostile(&self, id: u32) -> bool {
+        match self.roster.get(&id) {
+            None => false,
+            Some(&(player, 0, _)) => player,
+            Some(&(_, team, _)) => self.pov_team().is_some_and(|t| t != team),
+        }
+    }
+
+    /// Whether `id` is a squad player (a subgroup, not on another team), or the POV: axilog
+    /// counts a cleanse only off one of them.
+    fn squad_player(&self, id: u32) -> bool {
+        self.roster_pov == Some(id)
+            || self.roster.get(&id).is_some_and(|&(player, team, group)| {
+                player && matches!(group, 1..=15) && self.pov_team().is_none_or(|t| t == team)
+            })
+    }
+
+    /// What `remover` taking `buff` off `dst` with a remove-all row counts as, by axilog's Elite
+    /// Insights rule.
+    fn removal(&self, remover: u32, dst: u32, buff: u32) -> Option<Removal> {
+        let master = self.owner(remover);
+        if master != remover {
+            // A pet's or minion's: a boon off a foe, or a condition off itself, its master or
+            // a squad player.
+            return if BOONS.contains(&buff) {
+                self.hostile(dst).then_some(Removal::StripNpc)
+            } else if !CONDITIONS.contains(&buff) {
+                None
+            } else {
+                let own = dst == remover || self.canon(dst) == self.canon(master);
+                (own || self.squad_player(dst)).then_some(Removal::CleanseNpc)
+            };
+        }
+        if BOONS.contains(&buff) {
+            self.hostile(dst).then_some(Removal::Strip)
+        } else if !CONDITIONS.contains(&buff) {
+            None
+        } else if dst == remover || self.canon(dst) == self.canon(remover) {
+            Some(Removal::SelfCleanse)
+        } else {
+            self.squad_player(dst).then_some(Removal::Cleanse)
         }
     }
 
     /// One id per account, so a rejoining player keeps its boons.
     fn canon(&self, id: u32) -> u32 {
         self.canon_of.get(&id).copied().unwrap_or(id)
+    }
+
+    /// The id a player's numbers are kept under: its account's once known (a player who leaves
+    /// and rejoins gets a new id, but stays one row), else its own.
+    fn key(&self, id: u32) -> u32 {
+        self.canon(id)
+    }
+
+    /// The live id that stands for `key` now (itself when it is not an account's).
+    fn live_id(&self, key: u32) -> u32 {
+        self.live_of.get(&key).copied().unwrap_or(key)
+    }
+
+    /// The numbers kept under `id` before its account `to` was known join the account's.
+    fn merge_numbers(&mut self, id: u32, to: u32) {
+        if id == to {
+            return;
+        }
+        fn merge<V: Default>(m: &mut BTreeMap<u32, V>, id: u32, to: u32, f: impl Fn(&mut V, V)) {
+            if let Some(v) = m.remove(&id) {
+                f(m.entry(to).or_default(), v);
+            }
+        }
+        let vec_add = |a: &mut Vec<u64>, b: Vec<u64>| {
+            for (i, n) in b.into_iter().enumerate() {
+                add_at(a, i, n);
+            }
+        };
+        let skills_add = |a: &mut BySkill, b: BySkill| {
+            for (k, v) in b {
+                a.entry(k).or_default().merge(&v);
+            }
+        };
+        let series_add = |a: &mut SkillSeries, b: SkillSeries| {
+            for (k, v) in b {
+                vec_add(a.entry(k).or_default(), v);
+            }
+        };
+        merge(&mut self.acc, id, to, |a, b| a.add(&b));
+        merge(&mut self.series, id, to, |a, b| {
+            vec_add(&mut a.out, b.out);
+            vec_add(&mut a.inc, b.inc);
+            vec_add(&mut a.out_condi, b.out_condi);
+            vec_add(&mut a.strips, b.strips);
+            vec_add(&mut a.cleanses, b.cleanses);
+        });
+        merge(&mut self.skills_out, id, to, skills_add);
+        merge(&mut self.skills_in, id, to, skills_add);
+        merge(&mut self.est_skills, id, to, skills_add);
+        merge(&mut self.skill_series, id, to, series_add);
+        merge(&mut self.est_skill_series, id, to, series_add);
+        merge(&mut self.est_series, id, to, vec_add);
+        merge(&mut self.est_condi, id, to, |a, b| *a = a.saturating_add(b));
+        let log_add = |a: &mut Vec<(u64, AgentState)>, b: Vec<(u64, AgentState)>| {
+            a.extend(b);
+            a.sort_by_key(|e| e.0);
+        };
+        merge(&mut self.state_log, id, to, log_add);
+        merge(&mut self.casts, id, to, |a, b| {
+            a.extend(b);
+            a.sort_by_key(|e| e.0);
+            a.truncate(MAX_CASTS);
+        });
+        merge(&mut self.heal_out, id, to, add_heal_sum);
+        merge(&mut self.heal_in, id, to, add_heal_sum);
+        for m in [&mut self.given, &mut self.received] {
+            merge(m, id, to, |a, b| a.merge(b));
+            for c in m.values_mut() {
+                c.rename_peer(id, to);
+            }
+        }
+        merge(&mut self.removed, id, to, |a, b| {
+            for (k, n) in b {
+                *a.entry(k).or_default() += n;
+            }
+        });
+        if self.exact_condi.remove(&id) {
+            self.exact_condi.insert(to);
+        }
+        if let Some(w) = self.idents.remove(&id) {
+            self.idents.entry(to).or_insert(w);
+        }
+        for hits in self.recent.values_mut() {
+            for h in hits.iter_mut().filter(|h| h.1 == id) {
+                h.1 = to;
+            }
+        }
     }
 
     /// The tracker id a row's boons are under: its account's, unless another live id stands for
@@ -1071,6 +1323,9 @@ impl LiveStats {
         if self.uncanon.remove(&id) {
             // Rows fed before the account was known went in under the raw id.
             self.boons.rename(id, c);
+        }
+        if self.canon_of.get(&id) != Some(&c) {
+            self.merge_numbers(id, c);
         }
         if self.boon_active.remove(&id) {
             self.boon_active.insert(c);
@@ -1252,29 +1507,13 @@ impl LiveStats {
             .collect()
     }
 
-    /// Keep the instance map current; a removal returns (remover, target, buff, stacks removed).
-    fn track_stacks(&mut self, t: u64, ev: &Event) -> Option<(u32, u32, u32, u64)> {
+    /// Keep the stacks current; a remove-all row returns (remover, target, buff). Strips and
+    /// cleanses count these rows only, as axilog and Elite Insights do: one per row, however
+    /// many stacks it took, and never the single removes that come with it.
+    fn track_stacks(&mut self, t: u64, ev: &Event) -> Option<(u32, u32, u32)> {
         self.track_boons(t, ev);
         match *ev {
-            Event::BuffApply {
-                dst, buff, inst, ..
-            } => {
-                self.stacks.insert(inst, (dst, buff));
-                None
-            }
-            Event::BuffRemove { dst, remover, inst } => {
-                let (_, buff) = self.stacks.remove(&inst)?;
-                Some((remover, dst, buff, 1))
-            }
-            Event::BuffRemoveAll { dst, remover, buff } => {
-                let before = self.stacks.len();
-                self.stacks.retain(|_, &mut (d, b)| (d, b) != (dst, buff));
-                Some((remover, dst, buff, (before - self.stacks.len()) as u64))
-            }
-            Event::AgentRemove { id } => {
-                self.stacks.retain(|_, &mut (d, _)| d != id);
-                None
-            }
+            Event::BuffRemoveAll { dst, remover, buff } => Some((remover, dst, buff)),
             _ => None,
         }
     }
@@ -1306,9 +1545,12 @@ impl LiveStats {
                 let reg = p.registry();
                 for a in reg.live_agents() {
                     if let Some(team) = a.team {
-                        self.roster
-                            .entry(a.id)
-                            .or_insert((a.kind == AgentKind::Player, team));
+                        let group = a.subgroup.unwrap_or(0);
+                        self.roster.entry(a.id).or_insert((
+                            a.kind == AgentKind::Player,
+                            team,
+                            group,
+                        ));
                     }
                     self.note_account(reg, a.id);
                 }
@@ -1431,7 +1673,7 @@ impl LiveStats {
         let Some(hits) = self.recent.remove(&target) else {
             return;
         };
-        let side = self.owner(target);
+        let side = self.key(self.owner(target));
         for (at, by, dmg) in hits {
             if at < lo || at > t || by == 0 || by == side {
                 continue;
@@ -1480,7 +1722,7 @@ impl LiveStats {
                     return;
                 }
                 if value > 0 && src != 0 {
-                    let by = self.owner(src);
+                    let by = self.key(self.owner(src));
                     let v = self.recent.entry(dst).or_default();
                     if v.len() < CONTRIB_MAX_HITS {
                         v.push((t, by, u64::from(value.unsigned_abs())));
@@ -1497,7 +1739,7 @@ impl LiveStats {
     /// Whether `id`'s condition damage is estimated: no exact ticks of its own reach us (it is
     /// not the POV and relayed none this fight).
     fn estimated(&self, id: u32) -> bool {
-        self.pov != Some(id) && !self.exact_condi.contains(&id)
+        self.pov.map(|p| self.key(p)) != Some(id) && !self.exact_condi.contains(&id)
     }
 
     /// The estimated condition damage shown for `id`.
@@ -1517,6 +1759,7 @@ impl LiveStats {
                 continue;
             }
             let dmg = u64::from(t.damage.unsigned_abs());
+            let by = self.key(by);
             *self.est_condi.entry(by).or_default() += dmg;
             let i = (t.time.saturating_sub(self.start_ms) / BUCKET_MS) as usize;
             add_at(self.est_series.entry(by).or_default(), i, dmg);
@@ -1535,6 +1778,7 @@ impl LiveStats {
             return;
         }
         let dmg = u64::from(value.unsigned_abs());
+        let (by, dst) = (self.key(by), self.key(dst));
         if src != 0 {
             let a = self.acc.entry(by).or_default();
             a.condi = a.condi.saturating_add(dmg);
@@ -1607,17 +1851,20 @@ impl LiveStats {
         if self.state == LiveState::Fight {
             self.tick_boons(reg);
         }
+        // One row per account (a rejoin's new id is the same player), else per id.
         let mut ids: std::collections::BTreeSet<u32> = self.acc.keys().copied().collect();
         ids.extend(
             reg.live_agents()
                 .map(|a| a.id)
-                .filter(|&id| reg.is_squad(id)),
+                .filter(|&id| reg.is_squad(id))
+                .map(|id| self.key(id)),
         );
         let duration_ms = self.duration_ms();
         let mut rows: Vec<(u64, Value)> = Vec::new();
         for id in ids {
-            if let Some(a) = reg.agent(id) {
-                if reg.is_squad(id) {
+            let live = self.live_id(id);
+            if let Some(a) = reg.agent(live) {
+                if reg.is_squad(live) {
                     self.idents.insert(
                         id,
                         Ident {
@@ -1626,7 +1873,7 @@ impl LiveStats {
                             prof: a.prof,
                             elite: a.elite,
                             group: a.subgroup.unwrap_or(0),
-                            me: reg.pov() == Some(id),
+                            me: reg.pov() == Some(live),
                         },
                     );
                 } else {
@@ -1655,7 +1902,7 @@ impl LiveStats {
                 }
             };
             let dps = per_s(damage);
-            let c = self.boon_id(id, &who.account);
+            let c = self.boon_id(live, &who.account);
             let boons: serde_json::Map<String, Value> = self
                 .boons
                 .totals(c)
@@ -1686,6 +1933,9 @@ impl LiveStats {
                     "taken": n.taken,
                     "strips": n.strips,
                     "cleanses": n.cleanses,
+                    "cleanses_self": n.cleanses_self,
+                    "strips_npc": n.strips_npc,
+                    "cleanses_npc": n.cleanses_npc,
                     "down_contrib": n.down_contrib,
                     "healing": given.healing,
                     "barrier": given.barrier,
@@ -1786,7 +2036,7 @@ impl LiveStats {
                     sum_into(&mut sel_heal, v);
                 }
                 for (&peer, &h) in &c.peers {
-                    add_heal_sum(peers.entry(self.owner(peer)).or_default(), h);
+                    add_heal_sum(peers.entry(peer).or_default(), h);
                 }
             }
             heal_full |= self.given.get(id).is_some_and(|c| c.own.is_some());
@@ -1874,7 +2124,7 @@ impl LiveStats {
                     let (name, account, prof, elite) = match self.idents.get(&id) {
                         Some(w) => (w.name.clone(), w.account.clone(), w.prof, w.elite),
                         None => reg
-                            .agent(id)
+                            .agent(self.live_id(id))
                             .map_or((String::new(), String::new(), 0, 0), |a| {
                                 (a.character.clone(), a.account.clone(), a.prof, a.elite)
                             }),
@@ -2592,6 +2842,9 @@ mod tests {
     fn detail_breaks_down_heals_strips_and_cleanses() {
         let r = world();
         let mut l = LiveStats::new();
+        for e in world_events() {
+            l.event(0, &e);
+        }
         l.set_pov(1);
         l.begin(1000, 38);
         let heal = |src, dst, skill, value, barrier| Event::Heal {
@@ -2602,10 +2855,10 @@ mod tests {
             barrier,
             buff: false,
         };
-        let remove = |dst, inst| Event::BuffRemove {
+        let remove = |dst, buff| Event::BuffRemoveAll {
             dst,
             remover: 1,
-            inst,
+            buff,
         };
         feed(
             &mut l,
@@ -2616,9 +2869,9 @@ mod tests {
                 (1300, heal(1, 4, 9, 50, 0)),
                 (2100, heal(4, 1, 12, 80, 0)),
                 (1400, boon_apply(ENEMY, ENEMY, 740, 70, 9000)),
-                (1500, remove(ENEMY, 70)),
+                (1500, remove(ENEMY, 740)),
                 (1600, boon_apply(4, NPC, 736, 71, 9000)),
-                (2600, remove(4, 71)),
+                (2600, remove(4, 736)),
             ],
         );
         l.advance(3000);
@@ -2690,103 +2943,157 @@ mod tests {
         }
     }
 
-    /// Strips: boon stacks a player removes from someone else; cleanses: condition stacks a
-    /// player removes (from anyone). Stacks applied before the fight are known.
+    /// Strips and cleanses count as axilog's Elite Insights counters do: one per remove-all row
+    /// (however many stacks it took), never the single removes that come with it. A strip takes a
+    /// boon off a foe; a cleanse takes a condition off a squad player other than the remover, and
+    /// removing one's own condition is a self-cleanse, counted apart. The remover is credited as
+    /// is, not folded into its master.
     #[test]
-    fn strips_and_cleanses() {
+    fn strips_and_cleanses_count_remove_all_rows() {
         const MIGHT: u32 = 740;
         const STABILITY: u32 = 1122;
+        const FURY: u32 = 725;
         const BLEEDING: u32 = 736;
         const POISON: u32 = 723;
         const OTHER: u32 = 12345;
         let r = world();
         let mut l = LiveStats::new();
+        for e in world_events() {
+            l.event(0, &e);
+        }
+        l.event(0, &Event::AgentMaster { id: PET, master: 1 });
+        let all = |dst, remover, buff| Event::BuffRemoveAll { dst, remover, buff };
+        let one = |dst, remover, inst| Event::BuffRemove { dst, remover, inst };
         feed(&mut l, &r, &[(900, apply(ENEMY, ENEMY, STABILITY, 70))]);
+        l.begin(1000, 38);
+        let mut evs = vec![
+            (1100, apply(4, ENEMY, BLEEDING, 80)),
+            (1101, apply(4, 4, MIGHT, 81)),
+        ];
+        for i in 0..5 {
+            evs.push((1110 + i as u64, apply(ENEMY, ENEMY, MIGHT, 71 + i)));
+        }
+        // Player 1 strips stability (applied before the fight) and a 5-stack might: one strip
+        // each, and the single removes that come with them add nothing.
+        evs.push((1200, all(ENEMY, 1, STABILITY)));
+        evs.push((1200, one(ENEMY, 1, 70)));
+        evs.push((1201, all(ENEMY, 1, MIGHT)));
+        for i in 0..5 {
+            evs.push((1201, one(ENEMY, 1, 71 + i)));
+        }
+        evs.extend([
+            // A remove-all of a boon with no stacks seen still counts: the row is the strip.
+            (1202, all(ENEMY, 1, FURY)),
+            // Not strips: a non-boon, a boon off an ally, a boon removed by player 1's pet.
+            (1203, all(ENEMY, 1, OTHER)),
+            (1204, all(4, 1, MIGHT)),
+            (1205, all(ENEMY, PET, MIGHT)),
+            // Player 4 cleanses their own bleeding (a self-cleanse); player 1 cleanses 4's
+            // poison (a cleanse), and a condition off a foe is no cleanse.
+            (1300, all(4, 4, BLEEDING)),
+            (1300, one(4, 4, 80)),
+            (1301, all(4, 1, POISON)),
+            (1302, all(ENEMY, 1, BLEEDING)),
+            // Natural expiry (no remover) counts for no one.
+            (1303, all(4, 0, POISON)),
+        ]);
+        feed(&mut l, &r, &evs);
+        let v = l.snapshot(&r, 42);
+        let counts = |name: &str| {
+            let p = player(&v, name).unwrap();
+            ["strips", "cleanses", "cleanses_self"].map(|k| p[k].as_u64())
+        };
+        assert_eq!(counts("Char 1"), [Some(3), Some(1), Some(0)]);
+        assert_eq!(counts("Char 4"), [Some(0), Some(0), Some(1)]);
+    }
+
+    /// Beside the Elite Insights counts, `strips_npc` and `cleanses_npc` credit a pet's or
+    /// minion's strips and cleanses to its master, as the arcdps meter does with "from npcs" on.
+    #[test]
+    fn pet_strips_and_cleanses_count_for_the_master_apart() {
+        const MIGHT: u32 = 740;
+        const BLEEDING: u32 = 736;
+        let r = world();
+        let mut l = LiveStats::new();
+        for e in world_events() {
+            l.event(0, &e);
+        }
+        l.event(0, &Event::AgentMaster { id: PET, master: 1 });
+        let all = |dst, remover, buff| Event::BuffRemoveAll { dst, remover, buff };
         l.begin(1000, 38);
         feed(
             &mut l,
             &r,
             &[
-                (1100, apply(ENEMY, ENEMY, MIGHT, 71)),
-                (1101, apply(ENEMY, ENEMY, MIGHT, 72)),
-                (1102, apply(ENEMY, ENEMY, MIGHT, 73)),
-                (1103, apply(4, ENEMY, BLEEDING, 80)),
-                (1104, apply(4, ENEMY, POISON, 81)),
-                (1105, apply(ENEMY, ENEMY, OTHER, 90)),
-                // Player 1 strips one stability (applied before the fight) and all 3 might.
-                (
-                    1200,
-                    Event::BuffRemove {
-                        dst: ENEMY,
-                        remover: 1,
-                        inst: 70,
-                    },
-                ),
-                (
-                    1201,
-                    Event::BuffRemoveAll {
-                        dst: ENEMY,
-                        remover: 1,
-                        buff: MIGHT,
-                    },
-                ),
-                // Removing a non-boon is not a strip; an unknown instance is not counted.
-                (
-                    1202,
-                    Event::BuffRemove {
-                        dst: ENEMY,
-                        remover: 1,
-                        inst: 90,
-                    },
-                ),
-                (
-                    1203,
-                    Event::BuffRemove {
-                        dst: ENEMY,
-                        remover: 1,
-                        inst: 999,
-                    },
-                ),
-                // Player 4 cleanses their own bleeding; player 1 cleanses 4's poison.
-                (
-                    1300,
-                    Event::BuffRemove {
-                        dst: 4,
-                        remover: 4,
-                        inst: 80,
-                    },
-                ),
-                (
-                    1301,
-                    Event::BuffRemoveAll {
-                        dst: 4,
-                        remover: 1,
-                        buff: POISON,
-                    },
-                ),
-                // Natural expiry (no remover) counts for no one.
-                (1302, apply(4, ENEMY, BLEEDING, 82)),
-                (
-                    1303,
-                    Event::BuffRemove {
-                        dst: 4,
-                        remover: 0,
-                        inst: 82,
-                    },
-                ),
+                // The pet strips a foe and cleanses a squadmate and its master.
+                (1100, all(ENEMY, PET, MIGHT)),
+                (1101, all(4, PET, BLEEDING)),
+                (1102, all(1, PET, BLEEDING)),
+                // Not counted: a boon off an ally, a condition off a foe.
+                (1103, all(4, PET, MIGHT)),
+                (1104, all(ENEMY, PET, BLEEDING)),
+                // Player 1's own strip stays in `strips` only.
+                (1105, all(ENEMY, 1, MIGHT)),
             ],
         );
         let v = l.snapshot(&r, 42);
-        let p1 = player(&v, "Char 1").unwrap();
-        assert_eq!(
-            (p1["strips"].as_u64(), p1["cleanses"].as_u64()),
-            (Some(4), Some(1))
+        let p = player(&v, "Char 1").unwrap();
+        let got = [
+            "strips",
+            "strips_npc",
+            "cleanses",
+            "cleanses_npc",
+            "cleanses_self",
+        ]
+        .map(|k| p[k].as_u64());
+        assert_eq!(got, [Some(1), Some(1), Some(0), Some(2), Some(0)]);
+    }
+
+    /// A boon taken off a player with no known team is a strip (axilog: a player with no team
+    /// is an enemy); off a non-player with no team, or an agent never seen, it is not.
+    #[test]
+    fn a_player_with_no_team_counts_as_a_foe() {
+        let r = world();
+        let mut l = LiveStats::new();
+        for e in world_events() {
+            l.event(0, &e);
+        }
+        let agent = |id, kind| Event::AgentAdd {
+            id,
+            kind,
+            prof: 2,
+            elite: 0,
+            species: 0,
+            team: 0,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        };
+        l.event(0, &agent(20, AgentKind::Player));
+        l.event(0, &agent(21, AgentKind::Npc));
+        l.begin(1000, 38);
+        for (t, dst) in [(1100, 20), (1101, 21), (1102, 22)] {
+            l.event(
+                t,
+                &Event::BuffRemoveAll {
+                    dst,
+                    remover: 1,
+                    buff: 740,
+                },
+            );
+        }
+        // Once it is seen on the POV's team, it is no foe.
+        l.event(1200, &Event::Team { id: 20, team: 1 });
+        l.event(
+            1201,
+            &Event::BuffRemoveAll {
+                dst: 20,
+                remover: 1,
+                buff: 740,
+            },
         );
-        let p4 = player(&v, "Char 4").unwrap();
-        assert_eq!(
-            (p4["strips"].as_u64(), p4["cleanses"].as_u64()),
-            (Some(0), Some(1))
-        );
+        let v = l.snapshot(&r, 42);
+        assert_eq!(player(&v, "Char 1").unwrap()["strips"], 1);
     }
 
     #[test]
@@ -3113,6 +3420,9 @@ mod tests {
             "taken",
             "strips",
             "cleanses",
+            "cleanses_self",
+            "cleanses_npc",
+            "strips_npc",
             "down_contrib",
             "healing",
             "barrier",
@@ -3167,14 +3477,17 @@ mod tests {
             "downed",
             "taken",
             "cleanses",
+            "cleanses_self",
+            "cleanses_npc",
             "strips",
+            "strips_npc",
             "healing",
             "barrier",
             "hps",
             "healing_in",
             "barrier_in",
         ];
-        assert_eq!(catalog.len(), 17);
+        assert_eq!(catalog.len(), 20);
         let mut want: Vec<String> = identity
             .iter()
             .chain(catalog.iter())
@@ -3596,6 +3909,115 @@ mod tests {
         );
     }
 
+    /// Account X is id 7, leaves and rejoins as id 9 (its first hits land before its name
+    /// arrives); then the game gives id 7 to account Y. X is one row with both lives' numbers,
+    /// its pet's included; Y is a row of its own. A map change still starts the next fight from
+    /// zero.
+    #[test]
+    fn rejoin_merges_into_the_accounts_row() {
+        const BLEEDING: u32 = 736;
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        let go = |p: &mut Processor, l: &mut LiveStats, t, e| run(p, l, Step::Push(t, e));
+        for e in world_events() {
+            go(&mut p, &mut l, 0, e);
+        }
+        for e in named(7, 2, "Xena", ":X.0001") {
+            go(&mut p, &mut l, 0, e);
+        }
+        go(&mut p, &mut l, 0, map_event());
+        let enter = Event::Combat {
+            id: 1,
+            in_combat: true,
+        };
+        let all = |dst, remover, buff| Event::BuffRemoveAll { dst, remover, buff };
+        let heal = |dst, value| Event::Heal {
+            src: 1,
+            dst,
+            skill: 9,
+            value,
+            barrier: 0,
+            buff: false,
+        };
+        go(&mut p, &mut l, 1000, enter);
+        go(&mut p, &mut l, 1100, strike(7, NPC, 400, 0));
+        go(&mut p, &mut l, 1200, all(ENEMY, 7, 740));
+        go(&mut p, &mut l, 1300, apply(7, ENEMY, BLEEDING, 80));
+        go(&mut p, &mut l, 1400, all(7, 7, BLEEDING));
+        go(&mut p, &mut l, 1500, heal(7, 200));
+        go(&mut p, &mut l, 2000, Event::AgentRemove { id: 7 });
+        go(&mut p, &mut l, 2100, add(9, 2));
+        go(&mut p, &mut l, 2150, strike(9, NPC, 600, 0));
+        go(&mut p, &mut l, 2160, heal(9, 50));
+        for e in named(9, 2, "Xena", ":X.0001") {
+            go(&mut p, &mut l, 2200, e);
+        }
+        go(
+            &mut p,
+            &mut l,
+            2300,
+            Event::AgentMaster { id: PET, master: 9 },
+        );
+        go(&mut p, &mut l, 2400, strike(PET, NPC, 100, 0));
+        go(&mut p, &mut l, 2500, all(ENEMY, 9, 1122));
+        for e in named(7, 2, "Yara", ":Y.0002") {
+            go(&mut p, &mut l, 3000, e);
+        }
+        go(&mut p, &mut l, 3100, strike(7, NPC, 50, 0));
+        go(&mut p, &mut l, 3200, strike(1, NPC, 10, 0));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(v["state"], "fight");
+        let rows = |v: &Value, name: &str| {
+            v["players"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r["name"] == name)
+                .count()
+        };
+        assert_eq!(rows(&v, "Xena"), 1);
+        let x = player(&v, "Xena").unwrap();
+        assert_eq!(x["power"], 1100);
+        assert_eq!(
+            (x["strips"].as_u64(), x["cleanses_self"].as_u64()),
+            (Some(2), Some(1))
+        );
+        assert_eq!(x["taken"], 0);
+        assert_eq!(x["healing_in"], 250);
+        let y = player(&v, "Yara").unwrap();
+        assert_eq!(
+            (y["power"].as_u64(), y["strips"].as_u64()),
+            (Some(50), Some(0))
+        );
+        // A map change ends the fight; the next one counts from zero.
+        let map = |map_id| Event::Map {
+            map_id,
+            map_type: 11,
+            shard: 0,
+            gw2_build: 1,
+        };
+        go(&mut p, &mut l, 4000, map(95));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(v["state"], "last");
+        assert_eq!(player(&v, "Xena").unwrap()["power"], 1100);
+        for e in world_events() {
+            go(&mut p, &mut l, 5000, e);
+        }
+        for e in named(12, 2, "Xena", ":X.0001") {
+            go(&mut p, &mut l, 5000, e);
+        }
+        go(&mut p, &mut l, 6000, enter);
+        go(&mut p, &mut l, 6100, strike(12, NPC, 30, 0));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(v["state"], "fight");
+        assert_eq!(rows(&v, "Xena"), 1);
+        let x = player(&v, "Xena").unwrap();
+        assert_eq!(
+            (x["power"].as_u64(), x["strips"].as_u64()),
+            (Some(30), Some(0))
+        );
+    }
+
     /// Player 7's boons start before its account name arrives: they count for the account, as
     /// holder and as source, once it does.
     #[test]
@@ -3992,11 +4414,12 @@ mod tests {
             &mut l,
             Step::Push(10, Event::AgentMaster { id: 50, master: 1 }),
         );
-        l.stacks.insert(7, (50, 740));
+        l.event(15, &apply(50, 1, 740, 7));
+        assert!(!l.buff_stacks.is_empty());
         assert_eq!(l.owner(50), 1);
         run(&mut p, &mut l, Step::Push(20, map(95)));
         assert_eq!(l.owner(50), 50);
-        assert!(l.stacks.is_empty());
+        assert!(l.buff_stacks.is_empty());
         // The same map again (a fresh status) keeps them.
         run(
             &mut p,

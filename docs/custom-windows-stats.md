@@ -16,8 +16,11 @@ Each stat is one number per player. A window can list players, show a single tot
 | `deaths` | Deaths | players, total | fight outcome, also shown by the built-in windows |
 | `downed` | Times downed | players, total | fight outcome, also shown by the built-in windows |
 | `taken` | Damage taken | players, total | fight outcome, also shown by the built-in windows |
-| `cleanses` | Condition stacks cleansed from allies | players, total | fight outcome, also shown by the built-in windows |
-| `strips` | Boon stacks stripped from enemies | players, total | fight outcome, also shown by the built-in windows |
+| `cleanses` | Conditions cleansed from squad mates: one per removal, however many stacks it took, as Elite Insights and axilog count | players, total | fight outcome, also shown by the built-in windows |
+| `cleanses_self` | Conditions cleansed from oneself, counted the same way and kept apart from `cleanses` | players, total | fight outcome, as Elite Insights reports it |
+| `cleanses_npc` | Conditions cleansed by the player's pets and minions (off themselves, their master or squad mates). Not in `cleanses`; add the two for what the arcdps meter shows with "from npcs" on | players, total | fight outcome, as the arcdps meter reports it |
+| `strips` | Boons stripped from enemies: one per removal, however many stacks it took, as Elite Insights and axilog count. A player with no known team counts as an enemy | players, total | fight outcome, also shown by the built-in windows |
+| `strips_npc` | Boons stripped from enemies by the player's pets and minions. Not in `strips`; add the two for what the arcdps meter shows with "from npcs" on | players, total | fight outcome, as the arcdps meter reports it |
 | `healing` | Healing given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `barrier` | Barrier given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `hps` | Healing and barrier given per second (per second only; for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
