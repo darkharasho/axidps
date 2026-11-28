@@ -74,10 +74,10 @@ struct Args {
     /// in the shared folder (`/dev/shm/axidps-<uid>` on Linux).
     #[arg(long)]
     live_out: Option<PathBuf>,
-    /// Write the condition model's estimated ticks for other players. Without it the model only
+    /// Do not write the condition model's estimated ticks for other players: the model then only
     /// runs its self-check against your own exact ticks and reports it after each log.
     #[arg(long)]
-    condi_write: bool,
+    no_condi_write: bool,
     /// Heal relay base URL (`wss://host`), shared with the squad/party while reading the ring.
     #[arg(long, default_value = DEFAULT_RELAY_URL)]
     relay_url: String,
@@ -875,7 +875,7 @@ fn main() -> ExitCode {
     if let Some(s) = args.min_duration_s {
         rules.min_duration_ms = s.saturating_mul(1000);
     }
-    rules.condi_write = args.condi_write;
+    rules.condi_write = !args.no_condi_write;
 
     let mut app = App {
         processor: Processor::new(rules),

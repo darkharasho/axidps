@@ -15,13 +15,19 @@
 //!   ([`mode_applies`]) and that need no trait or buff (`prereq`) are summed. Recordings from
 //!   before `prereq` was sent have no usable formula.
 //!
-//! Not modelled yet: outgoing/incoming condition-damage % (EVTC logs build them from buffs and
-//! traits), the level downscale (1 in WvW, everyone is 80), and the EVTC per-trait special
+//! - **Scaled by:** the incoming condition damage % of the target's buffs, and the outgoing % of
+//!   the source's buffs and gear skills. Torment adds its stationary modifier while the target's
+//!   last velocity is zero.
+//! - **Confusion** also hits once each time the target uses a skill (its on-skill-use modifier),
+//!   at the activation marker EVTC logs write.
+//!
+//! Not modelled yet: traits (their condition damage %, conversions; not known for other
+//! players), the level downscale (1 in WvW, everyone is 80), and the EVTC per-trait special
 //! cases. The self-check against the POV's exact ticks measures what that costs.
 
 use std::collections::BTreeMap;
 
-use axidps_protocol::v2::Event;
+use axidps_protocol::v2::{Event, MotionKind};
 
 use crate::buffs::Fired;
 
@@ -80,6 +86,15 @@ pub const PLAYER_BASE: [(usize, i16); 4] = [(1, 1000), (2, 1000), (3, 1000), (4,
 pub const KIND_INCOMING_CONDI_PCT: i32 = 43;
 /// Buff modifier kind: condition damage taken, as a % factor (Resolution 67).
 pub const KIND_CONDI_TAKEN_FACTOR: i32 = 44;
+/// Buff modifier kind: outgoing condition damage %, added per instance the source holds.
+pub const KIND_OUTGOING_CONDI_PCT: i32 = 54;
+/// Damage modifier kind dealt once per skill the target uses (Confusion).
+pub const KIND_DAMAGE_ON_SKILL_USE: i32 = 68;
+/// Damage modifier kind added to a tick while the target stands still (Torment). Which way it
+/// goes is measured, not read: against arcdps's estimates of the same 34 fights (2026-11-27),
+/// "while not moving" tracks them fight by fight (Torment vs Bleeding ratio sd 0.076) and
+/// "while moving" does not (sd 0.130).
+pub const KIND_DAMAGE_STATIONARY: i32 = 72;
 
 pub const KIND_ATTRS: &[(i32, usize)] = &[
     (0x4, 8),
@@ -155,6 +170,8 @@ pub struct Known {
     /// Equipped gear per player (the source of attributes for those whose `CoreStats` carry
     /// levels only).
     gear: BTreeMap<u32, Gear>,
+    /// Agents whose last velocity was not zero.
+    moving: std::collections::BTreeSet<u32>,
 }
 
 impl Known {
@@ -215,9 +232,21 @@ impl Known {
                     *slot = Some((skill, n));
                 }
             }
+            Event::Motion {
+                id,
+                kind: MotionKind::Velocity,
+                xyz,
+            } => {
+                if xyz[..2].iter().any(|&v| f32::from_bits(v) != 0.0) {
+                    self.moving.insert(id);
+                } else {
+                    self.moving.remove(&id);
+                }
+            }
             Event::AgentRemove { id } => {
                 self.stats.remove(&id);
                 self.gear.remove(&id);
+                self.moving.remove(&id);
             }
             _ => {}
         }
@@ -227,6 +256,12 @@ impl Known {
     pub fn forget_instances(&mut self) {
         self.stats.clear();
         self.gear.clear();
+        self.moving.clear();
+    }
+
+    /// Whether `id`'s last velocity was not zero.
+    pub fn moving(&self, id: u32) -> bool {
+        self.moving.contains(&id)
     }
 
     pub fn gear(&self, id: u32) -> Option<&Gear> {
@@ -389,19 +424,24 @@ impl Model {
         let mut pov_groups: std::collections::BTreeSet<(u32, u32)> = Default::default();
         let kind = self.known.damage_kind();
         let taken = self.incoming_factor(&buffs(f.target));
+        let moving = self.known.moving(f.target);
+        let mut dealt: BTreeMap<u32, f32> = BTreeMap::new();
         for &(src, buff, level, ms) in &f.stacks {
             let pov_src = self.pov == Some(src) || master(src).is_some_and(|m| self.pov == Some(m));
             if pov_src {
                 pov_groups.insert((src, buff));
             }
-            let mods = kind.and_then(|k| self.damage_mods(k, buff));
+            let mods = kind.and_then(|k| self.damage_mods(k, buff, moving));
             let dmg = mods
                 .as_deref()
                 .and_then(|mods| self.stack_damage(mods, src, level, &master, &buffs));
             match dmg {
                 Some(d) => {
+                    let dealt = *dealt
+                        .entry(src)
+                        .or_insert_with(|| self.outgoing_factor(src, &master, &buffs));
                     let e = out.entry((src, buff)).or_default();
-                    e.0 += d * taken * f32::from(ms) / 1000.0;
+                    e.0 += d * taken * dealt * f32::from(ms) / 1000.0;
                     e.1 += 1;
                 }
                 None if mods.is_none() => self.coverage.no_formula += 1,
@@ -438,16 +478,79 @@ impl Model {
         ticks
     }
 
-    /// `buff`'s damage modifiers that apply in this mode with no trait or buff needed. `None`
-    /// when the formula is missing, incomplete, from before `prereq` was sent, or has none.
-    fn damage_mods(&self, kind: i32, buff: u32) -> Option<Vec<Modifier>> {
+    /// The estimated rows of `target` using a skill at `time` while it holds `stacks` (`(src,
+    /// level)` per active stack) of `buff`: the buff's once-per-skill damage (Confusion), per
+    /// source. As [`Model::tick`], the POV's own (as source or target) only feed the self-check.
+    pub fn skill_use(
+        &mut self,
+        target: u32,
+        time: u64,
+        buff: u32,
+        stacks: &[(u32, u8)],
+        master: impl Fn(u32) -> Option<u32>,
+        buffs: impl Fn(u32) -> Vec<(u32, u8)>,
+    ) -> Vec<Tick> {
+        let Some(mods) = self.known.modifiers(buff) else {
+            return Vec::new();
+        };
+        if mods.iter().any(|m| m.prereq & PREREQ_READ == 0) {
+            return Vec::new();
+        }
+        let mods: Vec<Modifier> = mods
+            .into_iter()
+            .filter(|m| m.target == KIND_DAMAGE_ON_SKILL_USE && m.prereq == PREREQ_READ)
+            .filter(|m| mode_applies(m.mode, self.mode))
+            .collect();
+        if mods.is_empty() {
+            return Vec::new();
+        }
+        let taken = self.incoming_factor(&buffs(target));
+        let mut out: BTreeMap<u32, (f32, u32)> = BTreeMap::new();
+        for &(src, level) in stacks {
+            if let Some(d) = self.stack_damage(&mods, src, level, &master, &buffs) {
+                let dealt = self.outgoing_factor(src, &master, &buffs);
+                let e = out.entry(src).or_default();
+                e.0 += d * taken * dealt;
+                e.1 += 1;
+            }
+        }
+        let mut ticks = Vec::new();
+        for (src, (dmg, n)) in out {
+            let damage = dmg.round() as i32;
+            if self.pov == Some(src) || master(src).is_some_and(|m| self.pov == Some(m)) {
+                let e = self.check.sums.entry(buff).or_default();
+                e.0 += i64::from(damage);
+                self.check.ticks.entry(buff).or_default().0 += 1;
+                continue;
+            }
+            if self.pov == Some(target) {
+                continue;
+            }
+            self.coverage.modelled += n;
+            ticks.push(Tick {
+                time,
+                src,
+                dst: target,
+                buff,
+                damage,
+                stacks: n,
+            });
+        }
+        ticks
+    }
+
+    /// `buff`'s damage modifiers that apply in this mode with no trait or buff needed, with the
+    /// stationary-target ones when the target is not `moving`. `None` when the formula is
+    /// missing, incomplete, from before `prereq` was sent, or has none.
+    fn damage_mods(&self, kind: i32, buff: u32, moving: bool) -> Option<Vec<Modifier>> {
         let mods = self.known.modifiers(buff)?;
         if mods.iter().any(|m| m.prereq & PREREQ_READ == 0) {
             return None;
         }
         let out: Vec<Modifier> = mods
             .into_iter()
-            .filter(|m| m.target == kind && m.prereq == PREREQ_READ)
+            .filter(|m| m.target == kind || (!moving && m.target == KIND_DAMAGE_STATIONARY))
+            .filter(|m| m.prereq == PREREQ_READ)
             .filter(|m| mode_applies(m.mode, self.mode))
             .collect();
         (!out.is_empty()).then_some(out)
@@ -495,6 +598,39 @@ impl Model {
             }
         }
         ((1.0 + add / 100.0) * mul).max(0.0)
+    }
+
+    /// How much more condition damage `src` deals, from the outgoing condition damage % of the
+    /// buffs it holds (per instance) and of its gear skills (runes, sigils, relic; once each),
+    /// those that need nothing. A minion counts its own buffs and its master's gear. Traits are
+    /// not known for other players.
+    fn outgoing_factor(
+        &self,
+        src: u32,
+        master: &impl Fn(u32) -> Option<u32>,
+        buffs: &impl Fn(u32) -> Vec<(u32, u8)>,
+    ) -> f32 {
+        let gear = self
+            .known
+            .gear(src)
+            .or_else(|| master(src).and_then(|m| self.known.gear(m)));
+        let gear_skills = gear
+            .into_iter()
+            .flat_map(|g| g.skills.iter().flatten().map(|&(skill, _)| skill));
+        let held = buffs(src).into_iter().map(|(buff, _)| buff);
+        let mut add = 0.0f32;
+        for skill in gear_skills.chain(held) {
+            let Some(mods) = self.known.modifiers(skill) else {
+                continue;
+            };
+            add += mods
+                .iter()
+                .filter(|m| m.target == KIND_OUTGOING_CONDI_PCT && m.ftype == 6)
+                .filter(|m| m.prereq == PREREQ_READ && mode_applies(m.mode, self.mode))
+                .map(|m| m.base)
+                .sum::<f32>();
+        }
+        (1.0 + add / 100.0).max(0.0)
     }
 
     /// Record the POV's rebuilt attributes next to its exact ones (see [`SelfCheck::pov_stats`]).
@@ -660,6 +796,8 @@ pub(crate) mod tests {
     use super::*;
 
     const BLEEDING: u32 = 736;
+    const TORMENT: u32 = 19426;
+    const CONFUSION: u32 = 861;
     const DMG: i32 = 0x77;
 
     fn formula(buff: u32, mods: &[(i32, u8, f32, f32, f32)]) -> Vec<Event> {
@@ -812,6 +950,130 @@ pub(crate) mod tests {
         let ticks = m.tick(&f, |_| None, |id| if id == 50 { held.clone() } else { vec![] });
         // 82 × 1.25 × 0.67 = 68.7.
         assert_eq!(ticks[0].damage, 69);
+    }
+
+    /// The source's outgoing condition damage %: per instance of a buff it holds, once per gear
+    /// skill (a rune or sigil); one that needs a trait does nothing.
+    #[test]
+    fn the_sources_buffs_and_gear_scale_the_damage_it_deals() {
+        let mut k = known();
+        for e in formula(6000, &[(KIND_OUTGOING_CONDI_PCT, 6, 10.0, 0.0, 0.0)])
+            .iter()
+            .chain(&formula(
+                6001,
+                &[(KIND_OUTGOING_CONDI_PCT, 6, 5.0, 0.0, 0.0)],
+            ))
+        {
+            k.apply(e);
+        }
+        let mut traited = formula(6002, &[(KIND_OUTGOING_CONDI_PCT, 6, 50.0, 0.0, 0.0)]);
+        if let Event::BuffFormula { prereq, .. } = &mut traited[0] {
+            *prereq = PREREQ_READ | 1;
+        }
+        k.apply(&traited[0]);
+        k.apply(&Event::GearSkill {
+            id: 10,
+            index: 0,
+            count: 1,
+            skill: 6001,
+            n: 2,
+        });
+        let mut m = Model::new(k, Some(1), GameMode::Wvw);
+        let f = Fired {
+            target: 50,
+            time: 3000,
+            stacks: vec![(10, BLEEDING, 80, 1000), (12, BLEEDING, 80, 1000)],
+        };
+        let held = vec![(6000, 80), (6000, 80), (6002, 80)];
+        let ticks = m.tick(
+            &f,
+            |id| (id == 12).then_some(10),
+            |id| {
+                if id == 10 { held.clone() } else { vec![] }
+            },
+        );
+        // 82 × 1.25 (2 × 10% + 5%) for the source; its minion has its gear but not its buffs.
+        assert_eq!(ticks[0].damage, 103);
+        assert_eq!((ticks[1].src, ticks[1].damage), (12, 86));
+    }
+
+    /// Torment adds its stationary modifier while the target's last velocity is zero.
+    #[test]
+    fn torment_hits_harder_on_a_target_standing_still() {
+        let mut k = known();
+        for e in formula(
+            TORMENT,
+            &[
+                (DMG, 6, 10.0, 0.0, 0.0),
+                (KIND_DAMAGE_STATIONARY, 6, 5.0, 0.0, 0.0),
+            ],
+        ) {
+            k.apply(&e);
+        }
+        let velocity = |x: f32| Event::Motion {
+            id: 50,
+            kind: MotionKind::Velocity,
+            xyz: [x.to_bits(), 0, 0],
+        };
+        let f = Fired {
+            target: 50,
+            time: 3000,
+            stacks: vec![(10, TORMENT, 80, 1000)],
+        };
+        let damage = |k: &Known| {
+            Model::new(k.clone(), Some(1), GameMode::Wvw).tick(&f, |_| None, |_| vec![])[0].damage
+        };
+        assert_eq!(damage(&k), 15, "no velocity known: standing");
+        k.apply(&velocity(120.0));
+        assert_eq!(damage(&k), 10);
+        k.apply(&velocity(0.0));
+        assert_eq!(damage(&k), 15);
+        k.apply(&velocity(120.0));
+        k.apply(&Event::AgentRemove { id: 50 });
+        assert_eq!(damage(&k), 15, "a removed agent's velocity is forgotten");
+    }
+
+    /// Confusion's on-skill-use modifier, per source of the stacks the target holds; the POV's
+    /// only feed the self-check, and none when the POV is the target.
+    #[test]
+    fn confusion_hits_once_per_skill_used() {
+        let mut k = known();
+        for e in formula(
+            CONFUSION,
+            &[
+                (DMG, 6, 2.0, 0.0, 0.0),
+                (KIND_DAMAGE_ON_SKILL_USE, 1, 3.5, 0.5, 0.1),
+            ],
+        ) {
+            k.apply(&e);
+        }
+        let mut m = Model::new(k, Some(1), GameMode::Wvw);
+        let held = [(10, 80), (10, 80), (1, 80)];
+        let ticks = m.skill_use(50, 4321, CONFUSION, &held, |_| None, |_| vec![]);
+        // 3.5 + 40 + 100 per stack.
+        assert_eq!(
+            ticks,
+            vec![Tick {
+                time: 4321,
+                src: 10,
+                dst: 50,
+                buff: CONFUSION,
+                damage: 287,
+                stacks: 2
+            }]
+        );
+        // POV: 3.5 + 40 + 150.
+        assert_eq!(m.check.sums.get(&CONFUSION), Some(&(194, 0)));
+        assert_eq!(m.coverage.modelled, 2);
+        assert!(
+            m.skill_use(1, 4321, CONFUSION, &[(10, 80)], |_| None, |_| vec![])
+                .is_empty()
+        );
+        // No on-skill-use modifier (Bleeding): nothing.
+        assert!(
+            m.skill_use(50, 4321, BLEEDING, &[(10, 80)], |_| None, |_| vec![])
+                .is_empty()
+        );
     }
 
     /// Bleeding as the game lists it: a trait variant, PvE/PvP/WvW variants and the base.

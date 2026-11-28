@@ -1399,13 +1399,29 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
         ids.extend(event_ids(&ev));
         // Activation markers due by now, before a start resets the progress.
         for (t, agent) in casts.activations(time) {
-            if t >= f.start_ms
-                && stacks.has_active(agent, CONFUSION, t)
-                && let Some(e) = activation_row(&ctx, &state, t, agent)
-            {
+            if t < f.start_ms || !stacks.has_active(agent, CONFUSION, t) {
+                continue;
+            }
+            if let Some(e) = activation_row(&ctx, &state, t, agent) {
                 skills.insert(casts::ACTIVATION_MARKER_SKILL);
                 ids.insert(agent);
                 events.push(e);
+            }
+            for t in skill_use_ticks(&stacks, &mut model, master_of, t, agent) {
+                if !estimated(t.src) {
+                    continue;
+                }
+                health.model_tick(t.dst, t.damage);
+                if f.condi_write
+                    && let Some(e) = buff_damage_row(
+                        &ctx, &state, reg, t.time, t.src, t.dst, t.buff, t.damage, 0,
+                    )
+                {
+                    skills.insert(t.buff);
+                    ids.extend([t.src, t.dst]);
+                    events.push(e);
+                    condi_written += 1;
+                }
             }
         }
         // Cast rows first: EVTC logs end the open cast before it writes a down/death row.
@@ -1807,13 +1823,28 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     masters.fill(&mut events[rows_from..], &state.present);
     heal_senders(&mut events, &senders);
     for (t, agent) in casts.activations(f.end_ms) {
-        if t >= f.start_ms
-            && stacks.has_active(agent, CONFUSION, t)
-            && let Some(e) = activation_row(&ctx, &state, t, agent)
-        {
+        if t < f.start_ms || !stacks.has_active(agent, CONFUSION, t) {
+            continue;
+        }
+        if let Some(e) = activation_row(&ctx, &state, t, agent) {
             skills.insert(casts::ACTIVATION_MARKER_SKILL);
             ids.insert(agent);
             events.push(e);
+        }
+        for t in skill_use_ticks(&stacks, &mut model, master_of, t, agent) {
+            if !estimated(t.src) {
+                continue;
+            }
+            health.model_tick(t.dst, t.damage);
+            if f.condi_write
+                && let Some(e) =
+                    buff_damage_row(&ctx, &state, reg, t.time, t.src, t.dst, t.buff, t.damage, 0)
+            {
+                skills.insert(t.buff);
+                ids.extend([t.src, t.dst]);
+                events.push(e);
+                condi_written += 1;
+            }
         }
     }
     stacks.advance(f.end_ms);
@@ -2095,6 +2126,28 @@ fn activation_row(ctx: &Ctx, state: &State, time: u64, agent: u32) -> Option<Evt
         // The caster is the row's dst: bit 1.
         is_moving: state.is_moving(0, agent, time),
         ..sc(time, 0)
+    })
+}
+
+/// The condition model's Confusion rows for `agent` using a skill at `t`: one per source of
+/// its stacks, as EVTC logs estimate them. None while it is invulnerable or holds an "invert"
+/// buff: the game deals nothing then.
+fn skill_use_ticks(
+    stacks: &Stacks,
+    model: &mut condi::Model,
+    master: impl Fn(u32) -> Option<u32>,
+    t: u64,
+    agent: u32,
+) -> Vec<condi::Tick> {
+    if stacks.holds(agent, |b| {
+        let (invulnerable, invert) = content::buff_flags(b);
+        invulnerable || invert
+    }) {
+        return Vec::new();
+    }
+    let held = stacks.sources_of(agent, CONFUSION, t);
+    model.skill_use(agent, t, CONFUSION, &held, master, |id| {
+        stacks.active_on(id, t)
     })
 }
 
@@ -3701,8 +3754,8 @@ mod tests {
     }
 
     /// Condition ticks on a target holding an invulnerability buff (762 Determined) give the EVTC
-    /// zero rows with result 6, one per (src, buff), from every source and without
-    /// `--condi-write`; once the buff is gone, none.
+    /// zero rows with result 6, one per (src, buff), from every source, estimates written or not;
+    /// once the buff is gone, none.
     #[test]
     fn immune_target_zero_tick_rows() {
         let r = world();
@@ -3785,6 +3838,92 @@ mod tests {
             got,
             vec![(1600 + t_a, 0, r.addr(2).unwrap(), 23279, 1, 2)],
             "the second cast passes t_a after Confusion ran out"
+        );
+    }
+
+    /// A caster holding someone else's Confusion takes the model's on-skill-use hit at its
+    /// activation marker (arcdps writes about half its Confusion damage there), with the
+    /// estimates on by default.
+    #[test]
+    fn confusion_skill_use_rows_at_the_activation_marker() {
+        let r = world();
+        let t_a = crate::content::timing(5491).unwrap().activation_ms as u64;
+        let formula =
+            |buff, index, count, ftype, target, base: f32, c1: f32, c2: f32| Event::BuffFormula {
+                buff,
+                index,
+                count,
+                category: 2,
+                ftype,
+                target,
+                base: base.to_bits(),
+                c1: c1.to_bits(),
+                c2: c2.to_bits(),
+                mode: 0,
+                prereq: condi::PREREQ_READ,
+            };
+        let mut attrs = [0i16; 12];
+        attrs[condi::CONDITION_DAMAGE] = 1000;
+        let mut known = condi::Known::default();
+        for e in [
+            formula(condi::POISON, 0, 1, 1, 70, 8.0, 0.4, 0.06),
+            formula(CONFUSION, 0, 2, 6, 70, 2.0, 0.0, 0.0),
+            formula(
+                CONFUSION,
+                1,
+                2,
+                1,
+                condi::KIND_DAMAGE_ON_SKILL_USE,
+                3.5,
+                0.5,
+                0.1,
+            ),
+            Event::CoreStats {
+                id: 3,
+                level: 80,
+                attrs,
+            },
+        ] {
+            known.apply(&e);
+        }
+        let mut f = fight(vec![
+            (
+                1500,
+                Event::BuffApply {
+                    dst: 2,
+                    src: 3,
+                    buff: CONFUSION,
+                    inst: 7,
+                    duration: 3000,
+                    level: 80,
+                    active: true,
+                },
+            ),
+            (
+                1600,
+                Event::CastStart {
+                    agent: 2,
+                    target: 0,
+                    skill: 5491,
+                    kind: 1,
+                    x: 0,
+                },
+            ),
+        ]);
+        f.condi = known;
+        f.condi_write = crate::rules::WvwRules::default().condi_write;
+        let l = build_log(&f, &r);
+        let got: Vec<_> = l
+            .events
+            .iter()
+            .filter(|e| e.is_statechange == 0 && e.buff == 1 && e.skillid == CONFUSION)
+            .filter(|e| e.buff_dmg > 2)
+            .map(|e| (e.time, e.src_agent, e.dst_agent, e.buff_dmg))
+            .collect();
+        // 3.5 + 40 + 100.
+        assert_eq!(
+            got,
+            vec![(1600 + t_a, r.addr(3).unwrap(), r.addr(2).unwrap(), 144)]
         );
     }
 

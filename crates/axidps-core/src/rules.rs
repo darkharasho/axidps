@@ -17,8 +17,10 @@ pub struct WvwRules {
     pub min_duration_ms: u64,
     /// A log ends after this long without squad activity.
     pub inactive_ms: u64,
-    /// Write the condition model's estimated ticks for other players. Off: the model only runs
-    /// its self-check against the POV's exact ticks (design §4) until a session validates it.
+    /// Write the condition model's estimated ticks for other players, as EVTC logs carry
+    /// arcdps's estimates. Off: the model only runs its self-check against the POV's exact
+    /// ticks (design §4). On by default since the 2026-11-27 parity check: off, logs had 0.6% of
+    /// arcdps's condition damage; on, 85-90%.
     pub condi_write: bool,
 }
 
@@ -29,7 +31,19 @@ impl Default for WvwRules {
             min_squad: 5,
             min_duration_ms: 10_000,
             inactive_ms: 20_000,
-            condi_write: false,
+            condi_write: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Logs carry the condition model's estimates for other players by default, as EVTC logs
+    /// carry arcdps's: without them a log has none of their condition damage.
+    #[test]
+    fn condition_estimates_are_written_by_default() {
+        assert!(WvwRules::default().condi_write);
     }
 }
