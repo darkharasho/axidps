@@ -422,6 +422,18 @@ function setOpen(w, on) {
   if (w.def.session) ui.session[w.id] = on;
   else { saved.open[w.key] = on; save(); }
   renderAll();
+  if (on) clearOthers(w);
+}
+// A window the player just opened that landed on another open window (its default spot, taken by
+// a window they moved there) moves beside it, so it isn't hidden underneath. Measured once drawn.
+function clearOthers(w) {
+  if (!isOpen(w) || !movable().includes(w)) return;
+  const others = movable().filter(o => o !== w && isOpen(o)).map(o => rectOf(o));
+  const at = axidpsHub.openSpot(rectOf(w), others, ui.zones, ui.screen);
+  if (!at) return;
+  saved.pos[w.key] = at;
+  save();
+  renderAll();
 }
 // Pop a plugin's options page out: the hub shrinks to just that page, not modal, so the game stays
 // in view and clickable. Its frame stays where it is, so the page never reloads.

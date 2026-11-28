@@ -288,3 +288,25 @@ test("dropSlot: where a dragged row lands, from its centre against the rows' mid
   assert.strictEqual(H.dropSlot(mids, 2, 50), 2);
   assert.strictEqual(H.dropSlot([10], 0, 99), 0);
 });
+
+test("openSpot: a window opened onto another moves beside it, clear of the game UI", () => {
+  const sc = [2560, 1440];
+  const meter = {x: 60, y: 900, w: 400, h: 200};
+  const healing = {x: 466, y: 900, w: 380, h: 220}; // moved by the player to Support's default spot
+  const support = {x: 466, y: 900, w: 300, h: 150};
+  // Nothing under it: it stays.
+  assert.strictEqual(H.openSpot(support, [meter], [], sc), null);
+  // Under Healing: beside it, the nearest free spot (right of Healing, or below it).
+  const at = H.openSpot(support, [meter, healing], [], sc);
+  assert.ok(at);
+  const r = {x: at[0], y: at[1], w: support.w, h: support.h};
+  for (const o of [meter, healing]) assert.ok(r.x >= o.x + o.w || r.x + r.w <= o.x || r.y >= o.y + o.h || r.y + r.h <= o.y);
+  assert.deepStrictEqual(at, [466, 744]); // above Healing: the nearest
+  // A spot covering game UI loses to one that doesn't: below Healing.
+  const above = {x: 400, y: 700, w: 500, h: 190};
+  assert.deepStrictEqual(H.openSpot(support, [meter, healing], [above], sc), [466, 1126]);
+  // Below is off a shorter screen: right of Healing.
+  assert.deepStrictEqual(H.openSpot(support, [meter, healing], [above], [2560, 1200]), [852, 900]);
+  // No room anywhere: null.
+  assert.strictEqual(H.openSpot(support, [{x: 0, y: 0, w: 800, h: 600}], [], [800, 600]), null);
+});

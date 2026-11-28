@@ -38,6 +38,27 @@ const axidpsHub = (() => {
     const at = popAt(sc, size, null);
     return {at, anchor: {sc: [sc[0], sc[1]], y: at[1]}};
   };
+  // Where a window just opened at rect `r` ({x, y, w, h}) goes so it isn't hidden under another
+  // open window (`others`, rects): null when it covers none. Else the nearest spot beside a window
+  // (or beside those spots' windows) that is on `screen` ([w, h]) and covers no window; spots that
+  // also cover no game UI area (`zones`, rects) first. Null when no spot fits.
+  const WIN_GAP = 6;
+  const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const openSpot = (r, others, zones, [sw, sh]) => {
+    if (!others.some(o => hits(r, o))) return null;
+    const beside = c => others.filter(o => hits(c, o)).flatMap(o => [
+      {x: o.x + o.w + WIN_GAP, y: c.y}, {x: o.x - r.w - WIN_GAP, y: c.y},
+      {x: c.x, y: o.y + o.h + WIN_GAP}, {x: c.x, y: o.y - r.h - WIN_GAP}]
+      .map(p => ({x: p.x, y: p.y, w: r.w, h: r.h})));
+    let cand = beside(r);
+    cand = cand.concat(cand.flatMap(beside));
+    const best = cand
+      .filter(c => c.x >= 0 && c.y >= 0 && c.x + c.w <= sw && c.y + c.h <= sh && !others.some(o => hits(c, o)))
+      .map(c => [Math.hypot(c.x - r.x, c.y - r.y) + (zones.some(z => hits(c, z)) ? 1e5 : 0), c])
+      .sort((a, b) => a[0] - b[0])[0];
+    return best ? [Math.round(best[1].x), Math.round(best[1].y)] : null;
+  };
+
   // The page a popped hub shows, while it is still listed, on and asking for Pop out; else null.
   const popPage = (pages, fullId) =>
     (Array.isArray(pages) ? pages : []).find(p => p && p.fullId === fullId && p.on && p.popout) || null;
@@ -180,6 +201,6 @@ const axidpsHub = (() => {
   }
 
   return {TABS, tabFor, hubSize, hubFit, hubAt, windowList, showBlock, notice, groupHead, scrollThumb, scrollForThumb,
-    pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage};
+    pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;
