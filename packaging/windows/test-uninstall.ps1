@@ -22,7 +22,7 @@ foreach ($f in 'axidps.exe', 'axidps-core.exe', 'overlay\axidps-overlay.exe') {
 }
 Set-Content "$stage\overlay\page\index.html" 'page'
 Set-Content "$stage\game\d3d11.dll" 'dll'
-& $Makensis -V1 -DVERSION=0.0.0-test "-DSTAGE=$stage" "-DOUTDIR=$work" $nsi
+& $Makensis -V1 '-DVERSION=0.0.0-test' "-DSTAGE=$stage" "-DOUTDIR=$work" $nsi
 if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
 $setup = "$work\axidps-0.0.0-test-Setup.exe"
 
