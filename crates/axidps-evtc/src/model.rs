@@ -4,6 +4,8 @@
 pub const FORMAT_BUILD: &str = "20261115";
 /// Boss id EVTC logs carry for WvW logs.
 pub const BOSS_ID_WVW: u16 = 1;
+/// Boss id EVTC logs carry for a map log on any other map (not a boss encounter).
+pub const BOSS_ID_INSTANCE: u16 = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
@@ -15,9 +17,23 @@ pub struct Header {
 
 impl Header {
     pub fn wvw() -> Header {
+        Header::with_boss_id(BOSS_ID_WVW)
+    }
+
+    /// A map log's header outside WvW.
+    pub fn instance() -> Header {
+        Header::with_boss_id(BOSS_ID_INSTANCE)
+    }
+
+    fn with_boss_id(boss_id: u16) -> Header {
         let mut build = [0u8; 8];
         build.copy_from_slice(FORMAT_BUILD.as_bytes());
-        Header { build, revision: 1, boss_id: BOSS_ID_WVW, trailing: 0 }
+        Header {
+            build,
+            revision: 1,
+            boss_id,
+            trailing: 0,
+        }
     }
 }
 

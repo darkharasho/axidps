@@ -1774,7 +1774,8 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     ids.extend(f.pov);
     ids.extend(masters.named());
     let pov_team = f.pov.and_then(|id| reg.agent(id)).and_then(|a| a.team);
-    // No map known (no MumbleLink): an axidps log is a WvW log.
+    // WvW map: a WvW log (names, header); any other map: a map log. No map known (no
+    // MumbleLink): an axidps log is a WvW log.
     let wvw = match f.map {
         Some(Event::Map { map_type, .. }) => names::is_wvw_map(map_type),
         _ => true,
@@ -1892,7 +1893,11 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
         written: condi_written,
     };
     let log = Log {
-        header: Header::wvw(),
+        header: if wvw {
+            Header::wvw()
+        } else {
+            Header::instance()
+        },
         agents: table.into_values().collect(),
         skills: skills
             .into_iter()
@@ -2114,6 +2119,31 @@ mod tests {
         let h = build_log(&fight(vec![]), &world()).header;
         assert_eq!((h.boss_id, h.revision), (1, 1));
         assert_eq!(h, Header::wvw());
+    }
+
+    /// The header's boss id for a fight on `map_type` (`None`: no map known).
+    fn boss_id_on(map_type: Option<u32>) -> u16 {
+        let mut f = fight(vec![]);
+        f.map = map_type.map(|map_type| Event::Map {
+            map_id: 38,
+            map_type,
+            shard: 0,
+            gw2_build: 123_456,
+        });
+        build_log(&f, &world()).header.boss_id
+    }
+
+    #[test]
+    fn header_boss_id_follows_the_map_type() {
+        // WvW maps: the WvW id; any other map: the instance id EVTC logs carry for a map log;
+        // no map known: an axidps log is a WvW log.
+        for t in 9..=15 {
+            assert_eq!(boss_id_on(Some(t)), 1, "map type {t}");
+        }
+        for t in [2, 4, 5, 6, 7, 16, 18] {
+            assert_eq!(boss_id_on(Some(t)), 2, "map type {t}");
+        }
+        assert_eq!(boss_id_on(None), 1);
     }
 
     #[test]
