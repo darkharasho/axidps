@@ -1489,9 +1489,9 @@ function detailView(view, by, d, p) {
     const list = d ? (strips ? d.strips : d.cleanses) || [] : [];
     const total = sum(list.map(x => x.count));
     return {series: d ? (strips ? d.strip_series : d.cleanse_series) || [] : [], col: T("accent"), perSecond: false,
-      head: ["Stacks", "Share"], nameHead: strips ? "Boon" : "Condition",
+      head: ["Count", "Share"], nameHead: strips ? "Boon" : "Condition",
       rows: list.map(x => ({icon: x.id, name: x.name || `Buff ${x.id}`, v: x.count, keys: [x.count, x.count], cells: [int(x.count), share(x.count, total)]})),
-      sum: `${int(total)} stack${total === 1 ? "" : "s"} ${strips ? "stripped" : "cleansed"}`,
+      sum: `${int(total)} ${strips ? "stripped" : "cleansed"}`,
       empty: strips ? "No boons stripped this fight" : "No conditions cleansed this fight"};
   }
   // Boons: the row's uptime and generation, per boon.
@@ -3350,7 +3350,7 @@ if (DEMO.includes("demo")) {
     "Scourge", "Vindicator"];
   const ps = names.map((n, i) => ({name: n, spec: SPECS[i % 9], account: n.split(" ")[0] + "." + (1000 + i),
     prof: 1 + i % 9, elite: 0, group: 1 + (i % 3), me: i === 3, power: 0, condi: 0, damage: 0, dps: 0,
-    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, down_contrib: 0,
+    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, cleanses_self: 0, down_contrib: 0,
     healing: 0, barrier: 0, hps: 0, healing_in: 0, barrier_in: 0, heal_full: i === 3, boons: {}}));
   let ms = 0;
   const tl = {out: [], in: []};

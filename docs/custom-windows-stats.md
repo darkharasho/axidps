@@ -16,8 +16,9 @@ Each stat is one number per player. A window can list players, show a single tot
 | `deaths` | Deaths | players, total | fight outcome, also shown by the built-in windows |
 | `downed` | Times downed | players, total | fight outcome, also shown by the built-in windows |
 | `taken` | Damage taken | players, total | fight outcome, also shown by the built-in windows |
-| `cleanses` | Condition stacks cleansed from allies | players, total | fight outcome, also shown by the built-in windows |
-| `strips` | Boon stacks stripped from enemies | players, total | fight outcome, also shown by the built-in windows |
+| `cleanses` | Conditions cleansed from squad mates: one per removal, however many stacks it took, as Elite Insights and axilog count | players, total | fight outcome, also shown by the built-in windows |
+| `cleanses_self` | Conditions cleansed from oneself, counted the same way and kept apart from `cleanses` | players, total | fight outcome, as Elite Insights reports it |
+| `strips` | Boons stripped from enemies: one per removal, however many stacks it took, as Elite Insights and axilog count | players, total | fight outcome, also shown by the built-in windows |
 | `healing` | Healing given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `barrier` | Barrier given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `hps` | Healing and barrier given per second (per second only; for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |

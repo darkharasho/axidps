@@ -16,8 +16,9 @@ const axidpsCustom = (() => {
     deaths: {label: "D", tip: "deaths", w: 26, count: true},
     downed: {label: "Dn'd", tip: "times downed", w: 46, count: true},
     taken: {label: "Taken", tip: "damage taken", w: 52},
-    cleanses: {label: "Cleanse", tip: "condition stacks cleansed from allies", w: 62, count: true},
-    strips: {label: "Strip", tip: "boon stacks stripped from enemies", w: 54, count: true},
+    cleanses: {label: "Cleanse", tip: "conditions cleansed from squad mates (one per removal, as Elite Insights counts)", w: 62, count: true},
+    cleanses_self: {label: "Self cl", tip: "conditions cleansed from oneself (one per removal)", w: 56, count: true},
+    strips: {label: "Strip", tip: "boons stripped from enemies (one per removal, as Elite Insights counts)", w: 54, count: true},
     healing: {label: "Heal", tip: "healing given (others: only what they gave you)", w: 56, heal: true},
     barrier: {label: "Barr", tip: "barrier given (others: only what they gave you)", w: 54, heal: true},
     hps: {label: "HPS", tip: "healing and barrier given per second (others: only to you)", w: 50, heal: true, rate: ["healing", "barrier"]},
@@ -27,10 +28,10 @@ const axidpsCustom = (() => {
   // What the settings call each fight stat (the window's header is its short label).
   const NAMES = {damage: "Damage", dps: "Damage per second", power: "Strike damage", condi: "Condition damage",
     down_contrib: "Down contribution", downs: "Enemies downed", kills: "Kills", deaths: "Deaths", downed: "Times downed",
-    taken: "Damage taken", cleanses: "Cleanses", strips: "Boon strips", healing: "Healing", barrier: "Barrier",
+    taken: "Damage taken", cleanses: "Cleanses", cleanses_self: "Self-cleanses", strips: "Boon strips", healing: "Healing", barrier: "Barrier",
     hps: "Healing per second", healing_in: "Healing received", barrier_in: "Barrier received"};
   // Column headers: short codes where the label is wider than the numbers under it.
-  const HEADS = {power: "Pwr", condi: "Cnd", taken: "Tkn", cleanses: "Cln", strips: "Strp", healing_in: "Hl in",
+  const HEADS = {power: "Pwr", condi: "Cnd", taken: "Tkn", cleanses: "Cln", cleanses_self: "SCln", strips: "Strp", healing_in: "Hl in",
     barrier_in: "Br in", downed: "Dnd"};
   for (const k of Object.keys(STATS)) Object.assign(STATS[k], {name: NAMES[k], head: HEADS[k] || STATS[k].label});
   // The fight stats' summed keys (charts and the old tables use these).
