@@ -70,7 +70,8 @@
   body.bar-flat .bar { background: transparent; }
   body.bar-line .bar { background: transparent; border-bottom: 2px solid var(--accent-line); }
   body.bar-line .bar b { color: var(--accent); }
-  body.caps .bar b, body.caps .hub h3 { text-transform: uppercase; letter-spacing: .1em; font-size: .88em; }
+  body.caps .hub h3 { text-transform: uppercase; letter-spacing: .1em; font-size: .88em; }
+  body.caps .bar b { text-transform: uppercase; letter-spacing: .1em; font-size: calc(.88em * var(--title-scale, 1)); }
   /* Fight state: a small chip after the title. */
   .bar .state { flex: 1; white-space: nowrap; overflow: hidden; color: var(--faint); font-size: calc(11px * var(--ts, 1)); }
   .bar .state.live { color: var(--good); }
@@ -131,7 +132,7 @@
   .lay { padding: 10px 14px 12px; }
   /* ---- merged windows: the members' tables in a grid, each member's bar its header ---- */
   .win.group > .bar { height: calc(var(--bh) * .75); }
-  .win.group > .bar b { font-size: .92em; color: var(--dim); }
+  .win.group > .bar b { font-size: calc(.92em * var(--title-scale, 1)); color: var(--dim); }
   /* The merged bar is only a handle for moving the group, so it shows only while moving windows. */
   body:not(.editing) .win.group > .bar { display: none; }
   .mgrid { display: grid; align-items: stretch; justify-items: stretch; }

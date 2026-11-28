@@ -266,7 +266,7 @@ const ui = {
 // start); pwin: {<plugin window full id>: {bar, clear}}, the host's own options for that window.
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
-  merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", width: {}};
+  merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", width: {}, noFight: {}};
 // The gap the DLL keeps between snapped windows (Options), in px.
 const MAX_GAP = 32;
 const snapGap = () => Math.max(0, Math.min(MAX_GAP, Math.round(Number(saved.snapGap ?? 6)) || 0));
@@ -1055,15 +1055,19 @@ const statusView = () => ui.live && Object.assign({}, ui.live, {cleared: ui.clea
 // Where the fight state shows (Options): a light and the fight time at the right of the footer
 // (green in combat, red out of it, grey with no core or after Clear fight), or the old text in
 // the title bar. A window without a footer (a big number) keeps the text.
-// A merged window shows the fight state once: on its bottom-right member with a footer (or, with
-// the state in the title bar, its top-left member); the other members show none.
+// Each window can turn its fight state off (Windows tab). A merged window shows it once, among the
+// members that have it on: on its bottom-right one with a footer (or, with the state in the title
+// bar, its top-left one); the other members show none.
 const mainFoot = w => w.body.querySelector(".foot:not(.share)");
+const fightOn = k => !(saved.noFight && saved.noFight[k]);
 function showsFightState(w) {
+  if (!fightOn(w.key)) return false;
   const g = groupOf(w);
   if (!g) return true;
   const atFoot = saved.fightAt !== "title";
-  const cells = g.cells.filter(x => !x.ghost && memberWin(x.k) && (!atFoot || mainFoot(memberWin(x.k))));
-  if (!cells.length) return g.cells.find(x => !x.ghost && x.k === w.key) === g.cells.find(x => !x.ghost);
+  const on = g.cells.filter(x => !x.ghost && fightOn(x.k));
+  const cells = on.filter(x => memberWin(x.k) && (!atFoot || mainFoot(memberWin(x.k))));
+  if (!cells.length) return !!on.length && on[0].k === w.key;
   const pick = cells.reduce((a, b) => atFoot
     ? (b.r > a.r || (b.r === a.r && b.c > a.c) ? b : a)
     : (b.r < a.r || (b.r === a.r && b.c < a.c) ? b : a));
@@ -2587,7 +2591,9 @@ function renderWindows(w) {
       (canCopy ? `<button data-cact="copy"${full ? ` disabled data-tip="You can have ${C.MAX_CUSTOM} of your own windows. Remove one first."` : ""}>Make a copy</button>` : "") +
       (it.kind === "custom" ? `<button data-cact="del">Remove</button>` : "") +
       `<button data-act="toggle"${!open && why ? ` disabled data-tip="${esc(why)}"` : ""}>${open ? "Hide" : "Show"}</button>`);
-    const show = toggleHtml('data-tog="show"', "Show on screen", "", open, !open && why ? why : "") + widthHtml(x);
+    const show = toggleHtml('data-tog="show"', "Show on screen", "", open, !open && why ? why : "") + widthHtml(x) +
+      toggleHtml('data-tog="fight"', "Show fight state", "The footer light and fight time, or the title-bar text. " +
+        "A merged window shows it once.", fightOn(x.key));
     let body;
     if (x.def.custom) {
       body = show + customSettings(x.def.spec, full, w.filterOpen === x.id,
@@ -3183,6 +3189,11 @@ const hub = defineWindow({
       if (!x) return;
       const wd = t.closest("[data-wd]");
       if (wd) { if (!wd.disabled) widthAct(x, wd.dataset.wd); return; }
+      if (t.closest('[data-tog="fight"]')) {
+        saved.noFight = Object.assign({}, saved.noFight);
+        if (fightOn(x.key)) saved.noFight[x.key] = true; else delete saved.noFight[x.key];
+        save(); renderAll(); return;
+      }
       const act = t.closest("[data-act]"), tog = t.closest('[data-tog="show"]');
       if (act && act.dataset.act === "toggle" && !act.disabled) setOpen(x, !isOpen(x));
       else if (tog && !(!isOpen(x) && axidpsHub.showBlock({open: false,
@@ -3336,6 +3347,7 @@ window.axidps = {
         titles: s.titles !== false, titleSize: axidpsText.size(s.titleSize),
         titleAlign: TITLE_ALIGN.some(([k]) => k === s.titleAlign) ? s.titleAlign : "left",
         width: s.width && typeof s.width === "object" && !Array.isArray(s.width) ? s.width : {},
+        noFight: s.noFight && typeof s.noFight === "object" && !Array.isArray(s.noFight) ? s.noFight : {},
         rows: s.rows ?? Math.max(15, ...Object.values(s.cfg || {}).map(c => (c && c.maxRows) || 0))};
     }
     // Details was a window of its own, saved open and placed: now it opens only from a click.
