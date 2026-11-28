@@ -288,9 +288,81 @@ struct State {
     shapes: BTreeMap<u32, Vec<(u32, u32)>>,
     /// Agents downed now: EVTC logs mark buff damage to them `is_offcycle`.
     down: BTreeSet<u32>,
+    /// Each agent's latest motion this fight, for the combat rows' is_moving and is_flanking.
+    motion: BTreeMap<u32, AgentMotion>,
 }
 
+/// An agent's latest position, velocity and facing (x, y; game units), as the fight's motion
+/// events gave them.
+#[derive(Debug, Default, Clone, Copy)]
+struct AgentMotion {
+    position: Option<[f32; 2]>,
+    /// When the position last changed (not its first value).
+    moved_at: Option<u64>,
+    velocity: Option<[f32; 3]>,
+    facing: Option<[f32; 2]>,
+}
+
+/// Without a velocity, an agent counts as moving this long after its position changed (the
+/// capture reads positions every 250 ms).
+const MOVED_RECENTLY_MS: u64 = 600;
+/// Hits from within this angle of the target's facing are not flanking.
+const FRONT_DEG: f64 = 45.0;
+
 impl State {
+    /// Note a motion event.
+    fn motion(&mut self, time: u64, id: u32, kind: MotionKind, xyz: [u32; 3]) {
+        let [x, y, z] = xyz.map(f32::from_bits);
+        let m = self.motion.entry(id).or_default();
+        match kind {
+            MotionKind::Position => {
+                if m.position.is_some_and(|p| p != [x, y]) {
+                    m.moved_at = Some(time);
+                }
+                m.position = Some([x, y]);
+            }
+            MotionKind::Velocity => m.velocity = Some([x, y, z]),
+            MotionKind::Facing => m.facing = Some([x, y]),
+        }
+    }
+
+    fn moving(&self, id: u32, now: u64) -> bool {
+        self.motion.get(&id).is_some_and(|m| match m.velocity {
+            Some(v) => v != [0.0; 3],
+            None => m
+                .moved_at
+                .is_some_and(|t| now.saturating_sub(t) <= MOVED_RECENTLY_MS),
+        })
+    }
+
+    /// EVTC's is_moving: bit 0 the source moves, bit 1 the target.
+    fn is_moving(&self, src: u32, dst: u32, now: u64) -> u8 {
+        u8::from(src != 0 && self.moving(src, now))
+            | u8::from(dst != 0 && self.moving(dst, now)) << 1
+    }
+
+    /// EVTC's is_flanking: degrees between the target's facing and the direction to the
+    /// source, beyond the front 45, rounded (0..=135); 0 without both positions and the facing.
+    fn is_flanking(&self, src: u32, dst: u32) -> u8 {
+        let (Some(s), Some(d)) = (self.motion.get(&src), self.motion.get(&dst)) else {
+            return 0;
+        };
+        let (Some(ps), Some(pd), Some(f)) = (s.position, d.position, d.facing) else {
+            return 0;
+        };
+        let (dx, dy) = (f64::from(ps[0] - pd[0]), f64::from(ps[1] - pd[1]));
+        if (dx == 0.0 && dy == 0.0) || (f[0] == 0.0 && f[1] == 0.0) {
+            return 0;
+        }
+        let to_src = dy.atan2(dx);
+        let facing = f64::from(f[1]).atan2(f64::from(f[0]));
+        let mut diff = (to_src - facing).to_degrees().rem_euclid(360.0);
+        if diff > 180.0 {
+            diff = 360.0 - diff;
+        }
+        (diff - FRONT_DEG).max(0.0).round() as u8
+    }
+
     /// The 24/76/78 rows EVTC logs carry for a flags read: each field on change, unless it does
     /// not apply to the agent. 24 also carries value 1.
     fn flags(&mut self, ctx: &Ctx, time: u64, id: u32, new: (u8, u8, u8)) -> Vec<EvtcEvent> {
@@ -1085,6 +1157,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             .map(|a| (a.id, a.shape.clone()))
             .collect(),
         down: BTreeSet::new(),
+        motion: BTreeMap::new(),
     };
     let start_pov_team = f
         .pov
@@ -1483,7 +1556,10 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
                     e
                 }));
             }
-            Event::Motion { id, kind, xyz } => events.extend(ctx.motion(time, id, kind, xyz)),
+            Event::Motion { id, kind, xyz } => {
+                state.motion(time, id, kind, xyz);
+                events.extend(ctx.motion(time, id, kind, xyz));
+            }
             Event::Tag { id, tag, commander } => {
                 if tag != 0 {
                     markers.insert(tag);
@@ -1556,6 +1632,8 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
                     result,
                     is_ninety: u8::from(state.health.get(&src).is_some_and(|&h| h > 9000)),
                     is_fifty: u8::from(state.health.get(&dst).is_some_and(|&h| h < 5000)),
+                    is_moving: state.is_moving(src, dst, time),
+                    is_flanking: state.is_flanking(src, dst),
                     // As in EVTC logs: damage into barrier, and hits on a downed target.
                     is_shields: u8::from(overstack != 0),
                     is_offcycle: u8::from(state.down.contains(&dst)),
@@ -1661,6 +1739,8 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
                         },
                     is_ninety: u8::from(state.health.get(&src).is_some_and(|&h| h > 9000)),
                     is_fifty: u8::from(state.health.get(&dst).is_some_and(|&h| h < 5000)),
+                    is_moving: state.is_moving(src, dst, time),
+                    is_flanking: state.is_flanking(src, dst),
                     pad: extension::HEALING_SIG,
                     ..sc(time, extension::STATECHANGE_EXTENSION_COMBAT)
                 });
@@ -1914,6 +1994,8 @@ fn activation_row(ctx: &Ctx, state: &State, time: u64, agent: u32) -> Option<Evt
         iff: 2,
         result: ACTIVATION_MARKER_RESULT,
         is_fifty: u8::from(state.health.get(&agent).is_some_and(|&h| h < 5000)),
+        // The caster is the row's dst: bit 1.
+        is_moving: state.is_moving(0, agent, time),
         ..sc(time, 0)
     })
 }
@@ -1992,6 +2074,8 @@ fn buff_damage_row(
         is_offcycle: u8::from(state.down.contains(&dst)),
         is_ninety: u8::from(state.health.get(&src).is_some_and(|&h| h > 9000)),
         is_fifty: u8::from(state.health.get(&dst).is_some_and(|&h| h < 5000)),
+        is_moving: state.is_moving(src, dst, time),
+        is_flanking: state.is_flanking(src, dst),
         ..sc(time, 0)
     })
 }
@@ -2994,6 +3078,109 @@ mod tests {
             .map(|e| (e.time, e.src_instid, e.value))
             .collect();
         assert_eq!(teams, vec![(2500, 7, 9), (3200, 7, 4), (4000, 7, 4)]);
+    }
+
+    fn motion_ev(id: u32, kind: MotionKind, x: f32, y: f32) -> Event {
+        Event::Motion {
+            id,
+            kind,
+            xyz: [x.to_bits(), y.to_bits(), 0f32.to_bits()],
+        }
+    }
+
+    /// Strikes carry EVTC's movement and flank bytes, from the fight's motion: is_moving bit 0
+    /// = the source moves, bit 1 = the target moves (velocity non-zero; without a velocity yet,
+    /// a position that changed within the last 600 ms); is_flanking = the angle between the
+    /// target's facing and the direction to the source, beyond 45 degrees, rounded (arcdps's
+    /// rows: 0 in front, 135 straight behind).
+    #[test]
+    fn strike_moving_and_flanking() {
+        use MotionKind::{Facing, Position, Velocity};
+        let r = world();
+        let f = fight(vec![
+            (1100, motion_ev(1, Position, 0.0, 0.0)),
+            (1100, motion_ev(1, Velocity, 0.0, 0.0)),
+            // 3 faces +x; 1 stands straight in front of it.
+            (1100, motion_ev(3, Position, -100.0, 0.0)),
+            (1100, motion_ev(3, Facing, 1.0, 0.0)),
+            (1200, strike(1, 3, 10)),
+            // 1 starts running; 3 turns so 1 is 90 degrees to its side.
+            (1300, motion_ev(1, Velocity, 5.0, 0.0)),
+            (1300, motion_ev(3, Facing, 0.0, 1.0)),
+            (1400, strike(1, 3, 11)),
+            // 3 moves (no velocity seen for it): position changes; 1 is behind it now.
+            (1500, motion_ev(3, Position, 100.0, 0.0)),
+            (1500, motion_ev(3, Facing, 1.0, 0.0)),
+            (1600, strike(1, 3, 12)),
+            // 1 stops; 3's position is unchanged for more than 600 ms.
+            (2000, motion_ev(1, Velocity, 0.0, 0.0)),
+            (2200, strike(1, 3, 13)),
+            // A source the motion never named: no flank, its bit clear.
+            (2300, strike(2, 3, 14)),
+        ]);
+        let l = build_log(&f, &r);
+        let s: Vec<_> = l
+            .events
+            .iter()
+            .filter(|e| e.is_statechange == 0)
+            .map(|e| (e.skillid, e.is_moving, e.is_flanking))
+            .collect();
+        assert_eq!(
+            s,
+            vec![
+                (10, 0, 0),
+                (11, 1, 45),
+                (12, 3, 135),
+                (13, 0, 135),
+                (14, 0, 0)
+            ]
+        );
+    }
+
+    /// Buff damage and the healing extension's rows carry the same bytes as strikes (arcdps's
+    /// rows do).
+    #[test]
+    fn buff_damage_and_heal_moving_and_flanking() {
+        use MotionKind::{Facing, Position, Velocity};
+        let r = world();
+        let f = fight(vec![
+            (1100, motion_ev(1, Position, 0.0, 0.0)),
+            (1100, motion_ev(1, Velocity, 5.0, 0.0)),
+            (1100, motion_ev(3, Position, 100.0, 0.0)),
+            (1100, motion_ev(3, Velocity, 0.0, 0.0)),
+            (1100, motion_ev(3, Facing, 1.0, 0.0)),
+            (
+                1200,
+                Event::BuffDamage {
+                    src: 1,
+                    dst: 3,
+                    buff: 736,
+                    value: 34,
+                    barrier: 0,
+                    stacks: 1,
+                },
+            ),
+            (
+                1300,
+                Event::Heal {
+                    src: 1,
+                    dst: 3,
+                    skill: 9083,
+                    value: 120,
+                    barrier: 0,
+                    buff: false,
+                },
+            ),
+        ]);
+        let l = build_log(&f, &r);
+        let bd = l
+            .events
+            .iter()
+            .find(|e| e.is_statechange == 0 && e.buff == 1)
+            .unwrap();
+        assert_eq!((bd.is_moving, bd.is_flanking), (1, 135));
+        let heal = sc_rows(&l, extension::STATECHANGE_EXTENSION_COMBAT)[0];
+        assert_eq!((heal.is_moving, heal.is_flanking), (1, 135));
     }
 
     /// POSITION / VELOCITY / FACING (19, 20, 21): x and y as f32 in `dst_agent`, z in `value`.
