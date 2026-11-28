@@ -55,6 +55,8 @@ pub struct Fight {
     pub condi: Known,
     /// Write the condition model's estimates for other players (else self-check only).
     pub condi_write: bool,
+    /// The fight ended because the player left the map (EVTC logs set LOG_END's dst_agent to 1).
+    pub map_exit: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,7 +297,8 @@ impl Processor {
             }
             Event::Map { .. } => {
                 if self.map_changed(ev) {
-                    if self.active.is_some() {
+                    if let Some(a) = self.active.as_mut() {
+                        a.fight.map_exit = true;
                         outcome = self.end_at(time_ms);
                     }
                     self.forget_instances();
@@ -519,6 +522,8 @@ impl Processor {
 
     /// Start a fight. `trigger` is the Combat enter that starts it, applied after the snapshot.
     fn start(&mut self, time_ms: u64, trigger: Option<&Event>) {
+        // Earlier lives of reused ids that ended before now: this fight's rows cannot name them.
+        self.registry.prune_lives(time_ms);
         let start_snapshot: Vec<AgentInfo> = self.registry.live_agents().cloned().collect();
         let mut squad_seen = BTreeSet::new();
         let mut in_combat = BTreeSet::new();
@@ -559,6 +564,7 @@ impl Processor {
                 wvw_teams: self.wvw_teams,
                 condi: self.condi.clone(),
                 condi_write: self.rules.condi_write,
+                map_exit: false,
             },
             last_activity_ms: time_ms,
             in_combat,
@@ -905,6 +911,7 @@ mod tests {
             },
         ));
         assert_eq!(f.end_ms, 13_000);
+        assert!(f.map_exit, "ended by leaving the map");
         assert!(matches!(f.map, Some(Event::Map { map_id: 38, .. })));
         assert!(!f.events.iter().any(|(_, e)| matches!(e, Event::Map { .. })));
         // The new map seeds the next fight (the squad is re-added on the new map).

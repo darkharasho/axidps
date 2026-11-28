@@ -72,6 +72,7 @@ const TICK: u8 = 84;
 const BREAKBAR_STATE: u8 = 34;
 const BREAKBAR_PERCENT: u8 = 35;
 const GUILD: u8 = 29;
+const BUFF_FORMULA: u8 = 31;
 
 /// Buff-damage results, as EVTC logs carry them: 14 a condition tick, 16 and 18 the on-hit procs its
 /// condition model computes on their own paths. The proc buff ids are every id EVTC logs carried with
@@ -553,6 +554,9 @@ struct Ctx<'a> {
     reg: &'a Registry,
     /// A player's lives in this fight -> one addr ([`Lives`]).
     lives: Lives,
+    /// The time of the rows being written: an instance id names the agent that had it then
+    /// ([`Registry::addr_at`]).
+    now: std::cell::Cell<u64>,
 }
 
 /// The fight's instance ids in order of first appearance: the agents present at the start,
@@ -702,9 +706,13 @@ impl Lives {
 }
 
 impl Ctx<'_> {
-    /// The addr `id` is written with: its player's in this fight ([`Lives`]), else the
-    /// registry's.
+    /// The addr `id` is written with at [`Ctx::now`]: an earlier agent's under the id, else its
+    /// player's in this fight ([`Lives`]), else the registry's.
     fn addr(&self, id: u32) -> Option<u64> {
+        let now = self.now.get();
+        if let Some(l) = self.reg.lives(id).iter().find(|l| now <= l.last_ms) {
+            return Some(l.addr);
+        }
         self.lives
             .alias
             .get(&id)
@@ -726,7 +734,7 @@ impl Ctx<'_> {
     /// `sub`: the subgroup at `time`, if the fight has seen one.
     fn combat(&self, time: u64, id: u32, enter: bool, sub: Option<u8>) -> Option<EvtcEvent> {
         let mut e = self.agent_row(time, if enter { ENTER_COMBAT } else { EXIT_COMBAT }, id)?;
-        let a = self.reg.agent(id);
+        let a = self.reg.agent_at(id, self.now.get());
         e.dst_agent = u64::from(sub.or(a.and_then(|a| a.subgroup)).unwrap_or(0));
         e.value = a.map_or(0, |a| a.prof as i32);
         e.buff_dmg = a.map_or(0, |a| a.elite as i32);
@@ -765,7 +773,7 @@ impl Ctx<'_> {
     fn evtc_max(&self, id: u32, max: u32) -> u32 {
         if self
             .reg
-            .agent(id)
+            .agent_at(id, self.now.get())
             .is_some_and(|a| a.kind == AgentKind::Player)
         {
             0
@@ -778,7 +786,7 @@ impl Ctx<'_> {
     fn max_health(&self, time: u64, id: u32, max: u32) -> Option<EvtcEvent> {
         if self
             .reg
-            .agent(id)
+            .agent_at(id, self.now.get())
             .is_some_and(|a| a.kind == AgentKind::Player)
         {
             return None;
@@ -1033,6 +1041,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     let ctx = Ctx {
         reg,
         lives: Lives::new(&order, reg, f.pov),
+        now: std::cell::Cell::new(f.start_ms),
     };
     let mut events = Vec::new();
     let mut ids: BTreeSet<u32> = BTreeSet::new();
@@ -1296,6 +1305,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     let mut senders: Vec<(usize, u16)> = Vec::new();
     let (mut rows_from, mut done) = (events.len(), None);
     for &(time, ev) in &fight_events {
+        ctx.now.set(time);
         // Max health per agent, last nonzero (recordings before d4320a4 have 0 for players:
         // no health check for them).
         if let Event::Health { id, max, .. } = ev
@@ -1793,6 +1803,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             | Event::BuffFormula { .. } => {}
         }
     }
+    ctx.now.set(f.end_ms);
     masters.fill(&mut events[rows_from..], &state.present);
     heal_senders(&mut events, &senders);
     for (t, agent) in casts.activations(f.end_ms) {
@@ -1854,9 +1865,21 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     // Content rows for the log's skills, per skill in id order, just before LOG_END (as EVTC logs
     // writes them at save).
     for &id in &skills {
-        events.extend(content::rows(id));
+        let mut rows = content::rows(id);
+        if !rows.iter().any(|e| e.is_statechange == BUFF_FORMULA) {
+            // After the skill's GUID and buff info rows, where EVTC logs carry its formulas.
+            let at = rows
+                .iter()
+                .position(|e| !matches!(e.is_statechange, 30 | 46))
+                .unwrap_or(rows.len());
+            let live = model.known.modifiers(id).unwrap_or_default();
+            rows.splice(at..at, live.iter().filter_map(|m| formula_row(id, m, mode)));
+        }
+        events.extend(rows);
     }
-    events.push(marker(f, f.end_ms, LOG_END));
+    let mut end = marker(f, f.end_ms, LOG_END);
+    end.dst_agent = u64::from(f.map_exit);
+    events.push(end);
     state.close_all(f.end_ms);
 
     // Agent table: referenced agents, the squad, and the POV, one entry per addr.
@@ -1880,6 +1903,38 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     let rank: BTreeMap<u32, usize> = order.iter().enumerate().map(|(i, &id)| (id, i)).collect();
     let mut ids: Vec<u32> = ids.into_iter().collect();
     ids.sort_by_key(|id| (rank.get(id).copied().unwrap_or(usize::MAX), *id));
+    // One entry per agent: an id's earlier lives that rows in this log name (another agent the
+    // game gave the id to), then its current one. An agent the DLL never announced is listed
+    // only for rows beyond its despawn: the rest of those say nothing (placeholders left from
+    // rows before the fight, despawns of agents never read), and their despawns go with them.
+    // (An agent field carries its instid; a value that only looks like an addr does not.)
+    let named: BTreeSet<u64> = events
+        .iter()
+        .filter(|e| e.is_statechange != DESPAWN)
+        .flat_map(|e| {
+            let src = (e.src_instid != 0).then_some(e.src_agent);
+            src.into_iter()
+                .chain((e.dst_instid != 0).then_some(e.dst_agent))
+        })
+        .collect();
+    let unknown = |a: Option<&AgentInfo>| a.is_none_or(|a| a.kind == AgentKind::Unknown);
+    let entries: Vec<(u32, u64, Option<&AgentInfo>)> = ids
+        .iter()
+        .flat_map(|&id| {
+            let earlier = reg
+                .lives(id)
+                .iter()
+                .filter(|l| l.last_ms >= f.start_ms && named.contains(&l.addr))
+                .map(move |l| (id, l.addr, Some(&l.info)));
+            let current = ctx
+                .addr(id)
+                .map(|addr| (id, addr, reg.agent(id)))
+                .filter(|&(_, addr, info)| named.contains(&addr) || !unknown(info));
+            earlier.chain(current)
+        })
+        .collect();
+    let listed: BTreeSet<u64> = entries.iter().map(|&(_, addr, _)| addr).collect();
+    events.retain(|e| e.is_statechange != DESPAWN || listed.contains(&e.src_agent));
     // A team row for every agent in the table, as EVTC logs carry one whenever it starts tracking
     // an agent. One that despawned before the fight and acts in it without an add (the poll
     // did not read it again: WvW enemies after a loading screen, 2026-11-27) has none from the
@@ -1891,9 +1946,8 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
         .map(|e| e.src_agent)
         .collect();
     let mut team_rows: Vec<(usize, EvtcEvent)> = Vec::new();
-    for &id in &ids {
-        let team = reg.agent(id).and_then(|a| a.team);
-        let (Some(addr), Some(team)) = (ctx.addr(id), team) else {
+    for &(id, addr, info) in &entries {
+        let Some(team) = info.and_then(|a| a.team) else {
             continue;
         };
         if !teamed.insert(addr) {
@@ -1909,15 +1963,20 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             })
             .map(|i| i + snapshot_rows)
             .map_or((snapshot_rows, f.start_ms), |i| (i, events[i].time));
-        team_rows.extend(ctx.team(time, id, team).map(|e| (at, e)));
+        let row = EvtcEvent {
+            src_agent: addr,
+            src_instid: inst,
+            value: team as i32,
+            ..sc(time, TEAM_CHANGE)
+        };
+        team_rows.push((at, row));
     }
     team_rows.sort_by_key(|&(at, _)| std::cmp::Reverse(at));
     for (at, e) in team_rows {
         events.insert(at, e);
     }
-    for id in ids {
-        let Some(addr) = ctx.addr(id) else { continue };
-        let info = reg.agent(id).cloned().unwrap_or_else(|| AgentInfo {
+    for (id, addr, info) in entries {
+        let info = info.cloned().unwrap_or_else(|| AgentInfo {
             id,
             kind: AgentKind::Unknown,
             prof: 0,
@@ -2001,6 +2060,25 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
         events,
     };
     (log, report)
+}
+
+/// A buff formula row (31) from the game's modifier, as EVTC logs carry it: type, attr1, attr2,
+/// constant, level and variable as f32 from `time` (trait and buff refs, the content reference
+/// and the flags 0). `None` for a modifier that needs a trait or buff (axidps does not read
+/// which), whose refs are unknown (older recordings), or that does not apply in `mode`.
+fn formula_row(buff: u32, m: &condi::Modifier, mode: condi::GameMode) -> Option<EvtcEvent> {
+    if m.prereq != condi::PREREQ_READ || !condi::mode_applies(m.mode, mode) {
+        return None;
+    }
+    let pair = |lo: f32, hi: f32| u64::from(lo.to_bits()) | (u64::from(hi.to_bits()) << 32);
+    Some(EvtcEvent {
+        time: pair(f32::from(m.ftype), m.target as f32),
+        src_agent: pair(0.0, m.base),
+        dst_agent: pair(m.c1, m.c2),
+        skillid: buff,
+        is_statechange: BUFF_FORMULA,
+        ..Default::default()
+    })
 }
 
 /// The activation marker (strike result 11): src 0, dst =
@@ -2183,6 +2261,7 @@ mod tests {
             wvw_teams: Default::default(),
             condi: Default::default(),
             condi_write: false,
+            map_exit: false,
         }
     }
 
@@ -2211,6 +2290,16 @@ mod tests {
         let mut f = fight(vec![]);
         f.unix_at = None;
         assert_eq!(build_log(&f, &world()).events[0].value, 0);
+    }
+
+    /// EVTC logs set LOG_END's dst_agent to 1 when the log ended because the player left the map
+    /// (18 of 2,082 arcdps logs to 2026-11-28, each followed by another map or a game restart).
+    #[test]
+    fn log_end_marks_a_map_exit() {
+        let mut f = fight(vec![]);
+        f.map_exit = true;
+        let l = build_log(&f, &world());
+        assert_eq!(sc_rows(&l, LOG_END)[0].dst_agent, 1);
     }
 
     #[test]
@@ -2780,6 +2869,46 @@ mod tests {
         assert_eq!((s[0].iff, s[1].iff), (2, 2));
     }
 
+    /// An id the DLL never announced is in the table only when the log has rows for it beyond a
+    /// despawn: a placeholder left from rows before the fight (replay 2026-11-26: 1,251 of 1,696
+    /// unknown agents), or one whose only row would be its despawn, says nothing.
+    #[test]
+    fn unannounced_ids_without_rows_are_left_out() {
+        let mut r = world();
+        for id in [50, 51, 52] {
+            r.apply(0, &strike(id, 1, 10));
+        }
+        // A value that happens to equal its addr (health in dst_agent) does not name it.
+        let pct_x100 = r.addr(50).unwrap() as u16;
+        let mut f = fight(vec![
+            (2000, Event::AgentRemove { id: 51 }),
+            (
+                2050,
+                Event::Health {
+                    id: 3,
+                    pct_x100,
+                    max: 100,
+                },
+            ),
+            (2100, strike(52, 1, 10)),
+            (2200, Event::AgentRemove { id: 52 }),
+        ]);
+        f.start_snapshot = [1, 50]
+            .iter()
+            .map(|&i| r.agent(i).unwrap().clone())
+            .collect();
+        for (t, e) in &f.events {
+            r.apply(*t, e);
+        }
+        let l = build_log(&f, &r);
+        let listed = |id| l.agents.iter().any(|a| Some(a.addr) == r.addr(id));
+        assert!(!listed(50), "snapshot placeholder without rows");
+        assert!(!listed(51), "despawn only");
+        assert!(listed(52));
+        let despawns: Vec<u16> = sc_rows(&l, DESPAWN).iter().map(|e| e.src_instid).collect();
+        assert_eq!(despawns, vec![52]);
+    }
+
     #[test]
     fn strike_from_unknown_agent_gets_placeholder() {
         let mut r = world();
@@ -2910,6 +3039,66 @@ mod tests {
             .position(|e| e.src_agent == a6 || e.dst_agent == a6)
             .unwrap();
         assert_eq!(l.events[first].is_statechange, 22);
+    }
+
+    /// An instance id the game gives to another agent mid-fight is two agents, as in EVTC logs: each
+    /// life's rows carry its own addr (the instid kept), the old one ends with its despawn, the new
+    /// one starts with its spawn, and both are in the table with their own species and a team row.
+    #[test]
+    fn reused_instance_id_is_a_new_agent() {
+        let mut r = world();
+        let other = |species| Event::AgentAdd {
+            id: 8,
+            kind: AgentKind::Npc,
+            prof: species,
+            elite: 0,
+            species,
+            team: 9,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        };
+        r.apply(0, &other(40));
+        let mut f = fight(vec![]);
+        f.start_snapshot = vec![r.agent(1).unwrap().clone(), r.agent(8).unwrap().clone()];
+        let evs = vec![
+            (1500, strike(1, 8, 10)),
+            (2000, Event::AgentRemove { id: 8 }),
+            // The new agent's rows can come before its add (the poll reads it later).
+            (2100, strike(1, 8, 11)),
+            (2500, other(41)),
+            (3000, strike(8, 1, 12)),
+        ];
+        for (t, e) in &evs {
+            r.apply(*t, e);
+        }
+        f.events = evs;
+        let l = build_log(&f, &r);
+        let (old, new) = (r.addr_at(8, 1500).unwrap(), r.addr(8).unwrap());
+        assert_ne!(old, new);
+        let rows = |addr: u64| -> Vec<(u64, u8)> {
+            l.events
+                .iter()
+                .filter(|e| {
+                    (e.src_agent == addr && e.src_instid == 8)
+                        || (e.dst_agent == addr && e.dst_instid == 8)
+                })
+                .filter(|e| ![TEAM_CHANGE, ACTION_SPEED].contains(&e.is_statechange))
+                .map(|e| (e.time, e.is_statechange))
+                .collect()
+        };
+        assert_eq!(rows(old), vec![(1500, 0), (2000, DESPAWN)]);
+        assert_eq!(rows(new), vec![(2100, 0), (2500, SPAWN), (3000, 0)]);
+        let species = |addr| l.agents.iter().find(|a| a.addr == addr).map(|a| a.prof);
+        assert_eq!((species(old), species(new)), (Some(40), Some(41)));
+        for addr in [old, new] {
+            assert!(
+                sc_rows(&l, TEAM_CHANGE)
+                    .iter()
+                    .any(|e| e.src_agent == addr && e.value == 9),
+                "team row for {addr}"
+            );
+        }
     }
 
     #[test]
@@ -4135,6 +4324,98 @@ mod tests {
         assert_eq!((src >> 32) & 0xff_ffff, extension::HEALING_REVISION); // public-check:ok
         assert_eq!(src >> 56, 7);
         assert_eq!(&dst.to_le_bytes()[..7], b"2.20rc1");
+    }
+
+    fn formula(
+        buff: u32,
+        index: u8,
+        count: u8,
+        target: i32,
+        base: f32,
+        mode: u32,
+        prereq: u8,
+    ) -> Event {
+        Event::BuffFormula {
+            buff,
+            index,
+            count,
+            category: 7,
+            ftype: 6,
+            target,
+            base: base.to_bits(),
+            c1: 1.0f32.to_bits(),
+            c2: 0,
+            mode,
+            prereq,
+        }
+    }
+
+    /// The buff formula rows (31) of a buff the content table has none for come from the game's
+    /// own (`BuffFormula`), laid out as EVTC logs carry them: type, attr1, attr2, constant,
+    /// level, variable as f32 from `time`. Only modifiers that need nothing (no trait or buff
+    /// refs, which axidps does not read) in this map's game mode; the replay of 2026-11-26
+    /// matched the table on every such modifier it had both for.
+    #[test]
+    fn live_buff_formula_rows_for_buffs_the_table_lacks() {
+        let buff = 999_999;
+        assert!(content::rows(buff).is_empty());
+        let f = fight(vec![
+            (1500, formula(buff, 0, 4, 14, 5.0, 0, 0x80)),
+            (1500, formula(buff, 1, 4, 16, 7.0, 4, 0x80)), // PvE only: the map is WvW
+            (1500, formula(buff, 2, 4, 18, 9.0, 3, 0x81)), // needs a trait
+            (1500, formula(buff, 3, 4, 20, 3.0, 3, 0x80)),
+            (2000, strike(1, 3, buff)),
+        ]);
+        let l = build_log(&f, &world());
+        let rows: Vec<_> = sc_rows(&l, 31)
+            .into_iter()
+            .filter(|e| e.skillid == buff)
+            .collect();
+        let fl = |b: u64, hi: bool| f32::from_bits(if hi { (b >> 32) as u32 } else { b as u32 });
+        let got: Vec<[f32; 6]> = rows
+            .iter()
+            .map(|e| {
+                [
+                    fl(e.time, false),
+                    fl(e.time, true),
+                    fl(e.src_agent, false),
+                    fl(e.src_agent, true),
+                    fl(e.dst_agent, false),
+                    fl(e.dst_agent, true),
+                ]
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                [6.0, 14.0, 0.0, 5.0, 1.0, 0.0],
+                [6.0, 20.0, 0.0, 3.0, 1.0, 0.0]
+            ]
+        );
+        assert!(
+            rows.iter()
+                .all(|e| (e.value, e.buff_dmg, e.overstack) == (0, 0, 0))
+        );
+        // Before LOG_END, after the rest of the log.
+        let at = l
+            .events
+            .iter()
+            .position(|e| e.skillid == buff && e.is_statechange == 31);
+        assert!(at > l.events.iter().position(|e| e.is_statechange == 0));
+        // A buff the table has formulas for keeps the table's.
+        let f = fight(vec![
+            (1500, formula(722, 0, 1, 14, 5.0, 0, 0x80)),
+            (2000, strike(1, 3, 722)),
+        ]);
+        let l = build_log(&f, &world());
+        let n = |l: &Log| sc_rows(l, 31).iter().filter(|e| e.skillid == 722).count();
+        assert_eq!(
+            n(&l),
+            content::rows(722)
+                .iter()
+                .filter(|e| e.is_statechange == 31)
+                .count()
+        );
     }
 
     /// Content rows (30/31/32/33/91) for each skill in the log, from the generated table, just

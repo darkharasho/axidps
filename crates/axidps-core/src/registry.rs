@@ -98,6 +98,18 @@ struct IdAddr {
     owner: Option<String>,
 }
 
+/// An earlier life of an instance id: another agent the game gave the id to before, with its
+/// addr and identity as they were when it ended. Its rows are the ones up to `last_ms`.
+#[derive(Debug, Clone)]
+pub struct Life {
+    pub last_ms: u64,
+    pub addr: u64,
+    pub info: AgentInfo,
+}
+
+/// Earlier lives kept per id; older ones are dropped first.
+const MAX_LIVES: usize = 16;
+
 #[derive(Debug, Clone)]
 struct Pending {
     buf: Vec<u8>,
@@ -116,8 +128,11 @@ pub struct Registry {
     pending: BTreeMap<(u32, u8), Pending>,
     pov: Option<u32>,
     next_addr: u64,
-    /// Ids removed since their last `AgentAdd`: the next add is a new life.
-    removed: std::collections::BTreeSet<u32>,
+    /// Ids removed since their last `AgentAdd`, with the time of the remove: the next add is a
+    /// new life.
+    removed: BTreeMap<u32, u64>,
+    /// Earlier lives per id, oldest first ([`Life`]).
+    lives: BTreeMap<u32, Vec<Life>>,
 }
 
 impl Default for Registry {
@@ -137,6 +152,7 @@ impl Registry {
             pov: None,
             next_addr: FIRST_ADDR,
             removed: Default::default(),
+            lives: BTreeMap::new(),
         }
     }
 
@@ -155,16 +171,48 @@ impl Registry {
     pub fn live_agents(&self) -> impl Iterator<Item = &AgentInfo> {
         self.agents
             .values()
-            .filter(|a| !self.removed.contains(&a.id))
+            .filter(|a| !self.removed.contains_key(&a.id))
     }
 
     /// Whether `id` is known and has not been removed since its last add.
     pub fn is_live(&self, id: u32) -> bool {
-        self.agents.contains_key(&id) && !self.removed.contains(&id)
+        self.agents.contains_key(&id) && !self.removed.contains_key(&id)
     }
 
     pub fn pov(&self) -> Option<u32> {
         self.pov
+    }
+
+    /// The earlier lives of `id` still kept, oldest first.
+    pub fn lives(&self, id: u32) -> &[Life] {
+        self.lives.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// The earlier life of `id` whose rows include time `t`, if `t` is before the current life.
+    fn life_at(&self, id: u32, t: u64) -> Option<&Life> {
+        self.lives(id).iter().find(|l| t <= l.last_ms)
+    }
+
+    /// The addr of the agent `id` named at time `t`: an earlier life's, else the current one's.
+    pub fn addr_at(&self, id: u32, t: u64) -> Option<u64> {
+        self.life_at(id, t)
+            .map(|l| l.addr)
+            .or_else(|| self.addr(id))
+    }
+
+    /// The agent `id` named at time `t` ([`Registry::addr_at`]).
+    pub fn agent_at(&self, id: u32, t: u64) -> Option<&AgentInfo> {
+        self.life_at(id, t)
+            .map(|l| &l.info)
+            .or_else(|| self.agent(id))
+    }
+
+    /// Forget earlier lives that ended before `before_ms` (no fight from then on can name them).
+    pub fn prune_lives(&mut self, before_ms: u64) {
+        self.lives.retain(|_, v| {
+            v.retain(|l| l.last_ms >= before_ms);
+            !v.is_empty()
+        });
     }
 
     pub fn addr(&self, id: u32) -> Option<u64> {
@@ -195,10 +243,11 @@ impl Registry {
         self.id_addr.clear();
         self.former.clear();
         self.pending.clear();
+        self.lives.clear();
         self.pov = None;
     }
 
-    pub fn apply(&mut self, _time_ms: u64, ev: &Event) {
+    pub fn apply(&mut self, time_ms: u64, ev: &Event) {
         match *ev {
             Event::AgentAdd {
                 id,
@@ -218,10 +267,30 @@ impl Registry {
                     a.kind != AgentKind::Unknown
                         && (a.kind != kind || a.prof != prof || a.species != species)
                 });
-                let was_removed = self.removed.remove(&id);
+                let removed_at = self.removed.remove(&id);
+                let was_removed = removed_at.is_some();
                 let new_life = was_removed || other || !self.agents.contains_key(&id);
-                if other {
-                    self.id_addr.remove(&id);
+                // A new agent under the id, as EVTC logs see it: a different identity, or anything
+                // but a player spawning again (players are one agent per account; `Lives` merges
+                // their lives). The old life keeps its addr for its rows: up to its despawn, else
+                // up to this add.
+                let old_player = self.agents.get(&id).map(|a| a.kind) == Some(AgentKind::Player);
+                let new_agent =
+                    other || (was_removed && !(old_player && kind == AgentKind::Player));
+                if new_agent {
+                    let last_ms = removed_at.unwrap_or_else(|| time_ms.saturating_sub(1));
+                    if let (Some(e), Some(info)) = (self.id_addr.remove(&id), self.agents.get(&id))
+                    {
+                        let v = self.lives.entry(id).or_default();
+                        v.push(Life {
+                            last_ms,
+                            addr: e.addr,
+                            info: info.clone(),
+                        });
+                        if v.len() > MAX_LIVES {
+                            v.remove(0);
+                        }
+                    }
                 }
                 if was_removed || other {
                     // Names come again after the add; old ones may belong to someone else.
@@ -265,7 +334,7 @@ impl Registry {
                 // Identity is kept so a log can still describe agents that despawned mid-fight.
                 // A despawned agent's up/down/dead state no longer applies: a later fight must
                 // not open with it marked down or dead.
-                self.removed.insert(id);
+                self.removed.insert(id, time_ms);
                 if let Some(a) = self.agents.get_mut(&id) {
                     a.in_combat = false;
                     a.state = None;
@@ -949,6 +1018,99 @@ pub(crate) mod tests {
         feed(r, &name_events(id, NameField::Account, account));
         feed(r, &name_events(id, NameField::Character, "Sentinel"));
         r.addr(id).unwrap()
+    }
+
+    fn npc(id: u32, species: u32) -> Event {
+        Event::AgentAdd {
+            id,
+            kind: AgentKind::Npc,
+            prof: species,
+            elite: 0,
+            species,
+            team: 9,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        }
+    }
+
+    /// As in EVTC logs: an id the game hands to a new agent after a despawn is a new agent, even
+    /// of the same species. The old life keeps its addr and identity for its rows, up to the
+    /// despawn.
+    #[test]
+    fn npc_spawning_again_under_an_id_is_a_new_agent() {
+        let mut r = Registry::new();
+        r.apply(100, &npc(5, 40));
+        let first = r.addr(5).unwrap();
+        r.apply(
+            900,
+            &Event::Health {
+                id: 5,
+                pct_x100: 5000,
+                max: 10,
+            },
+        );
+        r.apply(1000, &Event::AgentRemove { id: 5 });
+        r.apply(2000, &npc(5, 40));
+        let second = r.addr(5).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(r.addr_at(5, 100), Some(first));
+        assert_eq!(
+            r.addr_at(5, 1000),
+            Some(first),
+            "the despawn row is the old life's"
+        );
+        assert_eq!(
+            r.addr_at(5, 1001),
+            Some(second),
+            "rows before the add are the new one's"
+        );
+        assert_eq!(r.addr_at(5, 5000), Some(second));
+        assert_eq!(r.agent_at(5, 500).unwrap().health, Some((5000, 10)));
+        assert_eq!(r.lives(5).len(), 1);
+        // A repeated add (the poll's identity update) is the same life.
+        r.apply(3000, &npc(5, 40));
+        assert_eq!((r.addr(5), r.lives(5).len()), (Some(second), 1));
+    }
+
+    #[test]
+    fn species_change_without_remove_ends_the_life_at_the_add() {
+        let mut r = Registry::new();
+        r.apply(100, &npc(5, 40));
+        let first = r.addr(5).unwrap();
+        r.apply(2000, &npc(5, 41));
+        assert_eq!(r.addr_at(5, 1999), Some(first));
+        assert_eq!(r.addr_at(5, 2000), r.addr(5));
+        assert_ne!(r.addr(5), Some(first));
+        assert_eq!(r.agent_at(5, 1999).unwrap().species, 40);
+    }
+
+    /// Players stay one addr across a despawn (EVTC logs key them by account: `assemble::Lives`
+    /// merges them); only a different identity is a new agent.
+    #[test]
+    fn player_spawning_again_keeps_its_addr() {
+        let mut r = Registry::new();
+        r.apply(0, &add(3, 0));
+        let a = r.addr(3);
+        r.apply(1000, &Event::AgentRemove { id: 3 });
+        r.apply(2000, &add(3, 0));
+        assert_eq!(r.addr(3), a);
+        assert!(r.lives(3).is_empty());
+    }
+
+    #[test]
+    fn lives_are_pruned_and_reset() {
+        let mut r = Registry::new();
+        r.apply(100, &npc(5, 40));
+        r.apply(1000, &Event::AgentRemove { id: 5 });
+        r.apply(2000, &npc(5, 40));
+        r.apply(3000, &Event::AgentRemove { id: 5 });
+        r.apply(4000, &npc(5, 40));
+        assert_eq!(r.lives(5).len(), 2);
+        r.prune_lives(2000);
+        assert_eq!(r.lives(5).len(), 1, "a life that ended before 2000 is gone");
+        r.reset_instances();
+        assert!(r.lives(5).is_empty());
     }
 
     #[test]
