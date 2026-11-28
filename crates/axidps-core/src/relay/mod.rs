@@ -3,6 +3,7 @@
 
 pub mod client;
 pub mod link;
+pub mod sharing;
 pub mod wire;
 
 /// The heal relay's base URL.

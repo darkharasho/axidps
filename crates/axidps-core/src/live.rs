@@ -2,7 +2,7 @@
 //! (or the last one), as schema v1 JSON, plus `timeline`: the squad's damage dealt (`out`) and
 //! taken (`in`) per `bucket_ms` of the fight, for the overlay's chart.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -383,6 +383,78 @@ fn add_strike(m: &mut BTreeMap<u32, BySkill>, id: u32, skill: u32, dmg: u64, res
 /// One skill's amount per [`BUCKET_MS`] (the details chart's bars for a selected skill).
 type SkillSeries = BTreeMap<u32, Vec<u64>>;
 
+/// A sharer counts as heard at a bucket when its relayed traffic arrived this many buckets
+/// before it, or this many plus [`QUIET_RESEND`] after it.
+const QUIET_NEAR: usize = 2;
+/// A reconnecting client resends the ticks it held while away (up to 5 s); they are placed at
+/// the reconnect, so they cover the buckets before it.
+const QUIET_RESEND: usize = 5;
+/// Buckets a relayed message may still arrive after: an estimate waits this long past the
+/// buckets that could cover it before it is settled.
+const QUIET_SETTLE: usize = 1;
+
+/// The model's estimates for sharers (peers relaying their own exact ticks) in the stretches
+/// nobody heard from them: a relay dropped mid-fight and came back, or did not. Their ticks
+/// wait in `pending` until settled; those in buckets where the sharer was not heard count.
+#[derive(Debug, Default)]
+struct Quiet {
+    /// Per peer, the buckets its relayed messages landed in this fight.
+    seen: BTreeMap<u32, BTreeSet<usize>>,
+    /// Per sharer, estimated ticks not settled yet: (bucket, buff, damage).
+    pending: BTreeMap<u32, VecDeque<(usize, u32, u64)>>,
+    /// Settled quiet estimates per sharer: total, per bucket, per skill, per skill per bucket.
+    condi: BTreeMap<u32, u64>,
+    series: BTreeMap<u32, Vec<u64>>,
+    skills: BTreeMap<u32, BySkill>,
+    skill_series: BTreeMap<u32, SkillSeries>,
+}
+
+impl Quiet {
+    /// Settle the pending ticks no message can cover any more by bucket `now` (`None`: all of
+    /// them, with what is known). `true` if any counted.
+    fn settle(&mut self, now: Option<usize>) -> bool {
+        let Quiet {
+            seen,
+            pending,
+            condi,
+            series,
+            skills,
+            skill_series,
+        } = self;
+        let mut counted = false;
+        for (&id, q) in pending.iter_mut() {
+            while let Some(&(i, buff, dmg)) = q.front() {
+                if now.is_some_and(|n| i + QUIET_NEAR + QUIET_RESEND + QUIET_SETTLE > n) {
+                    break;
+                }
+                q.pop_front();
+                let near = i.saturating_sub(QUIET_NEAR)..=i + QUIET_NEAR + QUIET_RESEND;
+                if seen
+                    .get(&id)
+                    .is_some_and(|s| s.range(near).next().is_some())
+                {
+                    continue;
+                }
+                *condi.entry(id).or_default() += dmg;
+                add_at(series.entry(id).or_default(), i, dmg);
+                add_skill(skills, id, buff, dmg);
+                add_skill_at(skill_series, id, buff, i, dmg);
+                counted = true;
+            }
+        }
+        counted
+    }
+}
+
+/// The estimate shown for one player (see [`LiveStats::est_view`]).
+#[derive(Default)]
+struct EstView<'a> {
+    condi: u64,
+    series: &'a [u64],
+    skills: Option<&'a BySkill>,
+    skill_series: Option<&'a SkillSeries>,
+}
+
 fn add_skill_at(m: &mut BTreeMap<u32, SkillSeries>, id: u32, skill: u32, i: usize, n: u64) {
     add_at(m.entry(id).or_default().entry(skill).or_default(), i, n);
 }
@@ -515,10 +587,14 @@ pub struct LiveStats {
     est_skills: BTreeMap<u32, BySkill>,
     /// Peers who relayed their own exact condition ticks this fight.
     exact_condi: BTreeSet<u32>,
+    /// Their estimates while their relay was quiet.
+    quiet: Quiet,
     /// Strips and cleanses (of others) each player made this fight: buff -> remove-all rows.
     removed: BTreeMap<u32, BTreeMap<u32, u64>>,
     /// Ids seen as condition damage (buff ids): the Details window tells them from strikes.
     condi_skills: BTreeSet<u32>,
+    /// The feed's `relay`: who is sharing (see `relay::sharing`), or null without a relay.
+    relay: Value,
 }
 
 impl Default for LiveStats {
@@ -582,8 +658,10 @@ impl LiveStats {
             est_series: BTreeMap::new(),
             est_skills: BTreeMap::new(),
             exact_condi: BTreeSet::new(),
+            quiet: Quiet::default(),
             removed: BTreeMap::new(),
             condi_skills: BTreeSet::new(),
+            relay: Value::Null,
         }
     }
 
@@ -764,6 +842,7 @@ impl LiveStats {
         self.est_series.clear();
         self.est_skills.clear();
         self.exact_condi.clear();
+        self.quiet = Quiet::default();
         self.removed.clear();
         // The stacks held at the start are the fight's first rows.
         let initial = self.buff_stacks.initial(start_ms);
@@ -775,10 +854,12 @@ impl LiveStats {
     pub fn clear(&mut self) {
         let (generation, counting) = (self.generation + 1, self.counting);
         let detail = self.detail.take();
+        let relay = std::mem::take(&mut self.relay);
         *self = Self::new();
         self.generation = generation;
         self.counting = counting;
         self.detail = detail;
+        self.relay = relay;
     }
 
     /// The fight ended at `end_ms`; `reg` is the registry as of the end. Its rows are kept.
@@ -788,6 +869,8 @@ impl LiveStats {
         }
         self.now_ms = end_ms.max(self.start_ms);
         self.tick_boons(reg);
+        // Nothing more can cover a quiet sharer's last estimates.
+        self.quiet.settle(None);
         self.last_rows = self.rows(reg);
         self.boons.clear();
         self.last_timeline = self.timeline();
@@ -810,6 +893,7 @@ impl LiveStats {
     pub fn advance(&mut self, now_ms: u64) {
         if self.state == LiveState::Fight && now_ms > self.now_ms {
             self.now_ms = now_ms;
+            self.quiet.settle(Some(self.bucket(now_ms)));
             self.generation += 1;
         }
     }
@@ -830,6 +914,7 @@ impl LiveStats {
         if self.state != LiveState::Fight {
             return;
         }
+        self.note_relay(t, ev);
         // The remover as is: axilog does not fold a pet's removals into its master. Its
         // master gets them apart, as the arcdps meter counts them with "from npcs" on.
         if let Some((remover, dst, buff)) = removed
@@ -1610,6 +1695,9 @@ impl LiveStats {
             if self.skips(p.registry(), &ev) {
                 self.track_masters(&ev);
                 self.track_stacks(t, &ev);
+                if self.state == LiveState::Fight {
+                    self.note_relay(t, &ev);
+                }
             } else {
                 self.event(t, &ev);
             }
@@ -1736,18 +1824,41 @@ impl LiveStats {
         }
     }
 
-    /// Whether `id`'s condition damage is estimated: no exact ticks of its own reach us (it is
-    /// not the POV and relayed none this fight).
-    fn estimated(&self, id: u32) -> bool {
-        self.pov.map(|p| self.key(p)) != Some(id) && !self.exact_condi.contains(&id)
+    /// A peer's relayed message landed at game time `t`: its relay is up then.
+    fn note_relay(&mut self, t: u64, ev: &Event) {
+        if let Event::RelayHeal { sender, .. }
+        | Event::RelayCombat { sender, .. }
+        | Event::RelayBuffDamage { sender, .. } = *ev
+            && self.pov != Some(sender)
+        {
+            let i = self.bucket(t);
+            self.quiet.seen.entry(sender).or_default().insert(i);
+        }
     }
 
-    /// The estimated condition damage shown for `id`.
-    fn est_for(&self, id: u32) -> u64 {
-        if self.estimated(id) {
-            self.est_condi.get(&id).copied().unwrap_or(0)
+    /// The estimated condition damage shown for `id`: all the model's when no exact ticks of its
+    /// own reach us; once it relays its own this fight, only the settled stretches its relay was
+    /// quiet; none for the POV.
+    fn est_view(&self, id: u32) -> EstView<'_> {
+        if self.pov == Some(id) {
+            return EstView::default();
+        }
+        let (condi, series, skills, skill_series) = if self.exact_condi.contains(&id) {
+            let q = &self.quiet;
+            (&q.condi, &q.series, &q.skills, &q.skill_series)
         } else {
-            0
+            (
+                &self.est_condi,
+                &self.est_series,
+                &self.est_skills,
+                &self.est_skill_series,
+            )
+        };
+        EstView {
+            condi: condi.get(&id).copied().unwrap_or(0),
+            series: series.get(&id).map_or(&[][..], Vec::as_slice),
+            skills: skills.get(&id),
+            skill_series: skill_series.get(&id),
         }
     }
 
@@ -1765,6 +1876,10 @@ impl LiveStats {
             add_at(self.est_series.entry(by).or_default(), i, dmg);
             add_skill(&mut self.est_skills, by, t.buff, dmg);
             add_skill_at(&mut self.est_skill_series, by, t.buff, i, dmg);
+            if self.exact_condi.contains(&by) {
+                let q = self.quiet.pending.entry(by).or_default();
+                q.push_back((i, t.buff, dmg));
+            }
             self.condi_skills.insert(t.buff);
             self.generation += 1;
         }
@@ -1828,11 +1943,9 @@ impl LiveStats {
                 *o += v;
             }
         }
-        for (id, s) in &self.est_series {
-            if self.idents.contains_key(id) && self.estimated(*id) {
-                for (o, v) in out.iter_mut().zip(s) {
-                    *o += v;
-                }
+        for &id in self.idents.keys() {
+            for (o, v) in out.iter_mut().zip(self.est_view(id).series) {
+                *o += v;
             }
         }
         json!({"bucket_ms": BUCKET_MS, "out": out, "in": inc})
@@ -1884,7 +1997,7 @@ impl LiveStats {
                 continue;
             };
             let n = self.acc.get(&id).copied().unwrap_or_default();
-            let est = self.est_for(id);
+            let est = self.est_view(id).condi;
             let condi = n.condi.saturating_add(est);
             let damage = n.power.saturating_add(condi);
             let given = self.given.get(&id).map(CopySums::shown).unwrap_or_default();
@@ -1964,6 +2077,14 @@ impl LiveStats {
     }
 
     /// Carry `skill`'s damage and healing per bucket in the breakdown (`None`: none selected).
+    /// The relay's sharing state for the feed's `relay`.
+    pub fn set_relay(&mut self, v: Value) {
+        if self.relay != v {
+            self.relay = v;
+            self.generation += 1;
+        }
+    }
+
     pub fn set_detail_skill(&mut self, skill: Option<u32>) {
         if self.detail_skill != skill {
             self.detail_skill = skill;
@@ -2051,23 +2172,19 @@ impl LiveStats {
                     to.entry(skill).or_default().merge(st);
                 }
             }
+            let est = self.est_view(*id);
             if let Some(k) = self.detail_skill {
                 if let Some(v) = self.skill_series.get(id).and_then(|m| m.get(&k)) {
                     sum_into(&mut sel_out, v);
                 }
-                if self.estimated(*id)
-                    && let Some(v) = self.est_skill_series.get(id).and_then(|m| m.get(&k))
-                {
+                if let Some(v) = est.skill_series.and_then(|m| m.get(&k)) {
                     sum_into(&mut sel_out, v);
                 }
             }
-            if self.estimated(*id) {
-                let est = self.est_series.get(id).map_or(&[][..], Vec::as_slice);
-                sum_into(&mut out, est);
-                sum_into(&mut out_condi, est);
-                for (&skill, st) in self.est_skills.get(id).into_iter().flatten() {
-                    by_out.entry(skill).or_default().merge(st);
-                }
+            sum_into(&mut out, est.series);
+            sum_into(&mut out_condi, est.series);
+            for (&skill, st) in est.skills.into_iter().flatten() {
+                by_out.entry(skill).or_default().merge(st);
             }
             states.extend(self.state_log.get(id).into_iter().flatten().copied());
             casts.extend(self.casts.get(id).into_iter().flatten().copied());
@@ -2227,6 +2344,7 @@ impl LiveStats {
             "timeline": timeline,
             "healing": healing,
             "detail": self.detail_value(reg),
+            "relay": self.relay,
         })
     }
 }
@@ -3272,6 +3390,124 @@ mod tests {
         assert_eq!(v["timeline"]["out"][1], 0);
     }
 
+    /// A sharer's relay drops mid-fight and comes back: the seconds nobody heard from it are
+    /// estimated again (shown once settled), the seconds around its traffic are not, and the
+    /// ticks it buffered while away (sent on reconnect, placed then) are not counted twice.
+    #[test]
+    fn estimates_resume_while_a_sharers_relay_is_quiet() {
+        let r = relay_world();
+        let mut l = LiveStats::new();
+        l.set_pov(1);
+        l.begin(0, 38);
+        let relayed = Event::RelayBuffDamage {
+            sender: 6,
+            src: 6,
+            dst: ENEMY,
+            buff: 736,
+            value: 100,
+            barrier: 0,
+        };
+        let est = |time| crate::condi::Tick {
+            time,
+            src: 6,
+            dst: ENEMY,
+            buff: 736,
+            damage: 10,
+            stacks: 1,
+        };
+        let shown = |l: &mut LiveStats| {
+            let v = l.snapshot(&r, 0);
+            let p = player(&v, "Char 6").unwrap();
+            (
+                p["condi"].as_u64().unwrap(),
+                p["condi_est"].as_u64().unwrap(),
+            )
+        };
+        // Relay up for seconds 1-10 and from 30 on; quiet 11-29.
+        for sec in 1..=40u64 {
+            if sec <= 10 || sec >= 30 {
+                feed(&mut l, &r, &[(sec * 1000, relayed)]);
+            }
+            l.count_estimates(&r, vec![est(sec * 1000 + 200)]);
+            l.advance(sec * 1000 + 500);
+            if sec == 20 {
+                // Not settled yet: its traffic may still come.
+                assert_eq!(shown(&mut l), (1000, 0));
+            }
+            if sec == 25 {
+                // Seconds 13-17 are settled as quiet.
+                assert_eq!(shown(&mut l), (1050, 50));
+            }
+        }
+        l.advance(60_000);
+        // Quiet and settled: 13-22 (11-12 border its traffic, 23-29 the resent buffer).
+        assert_eq!(shown(&mut l), (2100 + 100, 100));
+        let v = l.snapshot(&r, 0);
+        assert_eq!(v["timeline"]["out"][5], 100);
+        assert_eq!(v["timeline"]["out"][15], 10);
+        assert_eq!(v["timeline"]["out"][25], 0);
+    }
+
+    /// The fight ending settles what is left with what is known: a sharer quiet at the end gets
+    /// its estimate.
+    #[test]
+    fn fight_end_settles_a_quiet_sharers_estimate() {
+        let r = relay_world();
+        let mut l = LiveStats::new();
+        l.set_pov(1);
+        l.begin(0, 38);
+        let relayed = Event::RelayBuffDamage {
+            sender: 6,
+            src: 6,
+            dst: ENEMY,
+            buff: 736,
+            value: 100,
+            barrier: 0,
+        };
+        for sec in 1..=20u64 {
+            if sec <= 10 {
+                feed(&mut l, &r, &[(sec * 1000, relayed)]);
+            }
+            let tick = crate::condi::Tick {
+                time: sec * 1000 + 200,
+                src: 6,
+                dst: ENEMY,
+                buff: 736,
+                damage: 10,
+                stacks: 1,
+            };
+            l.count_estimates(&r, vec![tick]);
+            l.advance(sec * 1000 + 500);
+        }
+        l.end(20_600, &r);
+        let v = l.snapshot(&r, 0);
+        let p = player(&v, "Char 6").unwrap();
+        // Seconds 13-20.
+        assert_eq!(
+            (p["condi"].as_u64(), p["condi_est"].as_u64()),
+            (Some(1080), Some(80))
+        );
+    }
+
+    /// The relay's sharing state goes in the feed as given; only a change is a new generation,
+    /// and Clear fight keeps it.
+    #[test]
+    fn relay_sharing_goes_in_the_feed() {
+        let r = world();
+        let mut l = LiveStats::new();
+        assert_eq!(l.snapshot(&r, 0)["relay"], Value::Null);
+        let v = json!({"state": "connected", "peers": [{"account": ":b.2", "fresh": true}]});
+        let g = l.generation();
+        l.set_relay(v.clone());
+        assert_ne!(l.generation(), g);
+        let g = l.generation();
+        l.set_relay(v.clone());
+        assert_eq!(l.generation(), g);
+        assert_eq!(l.snapshot(&r, 0)["relay"], v);
+        l.clear();
+        assert_eq!(l.snapshot(&r, 0)["relay"], v);
+    }
+
     #[test]
     fn only_squad_members_are_listed() {
         let r = world();
@@ -3395,7 +3631,7 @@ mod tests {
         assert_eq!(
             keys(&v),
             [
-                "detail", "fight", "healing", "players", "state", "t", "timeline", "v"
+                "detail", "fight", "healing", "players", "relay", "state", "t", "timeline", "v"
             ]
         );
         assert_eq!(v["v"], 1);

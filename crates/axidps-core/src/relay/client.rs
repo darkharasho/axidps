@@ -5,18 +5,28 @@
 //! a fight ended / a heal was sent / a peer batch arrived less than `Timing::idle` ago). It
 //! sends hello first, then at most one batch per `Timing::batch`, each under the server's
 //! size limit. Heals and condition ticks wait at most `Timing::buffer` for a socket. Lost connections are retried
-//! with backoff 1 s doubling to `Timing::backoff_max` while still wanted.
+//! with backoff 1 s doubling to `Timing::backoff_max` while still wanted. A keepalive ping
+//! goes out every `Timing::ping`; once the relay has answered one, `Timing::dead` with nothing
+//! from it means the connection died without closing, and it is replaced.
+//!
+//! The token the server hands back for the account in a room (see `wire`) is kept in memory
+//! for this thread's life, per room and account, and goes in every later hello there. It is not
+//! saved: the server's binding ends with the room, at most 30 s after the account's socket
+//! closes if others stay, so a token would rarely outlive a restart.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{HandshakeError, Message, WebSocket};
 
+pub use super::sharing::Link;
 use super::wire;
 pub use super::wire::{Batch, WireCombat, WireCondi, WireHeal};
 
@@ -60,6 +70,11 @@ pub struct Timing {
     pub buffer: Duration,
     /// Reconnect backoff ceiling (starts at 1 s, or this if lower).
     pub backoff_max: Duration,
+    /// Send a keepalive ping this often.
+    pub ping: Duration,
+    /// A connection whose relay has answered a ping is dead after this long with nothing from
+    /// it, and is replaced.
+    pub dead: Duration,
 }
 
 impl Default for Timing {
@@ -69,6 +84,8 @@ impl Default for Timing {
             batch: Duration::from_millis(250),
             buffer: Duration::from_secs(5),
             backoff_max: Duration::from_secs(30),
+            ping: Duration::from_secs(2),
+            dead: Duration::from_secs(6),
         }
     }
 }
@@ -77,7 +94,13 @@ impl Default for Timing {
 pub struct Relay {
     tx: Sender<Cmd>,
     rx: Receiver<Batch>,
+    link: Arc<AtomicU8>,
+    members: Members,
 }
+
+/// The room's other accounts as the relay told them on this connection; `None` while not
+/// connected or when the relay does not tell (one from before presence).
+type Members = Arc<Mutex<Option<BTreeSet<String>>>>;
 
 impl Relay {
     /// Starts the relay thread for `base_url` (`wss://host` or `ws://host:port`).
@@ -88,12 +111,38 @@ impl Relay {
     pub fn start_with(base_url: String, timing: Timing) -> Relay {
         let (tx, cmds) = mpsc::channel();
         let (out, rx) = mpsc::channel();
-        let worker = Worker::new(base_url, timing, cmds, out);
+        let link = Arc::new(AtomicU8::new(LINK_IDLE));
+        let mut worker = Worker::new(base_url, timing, cmds, out);
+        worker.link = Arc::clone(&link);
+        let members = Members::default();
+        worker.members = Arc::clone(&members);
         // Without a thread the relay simply stays silent.
         let _ = thread::Builder::new()
             .name("relay".into())
             .spawn(move || worker.run());
-        Relay { tx, rx }
+        Relay {
+            tx,
+            rx,
+            link,
+            members,
+        }
+    }
+
+    /// The room's other accounts, by account, as the relay last told them; `None` while not
+    /// connected, or from a relay that does not tell who is in the room.
+    pub fn members(&self) -> Option<Vec<String>> {
+        let m = self.members.lock().unwrap_or_else(|e| e.into_inner());
+        m.as_ref().map(|m| m.iter().cloned().collect())
+    }
+
+    /// The connection's state: [`Link::Idle`] (not wanted now), [`Link::Reconnecting`] or
+    /// [`Link::Connected`]. Whether the setting is off is the caller's to know.
+    pub fn link(&self) -> Link {
+        match self.link.load(Ordering::Relaxed) {
+            LINK_CONNECTED => Link::Connected,
+            LINK_RECONNECTING => Link::Reconnecting,
+            _ => Link::Idle,
+        }
     }
 
     pub fn send(&self, c: Cmd) {
@@ -114,10 +163,18 @@ impl Drop for Relay {
 
 type Ws = WebSocket<MaybeTlsStream<TcpStream>>;
 
+const LINK_IDLE: u8 = 0;
+const LINK_RECONNECTING: u8 = 1;
+const LINK_CONNECTED: u8 = 2;
+
 struct Conn {
     ws: Ws,
     opened: Instant,
     last_batch: Instant,
+    last_ping: Instant,
+    /// When anything last came from the relay, and whether it answers pings.
+    last_rx: Instant,
+    pongs: bool,
 }
 
 struct Worker {
@@ -136,6 +193,11 @@ struct Worker {
     conn: Option<Conn>,
     backoff: Duration,
     next_attempt: Instant,
+    /// The server's token for each (room, account) this thread joined.
+    tokens: HashMap<(String, String), String>,
+    /// Shared with [`Relay::link`] and [`Relay::members`].
+    link: Arc<AtomicU8>,
+    members: Members,
 }
 
 /// A heal or condition tick waiting to be sent.
@@ -189,6 +251,9 @@ impl Worker {
             conn: None,
             backoff: BACKOFF_MIN.min(timing.backoff_max),
             next_attempt: Instant::now(),
+            tokens: HashMap::new(),
+            link: Arc::new(AtomicU8::new(LINK_IDLE)),
+            members: Members::default(),
         }
     }
 
@@ -215,8 +280,20 @@ impl Worker {
             } else {
                 self.step(now);
             }
+            if self.conn.is_none() {
+                self.set_members(|m| *m = None);
+            }
+            let link = if self.conn.is_some() {
+                LINK_CONNECTED
+            } else if self.wanted(now) {
+                LINK_RECONNECTING
+            } else {
+                LINK_IDLE
+            };
+            self.link.store(link, Ordering::Relaxed);
         }
         self.close("stopped");
+        self.link.store(LINK_IDLE, Ordering::Relaxed);
     }
 
     fn wanted(&self, now: Instant) -> bool {
@@ -315,9 +392,10 @@ impl Worker {
             return;
         };
         let url = format!("{}/v1/room/{room}", self.base.trim_end_matches('/'));
+        let token = self.tokens.get(&(room.clone(), account.clone()));
+        let hello = wire::hello(&account, CLIENT, token.map(String::as_str));
         let opened = open(&url).and_then(|mut ws| {
-            ws.send(Message::text(wire::hello(&account, CLIENT)))
-                .map_err(|e| e.to_string())?;
+            ws.send(Message::text(hello)).map_err(|e| e.to_string())?;
             Ok(ws)
         });
         match opened {
@@ -332,6 +410,9 @@ impl Worker {
                     opened: now,
                     // Anything buffered while connecting goes out at once.
                     last_batch: now.checked_sub(self.timing.batch).unwrap_or(now),
+                    last_ping: now,
+                    last_rx: now,
+                    pongs: false,
                 });
             }
             Err(e) => {
@@ -358,6 +439,7 @@ impl Worker {
             return;
         };
         let mut result = Ok(());
+        let mut server = None;
         if (!self.pending.is_empty() || !self.combat.is_empty())
             && now.duration_since(conn.last_batch) >= self.timing.batch
         {
@@ -368,18 +450,33 @@ impl Worker {
                 result = conn.ws.send(Message::text(text));
             }
         }
+        if result.is_ok() && now.duration_since(conn.last_ping) >= self.timing.ping {
+            conn.last_ping = now;
+            result = conn.ws.send(Message::text(wire::PING));
+        }
         if result.is_ok() {
-            match conn.ws.read() {
+            let read = conn.ws.read();
+            if read.is_ok() {
+                conn.last_rx = now;
+            }
+            match read {
+                Ok(Message::Text(t)) if t.as_str() == wire::PONG => conn.pongs = true,
                 Ok(Message::Text(t)) => {
                     if let Some(b) = wire::parse(&t) {
                         self.last_activity = Some(now);
                         let _ = self.out.send(b);
+                    } else {
+                        server = wire::parse_server(&t);
                     }
                 }
                 Ok(_) => {}
                 Err(e) if would_block(&e) => {}
                 Err(e) => result = Err(e),
             }
+        }
+        if result.is_ok() && conn.pongs && now.duration_since(conn.last_rx) >= self.timing.dead {
+            let dead = std::io::Error::new(ErrorKind::TimedOut, "the relay stopped answering");
+            result = Err(tungstenite::Error::Io(dead));
         }
         if let Err(e) = result {
             let lived = conn.opened.elapsed();
@@ -392,6 +489,44 @@ impl Worker {
                 "relay: connection lost: {e}; retrying in {}",
                 fmt_delay(delay)
             );
+        }
+        if let Some(m) = server {
+            self.on_server(m);
+        }
+    }
+
+    /// A welcome keeps the token for this room and account; a refusal forgets it (the server
+    /// does not take it, so it is stale or was never ours). The server closes the socket after
+    /// an error, and the usual backoff applies.
+    fn set_members(&self, f: impl FnOnce(&mut Option<BTreeSet<String>>)) {
+        f(&mut self.members.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+
+    fn on_server(&mut self, m: wire::ServerMsg) {
+        let (Some(room), Some(account)) = (self.room.clone(), self.account.clone()) else {
+            return;
+        };
+        match m {
+            wire::ServerMsg::Welcome { token } => {
+                self.tokens.insert((room, account), token);
+            }
+            wire::ServerMsg::Error { code, message } => {
+                if code == "account_bound" {
+                    self.tokens.remove(&(room, account));
+                }
+                eprintln!("relay: server: {code}: {message}");
+            }
+            wire::ServerMsg::Members(list) => {
+                self.set_members(|m| *m = Some(list.into_iter().collect()))
+            }
+            wire::ServerMsg::Join(a) => self.set_members(|m| {
+                m.get_or_insert_with(BTreeSet::new).insert(a);
+            }),
+            wire::ServerMsg::Leave(a) => self.set_members(|m| {
+                if let Some(m) = m {
+                    m.remove(&a);
+                }
+            }),
         }
     }
 
@@ -514,6 +649,11 @@ mod tests {
     const WAIT: Duration = Duration::from_secs(3);
     /// Pushed to the test server: close the socket from the server side.
     const CLOSE: &str = "\0close";
+    /// Pushed to the test server: leave the socket open but never read or answer it again (a
+    /// connection that died without closing), and take the next one.
+    const MUTE: &str = "\0mute";
+    /// Pushed to the test server: stop answering keepalive pings (a relay from before them).
+    const NO_PONG: &str = "\0nopong";
 
     #[derive(Debug, PartialEq)]
     enum Ev {
@@ -570,15 +710,28 @@ mod tests {
             .set_read_timeout(Some(Duration::from_millis(10)))
             .unwrap();
         let _ = ev.send(Ev::Open(path));
+        let mut pong = true;
         loop {
             while let Ok(t) = push.try_recv() {
                 let _ = if t == CLOSE {
                     ws.close(None)
+                } else if t == MUTE {
+                    std::mem::forget(ws);
+                    return;
+                } else if t == NO_PONG {
+                    pong = false;
+                    Ok(())
                 } else {
                     ws.send(Message::text(t))
                 };
             }
             match ws.read() {
+                // Keepalive: answered like the relay does, and not reported.
+                Ok(Message::Text(t)) if t.as_str() == wire::PING => {
+                    if pong {
+                        let _ = ws.send(Message::text(wire::PONG));
+                    }
+                }
                 Ok(Message::Text(t)) => {
                     let _ = ev.send(Ev::Text(t.to_string()));
                 }
@@ -602,6 +755,8 @@ mod tests {
             batch: Duration::from_millis(20),
             buffer: Duration::from_secs(5),
             backoff_max: Duration::from_millis(100),
+            ping: Duration::from_millis(30),
+            dead: Duration::from_millis(300),
         }
     }
 
@@ -631,6 +786,8 @@ mod tests {
         assert_eq!(t.batch, Duration::from_millis(250));
         assert_eq!(t.buffer, Duration::from_secs(5));
         assert_eq!(t.backoff_max, Duration::from_secs(30));
+        assert_eq!(t.ping, Duration::from_secs(2));
+        assert_eq!(t.dead, Duration::from_secs(6));
     }
 
     #[test]
@@ -649,7 +806,7 @@ mod tests {
         // A heal alone starts the connection and is buffered until it is open.
         r.send(Cmd::Heal(heal(1)));
         assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
         assert_eq!(
             s.next(),
             Ev::Text(wire::batch(":a.1", &[heal(1)], &[], &[]))
@@ -730,7 +887,7 @@ mod tests {
         r.send(Cmd::Room(Some(ROOM_B.into())));
         assert_eq!(s.next(), Ev::Closed);
         assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_B}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
         r.send(Cmd::Room(None));
         assert_eq!(s.next(), Ev::Closed);
         assert!(s.events.recv_timeout(Duration::from_millis(300)).is_err());
@@ -785,12 +942,12 @@ mod tests {
         // for B before sending anything but its hello: the heal queued for A never goes out.
         let mut ev = s.next();
         if ev == Ev::Open(format!("/v1/room/{ROOM_A}")) {
-            assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+            assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
             assert_eq!(s.next(), Ev::Closed);
             ev = s.next();
         }
         assert_eq!(ev, Ev::Open(format!("/v1/room/{ROOM_B}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
         r.send(Cmd::Heal(heal(2)));
         assert_eq!(
             s.next(),
@@ -806,7 +963,7 @@ mod tests {
         r.send(Cmd::Heal(heal(1)));
         r.send(Cmd::Account(":a.1".into()));
         assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
         assert_eq!(
             s.next(),
             Ev::Text(wire::batch(":a.1", &[heal(1)], &[], &[]))
@@ -837,7 +994,7 @@ mod tests {
         s.push.send(CLOSE.into()).unwrap();
         assert_eq!(s.next(), Ev::Closed);
         assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
-        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
     }
 
     #[test]
@@ -902,6 +1059,184 @@ mod tests {
         assert_eq!(heals, vec![heal(1)]);
         assert_eq!(got, want);
         assert!(msgs >= 2);
+    }
+
+    fn welcome(token: &str) -> String {
+        serde_json::json!({"v": 1, "welcome": {"token": token}}).to_string()
+    }
+
+    const TOKEN_A: &str = "aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11";
+    const TOKEN_B: &str = "bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22bb22";
+
+    // First use sends no token; the one the server hands back goes in every later hello.
+    #[test]
+    fn keeps_the_welcomed_token_for_reconnects() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
+        s.push.send(welcome(TOKEN_A)).unwrap();
+        s.push.send(CLOSE.into()).unwrap();
+        assert_eq!(s.next(), Ev::Closed);
+        assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::hello(":a.1", CLIENT, Some(TOKEN_A)))
+        );
+    }
+
+    // Tokens are per room (and account): another room starts with none, and coming back
+    // presents the first room's again.
+    #[test]
+    fn tokens_are_per_room() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        s.push.send(welcome(TOKEN_A)).unwrap();
+        // Let the welcome land before leaving.
+        thread::sleep(Duration::from_millis(100));
+        r.send(Cmd::Room(Some(ROOM_B.into())));
+        assert_eq!(s.next(), Ev::Closed);
+        assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_B}")));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
+        s.push.send(welcome(TOKEN_B)).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        r.send(Cmd::Room(Some(ROOM_A.into())));
+        assert_eq!(s.next(), Ev::Closed);
+        assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::hello(":a.1", CLIENT, Some(TOKEN_A)))
+        );
+        thread::sleep(Duration::from_millis(100));
+        r.send(Cmd::Account(":c.3".into()));
+        assert_eq!(s.next(), Ev::Closed);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":c.3", CLIENT, None)));
+    }
+
+    // A refused token is not ours (any more): the next hello goes without it.
+    #[test]
+    fn refused_token_is_forgotten() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        s.push.send(welcome(TOKEN_A)).unwrap();
+        s.push.send(CLOSE.into()).unwrap();
+        assert_eq!(s.next(), Ev::Closed);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::hello(":a.1", CLIENT, Some(TOKEN_A)))
+        );
+        let refused = serde_json::json!({"v": 1, "error": {"code": "account_bound",
+            "message": "this account is already in the room"}});
+        s.push.send(refused.to_string()).unwrap();
+        s.push.send(CLOSE.into()).unwrap();
+        assert_eq!(s.next(), Ev::Closed);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
+        // Server messages are never handed to core as peer batches.
+        assert!(r.try_recv().is_empty());
+    }
+
+    // A connection that died without closing (nothing answers any more) is noticed by the
+    // keepalive and replaced, and the new hello carries the room's token.
+    #[test]
+    fn dead_connection_reconnects_with_its_token() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        s.push.send(welcome(TOKEN_A)).unwrap();
+        // Let a few pings be answered.
+        thread::sleep(Duration::from_millis(150));
+        s.push.send(MUTE.into()).unwrap();
+        assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::hello(":a.1", CLIENT, Some(TOKEN_A)))
+        );
+        r.send(Cmd::Heal(heal(4)));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::batch(":a.1", &[heal(4)], &[], &[]))
+        );
+    }
+
+    // A relay that never answers pings (from before them) is not taken for dead.
+    #[test]
+    fn no_pong_support_keeps_the_connection() {
+        let s = Server::start();
+        s.push.send(NO_PONG.into()).unwrap();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        assert!(s.events.recv_timeout(Duration::from_millis(900)).is_err());
+    }
+
+    fn wait_link(r: &Relay, want: Link) {
+        let end = Instant::now() + WAIT;
+        while r.link() != want && Instant::now() < end {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(r.link(), want);
+    }
+
+    // The thread's state for the feed: idle until wanted, then connected, then retrying.
+    #[test]
+    fn reports_its_link_state() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        assert_eq!(r.link(), Link::Idle);
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        wait_link(&r, Link::Connected);
+        // Let a ping be answered, so the keepalive notices the mute.
+        thread::sleep(Duration::from_millis(150));
+        s.push.send(MUTE.into()).unwrap();
+        wait_link(&r, Link::Reconnecting);
+        wait_link(&r, Link::Connected);
+        r.send(Cmd::Room(None));
+        wait_link(&r, Link::Idle);
+    }
+
+    fn wait_members(r: &Relay, want: Option<Vec<&str>>) {
+        let want = want.map(|v| v.into_iter().map(String::from).collect::<Vec<_>>());
+        let end = Instant::now() + WAIT;
+        while r.members() != want && Instant::now() < end {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(r.members(), want);
+    }
+
+    // The room's members as the relay tells them; unknown without a connection (or from a
+    // relay that does not tell).
+    #[test]
+    fn follows_the_rooms_members() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        assert_eq!(r.members(), None);
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        let m = |v: serde_json::Value| s.push.send(v.to_string()).unwrap();
+        m(serde_json::json!({"v": 1, "members": [":c.3", ":b.2"]}));
+        wait_members(&r, Some(vec![":b.2", ":c.3"]));
+        m(serde_json::json!({"v": 1, "join": ":d.4"}));
+        m(serde_json::json!({"v": 1, "leave": ":b.2"}));
+        wait_members(&r, Some(vec![":c.3", ":d.4"]));
+        // Presence never reaches core as a batch.
+        assert!(r.try_recv().is_empty());
+        s.push.send(CLOSE.into()).unwrap();
+        wait_members(&r, None);
     }
 
     #[test]

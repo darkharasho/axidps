@@ -1089,7 +1089,8 @@ function nameCell(p, frac) {
 // What a table's layout depends on: its columns, compact mode and the text size.
 const tableKey = w => colsOf(w).join() + "/" + sizeKey();
 // def: {cols: default column keys, nameW: name column width, sum(ps): footer, rows(ps): which
-// players it lists (default all)}; the rank and
+// players it lists (default all), note(): an extra line under the footer ({who, state, warn,
+// tip} or null: none)}; the rank and
 // name columns are added automatically. "My subgroup only" (cfg.groupOnly) was set in the old
 // Tables tab; the hub's Defaults clears it.
 function tableWindow(def) {
@@ -1103,7 +1104,8 @@ function tableWindow(def) {
       `<th class="l" data-k="name">Name</th>` +
       cols.map(c => `<th data-k="${c.k}" data-tip="${esc(c.tip)}">${esc(c.label)}</th>`).join("") +
       `</tr></thead><tbody></tbody></table><div class="empty"></div>` +
-      `<div class="foot"><span class="sum"></span><span class="scroll"></span></div>`;
+      `<div class="foot"><span class="sum"></span><span class="scroll"></span></div>` +
+      (def.note ? `<div class="foot share"><span class="note"></span></div>` : "");
     // A click on a player opens their breakdown beside this window (again: closes it).
     w.body.querySelector("tbody").onclick = e => {
       const tr = e.target.closest("tr[data-acct]");
@@ -1148,6 +1150,12 @@ function tableWindow(def) {
       w.body.querySelector(".sum").textContent = ps.length ? def.sum(ps, cols) : "";
       w.body.querySelector(".scroll").textContent = ps.length > rows
         ? `${w.offset + 1}-${Math.min(ps.length, w.offset + rows)} of ${ps.length} (wheel)` : "";
+      if (def.note) {
+        const n = def.note(), el = w.body.querySelector(".note");
+        el.parentNode.style.display = n ? "" : "none";
+        el.dataset.tip = n ? n.tip : "";
+        el.innerHTML = n ? esc(n.who) + (n.state ? ` · <b${n.warn ? ' class="bad"' : ""}>${esc(n.state)}</b>` : "") : "";
+      }
       w.body.querySelectorAll("th[data-k]").forEach(th => th.classList.toggle("sort", th.dataset.k === k));
     },
   }));
@@ -1205,6 +1213,8 @@ tableWindow({
   cols: ["healing", "barrier", "hps"],
   rows: ps => ps.filter(p => p.heal_full && (p.me || (p.healing || 0) + (p.barrier || 0) > 0)),
   sum: ps => `${fmt(sumOf(ps, "healing"))} healing · ${fmt(sumOf(ps, "barrier"))} barrier · ${ps.length} player${ps.length === 1 ? "" : "s"}`,
+  // Who runs axidps and shares over the relay (hover: names, and who went quiet).
+  note: () => sharingLine(ui.live && ui.live.relay, ui.live && ui.live.players),
 });
 
 // Fight: squad totals for the current fight.
@@ -3430,7 +3440,10 @@ if (DEMO.includes("demo")) {
       cleanse_series: tl.out.map((_, i) => (i * 3) % 7 === 0 ? 4 : i % 5 === 0 ? 2 : 0)};
     axidps.update({v: 1, t: Date.now(), state: "fight", fight: {duration_ms: ms, map: 38}, players: ps,
       timeline: {bucket_ms: 1000, out: tl.out.map(v => v || 0), in: tl.in.map(v => v || 0)}, healing: heal,
-      detail: detail || null});
+      detail: detail || null,
+      // Three squadmates sharing over the relay, one of them quiet now and then.
+      relay: {state: "connected", peers: ps.filter(p => !p.me).slice(0, 3)
+        .map((p, i) => ({account: p.account, fresh: i !== 2 || ms % 20000 < 12000}))}});
   };
   // ?demo&details: the Details window open on the fourth player.
   if (DEMO.includes("details")) { saved.detail = ps[3].account; ui.session.details = true; }
