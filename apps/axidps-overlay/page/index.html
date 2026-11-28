@@ -496,6 +496,8 @@
   .fcard b { text-align: right; font-variant-numeric: tabular-nums; }
   body.compact .fcard { gap: 2px 12px; padding: 6px 8px; width: calc(180px * var(--ts, 1)); }
   .foot .good { color: var(--good); } .foot .bad { color: var(--bad); }
+  /* The Healing window's "who's sharing" line, under its footer. */
+  .foot.share { border-top: 0; margin-top: -4px; justify-content: flex-start; }
   /* Details window */
   tr[data-acct] { cursor: pointer; }
   .dhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 6px; }
@@ -549,6 +551,7 @@
 <script src="custom.js"></script>
 <script src="merge.js"></script>
 <script src="hub-model.js"></script>
+<script src="sharing.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>
