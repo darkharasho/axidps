@@ -21,6 +21,8 @@ Each stat is one number per player. A window can list players, show a single tot
 | `cleanses_npc` | Conditions cleansed by the player's pets and minions (off themselves, their master or squad mates). Not in `cleanses`; add the two for what the arcdps meter shows with "from npcs" on | players, total | fight outcome, as the arcdps meter reports it |
 | `strips` | Boons stripped from enemies: one per removal, however many stacks it took, as Elite Insights and axilog count. A player with no known team counts as an enemy | players, total | fight outcome, also shown by the built-in windows |
 | `strips_npc` | Boons stripped from enemies by the player's pets and minions. Not in `strips`; add the two for what the arcdps meter shows with "from npcs" on | players, total | fight outcome, as the arcdps meter reports it |
+| `cc` | Crowd control landed on others (stuns, knockdowns, pulls, fears and the like), one per hit | players, total | fight outcome, as Elite Insights counts applied crowd control |
+| `breakbar` | Defiance bar (breakbar) damage | players, total | fight outcome, as the arcdps meter reports it |
 | `healing` | Healing given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `barrier` | Barrier given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `hps` | Healing and barrier given per second (per second only; for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |

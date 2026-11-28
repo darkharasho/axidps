@@ -38,6 +38,10 @@ const DAMAGE_RESULTS: std::ops::RangeInclusive<u8> = 0..=7;
 const STRIKE_KILL: u8 = 8;
 /// Strike result: downing hit (`src` put `dst` into downstate).
 const STRIKE_DOWN: u8 = 9;
+/// Strike result: defiance bar damage, `value` in tenths.
+const STRIKE_BREAKBAR: u8 = 10;
+/// Strike result: crowd control landed (`src` stunned, knocked, pulled, ... `dst`).
+const STRIKE_CC: u8 = 12;
 
 /// Where the tracker's per-account ids start: above any agent id.
 const ACCOUNT_IDS: u32 = 1 << 31;
@@ -108,6 +112,10 @@ struct Acc {
     cleanses_npc: u64,
     /// Damage that led to enemy players' downs (axilog's down contribution method).
     down_contrib: u64,
+    /// Crowd control landed on others (one per result-12 strike).
+    cc: u64,
+    /// Defiance bar damage, in tenths.
+    breakbar: u64,
 }
 
 impl Acc {
@@ -125,6 +133,8 @@ impl Acc {
         self.strips_npc += o.strips_npc;
         self.cleanses_npc += o.cleanses_npc;
         self.down_contrib = self.down_contrib.saturating_add(o.down_contrib);
+        self.cc += o.cc;
+        self.breakbar = self.breakbar.saturating_add(o.breakbar);
     }
 }
 
@@ -1028,6 +1038,14 @@ impl LiveStats {
                         a.downs += 1;
                     } else {
                         a.kills += 1;
+                    }
+                } else if (result == STRIKE_CC || result == STRIKE_BREAKBAR) && src != 0 && !own {
+                    let a = self.acc.entry(by).or_default();
+                    if result == STRIKE_CC {
+                        a.cc += 1;
+                    } else {
+                        let tenths = u64::from(value.max(0).unsigned_abs());
+                        a.breakbar = a.breakbar.saturating_add(tenths);
                     }
                 } else {
                     return;
@@ -2089,6 +2107,8 @@ impl LiveStats {
                     "strips_npc": n.strips_npc,
                     "cleanses_npc": n.cleanses_npc,
                     "down_contrib": n.down_contrib,
+                    "cc": n.cc,
+                    "breakbar": n.breakbar as f64 / 10.0,
                     "healing": given.healing,
                     "barrier": given.barrier,
                     "hps": per_s(given.healing.saturating_add(given.barrier)),
@@ -2817,6 +2837,32 @@ mod tests {
             wvw_npcs: false,
         });
         assert!(!l.skips(&r, &strike(1, 60, 500, 0)));
+    }
+
+    /// Crowd control landed (result 12) counts one per strike; breakbar damage (result 10) sums
+    /// its tenths. Neither is damage, and neither counts on oneself.
+    #[test]
+    fn crowd_control_and_breakbar() {
+        let r = world();
+        let mut l = LiveStats::new();
+        l.begin(1000, 38);
+        feed(
+            &mut l,
+            &r,
+            &[
+                (1100, strike(1, NPC, 2320, 12)),
+                (1200, strike(1, NPC, 900, 12)),
+                (1300, strike(1, NPC, 125, 10)),
+                (1400, strike(1, NPC, 300, 10)),
+                (1500, strike(1, 1, 900, 12)),
+            ],
+        );
+        l.advance(3000);
+        let v = l.snapshot(&r, 42);
+        let p = player(&v, "Char 1").unwrap();
+        assert_eq!(p["cc"], 2);
+        assert_eq!(p["breakbar"], 42.5);
+        assert_eq!(p["damage"], 0);
     }
 
     #[test]
@@ -3699,6 +3745,8 @@ mod tests {
             "cleanses_npc",
             "strips_npc",
             "down_contrib",
+            "cc",
+            "breakbar",
             "healing",
             "barrier",
             "hps",
@@ -3746,6 +3794,8 @@ mod tests {
             "power",
             "condi",
             "down_contrib",
+            "cc",
+            "breakbar",
             "downs",
             "kills",
             "deaths",
@@ -3762,7 +3812,7 @@ mod tests {
             "healing_in",
             "barrier_in",
         ];
-        assert_eq!(catalog.len(), 20);
+        assert_eq!(catalog.len(), 22);
         let mut want: Vec<String> = identity
             .iter()
             .chain(catalog.iter())

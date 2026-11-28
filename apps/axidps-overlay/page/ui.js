@@ -1288,7 +1288,7 @@ tableWindow({
   id: "support", blurb: ["Support", "cleanses and strips", "users"], title: "Support", nameW: 158,
   cfg: {sortKey: "cleanses", sortAsc: false, groupOnly: false},
   at: () => besideMeter([], 0),
-  cols: ["cleanses", "strips"],
+  cols: ["cleanses", "strips", "cc"],
   sum: ps => `${fmt(sumOf(ps, "cleanses"))} cleansed · ${fmt(sumOf(ps, "strips"))} stripped`,
 });
 
@@ -3534,7 +3534,7 @@ if (DEMO.includes("demo")) {
     "Scourge", "Vindicator"];
   const ps = names.map((n, i) => ({name: n, spec: SPECS[i % 9], account: n.split(" ")[0] + "." + (1000 + i),
     prof: 1 + i % 9, elite: 0, group: 1 + (i % 3), me: i === 3, power: 0, condi: 0, damage: 0, dps: 0,
-    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, cleanses_self: 0, strips_npc: 0, cleanses_npc: 0, down_contrib: 0,
+    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, cleanses_self: 0, strips_npc: 0, cleanses_npc: 0, down_contrib: 0, cc: 0, breakbar: 0,
     healing: 0, barrier: 0, hps: 0, healing_in: 0, barrier_in: 0, heal_full: i === 3, boons: {}}));
   let ms = 0;
   const tl = {out: [], in: []};
@@ -3554,6 +3554,8 @@ if (DEMO.includes("demo")) {
       if (Math.random() < .08) p.down_contrib += Math.round(20000 * Math.random());
       if (Math.random() < .01) p.downs++;
       if (Math.random() < .05) p.strips++;
+      if (Math.random() < .04) p.cc++;
+      if (Math.random() < .06) p.breakbar += Math.round(Math.random() * 300) / 10;
       if (Math.random() < .04) p.cleanses++;
       if (Math.random() < .006) p.kills++;
       if (Math.random() < .004) p.downed++;

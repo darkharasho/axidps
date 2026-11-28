@@ -21,6 +21,8 @@ const axidpsCustom = (() => {
     cleanses_npc: {label: "Pet cl", tip: "conditions cleansed by the player's pets and minions (arcdps \"from npcs\")", w: 54, count: true},
     strips: {label: "Strip", tip: "boons stripped from enemies (one per removal, as Elite Insights counts)", w: 54, count: true},
     strips_npc: {label: "Pet str", tip: "boons stripped from enemies by the player's pets and minions (arcdps \"from npcs\")", w: 56, count: true},
+    cc: {label: "CC", tip: "crowd control landed on others: stuns, knockdowns, pulls, fears and the like (one per hit)", w: 38, count: true},
+    breakbar: {label: "Break", tip: "defiance bar (breakbar) damage", w: 52},
     healing: {label: "Heal", tip: "healing given (others: only what they gave you)", w: 56, heal: true},
     barrier: {label: "Barr", tip: "barrier given (others: only what they gave you)", w: 54, heal: true},
     hps: {label: "HPS", tip: "healing and barrier given per second (others: only to you)", w: 50, heal: true, rate: ["healing", "barrier"]},
@@ -32,11 +34,12 @@ const axidpsCustom = (() => {
     down_contrib: "Down contribution", downs: "Enemies downed", kills: "Kills", deaths: "Deaths", downed: "Times downed",
     taken: "Damage taken", cleanses: "Cleanses", cleanses_self: "Self-cleanses",
     cleanses_npc: "Pet and minion cleanses", strips: "Boon strips", strips_npc: "Pet and minion strips",
+    cc: "Crowd control", breakbar: "Breakbar damage",
     healing: "Healing", barrier: "Barrier", hps: "Healing per second", healing_in: "Healing received",
     barrier_in: "Barrier received"};
   // Column headers: short codes where the label is wider than the numbers under it.
   const HEADS = {power: "Pwr", condi: "Cnd", taken: "Tkn", cleanses: "Cln", cleanses_self: "SCln",
-    cleanses_npc: "PCln", strips: "Strp", strips_npc: "PStr", healing_in: "Hl in", barrier_in: "Br in", downed: "Dnd"};
+    cleanses_npc: "PCln", strips: "Strp", strips_npc: "PStr", healing_in: "Hl in", barrier_in: "Br in", downed: "Dnd", breakbar: "Brk"};
   for (const k of Object.keys(STATS)) Object.assign(STATS[k], {name: NAMES[k], head: HEADS[k] || STATS[k].label});
   // The fight stats' summed keys (charts and the old tables use these).
   const FIGHT_KEYS = Object.keys(STATS).filter(k => !STATS[k].rate);
