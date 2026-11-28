@@ -311,6 +311,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "dirs",
+ "ed25519-dalek",
  "image",
  "libc",
  "regex",

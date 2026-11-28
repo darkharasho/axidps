@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Signs a release's SHA256SUMS with the offline Ed25519 key, so Linux clients install it.
+#
+#   tools/sign-release <tag>            sign SHA256SUMS of release <tag>, upload SHA256SUMS.sig
+#   tools/sign-release --keygen         make the keypair once (see below)
+#
+# Options: --key-ref <op://...> (or $AXIDPS_SUMS_KEY_REF; default below), --repo <owner/name>
+# (default darkharasho/axidps), --vault <name> (keygen only, default Private).
+#
+# Signing downloads SHA256SUMS and the files it lists, checks they match (sha256sum -c), signs
+# SHA256SUMS's exact bytes with the private key read by `op read` and piped straight into
+# openssl (never printed, logged or written to disk), checks the signature against the public
+# key built into crates/axidps-app/src/update.rs (SUMS_PUBLIC_KEY), and uploads SHA256SUMS.sig:
+# the 64-byte signature in standard base64 on one line.
+#
+# --keygen makes an Ed25519 keypair, stores the private key (PKCS#8 DER, base64, one line) as
+# the password of a new 1Password item, and prints only the public key, as hex for
+# SUMS_PUBLIC_KEY. Run it once; a second key would orphan every client built with the first.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+repo=darkharasho/axidps
+vault=Private
+title="axidps SHA256SUMS signing key"
+ref="${AXIDPS_SUMS_KEY_REF:-op://$vault/$title/password}"
+keygen=false
+tag=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --keygen) keygen=true ;;
+    --key-ref) ref="$2"; shift ;;
+    --repo) repo="$2"; shift ;;
+    --vault) vault="$2"; ref="${AXIDPS_SUMS_KEY_REF:-op://$vault/$title/password}"; shift ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -*) echo "unknown option $1" >&2; exit 2 ;;
+    *) tag="$1" ;;
+  esac
+  shift
+done
+
+for c in openssl base64 jq; do
+  command -v "$c" >/dev/null || { echo "$c is not installed" >&2; exit 1; }
+done
+
+# The DER SubjectPublicKeyInfo header for a raw Ed25519 key (RFC 8410).
+spki_prefix=302a300506032b6570032100
+
+if $keygen; then
+  command -v op >/dev/null || { echo "op (1Password CLI) is not installed" >&2; exit 1; }
+  if op item get "$title" --vault "$vault" >/dev/null 2>&1; then
+    echo "1Password already has \"$title\" in $vault; refusing to make a second key" >&2
+    exit 1
+  fi
+  # Held only in this shell's memory; printf is a builtin, so it never shows up in argv.
+  priv="$(openssl genpkey -algorithm ed25519 -outform DER | base64 -w0)"
+  pub="$(printf %s "$priv" | base64 -d | openssl pkey -inform DER -pubout -outform DER \
+    | tail -c 32 | od -An -tx1 -v | tr -d ' \n')"
+  printf %s "$priv" | jq -Rc --arg title "$title" '{title: $title, category: "PASSWORD",
+    fields: [{id: "password", type: "CONCEALED", purpose: "PASSWORD", label: "password",
+    value: .}]}' | op item create --vault "$vault" --template /dev/stdin >/dev/null
+  unset priv
+  [ ${#pub} -eq 64 ] || { echo "unexpected public key length" >&2; exit 1; }
+  echo "Stored the private key in 1Password: op://$vault/$title/password"
+  echo "Public key (put it in SUMS_PUBLIC_KEY in crates/axidps-app/src/update.rs and drop"
+  echo "the TODO(sums-key) marker):"
+  echo "$pub"
+  exit 0
+fi
+
+[ -n "$tag" ] || { echo "usage: tools/sign-release <tag> | --keygen" >&2; exit 2; }
+for c in gh op sha256sum; do
+  command -v "$c" >/dev/null || { echo "$c is not installed" >&2; exit 1; }
+done
+
+# The key clients trust, from the source, so a wrong 1Password item fails here, not on clients.
+pub="$(grep -A1 'pub const SUMS_PUBLIC_KEY' crates/axidps-app/src/update.rs \
+  | grep -o '"[0-9a-f]\{64\}"' | tr -d '"')"
+[ -n "$pub" ] || { echo "can't read SUMS_PUBLIC_KEY from update.rs" >&2; exit 1; }
+if grep -q 'TODO(sums-key)' crates/axidps-app/src/update.rs; then
+  echo "SUMS_PUBLIC_KEY is still the placeholder; run tools/sign-release --keygen first" >&2
+  exit 1
+fi
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+gh release download "$tag" -R "$repo" -p SHA256SUMS -D "$work"
+names="$(awk '{sub(/^\*/, "", $2); print $2}' "$work/SHA256SUMS")"
+for n in $names; do
+  gh release download "$tag" -R "$repo" -p "$n" -D "$work"
+done
+(cd "$work" && sha256sum -c SHA256SUMS)
+echo "Signing SHA256SUMS of $tag:"
+cat "$work/SHA256SUMS"
+
+op read --no-newline "$ref" | base64 -d \
+  | openssl pkeyutl -sign -rawin -inkey /dev/stdin -keyform DER -in "$work/SHA256SUMS" \
+  > "$work/sig.bin"
+[ "$(wc -c < "$work/sig.bin")" -eq 64 ] || { echo "openssl made no 64-byte signature" >&2; exit 1; }
+
+printf %s "$spki_prefix$pub" | xxd -r -p > "$work/pub.der"
+openssl pkeyutl -verify -rawin -pubin -inkey "$work/pub.der" -keyform DER \
+  -in "$work/SHA256SUMS" -sigfile "$work/sig.bin" >/dev/null \
+  || { echo "the signature does not verify under SUMS_PUBLIC_KEY; wrong key in 1Password?" >&2; exit 1; }
+
+base64 -w0 "$work/sig.bin" > "$work/SHA256SUMS.sig"
+echo >> "$work/SHA256SUMS.sig"
+gh release upload "$tag" "$work/SHA256SUMS.sig" -R "$repo" --clobber
+echo "Uploaded SHA256SUMS.sig to $repo $tag; Linux clients install it at their next check."
