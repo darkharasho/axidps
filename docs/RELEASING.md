@@ -82,7 +82,8 @@ on every push to `main` what a release needs: the app's build cache, the overlay
 cache, and the overlay host binary itself, keyed by its sources (`tools/overlay-host-key`). A
 release whose overlay host matches restores that binary and skips Servo entirely; one that
 changed it builds it from the restored cache. Tag the commit after cache-warm's run for it
-finishes, or the release builds the overlay host itself. Release, test and pull request runs only
+finishes, or the release builds the overlay host itself. CI's Rust test and check jobs aren't
+cached (their 2.4 GB pushed the overlay host's caches out). Release and pull request runs only
 restore caches; only `main` saves them, so they stay under the repo's 10 GB cache limit, and
 `prune-caches.yml` deletes the ones a newer save replaced after each CI and cache-warm run
 (`tools/prune-caches`). Past the limit GitHub evicts the least recently used, which was the

@@ -35,31 +35,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - id: cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-test-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: cargo-test-${{ runner.os }}-
-
       # The launcher's folder dialog (rfd -> ashpd) links Wayland and D-Bus.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libdbus-1-dev pkg-config
 
       - run: cargo test --workspace
-
-      # Saved from main only: caches saved on a pull request or tag are scoped to it, so no
-      # later run could use them, and they push main's out of the 10 GB limit.
-      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   windows-check:
     runs-on: windows-latest
@@ -68,31 +47,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - id: cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-windows-check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-windows-check-${{ runner.os }}-
-
       - run: cargo check --workspace
 
-      # Saved from main only: caches saved on a pull request or tag are scoped to it, so no
-      # later run could use them, and they push main's out of the 10 GB limit.
-      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
   # Same set as the Linux test job. On main and tags (called from release.yml), not pull
-  # requests: main's run keeps the cache a tag run restores (a tag can't save one others use).
+  # requests.
   windows-test:
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
@@ -101,28 +59,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - id: cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-windows-test-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-windows-test-${{ runner.os }}-
-
       - run: cargo test --workspace
-
-      # Saved from main only: caches saved on a pull request or tag are scoped to it, so no
-      # later run could use them, and they push main's out of the 10 GB limit.
-      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # Installs and uninstalls an installer built from stub binaries: the uninstaller must leave
   # everything that isn't ours in the folder it was installed into.
