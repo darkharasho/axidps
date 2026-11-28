@@ -49,7 +49,23 @@
     font-size: calc(11px * var(--ts, 1)); z-index: 10; }
   .bar { height: var(--bh); display: flex; align-items: center; padding: 0 6px 0 12px; gap: 8px;
     background: var(--bar); border-bottom: 1px solid var(--line); }
-  .bar b { color: var(--title); white-space: nowrap; letter-spacing: .01em; }
+  .bar b { color: var(--title); white-space: nowrap; letter-spacing: .01em; font-size: calc(1em * var(--title-scale, 1)); }
+  /* Window names (Options): centred across the bar (under its buttons), or at its right. */
+  body.title-center .win:not(.bare) > .bar { position: relative; }
+  body.title-center .win:not(.bare) > .bar > b { position: absolute; left: 0; right: 0; text-align: center; pointer-events: none;
+    overflow: hidden; text-overflow: ellipsis; }
+  body.title-right .win:not(.bare) > .bar > .state { order: -1; }
+  /* Hidden window names: no title bar, except Details (its close button) and while moving windows. */
+  body.notitle:not(.editing) .win:not(.bare):not(.modal):not([data-id="details"]) > .bar { display: none; }
+  /* The fight state in a footer (Options): the fight time and a light at its right end. */
+  .foot.hasfst { justify-content: flex-start; gap: 10px; }
+  .foot.hasfst > span:first-child { margin-right: auto; }
+  .foot .fst { flex: none; overflow: visible; display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .foot .fst em { font-style: normal; }
+  .foot .fst i { width: 7px; height: 7px; border-radius: 2px; background: var(--faint); }
+  .foot .fst.live i { background: var(--good); box-shadow: 0 0 5px var(--good); }
+  .foot .fst.live em { color: var(--good); }
+  .foot .fst.idle i { background: var(--bad); }
   /* Title bar styles: fill (bar colour), flat (window colour), line (accent underline). */
   body.bar-flat .bar { background: transparent; }
   body.bar-line .bar { background: transparent; border-bottom: 2px solid var(--accent-line); }
@@ -359,6 +375,8 @@
   .step { display: flex; align-items: center; gap: 3px; }
   .step button { padding: 2px 0; width: 30px; font-size: 11px; }
   .step b { width: 36px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .step button.wide { width: auto; padding: 2px 8px; margin-left: 4px; }
+  .step button:disabled { opacity: .45; }
   .foot span { white-space: nowrap; overflow: hidden; }
   /* Heal columns for anyone but you: only what passed between them and you. */
   td.part { color: var(--faint); }
@@ -521,6 +539,9 @@
   .win[data-id="details"] .body { display: flex; }
   .dside { display: none; position: relative; border-left: 1px solid var(--line); flex: none; }
   .dside.on { display: block; }
+  /* Opened to the left of its source window: the skill panel sits on the far (left) side. */
+  .win.dleft[data-id="details"] .body { flex-direction: row-reverse; }
+  .win.dleft .dside { border-left: 0; border-right: 1px solid var(--line); }
   .dside .din { position: absolute; inset: 0; display: flex; flex-direction: column; }
   .dside .dtop { padding: 8px 10px 6px; border-bottom: 1px solid var(--line); text-align: left; }
   .dside h4 { margin: 0 0 4px; display: flex; align-items: center; font-size: calc(13px * var(--ts, 1)); color: var(--title); font-weight: 600;

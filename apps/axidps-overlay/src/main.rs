@@ -127,6 +127,7 @@ impl Shm {
         let mut out = Table {
             edit_seq: table.edit_seq,
             flags: table.flags,
+            snap_gap: table.snap_gap,
             windows: Vec::new(),
         };
         for (win, img) in table.windows.iter().zip(images) {
@@ -181,7 +182,7 @@ fn input_js(i: &fmt::Input) -> Option<String> {
 
 /// The page's window report: `{"windows":[{name, ax, ay, w, h, sx, sy, drag:[x,y,w,h], flags,
 /// r (corner radius), blur (0-3)}],
-/// "edit_seq": n, "hide_zones": bool, "text_focus": bool}`.
+/// "edit_seq": n, "hide_zones": bool, "text_focus": bool, "snap_gap": px (optional)}`.
 fn parse_windows(v: &serde_json::Value) -> Option<Table> {
     let i = |o: &serde_json::Value, k: &str| o.get(k).and_then(|x| x.as_i64()).map(|x| x as i32);
     let list = v.get("windows")?.as_array()?;
@@ -224,9 +225,15 @@ fn parse_windows(v: &serde_json::Value) -> Option<Table> {
     if on("text_focus") {
         flags |= fmt::TABLE_TEXT_FOCUS;
     }
+    // The gap between snapped windows: absent leaves the DLL's default.
+    let snap_gap = i(v, "snap_gap").map(|g| g.clamp(0, fmt::MAX_SNAP_GAP) as u32);
+    if snap_gap.is_some() {
+        flags |= fmt::TABLE_SNAP_GAP;
+    }
     Some(Table {
         edit_seq: i(v, "edit_seq").unwrap_or(0) as u32,
         flags,
+        snap_gap: snap_gap.unwrap_or(0),
         windows,
     })
 }
@@ -1409,6 +1416,16 @@ mod tests {
     fn wheel_up_scrolls_up() {
         assert_eq!(wheel_delta_y(1.0), 76.0);
         assert_eq!(wheel_delta_y(-2.0), -152.0);
+    }
+
+    #[test]
+    fn parse_windows_reads_the_snap_gap() {
+        let gap = |v: serde_json::Value| parse_windows(&v).map(|t| t.gap());
+        assert_eq!(gap(serde_json::json!({"windows": []})), Some(fmt::DEFAULT_SNAP_GAP));
+        assert_eq!(gap(serde_json::json!({"windows": [], "snap_gap": 0})), Some(0));
+        assert_eq!(gap(serde_json::json!({"windows": [], "snap_gap": 14})), Some(14));
+        assert_eq!(gap(serde_json::json!({"windows": [], "snap_gap": -3})), Some(0));
+        assert_eq!(gap(serde_json::json!({"windows": [], "snap_gap": 500})), Some(fmt::MAX_SNAP_GAP));
     }
 
     #[test]

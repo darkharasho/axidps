@@ -115,12 +115,15 @@ function applyTheme() {
 // the hub, Arrange's banner and the axidps button are bare and keep their sizes).
 let appliedText = "";
 function applyText() {
-  const s = textScale(), m = axidpsText.metrics(theme.s, s, !!saved.compact);
-  const key = JSON.stringify([s, m]);
+  const s = textScale(), m = axidpsText.metrics(theme.s, s, !!saved.compact), t = titleScale();
+  // A larger window name makes room for itself in the title bar.
+  m.bh = Math.max(m.bh, Math.ceil(((theme.s && theme.s.fs) || 12) * s * t * 1.3) + (saved.compact ? 6 : 10));
+  const key = JSON.stringify([s, m, t]);
   if (key === appliedText) return;
   appliedText = key;
   const root = document.documentElement.style;
   root.setProperty("--text-scale", String(s));
+  root.setProperty("--title-scale", String(t));
   for (const k of ["rh", "bh", "hh", "fh", "tbh"]) root.setProperty("--m-" + k, m[k] + "px");
 }
 // Pick a theme: it brings its own look.
@@ -263,7 +266,14 @@ const ui = {
 // start); pwin: {<plugin window full id>: {bar, clear}}, the host's own options for that window.
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
-  merge: false, groups: []};
+  merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", width: {}};
+// The gap the DLL keeps between snapped windows (Options), in px.
+const MAX_GAP = 32;
+const snapGap = () => Math.max(0, Math.min(MAX_GAP, Math.round(Number(saved.snapGap ?? 6)) || 0));
+// Window names (Options): their size as a share of the text size, and where they sit.
+const TITLE_ALIGN = [["left", "Left"], ["center", "Centre"], ["right", "Right"]];
+const FIGHT_AT = [["foot", "Light in the footer"], ["title", "Text in the title bar"]];
+const titleScale = () => axidpsText.size(saved.titleSize) / 100;
 const wins = [];
 // The live feed's history, for custom windows' spans other than "fight" and their charts
 // (custom.js). Not `history`: that is the page's window.history.
@@ -500,6 +510,8 @@ function renderAll() {
   applyCap();
   document.body.classList.toggle("editing", ui.editing);
   document.body.classList.toggle("compact", !!saved.compact);
+  document.body.classList.toggle("notitle", saved.titles === false);
+  for (const [k] of TITLE_ALIGN) document.body.classList.toggle("title-" + k, (saved.titleAlign || "left") === k);
   applyText();
   hub.el.classList.toggle("moved", !!ui.hubMoved); // its Centre button
   hub.el.classList.toggle("popped", !!ui.popout);
@@ -507,7 +519,7 @@ function renderAll() {
   for (const w of wins) {
     const open = isOpen(w);
     w.el.classList.toggle("closed", !open);
-    if (open && w.def.render) { w.def.render(w); paintIcons(w.el); }
+    if (open && w.def.render) { w.def.render(w); fitWidth(w); paintIcons(w.el); }
   }
   toPlugins();
   scheduleReport();
@@ -593,7 +605,7 @@ function report() {
     windows.splice(0, windows.length, ...first.concat(rest).slice(0, MAX_OPEN));
   }
   const msg = JSON.stringify({windows, edit_seq: ui.editSeq, hide_zones: !!saved.hideZones,
-    text_focus: !!ui.text && isOpen(hub)});
+    text_focus: !!ui.text && isOpen(hub), snap_gap: snapGap()});
   if (msg !== lastReport) { lastReport = msg; toHost(msg); }
 }
 
@@ -1040,10 +1052,50 @@ addEventListener("wheel", e => {
 
 // The feed with Clear fight marked, for the kit's texts.
 const statusView = () => ui.live && Object.assign({}, ui.live, {cleared: ui.cleared});
+// Where the fight state shows (Options): a light and the fight time at the right of the footer
+// (green in combat, red out of it, grey with no core or after Clear fight), or the old text in
+// the title bar. A window without a footer (a big number) keeps the text.
 function fightState(w) {
   const s = axidpsKit.fightStatus(statusView());
+  const foot = saved.fightAt !== "title" && w.body.querySelector(".foot:not(.share)");
+  let fst = w.body.querySelector(".foot > .fst");
+  if (fst && fst.parentNode !== foot) { fst.parentNode.classList.remove("hasfst"); fst.remove(); fst = null; }
+  if (foot) {
+    if (!fst) {
+      fst = foot.appendChild(Object.assign(document.createElement("span"), {className: "fst"}));
+      fst.innerHTML = `<em></em><i></i>`;
+      foot.classList.add("hasfst");
+    }
+    const live = statusView(), time = live && !live.cleared && live.state !== "idle"
+      ? axidpsKit.clock(live.fight && live.fight.duration_ms) : "";
+    const cls = "fst " + (s.live ? "live" : live && !live.cleared ? "idle" : "none");
+    if (fst.className !== cls) fst.className = cls;
+    if (fst.dataset.tip !== s.text) fst.dataset.tip = s.text;
+    const em = fst.firstChild;
+    if (em.textContent !== time) em.textContent = time;
+    w.state.className = "state";
+    w.state.textContent = "";
+    return;
+  }
   w.state.className = "state" + (s.live ? " live" : "");
   w.state.textContent = s.text;
+}
+// A window's width override (Windows tab), on the windows whose rows can stretch: tables, bars
+// and big numbers. Their own width otherwise.
+const widthable = w => !!(w.def.table || (w.def.custom && w.def.spec && w.def.spec.look !== "chart"));
+const MIN_W = 140, MAX_W = 1200;
+function widthOf(w) {
+  const v = saved.width && saved.width[w.key];
+  return widthable(w) && Number.isFinite(v) ? Math.max(MIN_W, Math.min(MAX_W, Math.round(v))) : 0;
+}
+function fitWidth(w) {
+  const v = widthOf(w);
+  if (v) { if (w.body.style.width !== v + "px") { w.natW = w.natW || w.body.style.width; w.body.style.width = v + "px"; } }
+  else if (w.natW !== undefined) {
+    // Back to its own width: lay it out again (its build sets the width).
+    w.natW = undefined; w.colKey = ""; w.layout = ""; w.drawn = "";
+    if (w.def.render) w.def.render(w);
+  }
 }
 function players() {
   return ui.live && !ui.cleared ? (ui.live.players || []) : [];
@@ -1352,21 +1404,35 @@ function closeDetails() {
 }
 // Beside the window it was opened from: to its right if it fits on screen, else to its left;
 // level with its top, kept on screen. The middle of the screen when that window is gone.
+// The skill panel counts while hidden too, so the side is chosen as if it were open: hovering a
+// skill never moves the window. On the left the panel opens on the window's left (.dleft), away
+// from the source window, and the window grows leftwards with its main part staying put.
 function besideSource([sw, sh], el) {
   const src = wins.find(v => v.id === ui.detailFrom);
   const dw = el.offsetWidth || 600, dh = el.offsetHeight || 480;
-  if (!src || !isOpen(src)) return [Math.max(0, Math.round(sw / 2 - dw / 2)), Math.max(0, Math.round(sh / 2 - dh / 2))];
-  return besideWin(src, {el}, [sw, sh]);
+  if (!src || !isOpen(src)) {
+    el.classList.remove("dleft");
+    return [Math.max(0, Math.round(sw / 2 - dw / 2)), Math.max(0, Math.round(sh / 2 - dh / 2))];
+  }
+  const side = el.querySelector(".dside");
+  const extra = side && !side.classList.contains("on") ? parseFloat(side.style.width) || 0 : 0;
+  const at = besideWin(src, {el}, [sw, sh], dw + extra);
+  el.classList.toggle("dleft", at.left);
+  return at;
 }
 // Window `w` beside the open window `src` (as besideSource; a plugin window opened by another).
-function besideWin(src, w, [sw, sh]) {
+// `full`: the width that must fit to open on the right (default: the window's). The result's
+// .left says it went to the left.
+function besideWin(src, w, [sw, sh], full) {
   const el = w.el;
   const dw = el.offsetWidth || 600, dh = el.offsetHeight || 480;
   const [x, y] = posOf(src), gap = 6;
   const right = x + src.el.offsetWidth + gap;
-  const left = x - dw - gap;
-  const nx = right + dw <= sw || left < 0 ? right : left;
-  return [Math.max(0, Math.min(Math.round(nx), sw - dw)), Math.max(0, Math.min(Math.round(y), sh - dh))];
+  const onLeft = !(right + (full || dw) <= sw || x - (full || dw) - gap < 0);
+  const nx = onLeft ? x - dw - gap : right;
+  const at = [Math.max(0, Math.min(Math.round(nx), sw - dw)), Math.max(0, Math.min(Math.round(y), sh - dh))];
+  at.left = onLeft;
+  return at;
 }
 
 // Skill and buff icons, from ArenaNet's API (the host lets the page reach only api.guildwars2.com
@@ -1549,7 +1615,7 @@ defineWindow({
       w.offset = 0; w.drawnTable = ""; w.def.render(w);
     };
     // A skill row click marks its casts and its damage per second on the chart (again: clears).
-    // The skill panel (right) also opens; clicking the same row again closes both.
+    // The skill panel (beside the rows, on the side away from the source window) also opens; clicking the same row again closes both.
     const tbody = w.body.querySelector("tbody"), side = w.body.querySelector(".dside");
     tbody.onclick = e => {
       const tr = e.target.closest("tr[data-panel], tr[data-skill]");
@@ -2436,6 +2502,25 @@ const winById = id => wins.find(x => x.id === id);
 const toggleHtml = (attrs, label, note, on, tip) =>
   `<div class="opt${tip ? " dis" : ""}" ${attrs}${tip ? ` data-tip="${esc(tip)}"` : ""}><div>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</div>` +
   `<span class="tog${on ? " on" : ""}"><i></i></span></div>`;
+// The width override of a window that can take one: steps, Auto, and Use for all.
+function widthHtml(x) {
+  if (!widthable(x)) return "";
+  const v = widthOf(x);
+  return `<div class="opt wd"><div>Width<small>Auto fits its columns. Give windows one width to line them up.</small></div>` +
+    `<div class="step">${[-20, -5].map(d => `<button data-wd="${d}">${d}</button>`).join("")}` +
+    `<b>${v || "auto"}</b>${[5, 20].map(d => `<button data-wd="${d}">+${d}</button>`).join("")}` +
+    `<button data-wd="auto" class="wide"${v ? "" : " disabled"}>Auto</button>` +
+    `<button data-wd="all" class="wide" data-tip="this width for every table, bars and number window">Use for all</button></div></div>`;
+}
+// A click on a width control for window `x`.
+function widthAct(x, how) {
+  saved.width = Object.assign({}, saved.width);
+  const cur = widthOf(x) || Math.round(x.body.getBoundingClientRect().width) || 300;
+  if (how === "auto") delete saved.width[x.key];
+  else if (how === "all") { for (const v of wins) if (widthable(v)) saved.width[v.key] = cur; }
+  else saved.width[x.key] = Math.max(MIN_W, Math.min(MAX_W, cur + Number(how)));
+  save(); renderAll();
+}
 const winIcon = open => `<span class="ic">${open ? '<i style="width:90%"></i><i style="width:62%"></i><i style="width:42%"></i>' : ""}</span>`;
 const ADD_TIP = "a blank window, or a copy of one you have";
 // A pass over the page: the list, the selected window's settings and the bottom bar. Each part is
@@ -2486,7 +2571,7 @@ function renderWindows(w) {
       (canCopy ? `<button data-cact="copy"${full ? ` disabled data-tip="You can have ${C.MAX_CUSTOM} of your own windows. Remove one first."` : ""}>Make a copy</button>` : "") +
       (it.kind === "custom" ? `<button data-cact="del">Remove</button>` : "") +
       `<button data-act="toggle"${!open && why ? ` disabled data-tip="${esc(why)}"` : ""}>${open ? "Hide" : "Show"}</button>`);
-    const show = toggleHtml('data-tog="show"', "Show on screen", "", open, !open && why ? why : "");
+    const show = toggleHtml('data-tog="show"', "Show on screen", "", open, !open && why ? why : "") + widthHtml(x);
     let body;
     if (x.def.custom) {
       body = show + customSettings(x.def.spec, full, w.filterOpen === x.id,
@@ -2919,11 +3004,27 @@ const hub = defineWindow({
         `<button data-v="${v}" data-tip="${v}%">${label}</button>`).join("")}</div></div>` +
       `<div class="opt" data-compact><div>Compact windows<small>Tighter rows, padding and title bars, so each window ` +
       `takes less room. The text keeps its size.</small></div>` +
-      `<span class="tog"><i></i></span></div></div>` +
+      `<span class="tog"><i></i></span></div>` +
+      `<h3 class="gap">Window names</h3>` +
+      `<div class="opt" data-titles><div>Show window names<small>Off: no title bar at all, just the rows. ` +
+      `The names come back while you move windows.</small></div><span class="tog"><i></i></span></div>` +
+      `<div class="opt"><div>Name size<small>Next to the text size above.</small></div>` +
+      `<div class="seg" data-look="titleSize">${axidpsText.SIZES.map(([v, label]) =>
+        `<button data-v="${v}" data-tip="${v}%">${label}</button>`).join("")}</div></div>` +
+      `<div class="opt"><div>Name alignment</div>` +
+      `<div class="seg" data-look="titleAlign">${TITLE_ALIGN.map(([v, label]) =>
+        `<button data-v="${v}">${label}</button>`).join("")}</div></div>` +
+      `<div class="opt"><div>Fight state<small>The light is green in combat and red out of it, beside the fight time.</small></div>` +
+      `<div class="seg" data-look="fightAt">${FIGHT_AT.map(([v, label]) =>
+        `<button data-v="${v}">${label}</button>`).join("")}</div></div></div>` +
       `<div class="opage" data-op="windows"><h3>Windows</h3>` +
       `<div class="opt"><div>How many players to show<small>Every party or squad member up to this many; scroll for the rest.</small></div>` +
       `<div class="step">${[-5, -1].map(d => `<button data-rows="${d}">${d}</button>`).join("")}` +
       `<b class="rows-n"></b>${[1, 5].map(d => `<button data-rows="${d}">+${d}</button>`).join("")}</div></div>` +
+      `<div class="opt"><div>Gap between snapped windows<small>Windows dragged beside or under another ` +
+      `keep this many pixels from it. 0 puts them edge to edge.</small></div>` +
+      `<div class="step">${[-5, -1].map(d => `<button data-gap="${d}">${d}</button>`).join("")}` +
+      `<b class="gap-n"></b>${[1, 5].map(d => `<button data-gap="${d}">+${d}</button>`).join("")}</div></div>` +
       `<div class="opt" data-merge><div>Join windows that touch<small>In Arrange, drop a table window ` +
       `against another to join them into one window; pull a table's header to take it out again.</small></div>` +
       `<span class="tog"><i></i></span></div></div>` +
@@ -3064,6 +3165,8 @@ const hub = defineWindow({
       if (b) { if (!b.disabled) builderAct(w, b); return; }
       const x = winById(w.sel);
       if (!x) return;
+      const wd = t.closest("[data-wd]");
+      if (wd) { if (!wd.disabled) widthAct(x, wd.dataset.wd); return; }
       const act = t.closest("[data-act]"), tog = t.closest('[data-tog="show"]');
       if (act && act.dataset.act === "toggle" && !act.disabled) setOpen(x, !isOpen(x));
       else if (tog && !(!isOpen(x) && axidpsHub.showBlock({open: false,
@@ -3072,8 +3175,8 @@ const hub = defineWindow({
     q(".themes").onclick = e => { const t = e.target.closest("[data-theme]"); if (t) pickTheme(t.dataset.theme); };
     w.body.querySelectorAll(".seg").forEach(sg => sg.onclick = e => {
       const b = e.target.closest("[data-v]");
-      if (!b) return;
-      saved[sg.dataset.look] = Number(b.dataset.v);
+      if (!b || !sg.dataset.look) return;
+      saved[sg.dataset.look] = /^\d+$/.test(b.dataset.v) ? Number(b.dataset.v) : b.dataset.v;
       applyTheme(); save(); renderAll();
     });
     // The opacity slider: a click or a drag lands on the nearest step.
@@ -3106,6 +3209,9 @@ const hub = defineWindow({
       const st = e.target.closest("[data-rows]");
       if (st) { saved.rows = Math.max(1, Math.min(MAX_ROWS, maxRows() + Number(st.dataset.rows))); save(); renderAll(); return; }
       if (e.target.closest("[data-compact]")) { saved.compact = !saved.compact; save(); renderAll(); return; }
+      if (e.target.closest("[data-titles]")) { saved.titles = saved.titles === false; save(); renderAll(); return; }
+      const gp = e.target.closest("[data-gap]");
+      if (gp) { saved.snapGap = Math.max(0, Math.min(MAX_GAP, snapGap() + Number(gp.dataset.gap))); save(); renderAll(); return; }
       if (e.target.closest("[data-merge]")) { saved.merge = !saved.merge; save(); renderAll(); return; }
       if (e.target.closest("[data-dev]")) { setDev(!saved.dev); return; }
       const o = e.target.closest("[data-opt]");
@@ -3158,6 +3264,14 @@ const hub = defineWindow({
       b.classList.toggle("on", Number(b.dataset.v) === (saved.blur | 0)));
     w.body.querySelectorAll('.seg[data-look="textSize"] button').forEach(b =>
       b.classList.toggle("on", Number(b.dataset.v) === axidpsText.size(saved.textSize)));
+    w.body.querySelectorAll('.seg[data-look="titleSize"] button').forEach(b =>
+      b.classList.toggle("on", Number(b.dataset.v) === axidpsText.size(saved.titleSize)));
+    w.body.querySelectorAll('.seg[data-look="titleAlign"] button').forEach(b =>
+      b.classList.toggle("on", b.dataset.v === (saved.titleAlign || "left")));
+    w.body.querySelectorAll('.seg[data-look="fightAt"] button').forEach(b =>
+      b.classList.toggle("on", b.dataset.v === (saved.fightAt === "title" ? "title" : "foot")));
+    w.body.querySelector("[data-titles] .tog").classList.toggle("on", saved.titles !== false);
+    w.body.querySelector(".gap-n").textContent = snapGap();
     w.body.querySelectorAll("[data-opt]").forEach(o =>
       o.querySelector(".tog").classList.toggle("on", coreOpt(o.dataset.opt)));
     w.body.querySelector(".rows-n").textContent = maxRows();
@@ -3202,6 +3316,10 @@ window.axidps = {
         pwin: s.pwin && typeof s.pwin === "object" && !Array.isArray(s.pwin) ? s.pwin : {},
         dev: s.dev === true, storeAutoUpdate: s.storeAutoUpdate !== false,
         merge: s.merge === true, groups: Array.isArray(s.groups) ? s.groups : [],
+        snapGap: Number.isFinite(s.snapGap) ? s.snapGap : 6, fightAt: s.fightAt === "title" ? "title" : "foot",
+        titles: s.titles !== false, titleSize: axidpsText.size(s.titleSize),
+        titleAlign: TITLE_ALIGN.some(([k]) => k === s.titleAlign) ? s.titleAlign : "left",
+        width: s.width && typeof s.width === "object" && !Array.isArray(s.width) ? s.width : {},
         rows: s.rows ?? Math.max(15, ...Object.values(s.cfg || {}).map(c => (c && c.maxRows) || 0))};
     }
     // Details was a window of its own, saved open and placed: now it opens only from a click.

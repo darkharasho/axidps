@@ -15,7 +15,8 @@
 //! 12384 DLL -> host: performance over the last second (see `Perf`): u32 frames per second,
 //!       u32 ping ms, u32 server ticks per second (each 0 while unknown)
 //! 12416 window table of buffer 0, 13504 of buffer 1 (see `Table`): u32 count, u32 edit_seq,
-//!       u32 table flags (`TABLE_HIDE_ZONES`, `TABLE_TEXT_FOCUS`), u32 pad, then per window name[16],
+//!       u32 table flags (`TABLE_HIDE_ZONES`, `TABLE_TEXT_FOCUS`, `TABLE_SNAP_GAP`), u32 snap gap,
+//!       then per window name[16],
 //!       i32 atlas x/y/w/h, i32 sx/sy, i32 drag x/y/w/h, u32 flags, u8 radius, u8 blur, u16 pad
 //! 16384 frame buffers 0 and 1: max_w x max_h RGBA8 premultiplied, row stride max_w*4
 //! ```
@@ -96,6 +97,13 @@ pub const TABLE_HIDE_ZONES: u32 = 1;
 /// Table flag: a text field in the modal window has focus. While it is set (and the modal is up),
 /// the DLL forwards keys as `kind::KEY` and keeps them from the game.
 pub const TABLE_TEXT_FOCUS: u32 = 2;
+/// Table flag: `Table::snap_gap` holds the gap the page wants between snapped windows. Clear in
+/// tables from hosts that predate it (the field was padding), so those keep `DEFAULT_SNAP_GAP`.
+pub const TABLE_SNAP_GAP: u32 = 4;
+/// The gap between windows snapped side by side when the page names none.
+pub const DEFAULT_SNAP_GAP: i32 = 6;
+/// The largest snap gap honoured.
+pub const MAX_SNAP_GAP: i32 = 64;
 
 /// Input kinds (DLL -> host).
 pub mod kind {
@@ -235,17 +243,29 @@ impl Window {
     }
 }
 
-/// A buffer's window table: `u32 count, u32 edit_seq, u64 pad`, then `MAX_WINDOWS` entries.
+/// A buffer's window table: `u32 count, u32 edit_seq, u32 flags, u32 snap gap`, then
+/// `MAX_WINDOWS` entries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Table {
     /// The page's edit-mode requests: odd = on, even = off. The DLL follows changes.
     pub edit_seq: u32,
-    /// `TABLE_HIDE_ZONES`, `TABLE_TEXT_FOCUS`.
+    /// `TABLE_HIDE_ZONES`, `TABLE_TEXT_FOCUS`, `TABLE_SNAP_GAP`.
     pub flags: u32,
+    /// Pixels between windows snapped side by side; meaningful with `TABLE_SNAP_GAP`.
+    pub snap_gap: u32,
     pub windows: Vec<Window>,
 }
 
 impl Table {
+    /// The gap to keep between snapped windows: the page's (0 to `MAX_SNAP_GAP`), else the default.
+    pub fn gap(&self) -> i32 {
+        if self.flags & TABLE_SNAP_GAP != 0 {
+            (self.snap_gap.min(MAX_SNAP_GAP as u32)) as i32
+        } else {
+            DEFAULT_SNAP_GAP
+        }
+    }
+
     /// Read the table at `TABLE_OFF[b]` of a mapped file (`shm` is the whole file).
     pub fn read(shm: &[u8], b: usize) -> Self {
         let t = &shm[TABLE_OFF[b]..];
@@ -253,6 +273,7 @@ impl Table {
         Table {
             edit_seq: u32_at(t, 4),
             flags: u32_at(t, 8),
+            snap_gap: u32_at(t, 12),
             windows: (0..n)
                 .map(|i| Window::read(&t[16 + i * WIN_LEN..16 + (i + 1) * WIN_LEN]))
                 .filter(|w| clip_to_atlas(w.atlas) == Some(w.atlas))
@@ -266,7 +287,7 @@ impl Table {
         t[0..4].copy_from_slice(&(n as u32).to_le_bytes());
         t[4..8].copy_from_slice(&self.edit_seq.to_le_bytes());
         t[8..12].copy_from_slice(&self.flags.to_le_bytes());
-        t[12..16].fill(0);
+        t[12..16].copy_from_slice(&self.snap_gap.to_le_bytes());
         for (i, w) in self.windows.iter().take(n).enumerate() {
             w.write(&mut t[16 + i * WIN_LEN..16 + (i + 1) * WIN_LEN]);
         }
@@ -686,13 +707,29 @@ mod tests {
         w.set_name("meter");
         let t = Table {
             edit_seq: 3,
-            flags: TABLE_HIDE_ZONES | TABLE_TEXT_FOCUS,
+            flags: TABLE_HIDE_ZONES | TABLE_TEXT_FOCUS | TABLE_SNAP_GAP,
+            snap_gap: 2,
             windows: vec![w],
         };
         t.write(&mut shm, 1);
         assert_eq!(Table::read(&shm, 1), t);
+        assert_eq!(Table::read(&shm, 1).gap(), 2);
         assert_eq!(Table::read(&shm, 1).windows[0].name(), "meter");
         assert_eq!(Table::read(&shm, 0), Table::default());
+    }
+
+    #[test]
+    fn snap_gap_defaults_without_its_flag() {
+        let t = |flags, snap_gap| Table {
+            flags,
+            snap_gap,
+            ..Default::default()
+        };
+        // An older host left the field zero and the flag clear: today's gap.
+        assert_eq!(t(0, 0).gap(), DEFAULT_SNAP_GAP);
+        assert_eq!(t(0, 20).gap(), DEFAULT_SNAP_GAP);
+        assert_eq!(t(TABLE_SNAP_GAP, 0).gap(), 0);
+        assert_eq!(t(TABLE_SNAP_GAP, 9999).gap(), MAX_SNAP_GAP);
     }
 
     #[test]
@@ -721,6 +758,7 @@ mod tests {
             edit_seq: 0,
             flags: 0,
             windows: vec![ok, bad],
+            ..Default::default()
         }
         .write(&mut shm, 0);
         assert_eq!(Table::read(&shm, 0).windows, vec![ok]);
