@@ -5,7 +5,8 @@
 //! into the 64-byte event the way EVTC logs lay them out. Per missile id this keeps the owner and
 //! skill of the create (a fallback when the DLL could not read the game object) and the launch
 //! target EVTC logs record, which outlives the missile (like the EVTC side table; a create resets
-//! only its hit counters, which are not reproduced: 59's value and is_flanking are written 0).
+//! only its hit counters). The hit count (59's is_flanking) is estimated from strikes; the
+//! friendly-fire sum (59's value) is written 0.
 
 use std::collections::BTreeMap;
 
@@ -89,7 +90,18 @@ struct Missile {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Effects {
     missiles: BTreeMap<u32, Missile>,
+    /// Missiles in flight per `(owner, skill)` of their create, oldest first, with the hits
+    /// counted for each so far.
+    flying: BTreeMap<(u32, u32), Vec<(u32, u8)>>,
+    /// Missile id -> its key in `flying`.
+    flying_key: BTreeMap<u32, (u32, u32)>,
 }
+
+/// Missiles kept in flight per `(owner, skill)`; older ones (their remove never came) drop.
+const MAX_FLYING: usize = 64;
+
+/// Strike results that hit (normal, critical, glancing, interrupt, downed, killing blow).
+const HITS: [u8; 6] = [0, 1, 2, 5, 8, 9];
 
 impl Effects {
     /// The rows for `ev` (none for other events), updating the missile table.
@@ -161,6 +173,14 @@ impl Effects {
                 let m = self.missiles.entry(id).or_default();
                 m.owner = owner;
                 m.skill = skill;
+                self.land(id);
+                let v = self.flying.entry((owner, skill)).or_default();
+                v.push((id, 0));
+                if v.len() > MAX_FLYING {
+                    let (old, _) = v.remove(0);
+                    self.flying_key.remove(&old);
+                }
+                self.flying_key.insert(id, (owner, skill));
                 let mut r = Row::new(MISSILE_CREATE);
                 r.src = owner;
                 r.value = pair(pos[0], pos[1]) as i32;
@@ -219,12 +239,14 @@ impl Effects {
             } => {
                 let (owner, skill) = self.owner_skill(id, owner, skill, bits);
                 let recorded = self.missiles.get(&id).map_or(0, |m| m.target);
+                let hits = self.land(id);
                 let mut r = Row::new(MISSILE_REMOVE);
                 r.src = owner;
                 r.dst = recorded;
                 r.buff_dmg = pair(pos[0], pos[1]) as i32;
                 r.overstack = u32::from(pos[2] as u16);
                 r.skill = skill;
+                r.tail[9] = hits;
                 r.tail[10] = u8::from(other != 0 && other == recorded);
                 r.team_iff = true;
                 r.pad = id;
@@ -246,9 +268,42 @@ impl Effects {
                 r.pad = id;
                 r
             }
+            // EVTC logs count a missile's hits on the game's object; axidps counts each hit
+            // of the owner's with the skill for its oldest missile in flight.
+            Event::Strike {
+                src, skill, result, ..
+            } => {
+                if HITS.contains(&result)
+                    && let Some((_, n)) = self
+                        .flying
+                        .get_mut(&(src, skill))
+                        .and_then(|v| v.first_mut())
+                {
+                    *n = n.saturating_add(1);
+                }
+                return Vec::new();
+            }
             _ => return Vec::new(),
         };
         vec![row]
+    }
+
+    /// Take missile `id` out of flight; its hits counted so far (0 if not flying).
+    fn land(&mut self, id: u32) -> u8 {
+        let Some(key) = self.flying_key.remove(&id) else {
+            return 0;
+        };
+        let Some(v) = self.flying.get_mut(&key) else {
+            return 0;
+        };
+        let hits = v
+            .iter()
+            .position(|&(m, _)| m == id)
+            .map_or(0, |i| v.remove(i).1);
+        if v.is_empty() {
+            self.flying.remove(&key);
+        }
+        hits
     }
 
     /// The object's owner and skill when the DLL read it (and they update the table, as a reflect
@@ -271,6 +326,8 @@ impl Effects {
     /// A new map: missile ids are per map.
     pub fn clear(&mut self) {
         self.missiles.clear();
+        self.flying.clear();
+        self.flying_key.clear();
     }
 }
 
@@ -437,6 +494,53 @@ mod tests {
         assert!(r.team_iff);
         let r = one(&mut e, remove(9, 2, 5492, 8, MISSILE_OBJECT));
         assert_eq!(r.tail[10], 0);
+    }
+
+    fn hit(src: u32, skill: u32, result: u8) -> Event {
+        Event::Strike {
+            src,
+            dst: 7,
+            skill,
+            value: 100,
+            overstack: 0,
+            result,
+        }
+    }
+
+    /// The remove's is_flanking counts the missile's hits, as EVTC logs do. axidps has no hit
+    /// counter from the game: each hit strike of the owner's with the missile's skill counts
+    /// for the oldest such missile in flight (82% of the arcdps logs of 2026-11-26 matched
+    /// exactly that way, against 72% for always 0).
+    #[test]
+    fn missile_remove_counts_hits() {
+        let mut e = Effects::default();
+        e.apply(&create(9, 3, 5491));
+        e.apply(&create(10, 3, 5491));
+        for ev in [
+            hit(3, 5491, 0),
+            hit(3, 5491, 1),
+            hit(3, 5491, 4),
+            hit(3, 77, 0),
+            hit(4, 5491, 0),
+        ] {
+            assert!(e.apply(&ev).is_empty());
+        }
+        // Normal and critical count; a block (4), another skill or another source does not.
+        assert_eq!(
+            one(&mut e, remove(9, 3, 5491, 0, MISSILE_OBJECT)).tail[9],
+            2
+        );
+        e.apply(&hit(3, 5491, 9));
+        assert_eq!(
+            one(&mut e, remove(10, 3, 5491, 0, MISSILE_OBJECT)).tail[9],
+            1
+        );
+        // A new missile under an id starts at 0.
+        e.apply(&create(9, 3, 5491));
+        assert_eq!(
+            one(&mut e, remove(9, 3, 5491, 0, MISSILE_OBJECT)).tail[9],
+            0
+        );
     }
 
     #[test]
