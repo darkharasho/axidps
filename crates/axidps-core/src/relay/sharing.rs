@@ -1,0 +1,179 @@
+//! Who is sharing over the relay, for the live feed's `relay`: our own connection's state and
+//! the peers heard from in the current room.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+/// A peer heard from less than this long ago is current (`fresh`).
+pub const FRESH: Duration = Duration::from_secs(5);
+/// A peer not heard from for this long is forgotten.
+pub const FORGET: Duration = Duration::from_secs(10 * 60);
+
+/// Our own relay connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Link {
+    /// The setting is off: nothing is sent or received.
+    #[default]
+    Off,
+    /// On, but not wanted now (no group, or out of combat for a while).
+    Idle,
+    /// Wanted but not connected: connecting, or retrying after a lost connection.
+    Reconnecting,
+    Connected,
+}
+
+impl Link {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Link::Off => "off",
+            Link::Idle => "idle",
+            Link::Reconnecting => "reconnecting",
+            Link::Connected => "connected",
+        }
+    }
+}
+
+/// Our link and the peers heard in this room, with a generation that changes with the feed value.
+#[derive(Debug, Default)]
+pub struct Sharing {
+    link: Link,
+    room: Option<String>,
+    /// Account -> when its last batch arrived.
+    heard: BTreeMap<String, Instant>,
+    /// The peers as last ticked: (account, fresh), by account.
+    shown: Vec<(String, bool)>,
+    generation: u64,
+}
+
+impl Sharing {
+    pub fn set_link(&mut self, link: Link) {
+        if link != self.link {
+            self.link = link;
+            self.generation += 1;
+        }
+    }
+
+    /// A new room is a new group: its peers start unknown.
+    pub fn set_room(&mut self, room: Option<&str>) {
+        if room == self.room.as_deref() {
+            return;
+        }
+        self.room = room.map(str::to_owned);
+        self.heard.clear();
+        if !self.shown.is_empty() {
+            self.shown.clear();
+            self.generation += 1;
+        }
+    }
+
+    /// A batch from `account` arrived at `now`.
+    pub fn heard(&mut self, account: &str, now: Instant) {
+        if let Some(t) = self.heard.get_mut(account) {
+            *t = now;
+        } else {
+            self.heard.insert(account.to_owned(), now);
+        }
+    }
+
+    /// Time moved on to `now`: peers go stale, and long-silent ones are forgotten.
+    pub fn tick(&mut self, now: Instant) {
+        self.heard
+            .retain(|_, t| now.saturating_duration_since(*t) < FORGET);
+        let shown: Vec<(String, bool)> = self
+            .heard
+            .iter()
+            .map(|(a, t)| (a.clone(), now.saturating_duration_since(*t) < FRESH))
+            .collect();
+        if shown != self.shown {
+            self.shown = shown;
+            self.generation += 1;
+        }
+    }
+
+    /// Bumped whenever [`Sharing::value`] changes.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// `{"state": "off"|"idle"|"reconnecting"|"connected", "peers": [{"account", "fresh"}]}`,
+    /// peers by account, as of the last tick.
+    pub fn value(&self) -> Value {
+        let peers: Vec<Value> = self
+            .shown
+            .iter()
+            .map(|(a, fresh)| json!({"account": a, "fresh": fresh}))
+            .collect();
+        json!({"state": self.link.as_str(), "peers": peers})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_peers_and_marks_the_stale() {
+        let t0 = Instant::now();
+        let mut s = Sharing::default();
+        assert_eq!(s.value(), json!({"state": "off", "peers": []}));
+        s.set_link(Link::Connected);
+        s.set_room(Some("r1"));
+        s.heard(":b.2", t0);
+        s.heard(":a.1", t0);
+        s.tick(t0);
+        assert_eq!(
+            s.value(),
+            json!({"state": "connected", "peers": [
+                {"account": ":a.1", "fresh": true}, {"account": ":b.2", "fresh": true}]})
+        );
+        s.heard(":a.1", t0 + Duration::from_secs(4));
+        s.tick(t0 + Duration::from_secs(6));
+        assert_eq!(
+            s.value()["peers"],
+            json!([{"account": ":a.1", "fresh": true}, {"account": ":b.2", "fresh": false}])
+        );
+        s.tick(t0 + FORGET + Duration::from_secs(5));
+        assert_eq!(s.value()["peers"], json!([]));
+    }
+
+    #[test]
+    fn generation_follows_the_value() {
+        let t0 = Instant::now();
+        let mut s = Sharing::default();
+        let g = s.generation();
+        s.set_link(Link::Off);
+        s.tick(t0);
+        assert_eq!(s.generation(), g);
+        s.set_link(Link::Reconnecting);
+        let g1 = s.generation();
+        assert_ne!(g1, g);
+        s.heard(":a.1", t0);
+        s.tick(t0);
+        let g2 = s.generation();
+        assert_ne!(g2, g1);
+        // Heard again while fresh: nothing shown changes.
+        s.heard(":a.1", t0 + Duration::from_secs(1));
+        s.tick(t0 + Duration::from_secs(2));
+        assert_eq!(s.generation(), g2);
+        // Going stale is a change.
+        s.tick(t0 + Duration::from_secs(7));
+        assert_ne!(s.generation(), g2);
+    }
+
+    #[test]
+    fn a_new_room_forgets_its_peers() {
+        let t0 = Instant::now();
+        let mut s = Sharing::default();
+        s.set_room(Some("r1"));
+        s.heard(":a.1", t0);
+        s.tick(t0);
+        s.set_room(Some("r1"));
+        assert_eq!(s.value()["peers"].as_array().unwrap().len(), 1);
+        let g = s.generation();
+        s.set_room(Some("r2"));
+        assert_eq!(s.value()["peers"], json!([]));
+        assert_ne!(s.generation(), g);
+    }
+}

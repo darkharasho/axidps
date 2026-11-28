@@ -514,6 +514,8 @@ pub struct LiveStats {
     removed: BTreeMap<u32, BTreeMap<u32, u64>>,
     /// Ids seen as condition damage (buff ids): the Details window tells them from strikes.
     condi_skills: BTreeSet<u32>,
+    /// The feed's `relay`: who is sharing (see `relay::sharing`), or null without a relay.
+    relay: Value,
 }
 
 impl Default for LiveStats {
@@ -581,6 +583,7 @@ impl LiveStats {
             quiet: Quiet::default(),
             removed: BTreeMap::new(),
             condi_skills: BTreeSet::new(),
+            relay: Value::Null,
         }
     }
 
@@ -771,10 +774,12 @@ impl LiveStats {
     pub fn clear(&mut self) {
         let (generation, counting) = (self.generation + 1, self.counting);
         let detail = self.detail.take();
+        let relay = std::mem::take(&mut self.relay);
         *self = Self::new();
         self.generation = generation;
         self.counting = counting;
         self.detail = detail;
+        self.relay = relay;
     }
 
     /// The fight ended at `end_ms`; `reg` is the registry as of the end. Its rows are kept.
@@ -1822,6 +1827,14 @@ impl LiveStats {
     }
 
     /// Carry `skill`'s damage and healing per bucket in the breakdown (`None`: none selected).
+    /// The relay's sharing state for the feed's `relay`.
+    pub fn set_relay(&mut self, v: Value) {
+        if self.relay != v {
+            self.relay = v;
+            self.generation += 1;
+        }
+    }
+
     pub fn set_detail_skill(&mut self, skill: Option<u32>) {
         if self.detail_skill != skill {
             self.detail_skill = skill;
@@ -2081,6 +2094,7 @@ impl LiveStats {
             "timeline": timeline,
             "healing": healing,
             "detail": self.detail_value(reg),
+            "relay": self.relay,
         })
     }
 }
@@ -3168,6 +3182,25 @@ mod tests {
         );
     }
 
+    /// The relay's sharing state goes in the feed as given; only a change is a new generation,
+    /// and Clear fight keeps it.
+    #[test]
+    fn relay_sharing_goes_in_the_feed() {
+        let r = world();
+        let mut l = LiveStats::new();
+        assert_eq!(l.snapshot(&r, 0)["relay"], Value::Null);
+        let v = json!({"state": "connected", "peers": [{"account": ":b.2", "fresh": true}]});
+        let g = l.generation();
+        l.set_relay(v.clone());
+        assert_ne!(l.generation(), g);
+        let g = l.generation();
+        l.set_relay(v.clone());
+        assert_eq!(l.generation(), g);
+        assert_eq!(l.snapshot(&r, 0)["relay"], v);
+        l.clear();
+        assert_eq!(l.snapshot(&r, 0)["relay"], v);
+    }
+
     #[test]
     fn only_squad_members_are_listed() {
         let r = world();
@@ -3291,7 +3324,7 @@ mod tests {
         assert_eq!(
             keys(&v),
             [
-                "detail", "fight", "healing", "players", "state", "t", "timeline", "v"
+                "detail", "fight", "healing", "players", "relay", "state", "t", "timeline", "v"
             ]
         );
         assert_eq!(v["v"], 1);

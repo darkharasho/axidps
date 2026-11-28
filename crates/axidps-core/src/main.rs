@@ -15,6 +15,7 @@ use axidps_core::live::{self, LiveStats, LiveWriter};
 use axidps_core::output::{resolve_log_dir, write_fight};
 use axidps_core::processor::{FightOutcome, Processor};
 use axidps_core::relay::client::{Cmd, Relay};
+use axidps_core::relay::sharing::{Link, Sharing};
 use axidps_core::relay::wire::{WireCombat, room_id};
 use axidps_core::relay::{DEFAULT_RELAY_URL, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
@@ -222,6 +223,9 @@ struct RelayLink {
     active: bool,
     /// Recent agent positions: enemy players in relayed condition ticks are named by place.
     positions: link::Positions,
+    /// Who is sharing, for the live feed's `relay`, and the generation last put there.
+    sharing: Sharing,
+    sharing_fed: Option<u64>,
 }
 
 impl RelayLink {
@@ -236,6 +240,8 @@ impl RelayLink {
             account: None,
             active: false,
             positions: link::Positions::default(),
+            sharing: Sharing::default(),
+            sharing_fed: None,
         }
     }
 
@@ -248,6 +254,7 @@ impl RelayLink {
             None => err(format_args!("relay: no room")),
         }
         self.room = room;
+        self.sharing.set_room(self.room.as_deref());
         if self.enabled {
             self.relay.send(Cmd::Room(self.room.clone()));
         }
@@ -538,10 +545,16 @@ impl App {
     /// Push the heals and condition ticks peers relayed since the last call, at the local times
     /// for their clocks.
     fn pump_relay(&mut self) {
-        let Some(link) = self.relay.as_ref() else {
+        let Some(link) = self.relay.as_mut() else {
             return;
         };
         let batches = link.relay.try_recv();
+        let arrived = Instant::now();
+        for b in &batches {
+            if link.account.as_deref() != Some(b.from.as_str()) {
+                link.sharing.heard(&b.from, arrived);
+            }
+        }
         // No live event yet to place them by: they are dropped.
         let Some(clock) = link.clock else {
             return;
@@ -613,6 +626,19 @@ impl App {
                         link.set_enabled(relay_enabled(&v));
                     }
                 }
+            }
+        }
+        if let Some(link) = self.relay.as_mut() {
+            let state = if link.enabled {
+                link.relay.link()
+            } else {
+                Link::Off
+            };
+            link.sharing.set_link(state);
+            link.sharing.tick(now);
+            if link.sharing_fed != Some(link.sharing.generation()) {
+                link.sharing_fed = Some(link.sharing.generation());
+                l.stats.set_relay(link.sharing.value());
             }
         }
         let wrote = live::write_feed(

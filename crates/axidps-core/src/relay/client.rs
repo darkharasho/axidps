@@ -17,6 +17,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -24,6 +26,7 @@ use std::time::{Duration, Instant};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{HandshakeError, Message, WebSocket};
 
+pub use super::sharing::Link;
 use super::wire;
 pub use super::wire::{Batch, WireCombat, WireCondi, WireHeal};
 
@@ -91,6 +94,7 @@ impl Default for Timing {
 pub struct Relay {
     tx: Sender<Cmd>,
     rx: Receiver<Batch>,
+    link: Arc<AtomicU8>,
 }
 
 impl Relay {
@@ -102,12 +106,24 @@ impl Relay {
     pub fn start_with(base_url: String, timing: Timing) -> Relay {
         let (tx, cmds) = mpsc::channel();
         let (out, rx) = mpsc::channel();
-        let worker = Worker::new(base_url, timing, cmds, out);
+        let link = Arc::new(AtomicU8::new(LINK_IDLE));
+        let mut worker = Worker::new(base_url, timing, cmds, out);
+        worker.link = Arc::clone(&link);
         // Without a thread the relay simply stays silent.
         let _ = thread::Builder::new()
             .name("relay".into())
             .spawn(move || worker.run());
-        Relay { tx, rx }
+        Relay { tx, rx, link }
+    }
+
+    /// The connection's state: [`Link::Idle`] (not wanted now), [`Link::Reconnecting`] or
+    /// [`Link::Connected`]. Whether the setting is off is the caller's to know.
+    pub fn link(&self) -> Link {
+        match self.link.load(Ordering::Relaxed) {
+            LINK_CONNECTED => Link::Connected,
+            LINK_RECONNECTING => Link::Reconnecting,
+            _ => Link::Idle,
+        }
     }
 
     pub fn send(&self, c: Cmd) {
@@ -127,6 +143,10 @@ impl Drop for Relay {
 }
 
 type Ws = WebSocket<MaybeTlsStream<TcpStream>>;
+
+const LINK_IDLE: u8 = 0;
+const LINK_RECONNECTING: u8 = 1;
+const LINK_CONNECTED: u8 = 2;
 
 struct Conn {
     ws: Ws,
@@ -156,6 +176,8 @@ struct Worker {
     next_attempt: Instant,
     /// The server's token for each (room, account) this thread joined.
     tokens: HashMap<(String, String), String>,
+    /// Shared with [`Relay::link`].
+    link: Arc<AtomicU8>,
 }
 
 /// A heal or condition tick waiting to be sent.
@@ -210,6 +232,7 @@ impl Worker {
             backoff: BACKOFF_MIN.min(timing.backoff_max),
             next_attempt: Instant::now(),
             tokens: HashMap::new(),
+            link: Arc::new(AtomicU8::new(LINK_IDLE)),
         }
     }
 
@@ -236,8 +259,17 @@ impl Worker {
             } else {
                 self.step(now);
             }
+            let link = if self.conn.is_some() {
+                LINK_CONNECTED
+            } else if self.wanted(now) {
+                LINK_RECONNECTING
+            } else {
+                LINK_IDLE
+            };
+            self.link.store(link, Ordering::Relaxed);
         }
         self.close("stopped");
+        self.link.store(LINK_IDLE, Ordering::Relaxed);
     }
 
     fn wanted(&self, now: Instant) -> bool {
@@ -1109,6 +1141,32 @@ mod tests {
         assert!(matches!(s.next(), Ev::Open(_)));
         assert!(matches!(s.next(), Ev::Text(_)));
         assert!(s.events.recv_timeout(Duration::from_millis(900)).is_err());
+    }
+
+    fn wait_link(r: &Relay, want: Link) {
+        let end = Instant::now() + WAIT;
+        while r.link() != want && Instant::now() < end {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(r.link(), want);
+    }
+
+    // The thread's state for the feed: idle until wanted, then connected, then retrying.
+    #[test]
+    fn reports_its_link_state() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        assert_eq!(r.link(), Link::Idle);
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        wait_link(&r, Link::Connected);
+        // Let a ping be answered, so the keepalive notices the mute.
+        thread::sleep(Duration::from_millis(150));
+        s.push.send(MUTE.into()).unwrap();
+        wait_link(&r, Link::Reconnecting);
+        wait_link(&r, Link::Connected);
+        r.send(Cmd::Room(None));
+        wait_link(&r, Link::Idle);
     }
 
     #[test]
