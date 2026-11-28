@@ -1771,7 +1771,9 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     for &id in &skills {
         events.extend(content::rows(id));
     }
-    events.push(marker(f, f.end_ms, LOG_END));
+    let mut end = marker(f, f.end_ms, LOG_END);
+    end.dst_agent = u64::from(f.map_exit);
+    events.push(end);
     state.close_all(f.end_ms);
 
     // Agent table: referenced agents, the squad, and the POV, one entry per addr.
@@ -2125,6 +2127,7 @@ mod tests {
             wvw_teams: Default::default(),
             condi: Default::default(),
             condi_write: false,
+            map_exit: false,
         }
     }
 
@@ -2153,6 +2156,16 @@ mod tests {
         let mut f = fight(vec![]);
         f.unix_at = None;
         assert_eq!(build_log(&f, &world()).events[0].value, 0);
+    }
+
+    /// EVTC logs set LOG_END's dst_agent to 1 when the log ended because the player left the map
+    /// (18 of 2,082 arcdps logs to 2026-11-28, each followed by another map or a game restart).
+    #[test]
+    fn log_end_marks_a_map_exit() {
+        let mut f = fight(vec![]);
+        f.map_exit = true;
+        let l = build_log(&f, &world());
+        assert_eq!(sc_rows(&l, LOG_END)[0].dst_agent, 1);
     }
 
     #[test]
