@@ -11,8 +11,8 @@
 //!
 //! The token the server hands back for the account in a room (see `wire`) is kept in memory
 //! for this thread's life, per room and account, and goes in every later hello there. It is not
-//! saved: the server's binding ends with the room, at most a couple of minutes after the
-//! account's socket closes if others stay, so a token would rarely outlive a restart.
+//! saved: the server's binding ends with the room, at most 30 s after the account's socket
+//! closes if others stay, so a token would rarely outlive a restart.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
