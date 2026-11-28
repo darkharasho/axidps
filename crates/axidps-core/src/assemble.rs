@@ -301,6 +301,8 @@ struct AgentMotion {
     moved_at: Option<u64>,
     velocity: Option<[f32; 3]>,
     facing: Option<[f32; 2]>,
+    /// The last position, velocity and facing written (raw), by `MotionKind`.
+    written: [Option<[u32; 3]>; 3],
 }
 
 /// Without a velocity, an agent counts as moving this long after its position changed (the
@@ -310,10 +312,19 @@ const MOVED_RECENTLY_MS: u64 = 600;
 const FRONT_DEG: f64 = 45.0;
 
 impl State {
-    /// Note a motion event.
-    fn motion(&mut self, time: u64, id: u32, kind: MotionKind, xyz: [u32; 3]) {
+    /// Note a motion event; false if it repeats the agent's last value (the capture pushes
+    /// every vector again each second), which EVTC logs do not write.
+    fn motion(&mut self, time: u64, id: u32, kind: MotionKind, xyz: [u32; 3]) -> bool {
         let [x, y, z] = xyz.map(f32::from_bits);
         let m = self.motion.entry(id).or_default();
+        let slot = match kind {
+            MotionKind::Position => 0,
+            MotionKind::Velocity => 1,
+            MotionKind::Facing => 2,
+        };
+        if m.written[slot].replace(xyz) == Some(xyz) {
+            return false;
+        }
         match kind {
             MotionKind::Position => {
                 if m.position.is_some_and(|p| p != [x, y]) {
@@ -324,6 +335,7 @@ impl State {
             MotionKind::Velocity => m.velocity = Some([x, y, z]),
             MotionKind::Facing => m.facing = Some([x, y]),
         }
+        true
     }
 
     fn moving(&self, id: u32, now: u64) -> bool {
@@ -1426,6 +1438,8 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
                 state.capturing.remove(&id);
                 state.team.remove(&id);
                 state.down.remove(&id);
+                // The capture pushes all three vectors again when it comes back.
+                state.motion.remove(&id);
                 events.extend(ctx.agent_row(time, DESPAWN, id));
             }
             Event::Combat { id, in_combat } => {
@@ -1557,8 +1571,9 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
                 }));
             }
             Event::Motion { id, kind, xyz } => {
-                state.motion(time, id, kind, xyz);
-                events.extend(ctx.motion(time, id, kind, xyz));
+                if state.motion(time, id, kind, xyz) {
+                    events.extend(ctx.motion(time, id, kind, xyz));
+                }
             }
             Event::Tag { id, tag, commander } => {
                 if tag != 0 {
@@ -3134,6 +3149,36 @@ mod tests {
                 (13, 0, 135),
                 (14, 0, 0)
             ]
+        );
+    }
+
+    /// The capture pushes every vector again each second: only changes become rows. A despawn
+    /// forgets the agent's motion, so it is written again (and not taken as a move) when it is
+    /// back.
+    #[test]
+    fn repeated_motion_writes_no_rows() {
+        use MotionKind::{Facing, Position};
+        let r = world();
+        let f = fight(vec![
+            (1100, motion_ev(3, Position, 1.0, 2.0)),
+            (1100, motion_ev(3, Facing, 1.0, 0.0)),
+            (1350, motion_ev(3, Position, 1.0, 2.0)),
+            (1350, motion_ev(3, Facing, 1.0, 0.0)),
+            (1600, motion_ev(3, Position, 1.5, 2.0)),
+            (1700, Event::AgentRemove { id: 3 }),
+            (4000, motion_ev(3, Position, 9.0, 9.0)),
+            (4000, motion_ev(1, Position, 0.0, 0.0)),
+            (4100, strike(1, 3, 10)),
+        ]);
+        let l = build_log(&f, &r);
+        let times = |sc| sc_rows(&l, sc).iter().map(|e| e.time).collect::<Vec<_>>();
+        assert_eq!(times(19), vec![1100, 1600, 4000, 4000]);
+        assert_eq!(times(21), vec![1100]);
+        let s = l.events.iter().find(|e| e.is_statechange == 0).unwrap();
+        assert_eq!(
+            (s.is_moving, s.is_flanking),
+            (0, 0),
+            "no facing and no move since it came back"
         );
     }
 
