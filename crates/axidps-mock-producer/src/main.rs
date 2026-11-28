@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axidps_mock_producer::{produce, Config};
-use axidps_protocol::v2::{ring_path, RingHost};
+use axidps_mock_producer::{Config, produce};
+use axidps_protocol::v2::{HEARTBEAT_MS, RingHost, process_ring_path};
 use axidps_ringbuf::v2::EventWriter;
 use clap::Parser;
 
@@ -30,7 +30,7 @@ fn main() -> std::io::Result<()> {
     let args = Args::parse();
     let path = match args.ring {
         Some(p) => p,
-        None => ring_path(RingHost::current_build())?,
+        None => process_ring_path(RingHost::current_build())?,
     };
     let writer = EventWriter::create_at(&path)?;
     eprintln!("writing to {}", path.display());
@@ -43,6 +43,7 @@ fn main() -> std::io::Result<()> {
     let cfg = Config { seed: args.seed, fights: args.fights, squad: args.squad, enemies: args.enemies, unix_s };
     let started = Instant::now();
     let t0 = 1_000;
+    let mut beat = Instant::now();
     produce(&cfg, t0, &mut |t, ev| {
         if stop.load(Ordering::SeqCst) {
             return;
@@ -50,6 +51,11 @@ fn main() -> std::io::Result<()> {
         let due = Duration::from_millis(t - t0);
         if let Some(wait) = due.checked_sub(started.elapsed()) {
             std::thread::sleep(wait);
+        }
+        // As the DLL does: a reader takes a ring whose heartbeat stays still for a dead game's.
+        if beat.elapsed() >= Duration::from_millis(HEARTBEAT_MS) {
+            beat = Instant::now();
+            writer.heartbeat();
         }
         writer.push(t, ev);
     });
