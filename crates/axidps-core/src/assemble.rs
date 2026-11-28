@@ -469,6 +469,9 @@ struct Ctx<'a> {
     reg: &'a Registry,
     /// A player's lives in this fight -> one addr ([`Lives`]).
     lives: Lives,
+    /// The time of the rows being written: an instance id names the agent that had it then
+    /// ([`Registry::addr_at`]).
+    now: std::cell::Cell<u64>,
 }
 
 /// The fight's instance ids in order of first appearance: the agents present at the start,
@@ -618,9 +621,13 @@ impl Lives {
 }
 
 impl Ctx<'_> {
-    /// The addr `id` is written with: its player's in this fight ([`Lives`]), else the
-    /// registry's.
+    /// The addr `id` is written with at [`Ctx::now`]: an earlier agent's under the id, else its
+    /// player's in this fight ([`Lives`]), else the registry's.
     fn addr(&self, id: u32) -> Option<u64> {
+        let now = self.now.get();
+        if let Some(l) = self.reg.lives(id).iter().find(|l| now <= l.last_ms) {
+            return Some(l.addr);
+        }
         self.lives
             .alias
             .get(&id)
@@ -642,7 +649,7 @@ impl Ctx<'_> {
     /// `sub`: the subgroup at `time`, if the fight has seen one.
     fn combat(&self, time: u64, id: u32, enter: bool, sub: Option<u8>) -> Option<EvtcEvent> {
         let mut e = self.agent_row(time, if enter { ENTER_COMBAT } else { EXIT_COMBAT }, id)?;
-        let a = self.reg.agent(id);
+        let a = self.reg.agent_at(id, self.now.get());
         e.dst_agent = u64::from(sub.or(a.and_then(|a| a.subgroup)).unwrap_or(0));
         e.value = a.map_or(0, |a| a.prof as i32);
         e.buff_dmg = a.map_or(0, |a| a.elite as i32);
@@ -681,7 +688,7 @@ impl Ctx<'_> {
     fn evtc_max(&self, id: u32, max: u32) -> u32 {
         if self
             .reg
-            .agent(id)
+            .agent_at(id, self.now.get())
             .is_some_and(|a| a.kind == AgentKind::Player)
         {
             0
@@ -694,7 +701,7 @@ impl Ctx<'_> {
     fn max_health(&self, time: u64, id: u32, max: u32) -> Option<EvtcEvent> {
         if self
             .reg
-            .agent(id)
+            .agent_at(id, self.now.get())
             .is_some_and(|a| a.kind == AgentKind::Player)
         {
             return None;
@@ -949,6 +956,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     let ctx = Ctx {
         reg,
         lives: Lives::new(&order, reg, f.pov),
+        now: std::cell::Cell::new(f.start_ms),
     };
     let mut events = Vec::new();
     let mut ids: BTreeSet<u32> = BTreeSet::new();
@@ -1211,6 +1219,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     let mut senders: Vec<(usize, u16)> = Vec::new();
     let (mut rows_from, mut done) = (events.len(), None);
     for &(time, ev) in &fight_events {
+        ctx.now.set(time);
         // Max health per agent, last nonzero (recordings before d4320a4 have 0 for players:
         // no health check for them).
         if let Event::Health { id, max, .. } = ev
@@ -1698,6 +1707,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             | Event::BuffFormula { .. } => {}
         }
     }
+    ctx.now.set(f.end_ms);
     masters.fill(&mut events[rows_from..], &state.present);
     heal_senders(&mut events, &senders);
     for (t, agent) in casts.activations(f.end_ms) {
@@ -1784,6 +1794,23 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     let rank: BTreeMap<u32, usize> = order.iter().enumerate().map(|(i, &id)| (id, i)).collect();
     let mut ids: Vec<u32> = ids.into_iter().collect();
     ids.sort_by_key(|id| (rank.get(id).copied().unwrap_or(usize::MAX), *id));
+    // One entry per agent: an id's earlier lives that rows in this log name (another agent the
+    // game gave the id to), then its current one.
+    let named: BTreeSet<u64> = events
+        .iter()
+        .flat_map(|e| [e.src_agent, e.dst_agent])
+        .collect();
+    let entries: Vec<(u32, u64, Option<&AgentInfo>)> = ids
+        .iter()
+        .flat_map(|&id| {
+            let earlier = reg
+                .lives(id)
+                .iter()
+                .filter(|l| l.last_ms >= f.start_ms && named.contains(&l.addr))
+                .map(move |l| (id, l.addr, Some(&l.info)));
+            earlier.chain(ctx.addr(id).map(|addr| (id, addr, reg.agent(id))))
+        })
+        .collect();
     // A team row for every agent in the table, as EVTC logs carry one whenever it starts tracking
     // an agent. One that despawned before the fight and acts in it without an add (the poll
     // did not read it again: WvW enemies after a loading screen, 2026-11-27) has none from the
@@ -1795,9 +1822,8 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
         .map(|e| e.src_agent)
         .collect();
     let mut team_rows: Vec<(usize, EvtcEvent)> = Vec::new();
-    for &id in &ids {
-        let team = reg.agent(id).and_then(|a| a.team);
-        let (Some(addr), Some(team)) = (ctx.addr(id), team) else {
+    for &(id, addr, info) in &entries {
+        let Some(team) = info.and_then(|a| a.team) else {
             continue;
         };
         if !teamed.insert(addr) {
@@ -1813,15 +1839,20 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             })
             .map(|i| i + snapshot_rows)
             .map_or((snapshot_rows, f.start_ms), |i| (i, events[i].time));
-        team_rows.extend(ctx.team(time, id, team).map(|e| (at, e)));
+        let row = EvtcEvent {
+            src_agent: addr,
+            src_instid: inst,
+            value: team as i32,
+            ..sc(time, TEAM_CHANGE)
+        };
+        team_rows.push((at, row));
     }
     team_rows.sort_by_key(|&(at, _)| std::cmp::Reverse(at));
     for (at, e) in team_rows {
         events.insert(at, e);
     }
-    for id in ids {
-        let Some(addr) = ctx.addr(id) else { continue };
-        let info = reg.agent(id).cloned().unwrap_or_else(|| AgentInfo {
+    for (id, addr, info) in entries {
+        let info = info.cloned().unwrap_or_else(|| AgentInfo {
             id,
             kind: AgentKind::Unknown,
             prof: 0,
@@ -2781,6 +2812,66 @@ mod tests {
             .position(|e| e.src_agent == a6 || e.dst_agent == a6)
             .unwrap();
         assert_eq!(l.events[first].is_statechange, 22);
+    }
+
+    /// An instance id the game gives to another agent mid-fight is two agents, as in EVTC logs: each
+    /// life's rows carry its own addr (the instid kept), the old one ends with its despawn, the new
+    /// one starts with its spawn, and both are in the table with their own species and a team row.
+    #[test]
+    fn reused_instance_id_is_a_new_agent() {
+        let mut r = world();
+        let other = |species| Event::AgentAdd {
+            id: 8,
+            kind: AgentKind::Npc,
+            prof: species,
+            elite: 0,
+            species,
+            team: 9,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        };
+        r.apply(0, &other(40));
+        let mut f = fight(vec![]);
+        f.start_snapshot = vec![r.agent(1).unwrap().clone(), r.agent(8).unwrap().clone()];
+        let evs = vec![
+            (1500, strike(1, 8, 10)),
+            (2000, Event::AgentRemove { id: 8 }),
+            // The new agent's rows can come before its add (the poll reads it later).
+            (2100, strike(1, 8, 11)),
+            (2500, other(41)),
+            (3000, strike(8, 1, 12)),
+        ];
+        for (t, e) in &evs {
+            r.apply(*t, e);
+        }
+        f.events = evs;
+        let l = build_log(&f, &r);
+        let (old, new) = (r.addr_at(8, 1500).unwrap(), r.addr(8).unwrap());
+        assert_ne!(old, new);
+        let rows = |addr: u64| -> Vec<(u64, u8)> {
+            l.events
+                .iter()
+                .filter(|e| {
+                    (e.src_agent == addr && e.src_instid == 8)
+                        || (e.dst_agent == addr && e.dst_instid == 8)
+                })
+                .filter(|e| ![TEAM_CHANGE, ACTION_SPEED].contains(&e.is_statechange))
+                .map(|e| (e.time, e.is_statechange))
+                .collect()
+        };
+        assert_eq!(rows(old), vec![(1500, 0), (2000, DESPAWN)]);
+        assert_eq!(rows(new), vec![(2100, 0), (2500, SPAWN), (3000, 0)]);
+        let species = |addr| l.agents.iter().find(|a| a.addr == addr).map(|a| a.prof);
+        assert_eq!((species(old), species(new)), (Some(40), Some(41)));
+        for addr in [old, new] {
+            assert!(
+                sc_rows(&l, TEAM_CHANGE)
+                    .iter()
+                    .any(|e| e.src_agent == addr && e.value == 9),
+                "team row for {addr}"
+            );
+        }
     }
 
     #[test]

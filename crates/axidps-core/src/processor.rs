@@ -519,6 +519,8 @@ impl Processor {
 
     /// Start a fight. `trigger` is the Combat enter that starts it, applied after the snapshot.
     fn start(&mut self, time_ms: u64, trigger: Option<&Event>) {
+        // Earlier lives of reused ids that ended before now: this fight's rows cannot name them.
+        self.registry.prune_lives(time_ms);
         let start_snapshot: Vec<AgentInfo> = self.registry.live_agents().cloned().collect();
         let mut squad_seen = BTreeSet::new();
         let mut in_combat = BTreeSet::new();
