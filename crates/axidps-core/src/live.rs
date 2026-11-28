@@ -534,6 +534,8 @@ pub struct LiveStats {
     /// The ended fight's rows and timeline, kept until the next fight starts.
     last_rows: Vec<Value>,
     last_timeline: Value,
+    /// The local player's character at the end of the last fight: another one ends it.
+    last_character: String,
     /// Bumped on every change to what [`LiveStats::snapshot`] returns (apart from `t`).
     generation: u64,
     /// What is counted (the hub's Settings).
@@ -632,6 +634,7 @@ impl LiveStats {
             detail_skill: None,
             detail: None,
             last_rows: Vec::new(),
+            last_character: String::new(),
             last_timeline: Value::Null,
             generation: 0,
             counting: Counting::default(),
@@ -850,6 +853,24 @@ impl LiveStats {
         self.generation += 1;
     }
 
+    /// The local player is on another character than in the last fight: back to idle, the
+    /// squad as it is now (the old character's rows would otherwise stay up until a fight).
+    fn leave_last_on_swap(&mut self, reg: &Registry, pov: u32) {
+        if self.state != LiveState::Last || self.last_character.is_empty() {
+            return;
+        }
+        let Some(a) = reg.agent(pov) else { return };
+        if a.character.is_empty() || a.character == self.last_character {
+            return;
+        }
+        self.state = LiveState::Idle;
+        self.last_rows.clear();
+        self.last_timeline = Value::Null;
+        self.last_healing = Value::Null;
+        self.last_character.clear();
+        self.generation += 1;
+    }
+
     /// Forget everything: a new game run (its agent ids mean nothing to the old numbers).
     pub fn clear(&mut self) {
         let (generation, counting) = (self.generation + 1, self.counting);
@@ -872,6 +893,11 @@ impl LiveStats {
         // Nothing more can cover a quiet sharer's last estimates.
         self.quiet.settle(None);
         self.last_rows = self.rows(reg);
+        self.last_character = reg
+            .pov()
+            .and_then(|id| reg.agent(id))
+            .map(|a| a.character.clone())
+            .unwrap_or_default();
         self.boons.clear();
         self.last_timeline = self.timeline();
         self.last_healing = self.healing(reg);
@@ -1689,6 +1715,7 @@ impl LiveStats {
         self.wvw = p.map_type().is_some_and(counts_as_wvw);
         if let Some(id) = p.registry().pov() {
             self.pov = Some(id);
+            self.leave_last_on_swap(p.registry(), id);
         }
         if let Some(Event::AgentAdd { id, .. }) = ev {
             // A new life of the id (the registry has forgotten the old account, if any).
@@ -4728,6 +4755,67 @@ mod tests {
         assert_eq!(v["fight"]["map"], 38);
         assert_eq!(player(&v, "Char 1").unwrap()["damage"], 100);
         assert_eq!(v["players"].as_array().unwrap().len(), 2);
+    }
+
+    /// Swapping characters ends the last fight: the meter shows the squad as it is now, with
+    /// the new character. The same character back on another map (a WvW map hop) keeps it.
+    #[test]
+    fn a_character_swap_ends_the_last_fight() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        for e in world_events() {
+            run(&mut p, &mut l, Step::Push(0, e));
+        }
+        let map = |map_id| Event::Map {
+            map_id,
+            map_type: 11,
+            shard: 0,
+            gw2_build: 1,
+        };
+        let me = |id, prof, character: &str| {
+            let mut v = vec![Event::AgentAdd {
+                id,
+                kind: AgentKind::Player,
+                prof,
+                elite: 0,
+                species: 0,
+                team: 9,
+                subgroup: 3,
+                wvw_rank: 0,
+                wvw_rank_def: 0,
+            }];
+            v.extend(name_events(id, NameField::Character, character));
+            v.extend(name_events(id, NameField::Account, ":Alpha.0001"));
+            v.push(Event::Pov { id });
+            v
+        };
+        run(&mut p, &mut l, Step::Push(0, map(38)));
+        let enter = Event::Combat {
+            id: 1,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(1000, enter));
+        run(&mut p, &mut l, Step::Push(1500, strike(NPC, 1, 50, 0)));
+        // A map hop on the same character keeps the last fight.
+        run(&mut p, &mut l, Step::Push(2000, map(95)));
+        for e in me(9, 1, "Char 1") {
+            run(&mut p, &mut l, Step::Push(2100, e));
+        }
+        assert_eq!(l.state(), LiveState::Last);
+        // Character select, into another map on a guardian.
+        let g = l.generation();
+        run(&mut p, &mut l, Step::Push(5000, map(38)));
+        for e in me(7, 1, "Guard Char") {
+            run(&mut p, &mut l, Step::Push(5100, e));
+        }
+        assert_eq!(l.state(), LiveState::Idle);
+        assert!(l.generation() > g);
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(v["state"], "idle");
+        assert!(player(&v, "Char 1").is_none());
+        let mine = player(&v, "Guard Char").unwrap();
+        assert_eq!(mine["account"], ":Alpha.0001");
+        assert_eq!(mine["me"], true);
     }
 
     /// Instance ids are reused per map: a pet's master, or a stack's holder, from the old map
