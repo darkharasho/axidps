@@ -5,10 +5,13 @@ use axidps_protocol::v2::PROTOCOL_VERSION;
 
 /// `"AXID"` little-endian.
 pub const SIG: u32 = 0x4449_5841; // public-check:ok
-pub const REVISION: u64 = 1;
+/// 2: the versions row's DLL version is `axidps_protocol::ident::pack_version` of the DLL's build
+/// version (release candidates apart). Revision 1 packed `major << 16 | minor << 8 | patch` of a
+/// crate version that never changed (0.1.0).
+pub const REVISION: u64 = 2;
 /// Ring events dropped during the fight.
 pub const ROW_DROPS: u32 = 0x100;
-/// `src_agent` = DLL version, `dst_agent` = protocol version.
+/// `src_agent` = DLL version (see [`REVISION`]), `dst_agent` = protocol version.
 pub const ROW_VERSIONS: u32 = 0x101;
 /// Group rows written: core, buffs, casts, condition, positions, markers, effects, heal, objectives.
 pub const GROUPS: usize = 9;

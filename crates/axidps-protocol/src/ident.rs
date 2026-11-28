@@ -13,6 +13,62 @@ pub const fn build_version() -> &'static str {
     }
 }
 
+/// `v` as the `u32` the ring header, `v2::Event::Status` and the log's axidps versions row carry:
+/// `major << 24 | minor << 16 | patch << 8 | pre`, where `pre` is 255 for a release and otherwise
+/// the pre-release's last number (`-rc.6` gives 6; capped at 254; 0 if it has none), so packed
+/// versions sort as the versions do and every release candidate has its own. Parts above 255 are
+/// capped; build metadata is dropped. Text that is not `MAJOR.MINOR.PATCH...` packs its leading
+/// digits as far as they go.
+pub const fn pack_version(v: &str) -> u32 {
+    const fn cap(n: u32, max: u32) -> u32 {
+        if n > max { max } else { n }
+    }
+    let b = v.as_bytes();
+    let (mut parts, mut k, mut i) = ([0u32; 3], 0usize, 0usize);
+    while i < b.len() {
+        let c = b[i];
+        if c.is_ascii_digit() {
+            if parts[k] < 256 {
+                parts[k] = parts[k] * 10 + (c - b'0') as u32;
+            }
+        } else if c == b'.' && k < 2 {
+            k += 1;
+        } else {
+            break;
+        }
+        i += 1;
+    }
+    let pre = if i < b.len() && b[i] == b'-' {
+        // The last all-digit identifier of the pre-release.
+        let (mut last, mut cur, mut digits, mut any) = (0u32, 0u32, true, false);
+        i += 1;
+        while i < b.len() && b[i] != b'+' {
+            let c = b[i];
+            if c == b'.' {
+                if digits && any {
+                    last = cur;
+                }
+                (cur, digits, any) = (0, true, false);
+            } else if c.is_ascii_digit() {
+                if cur < 1000 {
+                    cur = cur * 10 + (c - b'0') as u32;
+                }
+                any = true;
+            } else {
+                (digits, any) = (false, true);
+            }
+            i += 1;
+        }
+        if digits && any {
+            last = cur;
+        }
+        cap(last, 254)
+    } else {
+        255
+    };
+    cap(parts[0], 255) << 24 | cap(parts[1], 255) << 16 | cap(parts[2], 255) << 8 | pre
+}
+
 /// The version text after an occurrence of `MARKER_PREFIX`, up to `\0`, if it is valid ASCII
 /// semver. Every occurrence is tried; the first valid one wins.
 pub fn find_dll_version(bytes: &[u8]) -> Option<String> {
@@ -150,6 +206,33 @@ fn is_semver(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_versions_tell_release_candidates_apart() {
+        let v = |major: u32, minor: u32, patch: u32, pre: u32| {
+            major << 24 | minor << 16 | patch << 8 | pre
+        };
+        assert_eq!(pack_version("0.2.0-rc.6"), v(0, 2, 0, 6));
+        assert_eq!(pack_version("0.2.0-rc.23"), v(0, 2, 0, 23));
+        assert_eq!(pack_version("0.2.0"), v(0, 2, 0, 255));
+        assert_eq!(
+            pack_version("1.12.3+abc.1"),
+            v(1, 12, 3, 255),
+            "build metadata dropped"
+        );
+        assert_eq!(pack_version("1.12.3-rc.4+abc"), v(1, 12, 3, 4));
+        assert_eq!(pack_version("0.3.0-beta"), v(0, 3, 0, 0), "no number");
+        assert_eq!(
+            pack_version("0.3.0-rc.900"),
+            v(0, 3, 0, 254),
+            "capped below a release"
+        );
+        assert_eq!(pack_version("300.1.2"), v(255, 1, 2, 255), "parts capped");
+        assert!(pack_version("0.2.0-rc.9") < pack_version("0.2.0-rc.10"));
+        assert!(pack_version("0.2.0-rc.23") < pack_version("0.2.0"));
+        assert!(pack_version("0.2.0") < pack_version("0.2.1-rc.1"));
+        assert_ne!(pack_version(build_version()), 0);
+    }
 
     #[test]
     fn caps_marker_is_found_by_name() {

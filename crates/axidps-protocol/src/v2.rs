@@ -79,6 +79,7 @@ pub struct RingHeader {
     pub protocol: u32,
     /// Next claim index; producers `fetch_add` on it.
     pub reserve: u64,
+    /// The DLL's build version, [`crate::ident::pack_version`]ed.
     pub dll_version: u32,
     /// bit 0 = producer active.
     pub flags: u32,
@@ -248,6 +249,7 @@ pub enum Event {
     /// Kind 1.
     Status {
         unix_s: i64,
+        /// As in the header.
         dll_version: u32,
         group_state: [u8; MAX_GROUPS],
     },
