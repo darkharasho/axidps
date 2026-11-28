@@ -114,6 +114,15 @@ mod tests {
     }
 
     #[test]
+    fn instance_header_bytes() {
+        let log = Log {
+            header: Header::instance(),
+            ..empty()
+        };
+        assert!(encode(&log).starts_with(b"EVTC20261115\x01\x02\x00\x00"));
+    }
+
+    #[test]
     fn record_sizes() {
         let mut log = empty();
         log.agents.push(agent());
