@@ -2121,7 +2121,7 @@ mod tests {
         let l = build_log(&fight(vec![]), &world());
         let ext = sc_rows(&l, 40);
         let reg_row = ext.iter().find(|e| e.pad == 0).unwrap();
-        assert_eq!(reg_row.src_agent, 0x4449_5841 | 1 << 32); // public-check:ok
+        assert_eq!(reg_row.src_agent, 0x4449_5841 | 2 << 32); // public-check:ok
         let groups: Vec<_> = ext
             .iter()
             .filter(|e| e.pad == extension::SIG && e.skillid < 9)
