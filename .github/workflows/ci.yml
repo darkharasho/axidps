@@ -124,6 +124,18 @@ jobs:
             target
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+  # Installs and uninstalls an installer built from stub binaries: the uninstaller must leave
+  # everything that isn't ours in the folder it was installed into.
+  installer-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          pwsh -NoProfile -File packaging/windows/test-uninstall.ps1
+
   # Compiles the DLL against this commit's public crates. Never on pull requests: it needs the
   # deploy key for the private repo, and its output (which quotes private source) stays out of
   # the log. The private crates' own tests run in the private repo.
