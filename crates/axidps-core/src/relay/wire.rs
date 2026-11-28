@@ -19,6 +19,10 @@
 //! carry the token. A refused hello gets `{"v":1,"error":{"code":"account_bound",..}}` and the
 //! socket closes; a socket another hello with the token took over gets code `replaced`. Older
 //! clients send no `token` key and ignore both messages.
+//!
+//! Presence: after an accepted hello the server sends `{"v":1,"members":[..]}` (the other
+//! accounts bound in the room), then `{"v":1,"join":".."}` and `{"v":1,"leave":".."}` as they
+//! change. Relays from before it send none.
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -242,9 +246,19 @@ pub const PONG: &str = r#"{"v":1,"pong":1}"#;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerMsg {
     /// The hello was accepted; present `token` in this room's later hellos.
-    Welcome { token: String },
+    Welcome {
+        token: String,
+    },
     /// The hello was refused (`account_bound`) or the socket was taken over (`replaced`).
-    Error { code: String, message: String },
+    Error {
+        code: String,
+        message: String,
+    },
+    /// The other accounts in the room when we joined.
+    Members(Vec<String>),
+    /// An account joined the room, or left it.
+    Join(String),
+    Leave(String),
 }
 
 /// The server's tokens are 64 lowercase hex digits.
@@ -252,7 +266,8 @@ fn token_ok(t: &str) -> bool {
     t.len() == 64 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// A welcome or error. `None` for anything else, including a token of the wrong shape.
+/// A welcome, error or presence message. `None` for anything else, including a token of the
+/// wrong shape.
 pub fn parse_server(text: &str) -> Option<ServerMsg> {
     let v: Value = serde_json::from_str(text).ok()?;
     if v.get("v")?.as_u64()? != VERSION {
@@ -263,6 +278,16 @@ pub fn parse_server(text: &str) -> Option<ServerMsg> {
         return token_ok(token).then(|| ServerMsg::Welcome {
             token: token.to_string(),
         });
+    }
+    if let Some(m) = v.get("members") {
+        let list = m.as_array()?.iter().map(|a| a.as_str().map(str::to_string));
+        return list.collect::<Option<Vec<_>>>().map(ServerMsg::Members);
+    }
+    if let Some(a) = v.get("join") {
+        return Some(ServerMsg::Join(a.as_str()?.to_string()));
+    }
+    if let Some(a) = v.get("leave") {
+        return Some(ServerMsg::Leave(a.as_str()?.to_string()));
     }
     let e = v.get("error")?;
     let text = |k: &str| e.get(k).and_then(Value::as_str).map(str::to_string);
@@ -546,6 +571,23 @@ mod tests {
                 message: String::new()
             })
         );
+        let members = json!({"v": 1, "members": [":b.2", ":c.3"]});
+        assert_eq!(
+            parse_server(&members.to_string()),
+            Some(ServerMsg::Members(vec![":b.2".into(), ":c.3".into()]))
+        );
+        let join = json!({"v": 1, "join": ":b.2"});
+        assert_eq!(
+            parse_server(&join.to_string()),
+            Some(ServerMsg::Join(":b.2".into()))
+        );
+        let leave = json!({"v": 1, "leave": ":b.2"});
+        assert_eq!(
+            parse_server(&leave.to_string()),
+            Some(ServerMsg::Leave(":b.2".into()))
+        );
+        let bad = json!({"v": 1, "members": [":b.2", 7]});
+        assert_eq!(parse_server(&bad.to_string()), None);
         // Not a token the server would issue, another version, a batch, junk.
         assert_eq!(parse_server(&welcome_text("../x")), None);
         assert_eq!(parse_server(&welcome_text(&"0f".repeat(400))), None);

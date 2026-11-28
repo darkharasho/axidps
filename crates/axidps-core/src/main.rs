@@ -635,6 +635,12 @@ impl App {
                 Link::Off
             };
             link.sharing.set_link(state);
+            let own = link.account.as_deref();
+            let members = link
+                .relay
+                .members()
+                .map(|m| m.into_iter().filter(|a| Some(a.as_str()) != own).collect());
+            link.sharing.set_members(members);
             link.sharing.tick(now);
             if link.sharing_fed != Some(link.sharing.generation()) {
                 link.sharing_fed = Some(link.sharing.generation());

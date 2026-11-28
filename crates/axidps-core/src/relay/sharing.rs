@@ -1,5 +1,6 @@
 //! Who is sharing over the relay, for the live feed's `relay`: our own connection's state and
-//! the peers heard from in the current room.
+//! the peers in the current room: every member the relay says is connected, or, from a relay
+//! that does not say, the peers heard from.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -42,6 +43,8 @@ pub struct Sharing {
     room: Option<String>,
     /// Account -> when its last batch arrived.
     heard: BTreeMap<String, Instant>,
+    /// The room's other members as the relay last told them (`None`: it did not).
+    members: Option<Vec<String>>,
     /// The peers as last ticked: (account, fresh), by account.
     shown: Vec<(String, bool)>,
     generation: u64,
@@ -68,6 +71,12 @@ impl Sharing {
         }
     }
 
+    /// The room's other members as the relay tells them, without our own account; `None` when
+    /// it does not (not connected, or a relay from before presence).
+    pub fn set_members(&mut self, members: Option<Vec<String>>) {
+        self.members = members;
+    }
+
     /// A batch from `account` arrived at `now`.
     pub fn heard(&mut self, account: &str, now: Instant) {
         if let Some(t) = self.heard.get_mut(account) {
@@ -77,15 +86,22 @@ impl Sharing {
         }
     }
 
-    /// Time moved on to `now`: peers go stale, and long-silent ones are forgotten.
+    /// Time moved on to `now`: peers go stale, and long-silent ones are forgotten. Member
+    /// changes show from here too.
     pub fn tick(&mut self, now: Instant) {
         self.heard
             .retain(|_, t| now.saturating_duration_since(*t) < FORGET);
-        let shown: Vec<(String, bool)> = self
-            .heard
-            .iter()
-            .map(|(a, t)| (a.clone(), now.saturating_duration_since(*t) < FRESH))
-            .collect();
+        let fresh = |a: &str| {
+            self.heard
+                .get(a)
+                .is_some_and(|t| now.saturating_duration_since(*t) < FRESH)
+        };
+        let mut shown: Vec<(String, bool)> = match &self.members {
+            Some(m) => m.iter().map(|a| (a.clone(), fresh(a))).collect(),
+            None => self.heard.keys().map(|a| (a.clone(), fresh(a))).collect(),
+        };
+        shown.sort();
+        shown.dedup();
         if shown != self.shown {
             self.shown = shown;
             self.generation += 1;
@@ -160,6 +176,31 @@ mod tests {
         // Going stale is a change.
         s.tick(t0 + Duration::from_secs(7));
         assert_ne!(s.generation(), g2);
+    }
+
+    // With the relay's member list, every member shows, heard or not; peers heard but no
+    // longer members drop off. Without it (an old relay, or no connection) the heard list stays.
+    #[test]
+    fn members_list_everyone_connected() {
+        let t0 = Instant::now();
+        let mut s = Sharing::default();
+        s.set_link(Link::Connected);
+        s.heard(":a.1", t0);
+        s.heard(":z.9", t0);
+        s.set_members(Some(vec![":a.1".into(), ":b.2".into()]));
+        s.tick(t0 + Duration::from_secs(1));
+        assert_eq!(
+            s.value()["peers"],
+            json!([{"account": ":a.1", "fresh": true}, {"account": ":b.2", "fresh": false}])
+        );
+        let g = s.generation();
+        s.set_members(None);
+        s.tick(t0 + Duration::from_secs(1));
+        assert_ne!(s.generation(), g);
+        assert_eq!(
+            s.value()["peers"],
+            json!([{"account": ":a.1", "fresh": true}, {"account": ":z.9", "fresh": true}])
+        );
     }
 
     #[test]

@@ -14,12 +14,12 @@
 //! saved: the server's binding ends with the room, at most 30 s after the account's socket
 //! closes if others stay, so a token would rarely outlive a restart.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -95,7 +95,12 @@ pub struct Relay {
     tx: Sender<Cmd>,
     rx: Receiver<Batch>,
     link: Arc<AtomicU8>,
+    members: Members,
 }
+
+/// The room's other accounts as the relay told them on this connection; `None` while not
+/// connected or when the relay does not tell (one from before presence).
+type Members = Arc<Mutex<Option<BTreeSet<String>>>>;
 
 impl Relay {
     /// Starts the relay thread for `base_url` (`wss://host` or `ws://host:port`).
@@ -109,11 +114,25 @@ impl Relay {
         let link = Arc::new(AtomicU8::new(LINK_IDLE));
         let mut worker = Worker::new(base_url, timing, cmds, out);
         worker.link = Arc::clone(&link);
+        let members = Members::default();
+        worker.members = Arc::clone(&members);
         // Without a thread the relay simply stays silent.
         let _ = thread::Builder::new()
             .name("relay".into())
             .spawn(move || worker.run());
-        Relay { tx, rx, link }
+        Relay {
+            tx,
+            rx,
+            link,
+            members,
+        }
+    }
+
+    /// The room's other accounts, by account, as the relay last told them; `None` while not
+    /// connected, or from a relay that does not tell who is in the room.
+    pub fn members(&self) -> Option<Vec<String>> {
+        let m = self.members.lock().unwrap_or_else(|e| e.into_inner());
+        m.as_ref().map(|m| m.iter().cloned().collect())
     }
 
     /// The connection's state: [`Link::Idle`] (not wanted now), [`Link::Reconnecting`] or
@@ -176,8 +195,9 @@ struct Worker {
     next_attempt: Instant,
     /// The server's token for each (room, account) this thread joined.
     tokens: HashMap<(String, String), String>,
-    /// Shared with [`Relay::link`].
+    /// Shared with [`Relay::link`] and [`Relay::members`].
     link: Arc<AtomicU8>,
+    members: Members,
 }
 
 /// A heal or condition tick waiting to be sent.
@@ -233,6 +253,7 @@ impl Worker {
             next_attempt: Instant::now(),
             tokens: HashMap::new(),
             link: Arc::new(AtomicU8::new(LINK_IDLE)),
+            members: Members::default(),
         }
     }
 
@@ -258,6 +279,9 @@ impl Worker {
                 }
             } else {
                 self.step(now);
+            }
+            if self.conn.is_none() {
+                self.set_members(|m| *m = None);
             }
             let link = if self.conn.is_some() {
                 LINK_CONNECTED
@@ -474,6 +498,10 @@ impl Worker {
     /// A welcome keeps the token for this room and account; a refusal forgets it (the server
     /// does not take it, so it is stale or was never ours). The server closes the socket after
     /// an error, and the usual backoff applies.
+    fn set_members(&self, f: impl FnOnce(&mut Option<BTreeSet<String>>)) {
+        f(&mut self.members.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+
     fn on_server(&mut self, m: wire::ServerMsg) {
         let (Some(room), Some(account)) = (self.room.clone(), self.account.clone()) else {
             return;
@@ -488,6 +516,17 @@ impl Worker {
                 }
                 eprintln!("relay: server: {code}: {message}");
             }
+            wire::ServerMsg::Members(list) => {
+                self.set_members(|m| *m = Some(list.into_iter().collect()))
+            }
+            wire::ServerMsg::Join(a) => self.set_members(|m| {
+                m.get_or_insert_with(BTreeSet::new).insert(a);
+            }),
+            wire::ServerMsg::Leave(a) => self.set_members(|m| {
+                if let Some(m) = m {
+                    m.remove(&a);
+                }
+            }),
         }
     }
 
@@ -1167,6 +1206,37 @@ mod tests {
         wait_link(&r, Link::Connected);
         r.send(Cmd::Room(None));
         wait_link(&r, Link::Idle);
+    }
+
+    fn wait_members(r: &Relay, want: Option<Vec<&str>>) {
+        let want = want.map(|v| v.into_iter().map(String::from).collect::<Vec<_>>());
+        let end = Instant::now() + WAIT;
+        while r.members() != want && Instant::now() < end {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(r.members(), want);
+    }
+
+    // The room's members as the relay tells them; unknown without a connection (or from a
+    // relay that does not tell).
+    #[test]
+    fn follows_the_rooms_members() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        assert_eq!(r.members(), None);
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        let m = |v: serde_json::Value| s.push.send(v.to_string()).unwrap();
+        m(serde_json::json!({"v": 1, "members": [":c.3", ":b.2"]}));
+        wait_members(&r, Some(vec![":b.2", ":c.3"]));
+        m(serde_json::json!({"v": 1, "join": ":d.4"}));
+        m(serde_json::json!({"v": 1, "leave": ":b.2"}));
+        wait_members(&r, Some(vec![":c.3", ":d.4"]));
+        // Presence never reaches core as a batch.
+        assert!(r.try_recv().is_empty());
+        s.push.send(CLOSE.into()).unwrap();
+        wait_members(&r, None);
     }
 
     #[test]
