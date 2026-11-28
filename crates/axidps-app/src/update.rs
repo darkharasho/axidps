@@ -218,6 +218,68 @@ pub(crate) fn publisher_matches(name: &str, sha256: &[u8; 32]) -> bool {
     <[u8; 32]>::from(Sha256::digest(name.trim().as_bytes())) == *sha256
 }
 
+/// The signer identity a release installer must carry, beyond a signature Windows trusts.
+/// Azure Artifact Signing issues a new leaf certificate every few days, so nothing about the
+/// leaf itself is pinned; these hold across renewals.
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
+#[derive(Clone, Copy)]
+pub(crate) struct SignerPins {
+    /// SHA-256 of the leaf's display name (CN), trimmed.
+    pub publisher_sha256: [u8; 32],
+    /// EKU OIDs the leaf must all carry.
+    pub ekus: &'static [&'static str],
+    /// SHA-256 of a CA certificate's DER; one of them must be in the chain above the leaf.
+    pub anchors: &'static [[u8; 32]],
+}
+
+/// Code signing.
+const CODE_SIGNING_EKU: &str = "1.3.6.1.5.5.7.3.3";
+/// Azure Artifact Signing's public-trust profile.
+const PUBLIC_TRUST_EKU: &str = "1.3.6.1.4.1.311.97.1.0";
+/// The identity-validation EKU Azure Artifact Signing puts in every leaf of this account's
+/// identity; it stays the same across leaf renewals. A new identity validation changes it.
+const IDENTITY_EKU: &str = "1.3.6.1.4.1.311.97.647815891.911403983.391829374.866065645";
+/// "Microsoft ID Verified Code Signing PCA 2021" (valid to 2036): issues the rotating
+/// "Microsoft ID Verified CS EOC CA nn" intermediates that issue the leaves.
+const PCA_2021_SHA256: [u8; 32] =
+    hex32("3d29798cc5d3f0644a7e0dc9cb1cade523ea5ec83b335109b605bfeaa7d5f5c1");
+/// "Microsoft Identity Verification Root Certificate Authority 2020" (valid to 2045).
+const ID_VERIFICATION_ROOT_2020_SHA256: [u8; 32] =
+    hex32("5367f20c7ade0e2bca790915056d086b720c33c1fa2a2661acf787e3292e1270");
+
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
+pub(crate) const SIGNER_PINS: SignerPins = SignerPins {
+    publisher_sha256: PUBLISHER_SHA256,
+    ekus: &[CODE_SIGNING_EKU, PUBLIC_TRUST_EKU, IDENTITY_EKU],
+    anchors: &[PCA_2021_SHA256, ID_VERIFICATION_ROOT_2020_SHA256],
+};
+
+/// What the Windows check reads off a signature Windows has verified.
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
+pub(crate) struct Signer {
+    /// The leaf's display name (CN).
+    pub name: String,
+    /// The leaf's EKU OIDs.
+    pub ekus: Vec<String>,
+    /// SHA-256 of each certificate's DER in the chain Windows built, leaf first.
+    pub chain_sha256: Vec<[u8; 32]>,
+}
+
+/// Whether `s` is the release signer: its name, every pinned EKU, and a pinned CA above the
+/// leaf.
+#[cfg_attr(any(not(windows), test), allow(dead_code))]
+pub(crate) fn signer_trusted(s: &Signer, pins: &SignerPins) -> bool {
+    publisher_matches(&s.name, &pins.publisher_sha256)
+        && pins
+            .ekus
+            .iter()
+            .all(|e| s.ekus.iter().any(|have| have == e))
+        && s.chain_sha256
+            .iter()
+            .skip(1)
+            .any(|c| pins.anchors.contains(c))
+}
+
 /// Parses 64 hex digits at compile time.
 const fn hex32(s: &str) -> [u8; 32] {
     const fn nib(c: u8) -> u8 {
@@ -239,7 +301,7 @@ const fn hex32(s: &str) -> [u8; 32] {
 }
 
 /// Windows: `file` carries a valid Authenticode signature from the signer in
-/// [`PUBLISHER_SHA256`]. Linux has no signature
+/// [`SIGNER_PINS`]. Linux has no signature
 /// to check. Tests decide the answer with `tests::SIGNED`, since their files are not signed.
 fn signature_ok(file: &Path) -> bool {
     #[cfg(test)]
@@ -249,7 +311,7 @@ fn signature_ok(file: &Path) -> bool {
     }
     #[cfg(all(windows, not(test)))]
     {
-        crate::sigcheck::authenticode_ok(file, &PUBLISHER_SHA256)
+        crate::sigcheck::authenticode_ok(file, &SIGNER_PINS)
     }
     #[cfg(all(not(windows), not(test)))]
     {
@@ -908,6 +970,75 @@ mod tests {
         assert!(super::publisher_matches(" darkharasho ", &h));
         assert!(!super::publisher_matches("someone", &h));
         assert_eq!(super::hex32(&"ab".repeat(32)), [0xab; 32]);
+    }
+
+    fn test_pins() -> SignerPins {
+        SignerPins {
+            publisher_sha256: sha2::Sha256::digest(b"darkharasho").into(),
+            ..SIGNER_PINS
+        }
+    }
+
+    /// What the Windows check reads off a release installer's signature (rc.23), with a
+    /// stand-in name.
+    fn release_like() -> Signer {
+        Signer {
+            name: "darkharasho".into(),
+            ekus: vec![
+                "1.3.6.1.4.1.311.97.1.0".into(),
+                "1.3.6.1.5.5.7.3.3".into(),
+                IDENTITY_EKU.into(),
+            ],
+            chain_sha256: vec![
+                [7; 32], // the short-lived leaf
+                [8; 32], // "Microsoft ID Verified CS EOC CA 04": rotates, not pinned
+                PCA_2021_SHA256,
+                ID_VERIFICATION_ROOT_2020_SHA256,
+            ],
+        }
+    }
+
+    #[test]
+    fn release_signer_is_trusted() {
+        assert!(super::signer_trusted(&release_like(), &test_pins()));
+    }
+
+    #[test]
+    fn signer_name_alone_is_not_enough() {
+        let pins = test_pins();
+        let mut other_ca = release_like();
+        other_ca.chain_sha256 = vec![[7; 32], [8; 32], [9; 32]];
+        assert!(!super::signer_trusted(&other_ca, &pins));
+
+        let mut no_identity = release_like();
+        no_identity.ekus.retain(|e| e != IDENTITY_EKU);
+        assert!(!super::signer_trusted(&no_identity, &pins));
+
+        let mut no_code_signing = release_like();
+        no_code_signing.ekus.retain(|e| e != "1.3.6.1.5.5.7.3.3");
+        assert!(!super::signer_trusted(&no_code_signing, &pins));
+
+        let mut wrong_name = release_like();
+        wrong_name.name = "someone".into();
+        assert!(!super::signer_trusted(&wrong_name, &pins));
+    }
+
+    #[test]
+    fn chain_anchor_must_be_above_the_leaf() {
+        // A leaf whose own hash is a pinned CA is not a chain to that CA.
+        let mut s = release_like();
+        s.chain_sha256 = vec![PCA_2021_SHA256];
+        assert!(!super::signer_trusted(&s, &test_pins()));
+        s.chain_sha256.clear();
+        assert!(!super::signer_trusted(&s, &test_pins()));
+    }
+
+    #[test]
+    fn cross_signed_root_still_passes_through_the_pca() {
+        let mut s = release_like();
+        s.chain_sha256.truncate(3); // chain ends in some other root holding the same key
+        s.chain_sha256.push([5; 32]);
+        assert!(super::signer_trusted(&s, &test_pins()));
     }
 
     use super::*;
