@@ -5,7 +5,9 @@
 //! a fight ended / a heal was sent / a peer batch arrived less than `Timing::idle` ago). It
 //! sends hello first, then at most one batch per `Timing::batch`, each under the server's
 //! size limit. Heals and condition ticks wait at most `Timing::buffer` for a socket. Lost connections are retried
-//! with backoff 1 s doubling to `Timing::backoff_max` while still wanted.
+//! with backoff 1 s doubling to `Timing::backoff_max` while still wanted. A keepalive ping
+//! goes out every `Timing::ping`; once the relay has answered one, `Timing::dead` with nothing
+//! from it means the connection died without closing, and it is replaced.
 //!
 //! The token the server hands back for the account in a room (see `wire`) is kept in memory
 //! for this thread's life, per room and account, and goes in every later hello there. It is not
@@ -65,6 +67,11 @@ pub struct Timing {
     pub buffer: Duration,
     /// Reconnect backoff ceiling (starts at 1 s, or this if lower).
     pub backoff_max: Duration,
+    /// Send a keepalive ping this often.
+    pub ping: Duration,
+    /// A connection whose relay has answered a ping is dead after this long with nothing from
+    /// it, and is replaced.
+    pub dead: Duration,
 }
 
 impl Default for Timing {
@@ -74,6 +81,8 @@ impl Default for Timing {
             batch: Duration::from_millis(250),
             buffer: Duration::from_secs(5),
             backoff_max: Duration::from_secs(30),
+            ping: Duration::from_secs(2),
+            dead: Duration::from_secs(6),
         }
     }
 }
@@ -123,6 +132,10 @@ struct Conn {
     ws: Ws,
     opened: Instant,
     last_batch: Instant,
+    last_ping: Instant,
+    /// When anything last came from the relay, and whether it answers pings.
+    last_rx: Instant,
+    pongs: bool,
 }
 
 struct Worker {
@@ -341,6 +354,9 @@ impl Worker {
                     opened: now,
                     // Anything buffered while connecting goes out at once.
                     last_batch: now.checked_sub(self.timing.batch).unwrap_or(now),
+                    last_ping: now,
+                    last_rx: now,
+                    pongs: false,
                 });
             }
             Err(e) => {
@@ -378,8 +394,17 @@ impl Worker {
                 result = conn.ws.send(Message::text(text));
             }
         }
+        if result.is_ok() && now.duration_since(conn.last_ping) >= self.timing.ping {
+            conn.last_ping = now;
+            result = conn.ws.send(Message::text(wire::PING));
+        }
         if result.is_ok() {
-            match conn.ws.read() {
+            let read = conn.ws.read();
+            if read.is_ok() {
+                conn.last_rx = now;
+            }
+            match read {
+                Ok(Message::Text(t)) if t.as_str() == wire::PONG => conn.pongs = true,
                 Ok(Message::Text(t)) => {
                     if let Some(b) = wire::parse(&t) {
                         self.last_activity = Some(now);
@@ -392,6 +417,10 @@ impl Worker {
                 Err(e) if would_block(&e) => {}
                 Err(e) => result = Err(e),
             }
+        }
+        if result.is_ok() && conn.pongs && now.duration_since(conn.last_rx) >= self.timing.dead {
+            let dead = std::io::Error::new(ErrorKind::TimedOut, "the relay stopped answering");
+            result = Err(tungstenite::Error::Io(dead));
         }
         if let Err(e) = result {
             let lived = conn.opened.elapsed();
@@ -549,6 +578,11 @@ mod tests {
     const WAIT: Duration = Duration::from_secs(3);
     /// Pushed to the test server: close the socket from the server side.
     const CLOSE: &str = "\0close";
+    /// Pushed to the test server: leave the socket open but never read or answer it again (a
+    /// connection that died without closing), and take the next one.
+    const MUTE: &str = "\0mute";
+    /// Pushed to the test server: stop answering keepalive pings (a relay from before them).
+    const NO_PONG: &str = "\0nopong";
 
     #[derive(Debug, PartialEq)]
     enum Ev {
@@ -605,15 +639,28 @@ mod tests {
             .set_read_timeout(Some(Duration::from_millis(10)))
             .unwrap();
         let _ = ev.send(Ev::Open(path));
+        let mut pong = true;
         loop {
             while let Ok(t) = push.try_recv() {
                 let _ = if t == CLOSE {
                     ws.close(None)
+                } else if t == MUTE {
+                    std::mem::forget(ws);
+                    return;
+                } else if t == NO_PONG {
+                    pong = false;
+                    Ok(())
                 } else {
                     ws.send(Message::text(t))
                 };
             }
             match ws.read() {
+                // Keepalive: answered like the relay does, and not reported.
+                Ok(Message::Text(t)) if t.as_str() == wire::PING => {
+                    if pong {
+                        let _ = ws.send(Message::text(wire::PONG));
+                    }
+                }
                 Ok(Message::Text(t)) => {
                     let _ = ev.send(Ev::Text(t.to_string()));
                 }
@@ -637,6 +684,8 @@ mod tests {
             batch: Duration::from_millis(20),
             buffer: Duration::from_secs(5),
             backoff_max: Duration::from_millis(100),
+            ping: Duration::from_millis(30),
+            dead: Duration::from_millis(300),
         }
     }
 
@@ -666,6 +715,8 @@ mod tests {
         assert_eq!(t.batch, Duration::from_millis(250));
         assert_eq!(t.buffer, Duration::from_secs(5));
         assert_eq!(t.backoff_max, Duration::from_secs(30));
+        assert_eq!(t.ping, Duration::from_secs(2));
+        assert_eq!(t.dead, Duration::from_secs(6));
     }
 
     #[test]
@@ -1021,6 +1072,43 @@ mod tests {
         assert_eq!(s.next(), Ev::Text(wire::hello(":a.1", CLIENT, None)));
         // Server messages are never handed to core as peer batches.
         assert!(r.try_recv().is_empty());
+    }
+
+    // A connection that died without closing (nothing answers any more) is noticed by the
+    // keepalive and replaced, and the new hello carries the room's token.
+    #[test]
+    fn dead_connection_reconnects_with_its_token() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        s.push.send(welcome(TOKEN_A)).unwrap();
+        // Let a few pings be answered.
+        thread::sleep(Duration::from_millis(150));
+        s.push.send(MUTE.into()).unwrap();
+        assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::hello(":a.1", CLIENT, Some(TOKEN_A)))
+        );
+        r.send(Cmd::Heal(heal(4)));
+        assert_eq!(
+            s.next(),
+            Ev::Text(wire::batch(":a.1", &[heal(4)], &[], &[]))
+        );
+    }
+
+    // A relay that never answers pings (from before them) is not taken for dead.
+    #[test]
+    fn no_pong_support_keeps_the_connection() {
+        let s = Server::start();
+        s.push.send(NO_PONG.into()).unwrap();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        assert!(matches!(s.next(), Ev::Text(_)));
+        assert!(s.events.recv_timeout(Duration::from_millis(900)).is_err());
     }
 
     #[test]

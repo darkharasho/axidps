@@ -234,6 +234,10 @@ pub fn hello(account: &str, client: &str, token: Option<&str>) -> String {
         .to_string()
 }
 
+/// Keepalive: the relay answers [`PING`] with [`PONG`] (relays before it do not answer).
+pub const PING: &str = r#"{"v":1,"ping":1}"#;
+pub const PONG: &str = r#"{"v":1,"pong":1}"#;
+
 /// A message from the server itself (not relayed from a peer).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerMsg {
