@@ -190,7 +190,13 @@ impl Rings {
             owned,
             primary: false,
         });
-        if fresh && !self.list.iter().any(|s| s.primary && !s.flushed) {
+        // A legacy (or `--ring`) primary yields to a per-process ring: an old DLL's crashed game
+        // leaves the legacy ring marked active with no heartbeat, so it never looks gone.
+        let held = self
+            .list
+            .iter()
+            .any(|s| s.primary && !s.flushed && (s.owned || !owned));
+        if fresh && !held {
             self.make_primary(self.list.len() - 1);
         }
         true
@@ -537,6 +543,32 @@ mod tests {
         r.poll(Instant::now(), &mut buf);
         assert_eq!(r.sources()[1], (old.as_path(), true, false));
         assert!(old.exists());
+        drop(r);
+        drop((w_old, w_new));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A legacy ring an old DLL's crashed game left marked active has no heartbeat, so it looks
+    /// live for ever. Read first (core started before the game), it took the meter: the game
+    /// now running, with its own ring, must take it over.
+    #[test]
+    fn a_new_games_ring_takes_the_meter_from_the_legacy_one() {
+        let d = scratch("legacy-first");
+        let shared = d.join("shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        let old = d.join("axidps_ring_v2");
+        let w_old = EventWriter::create_at(&old).unwrap();
+        let mut r = rings_in(&shared);
+        r.legacy = old.clone();
+        r.scan();
+        assert_eq!(r.sources(), vec![(old.as_path(), false, true)]);
+        let new = shared.join(ring_file_name(14, 1));
+        let w_new = EventWriter::create_at(&new).unwrap();
+        r.scan();
+        assert_eq!(
+            r.sources(),
+            vec![(old.as_path(), false, false), (new.as_path(), false, true)]
+        );
         drop(r);
         drop((w_old, w_new));
         std::fs::remove_dir_all(&d).unwrap();
