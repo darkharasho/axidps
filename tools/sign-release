@@ -3,12 +3,18 @@
 #
 #   tools/sign-release <tag>            sign SHA256SUMS of release <tag>, upload SHA256SUMS.sig
 #   tools/sign-release --keygen         make the keypair once (see below)
+#   tools/sign-release --to-keyring     copy the key from 1Password into the desktop keyring once,
+#                                       so signing no longer waits for 1Password's approval prompt
 #
 # Options: --key-ref <op://...> (or $AXIDPS_SUMS_KEY_REF; default below), --repo <owner/name>
 # (default darkharasho/axidps), --vault <name> (keygen only, default Private).
 #
+# The private key comes from the desktop keyring (Secret Service, via secret-tool) if it holds
+# one, else from 1Password. A keyring copy is readable by anything running as you while the
+# keyring is unlocked; `secret-tool clear service axidps kind sums-signing-key` removes it.
+#
 # Signing downloads SHA256SUMS and the files it lists, checks they match (sha256sum -c), signs
-# SHA256SUMS's exact bytes with the private key read by `op read` and piped straight into
+# SHA256SUMS's exact bytes with the private key (keyring or `op read`) piped straight into
 # openssl (never printed, logged or written to disk), checks the signature against the public
 # key built into crates/axidps-app/src/update.rs (SUMS_PUBLIC_KEY), and uploads SHA256SUMS.sig:
 # the 64-byte signature in standard base64 on one line.
@@ -24,14 +30,16 @@ vault=Private
 title="axidps SHA256SUMS signing key"
 ref="${AXIDPS_SUMS_KEY_REF:-op://$vault/$title/password}"
 keygen=false
+to_keyring=false
 tag=
 while [ $# -gt 0 ]; do
   case "$1" in
     --keygen) keygen=true ;;
+    --to-keyring) to_keyring=true ;;
     --key-ref) ref="$2"; shift ;;
     --repo) repo="$2"; shift ;;
     --vault) vault="$2"; ref="${AXIDPS_SUMS_KEY_REF:-op://$vault/$title/password}"; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) tag="$1" ;;
   esac
@@ -67,8 +75,29 @@ if $keygen; then
   exit 0
 fi
 
-[ -n "$tag" ] || { echo "usage: tools/sign-release <tag> | --keygen" >&2; exit 2; }
-for c in gh op sha256sum; do
+# The keyring entry the private key is kept under, if any.
+ks=(service axidps kind sums-signing-key)
+
+if $to_keyring; then
+  for c in op secret-tool; do
+    command -v "$c" >/dev/null || { echo "$c is not installed" >&2; exit 1; }
+  done
+  # Piped straight from op into the keyring; never printed or written to disk.
+  op read --no-newline "$ref" | secret-tool store --label="$title" "${ks[@]}"
+  [ -n "$(secret-tool lookup "${ks[@]}" | head -c1)" ] \
+    || { echo "the keyring did not keep the key" >&2; exit 1; }
+  echo "Stored the signing key in the desktop keyring; sign-release now reads it from there."
+  exit 0
+fi
+
+[ -n "$tag" ] || { echo "usage: tools/sign-release <tag> | --keygen | --to-keyring" >&2; exit 2; }
+if command -v secret-tool >/dev/null && [ -n "$(secret-tool lookup "${ks[@]}" 2>/dev/null | head -c1)" ]; then
+  read_key() { secret-tool lookup "${ks[@]}"; }
+else
+  command -v op >/dev/null || { echo "op is not installed and the keyring has no key" >&2; exit 1; }
+  read_key() { op read --no-newline "$ref"; }
+fi
+for c in gh sha256sum; do
   command -v "$c" >/dev/null || { echo "$c is not installed" >&2; exit 1; }
 done
 
@@ -92,7 +121,7 @@ done
 echo "Signing SHA256SUMS of $tag:"
 cat "$work/SHA256SUMS"
 
-op read --no-newline "$ref" | base64 -d \
+read_key | base64 -d \
   | openssl pkeyutl -sign -rawin -inkey /dev/stdin -keyform DER -in "$work/SHA256SUMS" \
   > "$work/sig.bin"
 [ "$(wc -c < "$work/sig.bin")" -eq 64 ] || { echo "openssl made no 64-byte signature" >&2; exit 1; }
