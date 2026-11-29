@@ -2479,6 +2479,9 @@ function coreOpt(k) {
 
 // Install updates automatically (saved.app.autoUpdate, read by the launcher): on unless set false.
 function autoUpdate() { return !(saved.app && saved.app.autoUpdate === false); }
+// Also take test builds (saved.app.betaUpdates, read by the launcher): off unless set true.
+// A pre-release install gets them either way until it reaches a stable version.
+function betaUpdates() { return !!(saved.app && saved.app.betaUpdates === true); }
 
 // A theme's preview card: its own colours, font, title bar and row bars.
 function themeCard(t) {
@@ -3184,6 +3187,9 @@ const hub = defineWindow({
       `<div class="opt" data-autoupdate><div>Install updates automatically` +
       `<small>New versions install when you close the game.</small></div>` +
       `<span class="tog"><i></i></span></div>` +
+      `<div class="opt" data-betaupdates><div>Test builds<small>Also update to pre-release ` +
+      `versions before they are released to everyone. They can have more bugs.</small></div>` +
+      `<span class="tog"><i></i></span></div>` +
       `<div class="opt" data-dev><div>Developer mode<small>Reload plugins when their files ` +
       `change, count their errors and add Reload to their cards. The overlay restarts to switch developer ` +
       `mode.</small></div><span class="tog"><i></i></span></div>` +
@@ -3358,6 +3364,10 @@ const hub = defineWindow({
         saved.app = Object.assign({}, saved.app, {autoUpdate: !autoUpdate()});
         save(); renderAll(); return;
       }
+      if (e.target.closest("[data-betaupdates]")) {
+        saved.app = Object.assign({}, saved.app, {betaUpdates: !betaUpdates()});
+        save(); renderAll(); return;
+      }
       const st = e.target.closest("[data-rows]");
       if (st) { saved.rows = Math.max(1, Math.min(MAX_ROWS, maxRows() + Number(st.dataset.rows))); save(); renderAll(); return; }
       if (e.target.closest("[data-compact]")) { saved.compact = !saved.compact; save(); renderAll(); return; }
@@ -3432,6 +3442,7 @@ const hub = defineWindow({
     w.body.querySelector("[data-dev] .tog").classList.toggle("on", saved.dev === true);
     w.body.querySelector(".dev-note").style.display = saved.dev === true ? "" : "none";
     w.body.querySelector("[data-autoupdate] .tog").classList.toggle("on", autoUpdate());
+    w.body.querySelector("[data-betaupdates] .tog").classList.toggle("on", betaUpdates());
     const ut = updateText(ui.update);
     w.body.querySelector(".upd-text").textContent = ut;
     w.body.querySelector(".upd-label").style.display = w.body.querySelector(".upd-text").style.display = ut ? "" : "none";
