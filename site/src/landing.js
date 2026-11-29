@@ -1,3 +1,4 @@
+import {paint} from "./scene.js";
 // The landing page: a demo fight driving the overlay windows, and the interactive sections.
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -211,53 +212,8 @@ for (const win of wins) {
   });
 }
 
-// ---------- the map behind the windows: contour lines from a smooth height field ----------
-{
-  const cv = $(".contours"), ctx = cv.getContext("2d");
-  const blobs = Array.from({length: 9}, () => ({x: Math.random(), y: Math.random(), r: 0.12 + Math.random() * 0.25, h: Math.random() < .3 ? -1 : 1}));
-  const ph = [Math.random() * 6, Math.random() * 6];
-  const field = (x, y) => {
-    let v = 0.35 * Math.sin(x * 4.1 + ph[0]) * Math.cos(y * 3.3 + ph[1]) + 0.15 * Math.sin((x + y) * 9 + ph[1]);
-    for (const b of blobs) { const dx = x - b.x, dy = y - b.y; v += b.h * Math.exp(-(dx * dx + dy * dy) / (b.r * b.r)); }
-    return v;
-  };
-  function draw() {
-    const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
-    cv.width = r.width * dpr; cv.height = r.height * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, r.width, r.height);
-    const cs = getComputedStyle(document.documentElement);
-    const lineCol = cs.getPropertyValue("--line-hi").trim(), acc = cs.getPropertyValue("--accent-line").trim();
-    const step = 10, cols = Math.ceil(r.width / step) + 1, rows = Math.ceil(r.height / step) + 1, asp = r.width / r.height;
-    const g = new Float32Array(cols * rows);
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) g[j * cols + i] = field(i * step / r.width * asp, j * step / r.height);
-    const levels = 16, lo = -1, hi = 1.6;
-    for (let L = 0; L < levels; L++) {
-      const iso = lo + (hi - lo) * L / levels;
-      ctx.beginPath();
-      ctx.strokeStyle = L % 4 === 0 ? acc : lineCol;
-      ctx.globalAlpha = L % 4 === 0 ? 0.9 : 0.55;
-      ctx.lineWidth = L % 4 === 0 ? 1.2 : 0.8;
-      for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
-        const a = g[j * cols + i], b = g[j * cols + i + 1], c = g[(j + 1) * cols + i + 1], d = g[(j + 1) * cols + i];
-        const idx = (a > iso) | (b > iso) << 1 | (c > iso) << 2 | (d > iso) << 3;
-        if (idx === 0 || idx === 15) continue;
-        const x = i * step, y = j * step;
-        const lerp = (p, q) => (iso - p) / (q - p);
-        const T = [x + step * lerp(a, b), y], R = [x + step, y + step * lerp(b, c)];
-        const B = [x + step * lerp(d, c), y + step], Lf = [x, y + step * lerp(a, d)];
-        const segs = {1: [Lf, T], 2: [T, R], 3: [Lf, R], 4: [R, B], 5: [Lf, T, R, B], 6: [T, B], 7: [Lf, B],
-          8: [B, Lf], 9: [B, T], 10: [T, R, B, Lf], 11: [B, R], 12: [R, Lf], 13: [R, T], 14: [T, Lf]}[idx];
-        for (let k = 0; k < segs.length; k += 2) { ctx.moveTo(...segs[k]); ctx.lineTo(...segs[k + 1]); }
-      }
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
-  let t; const redraw = () => { clearTimeout(t); t = setTimeout(draw, 60); };
-  new ResizeObserver(redraw).observe(cv);
-  document.addEventListener("axidps-theme", redraw);
-}
+// ---------- the world behind the windows (scene.js) ----------
+for (const svg of $$("[data-scene]")) paint(svg, {seed: Number(svg.dataset.seed), keepAt: Number(svg.dataset.keep), align: svg.dataset.align || "xMidYMax"});
 
 // ---------- tabs (hub and editor) ----------
 for (const list of $$('[role="tablist"]')) {
@@ -496,6 +452,10 @@ for (const list of $$('[role="tablist"]')) {
     li.innerHTML = `<span class="dot" aria-hidden="true"></span><span><b>${n}</b><br><small>${d}</small></span><small class="st">Verified</small>`;
     list.append(li); return li;
   });
+  // The bar over the list: one segment per feature, in its state.
+  const bar = $("[data-segs]");
+  const segs = items.map(() => bar.appendChild(document.createElement("i")));
+  const mark = (i, cls, st) => { items[i].className = "feat" + (cls ? " " + cls : ""); segs[i].className = cls; $(".st", items[i]).textContent = st; };
   let build = 187402, round = 0, busy = false;
   const wait = ms => new Promise(r => setTimeout(r, reduced ? 0 : ms));
   btn.addEventListener("click", async () => {
@@ -505,14 +465,14 @@ for (const list of $$('[role="tablist"]')) {
     buildEl.textContent = build.toLocaleString("en-US");
     const fixing = round % 2 === 0;
     out.textContent = fixing ? "A new axidps release verified the rest. Checking again…" : "The game changed. Checking each feature against the new build…";
-    items.forEach(li => { li.className = "feat pending"; $(".st", li).textContent = "Waiting"; });
+    items.forEach((_, i) => mark(i, "pending", "Waiting"));
     // On a patch, the parts that read the most game memory are the ones that might not verify.
     const fails = fixing ? [] : [6, Math.random() < .5 ? 5 : 4];
     for (const [i, li] of items.entries()) {
-      li.className = "feat checking"; $(".st", li).textContent = "Checking";
+      mark(i, "checking", "Checking");
       await wait(320);
       const bad = fails.includes(i);
-      li.className = "feat" + (bad ? " off" : ""); $(".st", li).textContent = bad ? "Off until verified" : "Verified";
+      mark(i, bad ? "off" : "", bad ? "Off until verified" : "Verified");
     }
     const offNames = fails.map(i => FEATURES[i][0].toLowerCase());
     out.textContent = fixing
