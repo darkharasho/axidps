@@ -3422,6 +3422,11 @@ window.axidps = {
     pluginHost.setStore(payload);
     renderAll();
   },
+  // The Cursors plugin's state (host: on start, when the folder or the game's cursors change,
+  // and in answer to the plugin): only built-in frames with the `cursors` permission hear it.
+  cursors(payload) {
+    pluginHost.cursorsState(payload);
+  },
   // A player plugin's files changed (host, developer mode): reload its frames.
   pluginChanged(id) {
     pluginHost.changed(String(id));
@@ -3502,6 +3507,35 @@ renderAll();
 
 // index.html?demo: sample data, for working on the page without a game (?demo&edit: edit mode).
 const DEMO = window.AXIDPS_DEMO || location.search;
+// ?demo: a made-up Cursors state (shapes drawn here; no real cursor images).
+function sampleCursors() {
+  const draw = (fn, fill) => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 32;
+    const g = c.getContext("2d");
+    g.fillStyle = fill;
+    g.strokeStyle = "#000";
+    g.lineWidth = 2;
+    g.beginPath();
+    fn(g);
+    g.fill();
+    g.stroke();
+    return c.toDataURL("image/png");
+  };
+  const arrow = g => { g.moveTo(3, 3); g.lineTo(3, 26); g.lineTo(10, 20); g.lineTo(18, 28); g.lineTo(22, 25); g.lineTo(15, 17); g.lineTo(24, 17); g.closePath(); };
+  const ring = g => { g.arc(16, 16, 10, 0, Math.PI * 2); };
+  const box = g => { g.rect(6, 6, 20, 20); };
+  return {
+    files: [{name: "Arrow Gold.cur", thumb: draw(arrow, "#e2b84a"), error: null},
+      {name: "Crosshair Teal.cur", thumb: draw(ring, "#3fc1b0"), error: null},
+      {name: "Broken.cur", thumb: null, error: "not a valid .cur file"}],
+    game: [{id: "0f5a70cd968590c8", thumb: draw(arrow, "#ffffff")},
+      {id: "1f432632a79cb891", thumb: draw(box, "#d0d0d0")},
+      {id: "2243550f0a206bc6", thumb: draw(ring, "#ff6060")}],
+    problems: {}, cc: {found: true, enabled: true}, report: null,
+  };
+}
+
 if (DEMO.includes("demo")) {
   if (DEMO.includes("edit")) axidps.edit(true);
   const dt = /theme=(\w+)/.exec(DEMO);
@@ -3511,6 +3545,7 @@ if (DEMO.includes("demo")) {
   if (tb) hub.tab = axidpsHub.tabFor(tb[1]);
   // ?demo&...&tab=store: the Store tab with a canned list (pluginHost.sampleStore).
   if (DEMO.includes("store")) { axidps.plugins(pluginHost.sampleStoreList()); axidps.store(pluginHost.sampleStore()); }
+  axidps.cursors(sampleCursors());
   for (const k of ["support", "defense", "fight", "timeline", "healing"]) {
     saved.open[k] = true;
   }

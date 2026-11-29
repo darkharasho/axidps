@@ -113,7 +113,7 @@ b, strong { font-weight: 600; }
   border: 1px solid var(--line-hi); border-radius: var(--rs); white-space: nowrap; pointer-events: none;
   font-size: calc(11px * var(--text-scale)); z-index: 2147483647; }`;
 
-  const TYPES = ["fight", "players", "look", "edit", "settings", "perf", "frame", "opened"];
+  const TYPES = ["fight", "players", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
   const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
   function str(v) {
     if (typeof v === "string") return v;
@@ -143,7 +143,7 @@ b, strong { font-weight: 600; }
       try { parent.postMessage(Object.assign({axidps: 1, type}, body || {}), "*"); } catch (e) { /* page gone */ }
     };
     const log = (level, msg) => post("log", {level, msg: String(msg).slice(0, 1000)});
-    const handlers = {fight: [], players: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: []};
+    const handlers = {fight: [], players: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
     const last = {};
     let info = null;
     const readyQ = [];
@@ -219,6 +219,7 @@ b, strong { font-weight: 600; }
           break;
         }
         case "perf": emit("perf", m.perf); break;
+        case "cursors": emit("cursors", m.state); break;
         case "opened": emit("opened", {from: typeof m.from === "string" ? m.from : null, data: m.data === undefined ? null : m.data}); break;
         case "settings":
           settings = m.value && typeof m.value === "object" ? m.value : {};
@@ -339,6 +340,22 @@ b, strong { font-weight: 600; }
           post("outline", {settings: copy});
         },
         clear() { post("outline", {settings: null}); },
+      },
+      // Swapping the game's mouse cursors. Works only in plugins built into axidps (the `cursors`
+      // permission and a bundled plugin). set(choices) applies them (`{"<id>": {file, size,
+      // hotspot}}`); the state comes back as the "cursors" event.
+      cursors: {
+        set(choices) {
+          if (!choices || typeof choices !== "object" || Array.isArray(choices)) { log("error", "cursors.set needs an object"); return; }
+          let copy;
+          try { copy = JSON.parse(JSON.stringify(choices)); } catch (e) {
+            log("error", "cursors.set: the choices can't be sent as JSON"); return;
+          }
+          post("cursors", {choices: copy});
+        },
+        import() { post("cursors", {action: "import"}); },
+        openFolder() { post("cursors", {action: "open"}); },
+        refresh() { post("cursors", {action: "refresh"}); },
       },
       window: {
         setTitle(text) { post("title", {text: String(text ?? "").slice(0, 80)}); },

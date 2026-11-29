@@ -1354,3 +1354,45 @@ test("cursors permission text and gate", () => {
   assert.strictEqual(ph.host.hasCursors({ plugin: plugin("x.cursors", { bundled: false, permissions: ["cursors"] }) }), false);
   assert.strictEqual(ph.host.hasCursors({ plugin: plugin("axidps.perf", { bundled: true, permissions: ["fight"] }) }), false);
 });
+
+test("accept: cursors carries choices or one known action", () => {
+  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: {} }), true);
+  for (const a of ["import", "open", "refresh"]) assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", action: a }), true);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", action: "delete" }), false);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors" }), false);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: {}, action: "import" }), false);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: [1] }), false);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: { a: "x".repeat(17000) } }), false);
+});
+
+test("cursors: only a bundled plugin naming the permission reaches the host", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(t);
+  const player = ent("x.cursors", ["cursors"]);
+  const real = ent("axidps.cursors", ["cursors"]); real.plugin.bundled = true;
+  h.handle(player, { axidps: 1, type: "cursors", action: "import" });
+  assert.strictEqual(sent.length, 1);
+  assert.match(sent[0], /only for built-in plugins/);
+  h.handle(real, { axidps: 1, type: "cursors", choices: { "00000000000000aa": { file: "a.cur", size: 48 } } });
+  assert.deepStrictEqual(JSON.parse(sent[1]), { cursors: { choices: { "00000000000000aa": { file: "a.cur", size: 48 } } } });
+  h.handle(real, { axidps: 1, type: "cursors", action: "open" });
+  assert.deepStrictEqual(JSON.parse(sent[2]), { cursors: { action: "open" } });
+});
+
+test("cursorsState reaches only frames with the permission, and frames that load later", () => {
+  const { h, ent } = feedHost();
+  const real = ent("axidps.cursors", ["cursors"]); real.plugin.bundled = true;
+  const other = ent("axidps.perf", ["fight"]); other.plugin.bundled = true;
+  const player = ent("x.cursors", ["cursors"]);
+  h.cursorsState({ files: [], game: [] });
+  assert.deepStrictEqual(real.posted.filter(m => m.type === "cursors").map(m => m.state), [{ files: [], game: [] }]);
+  assert.strictEqual(other.posted.some(m => m.type === "cursors"), false);
+  assert.strictEqual(player.posted.some(m => m.type === "cursors"), false);
+  // A frame that says hello afterwards gets the last state.
+  const late = ent("axidps.cursors", ["cursors"]); late.plugin.bundled = true;
+  late.hello = false;
+  h.env.toHost = () => {};
+  h.handle(late, { axidps: 1, type: "hello" });
+  assert.deepStrictEqual(late.posted.filter(m => m.type === "cursors").map(m => m.state), [{ files: [], game: [] }]);
+});

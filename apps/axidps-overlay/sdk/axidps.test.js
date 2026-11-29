@@ -399,3 +399,25 @@ test("sdk opened reaches the plugin", () => {
   w.fromPage({ axidps: 1, type: "opened", from: null, data: null });
   assert.deepStrictEqual(got, { from: null, data: null });
 });
+
+test("cursors posts choices and actions, and the state reaches the plugin", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const last = () => w.posted[w.posted.length - 1].m;
+  const choices = { "00000000000000aa": { file: "a.cur", size: 48, hotspot: null } };
+  sdk.cursors.set(choices);
+  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", choices });
+  assert.notStrictEqual(last().choices, choices);
+  sdk.cursors.import();
+  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", action: "import" });
+  sdk.cursors.openFolder();
+  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", action: "open" });
+  sdk.cursors.refresh();
+  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", action: "refresh" });
+  sdk.cursors.set([1]);
+  assert.match(last().msg, /cursors.set needs an object/);
+  let got = null;
+  sdk.on("cursors", s => { got = s; });
+  w.fromPage({ axidps: 1, type: "cursors", state: { files: [], game: [{ id: "1" }] } });
+  assert.deepStrictEqual(got, { files: [], game: [{ id: "1" }] });
+});

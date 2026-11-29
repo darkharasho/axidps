@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- Cursors: its page in the hub's Options. Mouse only; every change is saved and applied at once. -->
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/_sdk/axidps.js"></script>
+<style>
+  body { margin: 0; padding: 0 0 8px; color: var(--text); }
+  [hidden] { display: none !important; }
+  .bar { display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 0 6px; }
+  button { background: var(--btn); color: var(--text); border: var(--bw) solid var(--line); border-radius: var(--rs);
+    padding: 3px 9px; font: inherit; cursor: pointer; }
+  button:hover { background: var(--btn-hi); border-color: var(--line-hi); }
+  button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .note { color: var(--bad); padding: 4px 0; }
+  .info { color: var(--dim); padding: 4px 0; }
+  .ask { display: flex; gap: 6px; align-items: center; padding: 4px 0; }
+  .row { display: grid; grid-template-columns: 36px 14px 36px 1fr auto; align-items: center; gap: 6px;
+    padding: 3px 4px; border-radius: var(--rs); }
+  .row:hover { background: var(--raise-hi); }
+  .thumb { width: 32px; height: 32px; image-rendering: auto; background: var(--raise); border-radius: var(--rs);
+    display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 10px; cursor: pointer; }
+  .thumb img { max-width: 32px; max-height: 32px; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name small { display: block; color: var(--dim); }
+  .name small.bad { color: var(--bad); }
+  .sizes { display: flex; gap: 2px; }
+  .sizes button { padding: 1px 5px; font-size: 11px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; margin: 2px 0 6px; background: var(--raise);
+    border-radius: var(--rs); }
+  .pick { width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px;
+    border-radius: var(--rs); cursor: pointer; border: var(--bw) solid transparent; }
+  .pick:hover { background: var(--raise-hi); }
+  .pick.on { border-color: var(--accent); }
+  .pick span { font-size: 10px; color: var(--dim); max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .arrow { color: var(--faint); text-align: center; }
+</style>
+</head>
+<body>
+<div id="note" class="note" hidden>Custom Cursors is also running. Turn one of them off, or both will change the same cursors.</div>
+<div class="bar">
+  <button id="import" hidden>Import from Custom Cursors</button>
+  <button id="open">Open folder</button>
+  <button id="refresh">Refresh</button>
+</div>
+<div id="ask" class="ask" hidden>Replace your current choices? <button id="yes">Yes</button><button id="no">No</button></div>
+<div id="report" class="info" hidden></div>
+<div id="empty" class="info" hidden>Move the mouse around in game; each cursor the game uses shows up here.</div>
+<div id="rows"></div>
+<script src="model.js"></script>
+<script src="cursors.js"></script>
+</body>
+</html>

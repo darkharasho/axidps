@@ -439,6 +439,18 @@
           return false;
         }
       }
+      case "cursors": {
+        const hasChoices = own(m, "choices"), hasAction = own(m, "action");
+        if (hasChoices === hasAction) return false;
+        if (hasAction) return ["import", "open", "refresh"].includes(m.action);
+        if (!m.choices || typeof m.choices !== "object" || Array.isArray(m.choices)) return false;
+        try {
+          const j = JSON.stringify(m.choices);
+          return typeof j === "string" && utf8Len(j) <= MAX_SETTINGS;
+        } catch (e) {
+          return false;
+        }
+      }
       case "outline": {
         if (m.settings === null) return true;
         if (!m.settings || typeof m.settings !== "object" || Array.isArray(m.settings)) return false;
@@ -1011,6 +1023,7 @@
           if (this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
           if (this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
           if (ent.beside) this.post(ent, "opened", {from: ent.beside.from, data: ent.beside.data});
+          if (this.lastCursors && this.hasCursors(ent)) this.post(ent, "cursors", {state: this.lastCursors});
           ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = false;
           break;
         }
@@ -1068,6 +1081,15 @@
             return;
           }
           this.setTextures(ent.plugin.id, m.rules);
+          break;
+        }
+        case "cursors": {
+          if (!this.hasCursors(ent)) {
+            env.toHost(JSON.stringify({log: {plugin: ent.plugin.id, level: "warn",
+              msg: "cursors is only for built-in plugins; ignored"}}));
+            return;
+          }
+          env.toHost(JSON.stringify({cursors: own(m, "choices") ? {choices: m.choices} : {action: m.action}}));
           break;
         }
         case "outline": {
@@ -1153,6 +1175,14 @@
         if (this.hasPlayers(ent)) {
           if (this.fed(ent)) this.post(ent, "players", {players: sp.players}); else ent.playersStale = true;
         }
+      }
+    },
+    // The Cursors plugin's state from the host (axidps.cursors): only to built-in frames with the
+    // `cursors` permission, and kept for frames that load later.
+    cursorsState(state) {
+      this.lastCursors = state;
+      for (const ent of this.entries) {
+        if (ent.hello && this.hasCursors(ent)) this.post(ent, "cursors", {state});
       }
     },
     // The game's frame rate, ping and server tick rate, once a second: no permission needed.
