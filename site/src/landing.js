@@ -564,7 +564,9 @@ for (const list of $$('[role="tablist"]')) {
   }
 }
 
-// ---------- download: the newest release's file for this platform ----------
+// ---------- download: the newest stable release's file for this platform ----------
+// Pre-releases are for testers: the newest stable release wins, and a pre-release is offered
+// only while there is no stable one in the list.
 {
   const isLinux = /Linux|X11|CrOS/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
   const isWin = /Windows/.test(navigator.userAgent);
@@ -575,7 +577,8 @@ for (const list of $$('[role="tablist"]')) {
   fetch("https://api.github.com/repos/darkharasho/axidps/releases?per_page=10", {headers: {Accept: "application/vnd.github+json"}})
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(rels => {
-      const rel = rels.find(r => !r.draft && r.assets?.length);
+      const ready = rels.filter(r => !r.draft && r.assets?.length);
+      const rel = ready.find(r => !r.prerelease) || ready[0];
       if (!rel) return;
       const want = isLinux ? /\.AppImage$/ : isWin ? /-Setup\.exe$/ : null;
       const asset = want && rel.assets.find(a => want.test(a.name));
