@@ -38,6 +38,8 @@ pub fn settings(v: &Value) -> Settings {
         on: flag("on", d.on),
         pve: flag("pve", d.pve),
         wvw: flag("wvw", d.wvw),
+        outline: d.outline,
+        markers: d.markers,
         thickness: num("thickness", d.thickness),
         fill: num("fill", d.fill),
         color: v.get("color").map_or(d.color, |c| color(c, d.color)),
