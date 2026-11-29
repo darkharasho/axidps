@@ -1396,3 +1396,19 @@ test("cursorsState reaches only frames with the permission, and frames that load
   h.handle(late, { axidps: 1, type: "hello" });
   assert.deepStrictEqual(late.posted.filter(m => m.type === "cursors").map(m => m.state), [{ files: [], game: [] }]);
 });
+
+test("cursors: dropping the plugin's last frame turns the replacements off", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(t);
+  h.env.removeWindow = () => {};
+  const real = ent("axidps.cursors", ["cursors"]); real.plugin.bundled = true;
+  h.handle(real, { axidps: 1, type: "cursors", choices: { "00000000000000aa": { file: "a.cur", size: 48 } } });
+  h.drop(real);
+  assert.deepStrictEqual(JSON.parse(sent[sent.length - 1]), { cursors: { choices: {} } });
+  // A plugin that never set any sends nothing.
+  const other = ent("axidps.perf", ["fight"]); other.plugin.bundled = true;
+  const n = sent.length;
+  h.drop(other);
+  assert.strictEqual(sent.length, n);
+});

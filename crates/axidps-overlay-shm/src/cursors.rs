@@ -145,6 +145,11 @@ pub fn seq(shm: &[u8]) -> Option<u64> {
     (s & 1 == 0).then_some(s)
 }
 
+/// DLL: the host is running (our file, heartbeat fresh), whether or not it is mid-write.
+pub fn host_fresh(shm: &[u8], now_ms: u64) -> bool {
+    u32_at(shm, 0) == MAGIC && u32_at(shm, 4) == VERSION && now_ms.saturating_sub(u64_at(shm, HB_OFF)) <= STALE_MS
+}
+
 /// DLL: the entries, or None if mid-write or not ours; empty when the host has gone quiet.
 pub fn read(shm: &[u8], now_ms: u64) -> Option<(u64, Vec<Entry>)> {
     let s = seq(shm)?;
@@ -311,5 +316,19 @@ mod tests {
         let mut with = vec![9, 9, 9, 10, 8, 8, 8, 0];
         mask_alpha(&mut with, &and);
         assert_eq!(with, [9, 9, 9, 10, 8, 8, 8, 0], "has alpha: untouched");
+    }
+
+    #[test]
+    fn host_fresh_ignores_a_write_in_progress() {
+        let mut shm = vec![0u8; FILE_LEN];
+        assert!(!host_fresh(&shm, 0), "not ours");
+        write(&mut shm, &[entry(1, 1)], 1000);
+        assert!(host_fresh(&shm, 1000 + STALE_MS));
+        assert!(!host_fresh(&shm, 1000 + STALE_MS + 1));
+        // Mid-write (seq odd): still running.
+        let s = u64_at(&shm, SEQ_OFF) | 1;
+        shm[SEQ_OFF..SEQ_OFF + 8].copy_from_slice(&s.to_le_bytes());
+        assert!(seq(&shm).is_none());
+        assert!(host_fresh(&shm, 1000));
     }
 }

@@ -13,6 +13,8 @@ pub struct Image {
 
 /// Entries wider or taller than this are refused.
 pub const MAX_DECODE: u32 = 256;
+/// A `.cur` with more images than this is refused (real ones have up to about 20).
+pub const MAX_IMAGES: usize = 32;
 
 /// Every image in a `.cur` (`ext` "cur") or the image of a `.png` (`ext` "png").
 pub fn decode(bytes: &[u8], ext: &str) -> Result<Vec<Image>, String> {
@@ -38,6 +40,9 @@ fn decode_cur(b: &[u8]) -> Result<Vec<Image>, String> {
     let n = u16_at(b, 4).ok_or_else(bad)? as usize;
     if n == 0 {
         return Err("the .cur file has no images".into());
+    }
+    if n > MAX_IMAGES {
+        return Err(format!("the .cur file has {n} images, more than {MAX_IMAGES}"));
     }
     let mut out = Vec::new();
     for i in 0..n {
@@ -408,6 +413,27 @@ pub(crate) mod tests {
         let imgs = decode(&cur(&[(200, 200, 100, 0, dib32(200, 200, &px))]), "cur").unwrap();
         let s = scale(pick(&imgs, 128).unwrap(), 128);
         assert_eq!((s.w, s.hot_x), (128, 64));
+    }
+
+    #[test]
+    fn too_many_images_is_error() {
+        // Many entries pointing at the same data: refused before anything is decoded.
+        let one = dib32(2, 2, &[0; 16]);
+        let mut f = cur(&[(2, 2, 0, 0, one)]);
+        let n = (MAX_IMAGES + 1) as u16;
+        f[4..6].copy_from_slice(&n.to_le_bytes());
+        let entry = f[6..22].to_vec();
+        let data = f[22..].to_vec();
+        let mut big = f[..6].to_vec();
+        let off = 6 + 16 * n as u32;
+        for _ in 0..n {
+            let mut e = entry.clone();
+            e[12..16].copy_from_slice(&off.to_le_bytes());
+            big.extend(e);
+        }
+        big.extend(data);
+        let err = decode(&big, "cur").unwrap_err();
+        assert!(err.contains("images"), "{err}");
     }
 
     #[test]

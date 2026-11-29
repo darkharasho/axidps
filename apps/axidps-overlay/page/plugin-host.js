@@ -916,6 +916,11 @@
       if (this.outlineOwner === ent.plugin.id && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.setOutline(ent.plugin.id, null);
       }
+      // The Cursors plugin is off: the game's own cursors again.
+      if (this.cursorsOwner === ent.plugin.id && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
+        this.cursorsOwner = null;
+        this.env.toHost(JSON.stringify({cursors: {choices: {}}}));
+      }
       if (ent.w) this.env.removeWindow(ent.w);
       if (ent.hub && ent.frame && ent.frame.parentNode) ent.frame.parentNode.removeChild(ent.frame);
       const i = this.entries.indexOf(ent);
@@ -1089,6 +1094,7 @@
               msg: "cursors is only for built-in plugins; ignored"}}));
             return;
           }
+          if (own(m, "choices")) this.cursorsOwner = ent.plugin.id;
           env.toHost(JSON.stringify({cursors: own(m, "choices") ? {choices: m.choices} : {action: m.action}}));
           break;
         }
