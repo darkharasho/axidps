@@ -1,0 +1,240 @@
+// Builds dps.axi.link into ./dist: the landing page from ./src, and the docs rendered from ../docs.
+//   node build.mjs
+import {cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {dirname, join, posix, relative, resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import MarkdownIt from "markdown-it";
+import hljs from "highlight.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, "..");
+const DOCS = join(ROOT, "docs");
+const OUT = join(HERE, "dist");
+const SRC = join(HERE, "src");
+const REPO = "https://github.com/darkharasho/axidps";
+
+// The docs, in nav order. `file` is relative to docs/; `url` is where it lives on the site.
+const SECTIONS = [
+  {title: "User guide", pages: [
+    {file: "guide/README.md", url: "/docs/guide/", nav: "Overview"},
+    {file: "guide/install.md", url: "/docs/guide/install/", nav: "Installing and updating"},
+    {file: "guide/overlay.md", url: "/docs/guide/overlay/", nav: "The overlay"},
+    {file: "custom-windows-stats.md", url: "/docs/guide/custom-windows/", nav: "Custom window stats"},
+    {file: "guide/healing.md", url: "/docs/guide/healing/", nav: "Healing and sharing"},
+    {file: "guide/cursors.md", url: "/docs/guide/cursors/", nav: "Cursors"},
+    {file: "guide/logs.md", url: "/docs/guide/logs/", nav: "Logs"},
+    {file: "guide/troubleshooting.md", url: "/docs/guide/troubleshooting/", nav: "Troubleshooting"},
+  ]},
+  {title: "Plugins", pages: [
+    {file: "plugins/README.md", url: "/docs/plugins/", nav: "Writing plugins"},
+    {file: "plugins/api.md", url: "/docs/plugins/api/", nav: "API reference"},
+    {file: "plugins/permissions.md", url: "/docs/plugins/permissions/", nav: "Permissions and trust"},
+  ]},
+];
+const PAGES = SECTIONS.flatMap(s => s.pages.map(p => ({...p, section: s.title})));
+const BY_FILE = new Map(PAGES.map(p => [p.file, p]));
+
+const esc = s => s.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+// GitHub's heading ids, so the docs' existing #anchors keep working.
+const slug = (text, seen) => {
+  let s = text.toLowerCase().trim().replace(/<[^>]+>/g, "").replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+  const n = seen.get(s) || 0; seen.set(s, n + 1);
+  return n ? `${s}-${n}` : s;
+};
+
+function renderer(page) {
+  const md = new MarkdownIt({html: true, linkify: true, typographer: false,
+    highlight(code, lang) {
+      if (lang === "mermaid") return `<pre class="mermaid">${esc(code)}</pre>`;
+      if (lang && hljs.getLanguage(lang)) return `<pre class="hl"><code>${hljs.highlight(code, {language: lang}).value}</code></pre>`;
+      return `<pre class="hl"><code>${esc(code)}</code></pre>`;
+    }});
+  const seen = new Map(), toc = [];
+  md.core.ruler.push("anchors", state => {
+    const t = state.tokens;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i].type !== "heading_open") continue;
+      const text = t[i + 1].children.filter(c => c.type === "text" || c.type === "code_inline").map(c => c.content).join("");
+      const id = slug(text, seen);
+      t[i].attrSet("id", id);
+      const level = Number(t[i].tag.slice(1));
+      if (level === 2 || level === 3) toc.push({level, id, text});
+    }
+  });
+  // Relative links: other docs become site URLs, anything else in the repo goes to GitHub.
+  const fromDir = posix.dirname(page.file);
+  const link = href => {
+    if (/^([a-z]+:|#|\/\/)/i.test(href)) return href;
+    const [path, hash] = href.split("#");
+    if (!path) return href;
+    const target = posix.normalize(posix.join(fromDir, path));
+    const doc = BY_FILE.get(target) || BY_FILE.get(posix.join(target, "README.md"));
+    if (doc) return doc.url + (hash ? "#" + hash : "");
+    if (target.startsWith("assets/")) return "/docs/" + target;
+    const repoPath = posix.join("docs", target);
+    const kind = path.endsWith("/") || !/\.[a-z0-9]+$/i.test(path) ? "tree" : "blob";
+    return `${REPO}/${kind}/main/${repoPath.replace(/\/$/, "")}${hash ? "#" + hash : ""}`;
+  };
+  const rule = (name, attr) => {
+    const orig = md.renderer.rules[name] || ((tk, i, o, e, self) => self.renderToken(tk, i, o));
+    md.renderer.rules[name] = (tokens, i, opts, env, self) => {
+      const tk = tokens[i], v = tk.attrGet(attr);
+      if (v) tk.attrSet(attr, link(v));
+      if (name === "link_open" && /^https?:/.test(tk.attrGet("href"))) tk.attrSet("rel", "noopener");
+      return orig(tokens, i, opts, env, self);
+    };
+  };
+  rule("link_open", "href"); rule("image", "src");
+  // Tables scroll on their own on narrow screens instead of widening the page.
+  md.renderer.rules.table_open = () => '<div class="table"><table>';
+  md.renderer.rules.table_close = () => "</table></div>";
+  return {md, toc};
+}
+
+const head = (title, desc) => `<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(desc)}">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/docs.css">
+<script src="/theme.js"></script>
+</head>`;
+
+const header = active => `<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/" aria-label="axidps home"><img src="/assets/icon.svg" alt="" width="28" height="28"><span>axidps</span></a>
+  <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docnav">Contents</button>
+  <nav aria-label="Main">
+    <a href="/docs/guide/"${active === "User guide" ? ' aria-current="true"' : ""}>Guide</a>
+    <a href="/docs/plugins/"${active === "Plugins" ? ' aria-current="true"' : ""}>Plugins</a>
+    <a href="/docs/plugins/api/">API</a>
+    <a href="${REPO}">GitHub</a>
+  </nav>
+  <a class="btn btn-small" href="${REPO}/releases">Download</a>
+</header>`;
+
+const footer = `<footer class="foot">
+  <p><img src="/assets/icon.svg" alt="" width="20" height="20"> axidps is free software under the MIT license.</p>
+  <nav aria-label="Footer"><a href="/">Home</a><a href="/docs/guide/">User guide</a><a href="/docs/plugins/">Plugins</a><a href="${REPO}/releases">Releases</a><a href="${REPO}">Source</a></nav>
+  <p class="fine">Not affiliated with ArenaNet. Guild Wars 2 is a trademark of ArenaNet, LLC.</p>
+</footer>`;
+
+const sidebar = current => `<nav class="docnav" id="docnav" aria-label="Docs">
+${SECTIONS.map(s => `  <p>${s.title}</p>
+  <ul>${s.pages.map(p => `<li><a href="${p.url}"${p.url === current ? ' aria-current="page"' : ""}>${p.nav}</a></li>`).join("")}</ul>`).join("\n")}
+  <p>Theme</p>
+  <div class="theme-mini" role="radiogroup" aria-label="Site theme"></div>
+</nav>`;
+
+function docPage(page) {
+  const src = readFileSync(join(DOCS, page.file), "utf8");
+  const {md, toc} = renderer(page);
+  const html = md.render(src);
+  const title = (src.match(/^#\s+(.+)$/m) || [, page.nav])[1].replace(/`/g, "");
+  const firstPara = (src.split(/\n\n/).find(b => b && !b.startsWith("#") && !b.startsWith("|") && !b.startsWith("```")) || "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`_]/g, "").replace(/\s+/g, " ").trim().slice(0, 160);
+  const i = PAGES.indexOf(page), prev = PAGES[i - 1], next = PAGES[i + 1];
+  const editUrl = `${REPO}/edit/main/docs/${page.file}`;
+  const hasMermaid = html.includes('class="mermaid"');
+  return `${head(`${title}: axidps docs`, firstPara || `axidps ${page.section.toLowerCase()}: ${page.nav}`)}
+<body class="docs">
+${header(page.section)}
+<div class="doc-shell">
+${sidebar(page.url)}
+<main id="main" class="doc">
+  <p class="crumb"><a href="${page.section === "Plugins" ? "/docs/plugins/" : "/docs/guide/"}">${page.section}</a></p>
+  <article class="prose">
+${html}
+  </article>
+  <nav class="pager" aria-label="Pages">
+    ${prev ? `<a class="prev" href="${prev.url}"><small>Previous</small>${prev.nav}</a>` : "<span></span>"}
+    ${next ? `<a class="next" href="${next.url}"><small>Next</small>${next.nav}</a>` : "<span></span>"}
+  </nav>
+  <p class="fine edit"><a href="${editUrl}">Edit this page on GitHub</a></p>
+</main>
+${toc.length > 2 ? `<aside class="toc" aria-label="On this page"><p>On this page</p><ul>${toc.map(h =>
+    `<li class="l${h.level}"><a href="#${h.id}">${esc(h.text)}</a></li>`).join("")}</ul></aside>` : "<aside class=\"toc\"></aside>"}
+</div>
+${footer}
+<script src="/docs.js" type="module"></script>
+${hasMermaid ? `<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+const light = document.documentElement.hasAttribute("data-light");
+mermaid.initialize({startOnLoad: false, theme: light ? "neutral" : "dark", fontFamily: "IBM Plex Sans, sans-serif"});
+let n = 0;
+for (const pre of document.querySelectorAll("pre.mermaid")) {
+  const {svg} = await mermaid.render("mmd" + n++, pre.textContent);
+  const fig = document.createElement("figure");
+  fig.className = "diagram"; fig.innerHTML = svg;
+  pre.replaceWith(fig);
+}
+</script>` : ""}
+</body>
+</html>
+`;
+}
+
+function docsIndex() {
+  return `${head("axidps docs", "The axidps user guide and plugin documentation.")}
+<body class="docs">
+${header("")}
+<main id="main" class="docs-home">
+  <h1>Documentation</h1>
+  <p class="lede">Everything about using axidps, and everything about building on it.</p>
+  <div class="docs-split">
+${SECTIONS.map(s => `    <section>
+      <h2><a href="${s.pages[0].url}">${s.title}</a></h2>
+      <ul>${s.pages.map(p => `<li><a href="${p.url}">${p.nav}</a></li>`).join("")}</ul>
+    </section>`).join("\n")}
+  </div>
+</main>
+${footer}
+<script src="/docs.js" type="module"></script>
+</body>
+</html>
+`;
+}
+
+function notFound() {
+  return `${head("Page not found: axidps", "This page doesn't exist.")}
+<body class="docs">
+${header("")}
+<main id="main" class="docs-home">
+  <h1>Nothing here.</h1>
+  <p class="lede">This page doesn’t exist, or it moved. Try the <a href="/docs/">docs</a> or the <a href="/">home page</a>.</p>
+</main>
+${footer}
+</body>
+</html>
+`;
+}
+
+// ---------- write ----------
+rmSync(OUT, {recursive: true, force: true});
+mkdirSync(OUT, {recursive: true});
+for (const f of ["index.html", "site.css", "docs.css", "theme.js", "landing.js", "docs.js"]) cpSync(join(SRC, f), join(OUT, f));
+mkdirSync(join(OUT, "assets/spec"), {recursive: true});
+cpSync(join(ROOT, "packaging/icon.svg"), join(OUT, "assets/icon.svg"));
+if (existsSync(join(SRC, "assets"))) cpSync(join(SRC, "assets"), join(OUT, "assets"), {recursive: true});
+cpSync(join(DOCS, "assets"), join(OUT, "docs/assets"), {recursive: true});
+const icons = join(ROOT, "node_modules/gw2-class-icons/wiki/40px");
+for (const spec of ["Firebrand", "Berserker", "Scourge", "Spellbreaker", "Herald", "Tempest", "Chronomancer", "Druid",
+  "Deadeye", "Scrapper", "Reaper", "Virtuoso", "Untamed", "Willbender", "Vindicator"]) {
+  cpSync(join(icons, `${spec}.png`), join(OUT, `assets/spec/${spec}.png`));
+}
+for (const page of PAGES) {
+  const dir = join(OUT, page.url);
+  mkdirSync(dir, {recursive: true});
+  writeFileSync(join(dir, "index.html"), docPage(page));
+}
+mkdirSync(join(OUT, "docs"), {recursive: true});
+writeFileSync(join(OUT, "docs/index.html"), docsIndex());
+writeFileSync(join(OUT, "404.html"), notFound());
+console.log(`built ${PAGES.length} doc pages into ${relative(process.cwd(), OUT) || "."}`);

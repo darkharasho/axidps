@@ -1,0 +1,16 @@
+{
+  "name": "axidps-site",
+  "private": true,
+  "description": "dps.axi.link: the axidps landing page and the docs, rendered from ../docs",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs && wrangler dev",
+    "deploy": "node build.mjs && wrangler deploy"
+  },
+  "devDependencies": {
+    "highlight.js": "^11.11.1",
+    "markdown-it": "^14.1.0",
+    "wrangler": "^4.40.0"
+  }
+}
