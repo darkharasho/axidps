@@ -113,7 +113,7 @@ b, strong { font-weight: 600; }
   border: 1px solid var(--line-hi); border-radius: var(--rs); white-space: nowrap; pointer-events: none;
   font-size: calc(11px * var(--text-scale)); z-index: 2147483647; }`;
 
-  const TYPES = ["fight", "players", "squad", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
+  const TYPES = ["fight", "players", "squad", "combat", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
   const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
   function str(v) {
     if (typeof v === "string") return v;
@@ -143,14 +143,18 @@ b, strong { font-weight: 600; }
       try { parent.postMessage(Object.assign({axidps: 1, type}, body || {}), "*"); } catch (e) { /* page gone */ }
     };
     const log = (level, msg) => post("log", {level, msg: String(msg).slice(0, 1000)});
-    const handlers = {fight: [], players: [], squad: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
+    const handlers = {fight: [], players: [], squad: [], combat: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
     const last = {};
     let info = null;
     const readyQ = [];
     let settings = {};
     let auto = true, lastSize = "";
     const call = (fn, v) => { try { fn(v); } catch (e) { log("error", str(e)); } };
-    const emit = (type, v) => { last[type] = {v}; for (const fn of handlers[type].slice()) call(fn, clone(v)); };
+    // `combat` is a stream of new events, not a state: a late handler isn't given an old batch.
+    const emit = (type, v) => {
+      if (type !== "combat") last[type] = {v};
+      for (const fn of handlers[type].slice()) call(fn, clone(v));
+    };
 
     const doc = win.document;
     let inPage = false; // a page in the hub's Options (the `frame` event): the hub's own text size
@@ -198,6 +202,7 @@ b, strong { font-weight: 600; }
         case "fight": emit("fight", m.feed); break;
         case "players": emit("players", m.players); break;
         case "squad": emit("squad", m.squad); break;
+        case "combat": emit("combat", m.batch); break;
         case "look": {
           // textScale: the text size as a factor (1 = Normal; a page without the setting sends none).
           const ts = typeof m.textScale === "number" ? textSize(Math.round(m.textScale * 100)) / 100 : 1;
@@ -287,7 +292,8 @@ b, strong { font-weight: 600; }
         if (info) call(fn, clone(info)); else readyQ.push(fn);
       },
       // on(type, fn): "fight" (the live feed), "players" (the players around you; needs `enemies`),
-      // "squad" (your squad or party; needs `squad`), "look" (theme and display), "edit" (bool),
+      // "squad" (your squad or party; needs `squad`), "combat" (new combat events, a batch at a
+      // time; needs `combat`), "look" (theme and display), "edit" (bool),
       // "settings" (this window's settings), "perf" ({fps, ping, tick_rate}, once a second;
       // 0 = unknown), "frame" ({clear, page}: a see-through window or a page in the hub's Options;
       // the body gets the classes axidps-clear and axidps-page too). A handler added late gets

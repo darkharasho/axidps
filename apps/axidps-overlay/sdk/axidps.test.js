@@ -98,6 +98,19 @@ test("squad reaches handlers, and late handlers get the latest", () => {
   assert.ok(sdk.events.includes("squad") && sdk.events.includes("fight"));
 });
 
+test("combat batches reach handlers, and a late handler gets no old batch", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const got = [];
+  sdk.on("combat", b => got.push(b));
+  w.fromPage({ axidps: 1, type: "combat", batch: { events: [{ seq: 1 }], agents: {}, skills: {}, missed: 0 } });
+  assert.deepStrictEqual(got.map(b => b.events[0].seq), [1]);
+  let late = null;
+  sdk.on("combat", b => { late = b; });
+  assert.strictEqual(late, null);
+  assert.ok(sdk.events.includes("combat"));
+});
+
 test("sdk specIcon", () => {
   const sdk = makeSdk(fakeWin());
   assert.strictEqual(sdk.specIcon("Firebrand"), "/_sdk/icons/Firebrand.png");

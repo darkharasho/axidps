@@ -82,7 +82,7 @@ pub enum Level {
 pub fn level(name: &str) -> Option<Level> {
     match name {
         "fight" | "squad" => Some(Level::Basic),
-        "world" | "position" | "enemies" | "textures" => Some(Level::Deeper),
+        "world" | "position" | "enemies" | "textures" | "combat" => Some(Level::Deeper),
         "outline" | "cursors" => Some(Level::Privileged),
         _ => None,
     }

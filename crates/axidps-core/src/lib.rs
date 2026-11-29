@@ -6,6 +6,7 @@ pub mod boons;
 pub mod buff_tables;
 pub mod buffs;
 pub mod casts;
+pub mod combat_feed;
 pub mod condi;
 pub mod content;
 pub mod effects;

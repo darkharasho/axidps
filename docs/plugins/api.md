@@ -15,6 +15,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | Events | [`on("fight")`](#the-live-feed) | event | `fight` |
 | | [`on("squad")`](#the-squad-feed) | event | `squad` |
 | | [`on("players")`](#the-players-feed) | event | `enemies` (verified) |
+| | [`on("combat")`](#the-combat-feed) | event | `combat` (verified) |
 | | [`on("look")`](#theming) | event | |
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
@@ -58,6 +59,7 @@ don't stop other handlers.
 | `"fight"` | The live feed (see [The live feed](#the-live-feed)), or `null` until axidps core has sent one. Only sent if the manifest names `fight`. |
 | `"squad"` | The squad feed (see [The squad feed](#the-squad-feed)), or `null` until core sends one. Only sent if the manifest names `squad`. Needs an axidps with the squad feed; check `(axidps.events || []).includes("squad")`. |
 | `"players"` | The players feed (see [The players feed](#the-players-feed)), or `null` until core sends one. Only sent if the manifest names `enemies`. |
+| `"combat"` | A batch of new combat events (see [The combat feed](#the-combat-feed)). Only sent if the manifest names `combat`. Unlike the other events it is a stream: each batch holds only events not sent before, and a handler added later gets nothing until the next batch. Check `(axidps.events || []).includes("combat")`. |
 | `"look"` | `{theme, tokens, style, opacity, compact, rows, textScale}` (see [Theming](#theming)). |
 | `"edit"` | `true` while the player is arranging windows. Your frame gets no mouse input then. |
 | `"settings"` | This window's saved settings (`{}` if none). |
@@ -295,6 +297,65 @@ Each row:
 Squad members you haven't been near on this map aren't listed yet. Rows never carry a position:
 where your squad is will need `position`, once it ships.
 
+## The combat feed
+
+The `combat` event's value: combat events as they happen, a batch at a time, about twice a
+second. Only plugins whose manifest names `combat` get it. axidps core keeps the feed only while
+such a plugin runs, so the first batch comes a few seconds after the plugin loads.
+
+```json
+{
+  "events": [
+    {"seq": 41, "t": 812345, "type": "strike", "src": 1, "dst": 20, "skill": 9168,
+     "value": 2140, "result": "crit"},
+    {"seq": 42, "t": 812351, "type": "buff", "src": 4, "dst": 1, "skill": 740, "duration": 5000}
+  ],
+  "agents": {
+    "1": {"kind": "squad", "name": "Rin Ashfall", "account": ":Rin.1234", "prof": 1,
+          "elite": 62, "spec": "Firebrand", "group": 1, "me": true},
+    "4": {"kind": "squad", "name": "Jo", "account": ":Jo.5678", "prof": 4, "elite": 55,
+          "spec": "Soulbeast", "group": 1, "me": false},
+    "20": {"kind": "player", "team": 5, "prof": 2, "elite": 18, "spec": "Berserker"}
+  },
+  "skills": {"9168": "Zealot's Defense", "740": "Might"},
+  "missed": 0
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `events` | The new events, oldest first. |
+| `agents` | Every agent the events name, by id: `{kind: "squad", name, account, prof, elite, spec, group, me}` for your squad or party, `{kind: "player", team, prof, elite, spec}` for other players (no name or account), `{kind: "npc", species, name}`, `{kind: "gadget", name}` or `{kind: "unknown"}`. A pet, minion or clone also has `master`, its owner's id, and the owner is listed too. |
+| `skills` | Skill and buff names by id, for the ids the events name (`""` if not known). |
+| `missed` | How many events were lost before this batch (core keeps 1.5 s of them, at most 4000; a stalled page can fall behind). Usually `0`. |
+
+Each event has `seq` (numbers every event in order, starting again at 1 when axidps core
+restarts), `t` (core time in ms: only differences mean anything), `type`, `src` and `dst`
+(agent ids; `0` = none), and by type (`condi` and `heal` also have `relayed: true` when a squad
+mate sent them over the relay):
+
+| `type` | Fields | |
+| --- | --- | --- |
+| `strike` | `skill`, `value`, `result` | A direct hit. `result` is `"normal"`, `"crit"`, `"glance"`, `"block"`, `"evade"`, `"interrupt"`, `"absorb"`, `"miss"` (no damage for the last five), `"kill"`, `"down"` (the hit that killed or downed `dst`), `"breakbar"` (`value` is defiance bar damage in tenths), `"cc"` (crowd control landed) or `"other"`. |
+| `condi` | `skill`, `value`, `barrier` | A condition damage tick: `skill` is the condition's id, `value` the damage, `barrier` the part barrier took. |
+| `heal` | `skill`, `value`, `barrier` | Healing plus barrier given; `barrier` is the barrier part. |
+| `buff` | `skill`, `duration` | A boon, condition or other buff applied to `dst`: `duration` in ms, `null` for an endless one. |
+| `buff_end` | `skill` | Every stack of `skill` removed from `dst`; `src` is who removed it (`0` = it ran out). |
+| `cast` | `skill` | `src` started casting `skill` (at `dst`, or `0`). |
+| `state` | `state` | `src` is now `"up"`, `"down"` or `"dead"` (`dst` is `0`). |
+
+What the feed carries:
+
+- Every event involving your squad or party, as source or target: you, your squad mates, and
+  their pets, minions and clones. Events between NPCs (a boss casting, adds healing each other)
+  are in too.
+- Never an event between two players outside your squad, or between such a player and an NPC.
+  Two enemy players fighting each other are invisible here.
+- `condi` and `heal` come only for what the game reports to you: your own condition damage and
+  healing, given and taken, and what squad mates sharing over the relay send. Strikes, buffs,
+  casts and states come for everyone near you.
+- No positions, ever.
+
 ## The players feed
 
 The `players` event's value: who is around you, by team and specialization, and who fought this
@@ -419,6 +480,7 @@ Page to frame:
 | `fight` | `feed` | The live feed (only with the `fight` permission). |
 | `players` | `players` | The players feed (only with the `enemies` permission). |
 | `squad` | `squad` | The squad feed (only with the `squad` permission). |
+| `combat` | `batch` | New combat events (only with the `combat` permission). |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
 
 After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players` and `squad` (each only with its permission). The page drops

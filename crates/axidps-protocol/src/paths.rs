@@ -70,6 +70,8 @@ pub const TEXSTYLE_FILE: &str = "axidps-texstyle";
 pub const OUTLINE_FILE: &str = "axidps-outline";
 pub const CURSORS_FILE: &str = "axidps-cursors";
 pub const LIVE_FILE: &str = "axidps-live.json";
+/// Core's raw combat events for `combat` plugins, beside the live feed.
+pub const COMBAT_FILE: &str = "axidps-combat.json";
 pub const MARKER_FILE: &str = "axidps-game";
 
 /// Where DLLs from before the shared folder keep their game marker (Linux view). The

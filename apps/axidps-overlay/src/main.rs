@@ -728,6 +728,8 @@ struct App {
     start: Instant,
     state: Option<Running>,
     live: LiveFeed,
+    /// Core's combat feed (`axidps-combat.json` beside the live feed), for `combat` plugins.
+    combat: LiveFeed,
     update: UpdateFeed,
     /// Last DLL heartbeat value and when it last changed.
     dll_hb: (u64, Instant),
@@ -1026,6 +1028,10 @@ impl App {
             self.live.poll();
             if let Some(json) = self.live.pending.take() {
                 Self::js(st, format!("window.axidps && window.axidps.update({json})"));
+            }
+            self.combat.poll();
+            if let Some(json) = self.combat.pending.take() {
+                Self::js(st, format!("window.axidps && window.axidps.combat && window.axidps.combat({json})"));
             }
             self.update.poll();
             if let Some(json) = self.update.pending.take() {
@@ -1385,6 +1391,12 @@ fn main() -> anyhow::Result<()> {
         nexus_checked: None,
         start: Instant::now(),
         state: None,
+        combat: LiveFeed {
+            path: live.with_file_name(axidps_protocol::paths::COMBAT_FILE),
+            seen: None,
+            last_check: Instant::now() - Duration::from_secs(1),
+            pending: None,
+        },
         live: LiveFeed {
             path: live,
             seen: None,

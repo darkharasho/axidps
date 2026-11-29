@@ -493,6 +493,49 @@ test("a hidden squad frame catches up on the latest squad", () => {
   assert.deepStrictEqual(e.posted[0].squad, { members: [{ account: ":B.2" }] });
 });
 
+test("combat events go to combat frames once each, by seq, open or not", () => {
+  const { h, state, ent } = feedHost();
+  const c = ent("a.combat", ["combat"]), f = ent("a.fight", ["fight"]);
+  state.closed.add(c.w);
+  const ev = seq => ({ seq, t: seq, type: "strike", src: 1, dst: 2 });
+  h.combat({ run: 7, first: 1, last: 2, events: [ev(1), ev(2)], agents: { 1: { kind: "squad" } }, skills: {} });
+  assert.deepStrictEqual(kinds(c), ["combat"]);
+  assert.deepStrictEqual(c.posted[0].batch.events.map(e => e.seq), [1, 2]);
+  assert.deepStrictEqual(c.posted[0].batch.agents, { 1: { kind: "squad" } });
+  assert.strictEqual(c.posted[0].batch.missed, 0);
+  assert.deepStrictEqual(kinds(f), [], "no combat permission, no events");
+  // The next write repeats 2: only 3 and 4 are new.
+  h.combat({ run: 7, first: 2, last: 4, events: [ev(2), ev(3), ev(4)] });
+  assert.deepStrictEqual(c.posted[1].batch.events.map(e => e.seq), [3, 4]);
+  // Nothing new: nothing posted.
+  h.combat({ run: 7, first: 3, last: 4, events: [ev(3), ev(4)] });
+  assert.strictEqual(c.posted.length, 2);
+  // A gap: 5 and 6 left core's window unseen.
+  h.combat({ run: 7, first: 7, last: 7, events: [ev(7)] });
+  assert.strictEqual(c.posted[2].batch.missed, 2);
+  // A new core starts over at 1.
+  h.combat({ run: 8, first: 1, last: 1, events: [ev(1)] });
+  assert.deepStrictEqual(c.posted[3].batch.events.map(e => e.seq), [1]);
+  assert.strictEqual(c.posted[3].batch.missed, 0);
+  h.combat(null);
+  assert.strictEqual(c.posted.length, 4);
+});
+
+test("combat_feed is on in ui.json while a combat plugin runs", () => {
+  const { h, ent } = feedHost();
+  let saves = 0;
+  h.env.save = () => { saves++; };
+  const e = ent("a.combat", ["combat"]);
+  h.syncCombatFlag();
+  assert.strictEqual(h.env.saved().combat_feed, true);
+  assert.strictEqual(saves, 1);
+  h.syncCombatFlag();
+  assert.strictEqual(saves, 1, "unchanged, not saved again");
+  h.entries.splice(h.entries.indexOf(e), 1);
+  h.syncCombatFlag();
+  assert.strictEqual(h.env.saved().combat_feed, false);
+});
+
 test("accept: textures rules are a bounded list", () => {
   assert.strictEqual(ph.accept({ axidps: 1, type: "textures", rules: [] }), true);
   assert.strictEqual(ph.accept({ axidps: 1, type: "textures", rules: [{ target: "mentor" }] }), true);

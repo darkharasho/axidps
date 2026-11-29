@@ -23,6 +23,7 @@ use axidps_core::relay::{DEFAULT_RELAY_URL, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
 use axidps_core::rules::{Trigger, WvwRules};
 use axidps_core::squad::Squad;
+use axidps_core::combat_feed::{self, CombatFeed};
 use axidps_protocol::v2::{Event, RingHost};
 use axidps_ringbuf::v2::{EventReader, STUCK_TIMEOUT_MS};
 use chrono::TimeZone;
@@ -208,8 +209,12 @@ struct Live {
     around: Around,
     squad: Squad,
     writer: LiveWriter,
+    /// Raw combat events for `combat` plugins, beside the live feed (on while ui.json asks).
+    combat: CombatFeed,
     /// A write failed and was reported; cleared by the next good write.
     failing: bool,
+    /// The same for the combat feed.
+    combat_failing: bool,
     /// The overlay's ui.json (its `core` settings), when it was last checked and its mtime.
     settings: Option<PathBuf>,
     settings_checked: Option<Instant>,
@@ -520,6 +525,7 @@ impl App {
             l.stats.after_step(&self.processor, &s, outcome.as_ref());
             l.around.after_step(&self.processor, &s);
             l.squad.after_step(&self.processor, &s);
+            l.combat.after_step(&self.processor, &s);
         }
         self.relay_after_step(&s);
         if let Some(o) = outcome {
@@ -660,6 +666,9 @@ impl App {
                             .and_then(|k| u32::try_from(k).ok())
                             .filter(|&k| k != 0),
                     );
+                    // A `combat` plugin is running in the overlay.
+                    l.combat
+                        .set_on(v.get("combat_feed").and_then(serde_json::Value::as_bool) == Some(true));
                     if let Some(link) = self.relay.as_mut() {
                         link.set_enabled(relay_enabled(&v));
                     }
@@ -699,6 +708,15 @@ impl App {
             err(format_args!(
                 "cannot write the live feed {}: {e}",
                 l.writer.path().display()
+            ));
+        }
+        let wrote = l
+            .combat
+            .write(&self.processor, now, now_unix_ms(), last);
+        if let Some(e) = note_write(&mut l.combat_failing, wrote) {
+            err(format_args!(
+                "cannot write the combat feed {}: {e}",
+                l.combat.path().display()
             ));
         }
     }
@@ -932,8 +950,10 @@ fn main() -> ExitCode {
             stats: LiveStats::new(),
             around: Around::new(),
             squad: Squad::new(),
+            combat: CombatFeed::new(combat_feed::path_beside(&live_out)),
             writer: LiveWriter::new(live_out),
             failing: false,
+            combat_failing: false,
             settings: ui_json_path(),
             settings_checked: None,
             settings_mtime: None,

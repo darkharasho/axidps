@@ -20,6 +20,7 @@
     "download", "columns", "plus"];
   const PERMISSION_TEXT = {fight: "Reads your fight data", world: "Draws over the game world",
     position: "Reads your position and camera", squad: "Reads your squad and party",
+    combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
     enemies: "Reads players around you, enemies included",
     textures: "Changes how the game's icons look (commander tags, markers, targets)",
     outline: "Outlines your character", cursors: "Changes your mouse cursor"};
@@ -235,7 +236,7 @@
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
   // Permissions that need verification (`fight` and `squad` are basic): marked in the Store.
-  const DEEPER = ["world", "position", "enemies", "textures"];
+  const DEEPER = ["world", "position", "enemies", "textures", "combat"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
   // The same, while a search is on: the filter isn't empty, the search just has no hits in it.
@@ -819,6 +820,7 @@
         ent.size = [0, 0];
         this.mount(ent, {body: env.hubPage(w.fullId)});
         this.entries.push(ent);
+        this.syncCombatFlag();
         this.debug();
         return;
       }
@@ -845,6 +847,7 @@
         }
       }
       this.entries.push(ent);
+      this.syncCombatFlag();
       this.debug();
     },
     // The window's stored settings, with each declared setting's default under them.
@@ -931,6 +934,7 @@
       if (ent.hub && ent.frame && ent.frame.parentNode) ent.frame.parentNode.removeChild(ent.frame);
       const i = this.entries.indexOf(ent);
       if (i >= 0) this.entries.splice(i, 1);
+      this.syncCombatFlag();
       this.debug();
     },
     post(ent, type, body) {
@@ -940,6 +944,37 @@
     },
     // Whether a plugin may read the players around you (the feed's `around`).
     hasPlayers(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("enemies"); },
+    // Whether a plugin may read combat events (core's combat feed).
+    hasCombat(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("combat"); },
+    // Core writes its combat feed only while a `combat` plugin runs: ui.json `combat_feed`.
+    syncCombatFlag() {
+      const env = this.env;
+      if (!env || typeof env.saved !== "function") return;
+      const want = this.entries.some(e => this.hasCombat(e));
+      const saved = env.saved();
+      if (!!saved.combat_feed === want) return;
+      saved.combat_feed = want;
+      if (typeof env.save === "function") env.save();
+    },
+    // Core's combat feed, as the host read it: each event once, by `seq`, to every `combat`
+    // frame that answers (open or not: it is a stream, not a state to catch up on). A batch
+    // with nothing new posts nothing; `missed` counts events that left core's window unseen.
+    combat(file) {
+      if (!file || typeof file !== "object" || !Array.isArray(file.events)) return;
+      const seen = this.combatSeen;
+      const fresh = !seen || seen.run !== file.run;
+      const after = fresh ? 0 : seen.seq;
+      const events = file.events.filter(e => e && typeof e.seq === "number" && e.seq > after);
+      const lastSeq = typeof file.last === "number" ? file.last : after;
+      const first = events.length ? events[0].seq : 0;
+      const missed = !fresh && first > after + 1 ? first - after - 1 : 0;
+      this.combatSeen = {run: file.run, seq: Math.max(after, lastSeq)};
+      if (!events.length) return;
+      const batch = {events, agents: file.agents || {}, skills: file.skills || {}, missed};
+      for (const ent of this.entries) {
+        if (ent.hello && !ent.stalled && this.hasCombat(ent)) this.post(ent, "combat", {batch});
+      }
+    },
     // Whether a plugin may read your squad or party (the feed's `squad`).
     hasSquad(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("squad"); },
     // A feed as three messages' payloads: `fight` is the feed without `around` and `squad` (what
