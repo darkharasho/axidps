@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- The SDK first: it sets window.axidps, the theme variables and the base styles. -->
+<script src="/_sdk/axidps.js"></script>
+<style>
+  /* No page background: the window draws it. Theme variables keep every theme matching. */
+  .wrap { padding: 6px 10px; min-width: 200px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; height: var(--rh);
+         align-items: center; color: var(--text); }
+  .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .value { color: var(--title); font-variant-numeric: tabular-nums; }
+  .row.me .name { color: var(--accent-hi); }
+  .empty { color: var(--dim); padding: 4px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="list"></div>
+</div>
+<script src="main.js"></script>
+</body>
+</html>

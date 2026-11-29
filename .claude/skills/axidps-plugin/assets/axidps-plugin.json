@@ -1,0 +1,23 @@
+{
+  "id": "yourname.my-plugin",
+  "name": "My Plugin",
+  "version": "0.1.0",
+  "author": "yourname",
+  "api": 1,
+  "permissions": ["fight"],
+  "network": [],
+  "windows": [
+    {
+      "id": "main",
+      "title": "My Plugin",
+      "entry": "main.html",
+      "description": "what this window shows",
+      "icon": "chart",
+      "open": true,
+      "place": "beside-meter",
+      "settings": [
+        {"key": "rows", "type": "number", "label": "Rows", "min": 1, "max": 20, "step": 1, "default": 5}
+      ]
+    }
+  ]
+}

@@ -333,7 +333,7 @@ Each row:
 | `state` | `"up"`, `"down"` or `"dead"`. |
 
 Squad members you haven't been near on this map aren't listed yet. Rows never carry a position:
-where your squad is will need `position`, once it ships.
+where your squad is comes with `position` (see [The position feed](#the-position-feed)).
 
 ## The combat feed
 

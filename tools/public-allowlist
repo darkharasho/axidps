@@ -38,6 +38,7 @@ tools/prune-caches
 tools/wiki-sync
 packaging
 docs/plugins
+.claude/skills/axidps-plugin
 docs/assets
 docs/RELEASING.md
 docs/custom-windows-stats.md

@@ -26,6 +26,6 @@ axidps.on("settings", s => { big = s.big !== false; render(); });
 
 dps.addEventListener("click", () => {
   big = !big;
-  axidps.settings.set({big});
+  axidps.settings.set({...axidps.settings.get(), big});
   render();
 });

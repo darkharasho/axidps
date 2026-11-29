@@ -145,8 +145,8 @@ Publish your plugin to the store with a pull request to
 [axidps-plugins](https://github.com/darkharasho/axidps-plugins) (see its
 [publishing guide](https://github.com/darkharasho/axidps-plugins/blob/main/docs/publishing.md)).
 Basic-only plugins are listed as Unverified, automatically once their checks pass. To ask for
-Verified or for deeper permissions, set `"verify": true` and list them in `elevated`; the owner
-reviews the package against the
+Verified or for deeper permissions, set `"verify": true` in your registry entry and list them in
+`elevated`; the owner reviews the package against the
 [verification checklist](https://github.com/darkharasho/axidps-plugins/blob/main/docs/verification.md):
 readable source, every network host and deeper permission explained in your README, and nothing
 against ArenaNet's third-party tool policy.
