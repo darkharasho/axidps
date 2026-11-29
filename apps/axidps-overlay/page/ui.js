@@ -733,6 +733,10 @@ function layGroup(g, cells) {
       m.inGroup = g.gid;
       el = m.el;
       if (el.parentNode !== g.grid) g.grid.appendChild(el);
+      // Its atlas spot (packAtlas) goes: in the grid, left/top would shift it off its cell, out
+      // of the box the DLL draws (a window joined live vanished).
+      if (el.style.left || el.style.top) { el.style.left = ""; el.style.top = ""; }
+      atlasSlots.delete(el);
       el.classList.add("cell");
       el.querySelector(".edit small").textContent = "drag to pull off";
     }
