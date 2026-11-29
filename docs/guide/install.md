@@ -85,8 +85,10 @@ Only one launcher runs per user. A second one exits at once.
 ## Updates
 
 The launcher checks the [releases](https://github.com/darkharasho/axidps/releases) every 6
-hours, and on Windows also when you click **Check for updates** in the tray. Pre-releases count
-as updates too.
+hours, and on Windows also when you click **Check for updates** in the tray. It installs stable
+versions only, unless you turn on **Test builds** in the hub (Options, Updates) to get
+pre-releases (versions like `1.1.0-rc.1`) as well. A pre-release install keeps getting
+pre-releases until it reaches the next stable version.
 
 An update is downloaded in the background and installs **when you close the game**. The new
 launcher then updates the DLL in the game folder, also while the game is closed.
