@@ -22,6 +22,7 @@
 //!       bumped each write), u32 map id, then f32 avatar position and front, camera position and
 //!       front (3 each, Mumble's metres and axes), f32 vertical fov (radians). Older DLLs leave
 //!       it zero.
+//! 14656 DLL -> host: u32 capabilities (`CAP_*`; 0 from older DLLs)
 //! 16384 frame buffers 0 and 1: max_w x max_h RGBA8 premultiplied, row stride max_w*4
 //! ```
 //!
@@ -31,6 +32,7 @@
 pub mod cursors;
 pub mod outline;
 pub mod texstyle;
+pub mod world;
 
 pub const MAGIC: u32 = 0x5645_4f41; // public-check:ok
 pub const VERSION: u32 = 3;
@@ -57,6 +59,10 @@ pub const PERF_OFF: usize = 12384;
 pub const TABLE_OFF: [usize; 2] = [12416, 13504];
 pub const POSE_OFF: usize = 14592;
 pub const POSE_WORDS: usize = 15;
+pub const DLL_CAPS_OFF: usize = 14656;
+/// DLL capability: it draws world markers from a `FLAG_WORLD` sprite sheet. A host only reports
+/// that sheet to a DLL with this set; an older one would draw the sheet as a window.
+pub const CAP_WORLD: u32 = 1;
 pub const MAX_WINDOWS: usize = 16;
 pub const WIN_LEN: usize = 64;
 pub const FRAME_OFF: usize = 16384;
@@ -76,6 +82,9 @@ pub const FLAG_GROUP: u32 = 4;
 /// Window flag: during a pull, take over the drag. The DLL drags this window from the grab point
 /// (`drag.x`, `drag.y`, window-local) as if the press had been on it. Ignored outside a pull.
 pub const FLAG_GRAB: u32 = 8;
+/// Window flag: the world markers' sprite sheet (`world::SHEET`). The DLL never draws it as a
+/// window or hands it input; it draws its sprites over the world where `world` markers say.
+pub const FLAG_WORLD: u32 = 16;
 
 /// `kind::DRAG`'s `button`: the grab point inside the dragged window, each half clamped to 0-65535.
 pub fn pack_grab(gx: i32, gy: i32) -> u32 {
@@ -994,7 +1003,8 @@ mod tests {
     #[test]
     fn pose_round_trips_and_fits() {
         assert!(TABLE_OFF[1] + 16 + MAX_WINDOWS * WIN_LEN <= POSE_OFF);
-        assert!(POSE_OFF + 4 * POSE_WORDS <= FRAME_OFF);
+        assert!(POSE_OFF + 4 * POSE_WORDS <= DLL_CAPS_OFF);
+        assert!(DLL_CAPS_OFF + 4 <= FRAME_OFF);
         let mut shm = vec![0u8; FRAME_OFF];
         assert_eq!(Pose::read(&shm), None, "an older DLL writes nothing");
         let p = Pose {

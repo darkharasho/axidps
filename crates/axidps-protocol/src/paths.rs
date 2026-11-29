@@ -41,6 +41,11 @@ pub fn texstyle_path(host: RingHost) -> io::Result<PathBuf> {
     crate::shared::file(host, TEXSTYLE_FILE)
 }
 
+/// The world markers (host-to-game, `axidps_overlay_shm::world`) for `host`.
+pub fn world_path(host: RingHost) -> io::Result<PathBuf> {
+    crate::shared::file(host, WORLD_FILE)
+}
+
 /// The character outline settings (host-to-game, `axidps_overlay_shm::outline`) for `host`.
 pub fn outline_path(host: RingHost) -> io::Result<PathBuf> {
     crate::shared::file(host, OUTLINE_FILE)
@@ -67,6 +72,7 @@ pub fn game_marker_path(host: RingHost) -> io::Result<PathBuf> {
 /// The names of the shared files in the shared folder (the names they had in `/dev/shm`).
 pub const OVERLAY_FILE: &str = "axidps-overlay";
 pub const TEXSTYLE_FILE: &str = "axidps-texstyle";
+pub const WORLD_FILE: &str = "axidps-world";
 pub const OUTLINE_FILE: &str = "axidps-outline";
 pub const CURSORS_FILE: &str = "axidps-cursors";
 pub const LIVE_FILE: &str = "axidps-live.json";

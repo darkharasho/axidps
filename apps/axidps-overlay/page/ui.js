@@ -639,10 +639,16 @@ function report() {
     parts.forEach((p, i) => windows.push(Object.assign({}, entry, {name: w.id + "." + i,
       ax: entry.ax + p.x, ay: entry.ay + p.y, w: p.w, h: p.h, sx: entry.sx + p.x, sy: entry.sy + p.y, r: 0})));
   }
+  // The world markers' sprite sheet: never drawn as a window (FLAG_WORLD), so off screen.
+  if (worldEl && !worldEl.classList.contains("closed")) {
+    const r = worldEl.getBoundingClientRect();
+    windows.push({name: "world", ax: Math.floor(r.left), ay: Math.floor(r.top), w: Math.ceil(r.width),
+      h: Math.ceil(r.height), sx: -30000, sy: -30000, drag: [0, 0, 0, 0], r: 0, blur: 0, flags: FLAG_WORLD});
+  }
   // Never more than the DLL's table holds; the interactive and modal windows go first, and the hub
-  // (popped, it isn't modal).
+  // (popped, it isn't modal), and the world sprites.
   if (windows.length > MAX_OPEN) {
-    const keep = x => (x.flags & 3) || x.name === "hub";
+    const keep = x => (x.flags & 3) || x.name === "hub" || (x.flags & FLAG_WORLD);
     const first = windows.filter(keep), rest = windows.filter(x => !keep(x));
     windows.splice(0, windows.length, ...first.concat(rest).slice(0, MAX_OPEN));
   }
@@ -669,7 +675,39 @@ function groupPieces(g, r) {
 // press on a table pulls it, and past TEAR px it tears off into its own window (FLAG_GRAB hands
 // the drag over). While a window is dragged the DLL reports where (`dragging`), and the window it
 // would join opens a slot for it; dropping there merges.
-const FLAG_GROUP = 4, FLAG_GRAB = 8;
+const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16;
+
+// ---- world markers' sprite sheet (plugins with `world`) -------------------------------------
+//
+// pluginHost.syncWorld hands the looks of every world plugin's markers here; each is drawn once
+// into #world (an atlas element like a window, reported with FLAG_WORLD), and its rect in the
+// sheet goes back, so the DLL can draw it over the world where the marker's anchor is.
+let worldEl = null, worldKey = "";
+function worldSheet(looks) {
+  if (!worldEl) {
+    worldEl = document.createElement("div");
+    worldEl.id = "world";
+    worldEl.className = "win world closed";
+    document.getElementById("atlas").appendChild(worldEl);
+  }
+  const key = JSON.stringify(looks);
+  if (key !== worldKey) {
+    worldKey = key;
+    worldEl.classList.toggle("closed", looks.length === 0);
+    worldEl.innerHTML = looks.map(l => {
+      const s = l.size, c = l.color;
+      const shape = l.shape === "ring"
+        ? `width:${s}px;height:${s}px;border-radius:50%;border:${Math.max(2, Math.round(s / 7))}px solid ${c};box-sizing:border-box`
+        : l.shape === "square" ? `width:${s}px;height:${s}px;border-radius:2px;background:${c}`
+        : l.shape === "diamond" ? `width:${Math.round(s * 0.7)}px;height:${Math.round(s * 0.7)}px;margin:${Math.round(s * 0.15)}px;transform:rotate(45deg);background:${c}`
+        : `width:${s}px;height:${s}px;border-radius:50%;background:${c}`;
+      const label = l.label ? `<b style="color:${l.labelColor}">${esc(l.label)}</b>` : "";
+      return `<div class="ws"><i style="${shape}"></i>${label}</div>`;
+    }).join("");
+    scheduleReport();
+  }
+  return [...worldEl.children].map(el => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]);
+}
 const XM = axidpsMerge;
 const mergeable = w => !!w && !w.def.group && (w.def.table || w.def.custom);
 const groups = new Map(); // id -> group window
@@ -3543,7 +3581,7 @@ window.axidps = {
     if (!saved.pos.meter) { saved.pos.meter = [Math.round(x), Math.round(y)]; save(); renderAll(); }
   },
 };
-pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter,
+pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
   posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen, besideWin, confirm: hubConfirm,
   hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe")});
 renderAll();

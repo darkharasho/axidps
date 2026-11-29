@@ -29,6 +29,69 @@
   const COMBO_TEXT = [{all: ["squad", "position"], text: "Sees where your squad mates are"}];
   const combosOf = perms => COMBO_TEXT.filter(c => c.all.every(k => perms.includes(k)));
   const MAX_TEXTURE_RULES = 64;
+  // World markers (axidps.world): at most this many per plugin, in these shapes.
+  const MAX_WORLD_MARKERS = 64;
+  const WORLD_SHAPES = ["circle", "ring", "square", "diamond"];
+  const HEX6 = /^#[0-9a-fA-F]{6}$/;
+  // A plugin's marker, checked and clamped, or null: {at, offset, shape, color, size, label,
+  // labelColor, maxDistance, fadeNear}. `at` is "self", "commander", {account} or [x, y, z]
+  // (metres, MumbleLink's axes).
+  function worldMarker(m) {
+    if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+    const fin = v => typeof v === "number" && Number.isFinite(v);
+    const num = (v, lo, hi, d) => fin(v) ? Math.min(hi, Math.max(lo, v)) : d;
+    const v3 = a => Array.isArray(a) && a.length === 3 && a.every(fin) ? a.slice() : null;
+    let at;
+    if (m.at === "self" || m.at === "commander") at = m.at;
+    else if (v3(m.at)) at = v3(m.at).map(v => num(v, -1e7, 1e7, 0));
+    else if (m.at && typeof m.at === "object" && typeof m.at.account === "string" && m.at.account)
+      at = {account: m.at.account.slice(0, 64)};
+    else return null;
+    // Above a player's head unless told otherwise; a point is the point itself.
+    const off = v3(m.offset) || (Array.isArray(at) ? [0, 0, 0] : [0, 2.4, 0]);
+    return {
+      at,
+      offset: off.map(v => num(v, -50, 50, 0)),
+      shape: WORLD_SHAPES.includes(m.shape) ? m.shape : "circle",
+      color: typeof m.color === "string" && HEX6.test(m.color) ? m.color.toLowerCase() : "#ffffff",
+      size: Math.round(num(m.size, 6, 64, 20)),
+      label: typeof m.label === "string" ? m.label.slice(0, 24) : "",
+      labelColor: typeof m.labelColor === "string" && HEX6.test(m.labelColor) ? m.labelColor.toLowerCase() : "#ffffff",
+      maxDistance: num(m.maxDistance, 0, 10000, 0),
+      fadeNear: num(m.fadeNear, 0, 100, 0),
+    };
+  }
+  // What a sprite looks like: markers that look the same share one.
+  const worldLook = m => ({shape: m.shape, color: m.color, size: m.size, label: m.label, labelColor: m.labelColor});
+  // Every world plugin's markers, resolved: `looks` to draw into the sprite sheet, and `marks`,
+  // each with its look's index and an anchor the host knows ("avatar", or "point" with `pos`).
+  // `ctx`: {squadOk(id): may that plugin name squad mates, squad: [{account, pos}] (core's,
+  // metres), commander: account or null}. A squad mate who isn't near (no position) has no marker.
+  function worldPlan(byPlugin, ctx) {
+    const looks = [], keys = new Map(), marks = [];
+    const posOf = account => {
+      const r = (ctx.squad || []).find(x => x && x.account === account);
+      return r && Array.isArray(r.pos) ? r.pos : null;
+    };
+    for (const id of Object.keys(byPlugin).sort()) {
+      for (const m of byPlugin[id]) {
+        let anchor, pos = null;
+        if (m.at === "self") anchor = "avatar";
+        else if (Array.isArray(m.at)) { anchor = "point"; pos = m.at; }
+        else {
+          if (!ctx.squadOk(id)) continue;
+          const account = m.at === "commander" ? ctx.commander : m.at.account;
+          pos = account ? posOf(account) : null;
+          if (!pos) continue;
+          anchor = "point";
+        }
+        const look = worldLook(m), key = JSON.stringify(look);
+        if (!keys.has(key)) { keys.set(key, looks.length); looks.push(look); }
+        marks.push({anchor, pos, offset: m.offset, look: keys.get(key), max_dist: m.maxDistance, fade_near: m.fadeNear});
+      }
+    }
+    return {looks, marks};
+  }
   const MAX_OUTLINE = 1024;
   const PLUGIN_ID = /^[a-z0-9.-]{3,48}$/, WINDOW_ID = /^[a-z0-9-]+$/;
   const own = (o, k) => !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
@@ -441,6 +504,15 @@
         if (!Array.isArray(m.rules) || m.rules.length > MAX_TEXTURE_RULES) return false;
         try {
           const j = JSON.stringify(m.rules);
+          return typeof j === "string" && utf8Len(j) <= MAX_SETTINGS;
+        } catch (e) {
+          return false;
+        }
+      }
+      case "world": {
+        if (!Array.isArray(m.markers) || m.markers.length > MAX_WORLD_MARKERS) return false;
+        try {
+          const j = JSON.stringify(m.markers);
           return typeof j === "string" && utf8Len(j) <= MAX_SETTINGS;
         } catch (e) {
           return false;
@@ -928,6 +1000,9 @@
       if (this.textures && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.setTextures(ent.plugin.id, []);
       }
+      if (this.world && this.world[ent.plugin.id] && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
+        this.setWorld(ent.plugin.id, []);
+      }
       if (this.outlineOwner === ent.plugin.id && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.setOutline(ent.plugin.id, null);
       }
@@ -958,7 +1033,7 @@
       const env = this.env;
       if (!env || typeof env.saved !== "function") return;
       const want = {combat_feed: this.entries.some(e => this.hasCombat(e)),
-        position_feed: this.entries.some(e => this.hasPosition(e) && this.hasSquad(e))};
+        position_feed: this.entries.some(e => (this.hasPosition(e) || this.hasWorld(e)) && this.hasSquad(e))};
       const saved = env.saved();
       let changed = false;
       for (const k of Object.keys(want)) {
@@ -1188,6 +1263,15 @@
           this.setTextures(ent.plugin.id, m.rules);
           break;
         }
+        case "world": {
+          if (!this.hasWorld(ent)) {
+            env.toHost(JSON.stringify({log: {plugin: ent.plugin.id, level: "warn",
+              msg: "world.set without the world permission; ignored"}}));
+            return;
+          }
+          this.setWorld(ent.plugin.id, m.markers.map(worldMarker).filter(Boolean));
+          break;
+        }
         case "cursors": {
           if (!this.hasCursors(ent)) {
             env.toHost(JSON.stringify({log: {plugin: ent.plugin.id, level: "warn",
@@ -1238,6 +1322,45 @@
       this.texturesSent = msg;
       if (this.env) this.env.toHost(msg);
     },
+    hasWorld(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("world"); },
+    // A plugin's world markers (already checked by worldMarker); [] removes them.
+    setWorld(id, markers) {
+      if (!this.world) this.world = {};
+      if (Array.isArray(markers) && markers.length) this.world[id] = markers;
+      else delete this.world[id];
+      this.syncCombatFlag();
+      this.syncWorld();
+    },
+    // Resolve every plugin's markers and send them to the host: the sprite sheet first (ui.js
+    // draws it and says where each look is), then the records. Again when squad positions or
+    // the commander change.
+    syncWorld() {
+      const env = this.env;
+      if (!env) return;
+      const perms = id => {
+        const e = this.entries.find(x => x.plugin.id === id);
+        return e ? e.plugin.permissions || [] : [];
+      };
+      const sq = this.lastPositions;
+      const plan = worldPlan(this.world || {}, {
+        squadOk: id => perms(id).includes("squad"),
+        squad: sq && Array.isArray(sq.squad) ? sq.squad : [],
+        commander: this.lastCommander || null,
+      });
+      const rects = typeof env.worldSheet === "function" ? env.worldSheet(plan.looks) : plan.looks.map(() => null);
+      const world = [];
+      plan.marks.forEach(m => {
+        const r = rects[m.look];
+        if (!r) return;
+        const rec = {anchor: m.anchor, offset: m.offset, sprite: r, max_dist: m.max_dist, fade_near: m.fade_near};
+        if (m.pos) rec.pos = m.pos;
+        world.push(rec);
+      });
+      const msg = JSON.stringify({world});
+      if (msg === this.worldSent) return;
+      this.worldSent = msg;
+      env.toHost(msg);
+    },
     pingAll(now) {
       for (const ent of this.entries) {
         if (!ent.cw) continue;
@@ -1277,10 +1400,14 @@
     fight(feed) {
       const sp = this.split(feed);
       const pos = JSON.stringify(sp.positions);
-      if (pos !== this.lastPositionsKey) {
+      const commander = sp.squad && typeof sp.squad.commander === "string" ? sp.squad.commander : null;
+      if (pos !== this.lastPositionsKey || commander !== this.lastCommander) {
+        const moved = pos !== this.lastPositionsKey;
         this.lastPositionsKey = pos;
         this.lastPositions = sp.positions;
-        if (this.lastPose) this.postPositions();
+        this.lastCommander = commander;
+        if (moved && this.lastPose) this.postPositions();
+        if (this.world && Object.keys(this.world).length) this.syncWorld();
       }
       for (const ent of this.entries) {
         if (!ent.hello) continue;
@@ -1350,7 +1477,7 @@
     },
   };
 
-  const pure = {validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, migrateSaved, clampSize, accept,
+  const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
     panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT};
   Object.assign(host, pure);

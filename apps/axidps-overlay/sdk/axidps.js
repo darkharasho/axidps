@@ -352,6 +352,23 @@ b, strong { font-weight: 600; }
         },
         clear() { post("textures", {rules: []}); },
       },
+      // Markers over the game world. Needs the `world` permission; without it the page ignores
+      // these. set(markers) replaces this plugin's markers (at most 64; see
+      // docs/plugins/api.md#axidpsworld for a marker's fields); clear() removes them. Markers
+      // stay while the plugin is enabled.
+      world: {
+        shapes: ["circle", "ring", "square", "diamond"],
+        set(markers) {
+          if (!Array.isArray(markers)) { log("error", "world.set needs an array of markers"); return; }
+          if (markers.length > 64) log("warn", "world.set: only the first 64 markers are used");
+          let copy;
+          try { copy = JSON.parse(JSON.stringify(markers.slice(0, 64))); } catch (e) {
+            log("error", "world.set: the markers can't be sent as JSON"); return;
+          }
+          post("world", {markers: copy});
+        },
+        clear() { post("world", {markers: []}); },
+      },
       // The player outline. Works only in plugins built into axidps (it needs the `outline`
       // permission and a bundled plugin; the page ignores it otherwise). set(obj) sends the
       // outline settings, clear() turns the outline off.

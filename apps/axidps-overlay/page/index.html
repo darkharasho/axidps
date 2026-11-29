@@ -32,6 +32,13 @@
      edge still takes its own width, not just the room left. */
   #atlas { position: relative; width: 8192px; height: 2048px; }
   #atlas > .win { position: absolute; left: 0; top: 0; }
+  /* The world markers' sprite sheet (ui.js worldSheet): sprites side by side, never shown as a window. */
+  #world { display: flex; flex-wrap: wrap; align-items: flex-start; width: 512px; background: transparent; }
+  #world.closed { display: none; }
+  #world .ws { display: flex; flex-direction: column; align-items: center; padding: 3px; }
+  #world .ws i { display: block; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .65); }
+  #world .ws b { font: 600 12px/1.2 system-ui, sans-serif; white-space: nowrap; margin-top: 2px;
+    text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 1px #000; }
   b, strong { font-weight: 600; }
 
   /* ---- windows ---- */

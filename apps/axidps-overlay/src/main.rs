@@ -15,6 +15,7 @@ mod scheme;
 mod outline;
 mod store;
 mod textures;
+mod world;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -130,8 +131,14 @@ impl Shm {
             snap_gap: table.snap_gap,
             windows: Vec::new(),
         };
+        // The world sprite sheet only goes to a DLL that draws it as sprites: an older one would
+        // put it on screen as a window.
+        let world_ok = self.u32_at(fmt::DLL_CAPS_OFF) & fmt::CAP_WORLD != 0;
         for (win, img) in table.windows.iter().zip(images) {
             let Some(img) = img else { continue };
+            if win.flags & fmt::FLAG_WORLD != 0 && !world_ok {
+                continue;
+            }
             let r = win.atlas;
             let (w, h) = (
                 (img.width() as usize).min(r.w as usize),
@@ -473,6 +480,8 @@ struct Delegate {
     dev: Cell<Option<bool>>,
     /// The merged texture styling rules of plugins granted `textures` (`{"textures": [...]}`).
     textures: RefCell<Option<Vec<axidps_overlay_shm::texstyle::Rule>>>,
+    /// The world markers of plugins granted `world`, resolved by the page (`{"world": [...]}`).
+    world: RefCell<Option<Vec<axidps_overlay_shm::world::Marker>>>,
     /// Store requests (`{"store": ...}`), for the store.
     store: RefCell<Vec<serde_json::Value>>,
     /// The character outline's settings (`{"outline": {...} | null}`).
@@ -557,6 +566,9 @@ impl WebViewDelegate for Delegate {
         }
         if let Some(t) = v.get("textures") {
             *self.textures.borrow_mut() = Some(textures::rules(t));
+        }
+        if let Some(w) = v.get("world") {
+            *self.world.borrow_mut() = Some(world::markers(w));
         }
         if let Some(o) = v.get("outline") {
             *self.outline.borrow_mut() = Some(outline::settings(o));
@@ -735,6 +747,7 @@ struct App {
     shm: RefCell<Shm>,
     /// The texture styling rules file (beside the frame file).
     textures: Option<textures::File>,
+    world: Option<world::File>,
     outline: Option<outline::File>,
     outline_on: bool,
     /// The Cursors plugin's replacements and the game cursors the DLL saw.
@@ -894,6 +907,9 @@ impl App {
         if let Some(t) = &mut self.textures {
             t.heartbeat();
         }
+        if let Some(w) = &mut self.world {
+            w.heartbeat();
+        }
         if let Some(o) = &mut self.outline {
             o.heartbeat();
         }
@@ -905,6 +921,9 @@ impl App {
         {
             println!("texture rules: {}", rules.len());
             t.set(&rules);
+        }
+        if let (Some(m), Some(w)) = (st.delegate.world.borrow_mut().take(), &mut self.world) {
+            w.set(&m);
         }
         if let (Some(s), Some(o)) = (st.delegate.outline.borrow_mut().take(), &mut self.outline) {
             if s.on != self.outline_on {
@@ -1390,6 +1409,10 @@ fn main() -> anyhow::Result<()> {
     let textures = textures::File::create(&tex_path)
         .inspect_err(|e| println!("texture rules file {}: {e}", tex_path.display()))
         .ok();
+    let world_path = shm_path.with_file_name(axidps_protocol::paths::WORLD_FILE);
+    let world = world::File::create(&world_path)
+        .inspect_err(|e| println!("world file {}: {e}", world_path.display()))
+        .ok();
     let outline_path = shm_path.with_file_name("axidps-outline");
     let outline = outline::File::create(&outline_path)
         .inspect_err(|e| println!("outline file {}: {e}", outline_path.display()))
@@ -1418,6 +1441,7 @@ fn main() -> anyhow::Result<()> {
         waker,
         shm: RefCell::new(shm),
         textures,
+        world,
         outline,
         outline_on: false,
         cursors,

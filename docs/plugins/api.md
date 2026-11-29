@@ -24,6 +24,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [Manifest `settings`](#settings-in-the-hub) (options in the hub) | manifest | |
 | Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`, `close`](#axidpswindow) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
+| World | [`world.set(markers)`, `world.clear()`, `world.shapes`](#axidpsworld) | call | `world` (verified); squad anchors also need `squad` |
 | Helpers | [`fmt`, `clock`, `esc`, `profColor`, `specIcon`, `fightStatus`, `emptyText`, `api`](#helpers) | value | |
 | Network | `fetch` / `XMLHttpRequest` to your [`network`](permissions.md#network-hosts) hosts | browser | manifest `network` |
 | Look | [CSS variables and body classes](#theming) | CSS | |
@@ -196,6 +197,39 @@ axidps.textures.set([
 When two plugins style the same icon, the one whose id sorts last wins. axidps leaves icons alone
 while the Commander Tag Accessibility addon is loaded, since it restyles the same icons. The list
 of icon textures matches the one that addon uses, with thanks.
+
+### `axidps.world`
+
+Markers drawn over the game world, like the game's own commander tag. Needs the `world`
+permission. `set(markers)` replaces all of this plugin's markers (at most 64), `clear()`
+removes them; they stay while the plugin is enabled, whether its window is open or not.
+
+```js
+axidps.world.set([
+  {at: "commander", shape: "diamond", color: "#e69f00", size: 22, label: "Tag"},
+  {at: {account: ":Jo.5678"}, shape: "ring", color: "#56b4e9"},
+  {at: [-380.0, 19.5, 1010.0], shape: "square", color: "#009e73", label: "Rally",
+   maxDistance: 300},
+]);
+```
+
+| Field | Meaning |
+| --- | --- |
+| `at` | Where: `"self"` (over you), `"commander"` (over your squad's commander), `{account}` (over that squad mate), or `[x, y, z]`, a point in metres on MumbleLink's axes (see [The position feed](#the-position-feed)). `"commander"` and `{account}` need `squad` as well; a squad mate too far away to be seen has no marker until they are near. |
+| `offset` | `[x, y, z]` metres added to `at`. Default `[0, 2.4, 0]` (above the head) for players, `[0, 0, 0]` for a point. |
+| `shape` | `"circle"` (default), `"ring"`, `"square"` or `"diamond"` (`axidps.world.shapes`). |
+| `color` | `#rrggbb`, default white. |
+| `size` | The shape's size in pixels, 6–64 (default 20). It stays that size at any distance. |
+| `label` | Text under the shape, at most 24 characters. |
+| `labelColor` | `#rrggbb`, default white. |
+| `maxDistance` | Not drawn farther than this from the camera (metres). `0`, the default, is no limit. |
+| `fadeNear` | Fades out closer than this to the camera (metres), so a marker over you doesn't cover the screen. `0` (default) never fades. |
+
+axidps draws the markers itself, in the game's frame, with the game's camera, so they stay put
+as you turn. They draw under the overlay's windows and over everything in the world (nothing
+hides them behind walls), and not while the world map is open. A plugin with `world` alone
+never learns where anyone is: it names the commander or an account, and axidps finds them.
+Needs an axidps with `axidps.world`: check `typeof axidps.world === "object"`.
 
 ### Helpers
 
@@ -543,6 +577,7 @@ Frame to page:
 | `log` | `level`, `msg` | `"warn"` or `"error"`, and the message. |
 | `pong` | `n` | The answer to `ping`. |
 | `textures` | `rules` | This plugin's icon rules (at most 64; only with the `textures` permission). |
+| `world` | `markers` | This plugin's world markers (at most 64; only with the `world` permission). |
 
 Page to frame:
 

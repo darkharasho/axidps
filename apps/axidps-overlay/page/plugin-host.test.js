@@ -594,6 +594,61 @@ test("usesOf adds a line for squad with position", () => {
     ["Reads your squad and party.", "Reads your position and camera.", "Sees where your squad mates are."]);
 });
 
+test("worldMarker checks and clamps a plugin's marker", () => {
+  const m = ph.worldMarker({ at: [1, 2, 3], shape: "ring", color: "#FF0000", size: 500, label: "x".repeat(40), maxDistance: -5 });
+  assert.deepStrictEqual(m.at, [1, 2, 3]);
+  assert.deepStrictEqual(m.offset, [0, 0, 0], "a point is the point");
+  assert.strictEqual(m.color, "#ff0000");
+  assert.strictEqual(m.size, 64);
+  assert.strictEqual(m.label.length, 24);
+  assert.strictEqual(m.maxDistance, 0);
+  assert.deepStrictEqual(ph.worldMarker({ at: "self" }).offset, [0, 2.4, 0], "above the head");
+  assert.deepStrictEqual(ph.worldMarker({ at: { account: ":A.1" } }).at, { account: ":A.1" });
+  assert.strictEqual(ph.worldMarker({ at: "self", shape: "skull" }).shape, "circle");
+  assert.strictEqual(ph.worldMarker({ at: "self", color: "red;background:url(x)" }).color, "#ffffff");
+  for (const bad of [null, [], {}, { at: [1, 2] }, { at: [1, 2, NaN] }, { at: "enemy" }, { at: { account: "" } }])
+    assert.strictEqual(ph.worldMarker(bad), null, JSON.stringify(bad));
+});
+
+test("worldPlan resolves anchors, squad mates only with squad, and shares looks", () => {
+  const mk = x => ph.worldMarker(x);
+  const plan = ph.worldPlan({
+    "a.map": [mk({ at: "self", color: "#00ff00" }), mk({ at: { account: ":Jo.1" }, color: "#00ff00" }),
+      mk({ at: "commander", shape: "diamond" }), mk({ at: { account: ":Far.2" } })],
+    "b.nosquad": [mk({ at: { account: ":Jo.1" } }), mk({ at: [5, 6, 7] })],
+  }, { squadOk: id => id === "a.map", squad: [{ account: ":Jo.1", pos: [1, 2, 3] }, { account: ":Cmd.3", pos: [9, 9, 9] }],
+    commander: ":Cmd.3" });
+  assert.deepStrictEqual(plan.marks.map(m => [m.anchor, m.pos]),
+    [["avatar", null], ["point", [1, 2, 3]], ["point", [9, 9, 9]], ["point", [5, 6, 7]]],
+    "the far squad mate and the plugin without squad are left out");
+  assert.strictEqual(plan.marks[0].look, plan.marks[1].look, "same look, one sprite");
+  assert.strictEqual(plan.looks.length, 3);
+});
+
+test("world markers go to the host resolved, with the sheet's rects, and go when the plugin does", () => {
+  const { h, sent } = fakeHost([], { plugins: {}, pos: {}, open: {}, cfg: {} });
+  const looks = [];
+  h.env.worldSheet = ls => { looks.push(ls); return ls.map((_, i) => [i * 30, 0, 26, 26]); };
+  const ent = { plugin: { id: "a.map", permissions: ["world"] }, win: { id: "w" }, cw: { postMessage() {} }, hello: true,
+    seen: 0, helloAt: 0, stalled: false, status: { text: "", live: false }, badge: { count: 0, last: [] }, gate: ph.logGate() };
+  h.entries.push(ent);
+  h.handle(ent, { axidps: 1, type: "world", markers: [{ at: "self" }, { at: [1, 2, 3], shape: "square" }] });
+  const last = () => JSON.parse(sent.filter(x => x.startsWith('{"world"')).pop()).world;
+  assert.deepStrictEqual(last(), [
+    { anchor: "avatar", offset: [0, 2.4, 0], sprite: [0, 0, 26, 26], max_dist: 0, fade_near: 0 },
+    { anchor: "point", offset: [0, 0, 0], sprite: [30, 0, 26, 26], max_dist: 0, fade_near: 0, pos: [1, 2, 3] },
+  ]);
+  // Without the permission: ignored, and said so.
+  const other = Object.assign({}, ent, { plugin: { id: "b.no", permissions: [] } });
+  const n = sent.length;
+  h.handle(other, { axidps: 1, type: "world", markers: [{ at: "self" }] });
+  assert.ok(sent.slice(n).some(x => x.includes("without the world permission")));
+  h.drop(ent);
+  assert.deepStrictEqual(last(), []);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "world", markers: Array(65).fill({}) }), false);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "world", markers: [] }), true);
+});
+
 test("accept: textures rules are a bounded list", () => {
   assert.strictEqual(ph.accept({ axidps: 1, type: "textures", rules: [] }), true);
   assert.strictEqual(ph.accept({ axidps: 1, type: "textures", rules: [{ target: "mentor" }] }), true);

@@ -123,6 +123,17 @@ test("logs.fetch reads a log from the plugin's own _logs/", async () => {
   await assert.rejects(sdk.logs.fetch(""), /needs a log name/);
 });
 
+test("world.set posts this plugin's markers, at most 64", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  sdk.world.set([{ at: "self" }]);
+  sdk.world.set(Array(70).fill({ at: "self" }));
+  sdk.world.clear();
+  const sent = msgs(w, "world");
+  assert.deepStrictEqual(sent.map(m => m.markers.length), [1, 64, 0]);
+  assert.deepStrictEqual(sdk.world.shapes, ["circle", "ring", "square", "diamond"]);
+});
+
 test("sdk specIcon", () => {
   const sdk = makeSdk(fakeWin());
   assert.strictEqual(sdk.specIcon("Firebrand"), "/_sdk/icons/Firebrand.png");
