@@ -4,7 +4,7 @@
 
 # axidps
 
-**A combat meter, log recorder and plugin-powered overlay for Guild Wars 2.**
+**A WvW combat meter, log recorder and plugin-powered overlay for Guild Wars 2.**
 Windows and Linux (Proton, Steam Deck included).
 
 [![Release](https://img.shields.io/github/v/release/darkharasho/axidps?include_prereleases&label=release&color=4c8bf5)](https://github.com/darkharasho/axidps/releases)
@@ -23,6 +23,11 @@ Windows and Linux (Proton, Steam Deck included).
 </div>
 
 ## Why axidps
+
+axidps is built for WvW squads. It runs and records on every map, but it doesn't detect PvE
+bosses yet: raids, strikes and fractals get one log per stretch of squad combat, not one per
+boss encounter (see [WvW and PvE](docs/guide/logs.md#wvw-and-pve)). Keep arcdps for boss logs
+for now.
 
 - **A live meter in game.** Damage, support, defense, healing and barrier, a fight summary, a
   damage timeline and per-player details (boons included), drawn over the game in windows you
