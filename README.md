@@ -34,6 +34,8 @@ Windows and Linux (Proton, Steam Deck included).
   from the in-game store. Each one runs in a sandbox and only gets what the player allowed.
 - **Linux first-class.** Runs under Proton and on the Steam Deck, as an AppImage, with the same
   features as Windows.
+- **Your own cursors.** Swap the game's mouse cursors for your own, or bring over your Custom
+  Cursors setup in one click.
 - **Multiboxing.** Each game client gets its own event ring, so every client is logged.
 - **Stays current.** The launcher updates itself and the DLL, and only installs signed builds.
 

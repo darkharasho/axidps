@@ -58,10 +58,10 @@ pub struct Seen {
 
 /// A cursor's id: FNV-1a 64 over `w`, `h` (little-endian) and its BGRA pixels.
 pub fn cursor_id(w: u32, h: u32, bgra: &[u8]) -> u64 {
-    let mut x: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut x: u64 = 0xcbf2_9ce4_8422_2325; // public-check:ok
     for &b in w.to_le_bytes().iter().chain(&h.to_le_bytes()).chain(bgra) {
         x ^= b as u64;
-        x = x.wrapping_mul(0x0000_0100_0000_01b3);
+        x = x.wrapping_mul(0x0000_0100_0000_01b3); // public-check:ok
     }
     x
 }
@@ -280,14 +280,14 @@ mod tests {
 
     #[test]
     fn cursor_id_is_stable() {
-        assert_eq!(cursor_id(1, 1, &[1, 2, 3, 4]), 0xef73_dc3a_80c8_da6d);
+        assert_eq!(cursor_id(1, 1, &[1, 2, 3, 4]), 0xef73_dc3a_80c8_da6d); // public-check:ok
         let px = [0u8; 8];
         assert_ne!(cursor_id(1, 2, &px), cursor_id(2, 1, &px));
     }
 
     #[test]
     fn cc_bits_hash_like_dll() {
-        assert_eq!(cc_pixels(&[0xFF11_2233]), vec![0x33, 0x22, 0x11, 0xFF]);
+        assert_eq!(cc_pixels(&[0xFF11_2233]), vec![0x33, 0x22, 0x11, 0xFF]); // public-check:ok
     }
 
     #[test]

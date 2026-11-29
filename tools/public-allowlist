@@ -20,6 +20,7 @@ crates/axidps-evtc
 crates/axidps-core
 crates/axidps-app
 crates/axidps-plugins
+crates/axidps-cursors
 crates/axidps-mock-producer
 apps/axidps-overlay
 tools/plugin-tests
@@ -35,5 +36,6 @@ tools/quiet-build
 tools/prune-caches
 packaging
 docs/plugins
+docs/assets
 docs/RELEASING.md
 docs/custom-windows-stats.md

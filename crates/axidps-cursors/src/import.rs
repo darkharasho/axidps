@@ -156,8 +156,8 @@ mod tests {
         std::fs::write(cc.join("appcache/previews.json"), previews.to_string()).unwrap();
         g
     }
-    const BITS_A: [u32; 4] = [0xFF00_0000, 0xFFFF_FFFF, 0, 0x8011_2233];
-    const BITS_B: [u32; 4] = [0xFFFF_0000, 0, 0, 0xFF00_00FF];
+    const BITS_A: [u32; 4] = [0xFF00_0000, 0xFFFF_FFFF, 0, 0x8011_2233]; // public-check:ok
+    const BITS_B: [u32; 4] = [0xFFFF_0000, 0, 0, 0xFF00_00FF]; // public-check:ok
     fn id(bits: &[u32]) -> String {
         crate::id_hex(cursor_id(2, 2, &cc_pixels(bits)))
     }
