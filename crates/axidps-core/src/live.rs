@@ -2446,18 +2446,23 @@ impl LiveWriter {
     }
 }
 
-/// Write the live feed: the stats snapshot plus `around`, when either changed and a write is
-/// due (`last` ignores the interval, for a final write on exit). `Ok(true)` if it wrote.
+/// Write the live feed: the stats snapshot plus `around` and `squad`, when any changed and a
+/// write is due (`last` ignores the interval, for a final write on exit). `Ok(true)` if it wrote.
+#[allow(clippy::too_many_arguments)]
 pub fn write_feed(
     writer: &mut LiveWriter,
     stats: &mut LiveStats,
     around: &crate::around::Around,
+    squad: &crate::squad::Squad,
     p: &Processor,
     now: Instant,
     unix_ms: u64,
     last: bool,
 ) -> io::Result<bool> {
-    let generation = stats.generation().wrapping_add(around.generation());
+    let generation = stats
+        .generation()
+        .wrapping_add(around.generation())
+        .wrapping_add(squad.generation());
     let due = if last {
         writer.changed(generation)
     } else {
@@ -2469,6 +2474,7 @@ pub fn write_feed(
     let mut json = stats.snapshot(p.registry(), unix_ms);
     if let Some(o) = json.as_object_mut() {
         o.insert("around".to_owned(), around.value(p));
+        o.insert("squad".to_owned(), squad.value(p));
     }
     writer.write(now, generation, &json)?;
     Ok(true)
@@ -2492,6 +2498,7 @@ mod tests {
     use axidps_protocol::v2::{AgentKind, NameField};
 
     const NPC: u32 = 3;
+    const SQUAD: crate::squad::Squad = crate::squad::Squad::EMPTY;
     const ENEMY: u32 = 2;
     const PET: u32 = 50;
 
@@ -5061,7 +5068,7 @@ mod tests {
         let mut w = LiveWriter::new(path.clone());
         let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
         feed_step(&mut p, &mut l, &mut a, add_player(5));
-        assert!(write_feed(&mut w, &mut l, &a, &p, Instant::now(), 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &a, &SQUAD, &p, Instant::now(), 0, false).unwrap());
         let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert!(v["around"]["players"].is_array());
@@ -5076,16 +5083,16 @@ mod tests {
         let mut w = LiveWriter::new(path.clone());
         let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
         let t0 = Instant::now();
-        assert!(write_feed(&mut w, &mut l, &a, &p, t0, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &a, &SQUAD, &p, t0, 0, false).unwrap());
         let later = t0 + Duration::from_millis(600);
-        assert!(!write_feed(&mut w, &mut l, &a, &p, later, 0, false).unwrap());
+        assert!(!write_feed(&mut w, &mut l, &a, &SQUAD, &p, later, 0, false).unwrap());
         let before = l.generation();
         // Only Around sees this: LiveStats is not fed.
         let s = Step::Push(0, add_player(5));
         crate::replay::apply(&mut p, &s);
         a.after_step(&p, &s);
         assert_eq!(l.generation(), before);
-        assert!(write_feed(&mut w, &mut l, &a, &p, later, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &a, &SQUAD, &p, later, 0, false).unwrap());
         std::fs::remove_file(&path).unwrap();
     }
 
@@ -5098,10 +5105,11 @@ mod tests {
             feed_step(&mut p, &mut l, &mut a, add_player(id));
         }
         feed_step(&mut p, &mut l, &mut a, Event::Pov { id: 1 });
-        assert!(write_feed(&mut w, &mut l, &a, &p, Instant::now(), 7, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &a, &SQUAD, &p, Instant::now(), 7, false).unwrap());
         let mut v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert!(v.as_object_mut().unwrap().remove("around").is_some());
+        assert!(v.as_object_mut().unwrap().remove("squad").is_some());
         assert_eq!(v, l.snapshot(p.registry(), 7));
     }
 
@@ -5111,13 +5119,13 @@ mod tests {
         let mut w = LiveWriter::new(path.clone());
         let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
         let t0 = Instant::now();
-        assert!(write_feed(&mut w, &mut l, &a, &p, t0, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &a, &SQUAD, &p, t0, 0, false).unwrap());
         let s = Step::Push(0, add_player(5));
         crate::replay::apply(&mut p, &s);
         a.after_step(&p, &s);
         let soon = t0 + Duration::from_millis(100);
-        assert!(!write_feed(&mut w, &mut l, &a, &p, soon, 0, false).unwrap());
-        assert!(write_feed(&mut w, &mut l, &a, &p, soon, 0, true).unwrap());
+        assert!(!write_feed(&mut w, &mut l, &a, &SQUAD, &p, soon, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &a, &SQUAD, &p, soon, 0, true).unwrap());
         std::fs::remove_file(&path).unwrap();
     }
 }

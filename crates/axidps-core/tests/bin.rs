@@ -178,7 +178,10 @@ fn reopen_does_not_rewrite_fights() {
     let feed = std::fs::read_to_string(live_out(&out)).unwrap();
     assert!(feed.contains(r#""state":"last""#), "{feed}");
     assert!(feed.contains(r#""duration_ms":12000"#), "{feed}");
-    assert_eq!(feed.matches(r#""account":":Alpha."#).count(), 6, "{feed}");
+    let v: serde_json::Value = serde_json::from_str(&feed).unwrap();
+    assert_eq!(v["players"].as_array().unwrap().len(), 6, "{feed}");
+    // The squad feed lists the same six, between fights too.
+    assert_eq!(v["squad"]["members"].as_array().unwrap().len(), 6, "{feed}");
     assert!(feed.contains(r#""damage":10,"#), "{feed}");
     assert!(!dir.join("live.json.tmp").exists());
 

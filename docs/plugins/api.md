@@ -13,6 +13,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | --- | --- | --- | --- |
 | Lifecycle | [`ready(fn)`](#axidpsreadyfn) | call | |
 | Events | [`on("fight")`](#the-live-feed) | event | `fight` |
+| | [`on("squad")`](#the-squad-feed) | event | `squad` |
 | | [`on("players")`](#the-players-feed) | event | `enemies` (verified) |
 | | [`on("look")`](#theming) | event | |
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
@@ -55,6 +56,7 @@ don't stop other handlers.
 | `type` | `value` |
 | --- | --- |
 | `"fight"` | The live feed (see [The live feed](#the-live-feed)), or `null` until axidps core has sent one. Only sent if the manifest names `fight`. |
+| `"squad"` | The squad feed (see [The squad feed](#the-squad-feed)), or `null` until core sends one. Only sent if the manifest names `squad`. Needs an axidps with the squad feed; check `(axidps.events || []).includes("squad")`. |
 | `"players"` | The players feed (see [The players feed](#the-players-feed)), or `null` until core sends one. Only sent if the manifest names `enemies`. |
 | `"look"` | `{theme, tokens, style, opacity, compact, rows, textScale}` (see [Theming](#theming)). |
 | `"edit"` | `true` while the player is arranging windows. Your frame gets no mouse input then. |
@@ -204,6 +206,9 @@ The same helpers the built-in windows use:
   "waiting for core".
 - `axidps.emptyText(feed)`: what an empty window says for this feed, like "No fight yet.".
 - `axidps.api`: `1`.
+- `axidps.events`: the event types this axidps sends to `on` (any other type is ignored). Events
+  added within api 1 are checked here, for example `(axidps.events || []).includes("squad")`; an
+  axidps older than this list has none of the later ones.
 
 ### Errors
 
@@ -250,6 +255,45 @@ Each player row:
 | `healing_in`, `barrier_in` | Healing and barrier received. |
 | `heal_full` | `true` if the healing numbers are complete (you, and players sharing their heals). Otherwise they only count what passed between that player and you. |
 | `boons` | Boon uptime and generation: `{"<boon id>": [up, self, group, squad]}`, in milliseconds since the fight started (stack-milliseconds for Might and Stability). `group` and `squad` are per target: the time the player kept the boon up on subgroup mates (or squad mates), averaged over them. Only boons with a nonzero value appear; the field is left out when there are none. The values can go down a little. See [Boons](../custom-windows-stats.md#boons). |
+
+## The squad feed
+
+The `squad` event's value: who is in your squad or party. Only plugins whose manifest names
+`squad` get it, and it is never part of the `fight` feed. axidps core writes it with the live
+feed, at most twice a second and only when it changes, between fights too.
+
+```json
+{
+  "members": [
+    {"name": "Rin Ashfall", "account": ":Rin.1234", "prof": 1, "elite": 62, "spec": "Firebrand",
+     "group": 1, "me": false, "commander": true, "here": true, "state": "up"}
+  ],
+  "commander": ":Rin.1234",
+  "fight": {"active": false}
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `members` | One row per squad or party member axidps has seen on this map, you included, sorted by `group`, then `name`. |
+| `commander` | The account of the squad member wearing a commander tag, or `null`. |
+| `fight` | `{active}`: whether a fight is running. |
+| `truncated` | `true` when there were more than 100 rows and the rest were left out. Absent otherwise. |
+
+Each row:
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `account` | Character and account name (either can be `""` for a moment after a player arrives). |
+| `prof`, `elite`, `spec` | Profession id (1–9), elite specialization id, and its name, as in the live feed. |
+| `group` | Subgroup (1–15). In a party, everyone is group 1. |
+| `me` | `true` for you. |
+| `commander` | `true` if the player wears a commander tag. |
+| `here` | `true` if the player is near you now. A member who went out of range keeps a row with `here: false` until they come back or you change maps. |
+| `state` | `"up"`, `"down"` or `"dead"`. |
+
+Squad members you haven't been near on this map aren't listed yet. Rows never carry a position:
+where your squad is will need `position`, once it ships.
 
 ## The players feed
 
@@ -374,9 +418,10 @@ Page to frame:
 | `edit` | `on` | Arrange mode on or off. |
 | `fight` | `feed` | The live feed (only with the `fight` permission). |
 | `players` | `players` | The players feed (only with the `enemies` permission). |
+| `squad` | `squad` | The squad feed (only with the `squad` permission). |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
 
-After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight` and `players` (each only with its permission). The page drops
+After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players` and `squad` (each only with its permission). The page drops
 any message that isn't one of these with fields of the right types.
 
 ## Versioning
@@ -385,3 +430,8 @@ any message that isn't one of these with fields of the right types.
 message types and fields are only ever added, never removed or changed. The overlay serves
 `/_sdk/axidps.js` itself, so your plugin always runs with the SDK that matches the player's
 axidps. A plugin for a later `api` is listed as "needs a newer axidps" instead of loading.
+
+So a plugin can run on an axidps older than a feature it uses: check before relying on one.
+Events are listed in `axidps.events`; calls are checked with `typeof`, like
+`typeof axidps.window.close === "function"`. A permission whose API an older axidps lacks is
+still granted there, it just gives nothing.

@@ -85,6 +85,19 @@ test("players_reach_handlers_and_late_handlers_get_latest", () => {
   assert.deepStrictEqual(late, { x: 1 });
 });
 
+test("squad reaches handlers, and late handlers get the latest", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  let got = null;
+  sdk.on("squad", p => { got = p; });
+  w.fromPage({ axidps: 1, type: "squad", squad: { members: [1] } });
+  assert.deepStrictEqual(got, { members: [1] });
+  let late = null;
+  sdk.on("squad", p => { late = p; });
+  assert.deepStrictEqual(late, { members: [1] });
+  assert.ok(sdk.events.includes("squad") && sdk.events.includes("fight"));
+});
+
 test("sdk specIcon", () => {
   const sdk = makeSdk(fakeWin());
   assert.strictEqual(sdk.specIcon("Firebrand"), "/_sdk/icons/Firebrand.png");

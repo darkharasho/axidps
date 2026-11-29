@@ -1,0 +1,312 @@
+//! The "squad" feed: who is in your squad or party, at all times, not only in fights.
+//!
+//! One row per squad member core knows of: character and account names, profession, subgroup,
+//! commander tag, and whether they are up, down or dead. Nothing here carries a position, and
+//! nobody outside your squad or party is ever a row.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use axidps_protocol::v2::{AgentKind, AgentState, Event};
+use serde_json::{Value, json};
+
+use crate::names;
+use crate::processor::Processor;
+use crate::registry::{AgentInfo, Registry};
+use crate::replay::Step;
+
+/// A squad holds at most 50 players; anything past this is not a squad row.
+const MAX_ROWS: usize = 100;
+
+#[derive(Debug, Default)]
+pub struct Squad {
+    /// Agents wearing a commander tag now, by id.
+    commanders: BTreeSet<u32>,
+    generation: u64,
+}
+
+impl Squad {
+    /// No members known and no tags seen.
+    pub const EMPTY: Self = Self {
+        commanders: BTreeSet::new(),
+        generation: 0,
+    };
+
+    pub fn new() -> Self {
+        Self::EMPTY
+    }
+
+    /// Bumped whenever [`Squad::value`] could differ.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// A new game run: forget everything.
+    pub fn clear(&mut self) {
+        self.commanders.clear();
+        self.generation += 1;
+    }
+
+    /// Call after `replay::apply(p, step)`.
+    pub fn after_step(&mut self, _p: &Processor, step: &Step) {
+        let (Step::Prime(_, ev) | Step::Push(_, ev)) = step else {
+            return;
+        };
+        match *ev {
+            Event::Tag { id, tag, commander } => {
+                if commander && tag != 0 {
+                    self.commanders.insert(id);
+                } else {
+                    self.commanders.remove(&id);
+                }
+                self.generation += 1;
+            }
+            // Instance ids are per map: tags seen before belong to other agents now.
+            Event::Map { .. } => {
+                self.commanders.clear();
+                self.generation += 1;
+            }
+            Event::AgentAdd { .. }
+            | Event::AgentRemove { .. }
+            | Event::AgentName { .. }
+            | Event::Team { .. }
+            | Event::Pov { .. }
+            | Event::State { .. } => self.generation += 1,
+            _ => {}
+        }
+    }
+
+    /// The squad's members: one per account, the live agent if there is one, else the latest.
+    fn members(reg: &Registry) -> Vec<&AgentInfo> {
+        let mut by_account: BTreeMap<&str, &AgentInfo> = BTreeMap::new();
+        let mut out = Vec::new();
+        for a in reg
+            .agents()
+            .filter(|a| a.kind == AgentKind::Player && reg.is_squad(a.id))
+        {
+            if a.account.is_empty() {
+                // Only the POV can be squad without an account (before its name arrives).
+                out.push(a);
+                continue;
+            }
+            let e = by_account.entry(&a.account).or_insert(a);
+            if !reg.is_live(e.id) && (reg.is_live(a.id) || a.id > e.id) {
+                *e = a;
+            }
+        }
+        out.extend(by_account.into_values());
+        out
+    }
+
+    /// The `squad` object.
+    pub fn value(&self, p: &Processor) -> Value {
+        let reg = p.registry();
+        let pov = reg.pov();
+        let mut members = Self::members(reg);
+        members.sort_by(|a, b| {
+            (a.subgroup.unwrap_or(0), &a.character, &a.account, a.id).cmp(&(
+                b.subgroup.unwrap_or(0),
+                &b.character,
+                &b.account,
+                b.id,
+            ))
+        });
+        let truncated = members.len() > MAX_ROWS;
+        members.truncate(MAX_ROWS);
+        let mut commander = Value::Null;
+        let rows: Vec<Value> = members
+            .iter()
+            .map(|a| {
+                let tagged = self.commanders.contains(&a.id) && reg.is_live(a.id);
+                if tagged && commander.is_null() && !a.account.is_empty() {
+                    commander = json!(a.account);
+                }
+                let state = match a.state {
+                    Some(AgentState::Down) => "down",
+                    Some(AgentState::Dead) => "dead",
+                    _ => "up",
+                };
+                json!({
+                    "name": a.character,
+                    "account": a.account,
+                    "prof": a.prof,
+                    "elite": a.elite,
+                    "spec": names::spec_name(a.prof, a.elite),
+                    "group": a.subgroup.unwrap_or(0),
+                    "me": pov == Some(a.id),
+                    "commander": tagged,
+                    "here": reg.is_live(a.id),
+                    "state": state,
+                })
+            })
+            .collect();
+        let mut v = json!({
+            "members": rows,
+            "commander": commander,
+            "fight": {"active": p.fight_start_ms().is_some()},
+        });
+        if truncated {
+            v["truncated"] = json!(true);
+        }
+        v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::tests::{add, name_events};
+    use crate::rules::WvwRules;
+    use axidps_protocol::v2::NameField;
+
+    fn processor() -> Processor {
+        Processor::new(WvwRules {
+            min_squad: 1,
+            min_duration_ms: 0,
+            ..WvwRules::default()
+        })
+    }
+
+    fn push(p: &mut Processor, s: &mut Squad, ev: Event) {
+        let step = Step::Push(0, ev);
+        crate::replay::apply(p, &step);
+        s.after_step(p, &step);
+    }
+
+    fn named(p: &mut Processor, s: &mut Squad, id: u32, group: u8) {
+        push(p, s, add(id, group));
+        for e in name_events(id, NameField::Character, &format!("Char {id}")) {
+            push(p, s, e);
+        }
+        for e in name_events(id, NameField::Account, &format!(":Alpha.{id:04}")) {
+            push(p, s, e);
+        }
+    }
+
+    fn world() -> (Processor, Squad) {
+        let (mut p, mut s) = (processor(), Squad::new());
+        named(&mut p, &mut s, 1, 2);
+        named(&mut p, &mut s, 4, 1);
+        // Not squad: no subgroup.
+        named(&mut p, &mut s, 7, 0);
+        push(&mut p, &mut s, Event::Pov { id: 1 });
+        (p, s)
+    }
+
+    fn accounts(v: &Value) -> Vec<String> {
+        v["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["account"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn lists_squad_members_only_by_group() {
+        let (p, s) = world();
+        let v = s.value(&p);
+        assert_eq!(accounts(&v), [":Alpha.0004", ":Alpha.0001"]);
+        let me = &v["members"][1];
+        assert_eq!(me["me"], true);
+        assert_eq!(me["name"], "Char 1");
+        assert_eq!(me["group"], 2);
+        assert_eq!(me["here"], true);
+        assert_eq!(me["state"], "up");
+        assert_eq!(me["commander"], false);
+        assert_eq!(v["commander"], Value::Null);
+        // Never a position.
+        assert!(me.get("x").is_none() && me.get("pos").is_none());
+    }
+
+    #[test]
+    fn commander_tag_follows_tag_events() {
+        let (mut p, mut s) = world();
+        let g = s.generation();
+        push(
+            &mut p,
+            &mut s,
+            Event::Tag {
+                id: 4,
+                tag: 9,
+                commander: true,
+            },
+        );
+        assert!(s.generation() > g);
+        let v = s.value(&p);
+        assert_eq!(v["commander"], ":Alpha.0004");
+        assert_eq!(v["members"][0]["commander"], true);
+        // A non-commander marker, then a clear.
+        push(
+            &mut p,
+            &mut s,
+            Event::Tag {
+                id: 4,
+                tag: 3,
+                commander: false,
+            },
+        );
+        assert_eq!(s.value(&p)["commander"], Value::Null);
+        // A tag on someone outside the squad is never shown.
+        push(
+            &mut p,
+            &mut s,
+            Event::Tag {
+                id: 7,
+                tag: 9,
+                commander: true,
+            },
+        );
+        assert_eq!(s.value(&p)["commander"], Value::Null);
+    }
+
+    #[test]
+    fn a_member_out_of_range_stays_with_here_false() {
+        let (mut p, mut s) = world();
+        push(
+            &mut p,
+            &mut s,
+            Event::State {
+                id: 4,
+                state: AgentState::Down,
+            },
+        );
+        assert_eq!(s.value(&p)["members"][0]["state"], "down");
+        push(&mut p, &mut s, Event::AgentRemove { id: 4 });
+        let v = s.value(&p);
+        assert_eq!(accounts(&v), [":Alpha.0004", ":Alpha.0001"]);
+        assert_eq!(v["members"][0]["here"], false);
+        // Back under a new id: one row, here again.
+        push(&mut p, &mut s, add(9, 1));
+        for e in name_events(9, NameField::Account, ":Alpha.0004") {
+            push(&mut p, &mut s, e);
+        }
+        let v = s.value(&p);
+        assert_eq!(accounts(&v), [":Alpha.0004", ":Alpha.0001"]);
+        assert_eq!(v["members"][0]["here"], true);
+    }
+
+    #[test]
+    fn a_map_change_forgets_tags() {
+        let (mut p, mut s) = world();
+        push(
+            &mut p,
+            &mut s,
+            Event::Tag {
+                id: 4,
+                tag: 9,
+                commander: true,
+            },
+        );
+        push(
+            &mut p,
+            &mut s,
+            Event::Map {
+                map_id: 38,
+                map_type: 0,
+                shard: 2,
+                gw2_build: 0,
+            },
+        );
+        assert_eq!(s.value(&p)["commander"], Value::Null);
+    }
+}

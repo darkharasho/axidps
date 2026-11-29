@@ -234,8 +234,8 @@
     offline: "Can't reach the plugin store right now. This is the list from last time.",
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
-  // Permissions that need verification (`fight` is the only basic one): marked in the Store.
-  const DEEPER = ["world", "position", "squad", "enemies", "textures"];
+  // Permissions that need verification (`fight` and `squad` are basic): marked in the Store.
+  const DEEPER = ["world", "position", "enemies", "textures"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
   // The same, while a search is on: the filter isn't empty, the search just has no hits in it.
@@ -940,12 +940,15 @@
     },
     // Whether a plugin may read the players around you (the feed's `around`).
     hasPlayers(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("enemies"); },
-    // A feed as two messages' payloads: `fight` is the feed without `around` (what a `fight`
-    // plugin may see), `players` is the `around` object. Either is null when there is none.
+    // Whether a plugin may read your squad or party (the feed's `squad`).
+    hasSquad(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("squad"); },
+    // A feed as three messages' payloads: `fight` is the feed without `around` and `squad` (what
+    // a `fight` plugin may see), `players` is the `around` object and `squad` the `squad` one.
+    // Each is null when there is none.
     split(feed) {
-      if (!feed || typeof feed !== "object") return {fight: null, players: null};
-      const {around, ...fight} = feed;
-      return {fight, players: around === undefined ? null : around};
+      if (!feed || typeof feed !== "object") return {fight: null, players: null, squad: null};
+      const {around, squad, ...fight} = feed;
+      return {fight, players: around === undefined ? null : around, squad: squad === undefined ? null : squad};
     },
     hasFight(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("fight"); },
     // A window in trouble (not responding, or developer mode's error count) shows its title bar
@@ -1032,10 +1035,11 @@
           const sp = this.split(env.feed());
           if (this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
           if (this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
+          if (this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
           if (this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
           if (ent.beside) this.post(ent, "opened", {from: ent.beside.from, data: ent.beside.data});
           if (this.lastCursors && this.hasCursors(ent)) this.post(ent, "cursors", {state: this.lastCursors});
-          ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = false;
+          ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = false;
           break;
         }
         case "resize": {
@@ -1171,18 +1175,20 @@
     catchUp(ent) {
       if (!this.fed(ent)) return;
       if (ent.lookStale) this.post(ent, "look", this.env.look());
-      if ((ent.feedStale && this.hasFight(ent)) || (ent.playersStale && this.hasPlayers(ent))) {
+      if ((ent.feedStale && this.hasFight(ent)) || (ent.playersStale && this.hasPlayers(ent))
+          || (ent.squadStale && this.hasSquad(ent))) {
         const sp = this.split(this.env.feed());
         if (ent.feedStale && this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
         if (ent.playersStale && this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
+        if (ent.squadStale && this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
       }
       if (ent.perfStale && this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
-      ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = false;
+      ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = false;
     },
     // A window opened or closed (ui.js, after each render): frames that are fed again catch up.
     sync() {
       for (const ent of this.entries) {
-        if (ent.lookStale || ent.feedStale || ent.perfStale || ent.playersStale) this.catchUp(ent);
+        if (ent.lookStale || ent.feedStale || ent.perfStale || ent.playersStale || ent.squadStale) this.catchUp(ent);
       }
     },
     // Page state the frames follow (ui.js calls these when it changes).
@@ -1195,6 +1201,9 @@
         }
         if (this.hasPlayers(ent)) {
           if (this.fed(ent)) this.post(ent, "players", {players: sp.players}); else ent.playersStale = true;
+        }
+        if (this.hasSquad(ent)) {
+          if (this.fed(ent)) this.post(ent, "squad", {squad: sp.squad}); else ent.squadStale = true;
         }
       }
     },

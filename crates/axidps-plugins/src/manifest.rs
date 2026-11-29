@@ -77,12 +77,12 @@ pub enum Level {
     Privileged,
 }
 
-/// The permission table: `fight` is basic; most of the rest need verification; `outline` and
-/// `cursors` are privileged (built-in plugins only).
+/// The permission table: `fight` and `squad` are basic; most of the rest need verification;
+/// `outline` and `cursors` are privileged (built-in plugins only).
 pub fn level(name: &str) -> Option<Level> {
     match name {
-        "fight" => Some(Level::Basic),
-        "world" | "position" | "squad" | "enemies" | "textures" => Some(Level::Deeper),
+        "fight" | "squad" => Some(Level::Basic),
+        "world" | "position" | "enemies" | "textures" => Some(Level::Deeper),
         "outline" | "cursors" => Some(Level::Privileged),
         _ => None,
     }

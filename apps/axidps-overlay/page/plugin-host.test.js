@@ -463,6 +463,36 @@ test("hidden_frame_catches_up_on_players", () => {
   assert.strictEqual(e.posted.length, 1);
 });
 
+test("squad goes to squad plugins only, and never in the fight feed", () => {
+  const { h, state, ent } = feedHost();
+  state.feed = { n: 1, around: { players: [1] }, squad: { members: [{ account: ":A.1" }] } };
+  const sq = ent("a.squad", ["squad"]);
+  const f = ent("a.fight", ["fight"]);
+  const en = ent("a.enemies", ["enemies"]);
+  h.fight(state.feed);
+  assert.deepStrictEqual(kinds(sq), ["squad"]);
+  assert.deepStrictEqual(sq.posted[0].squad, { members: [{ account: ":A.1" }] });
+  assert.deepStrictEqual(kinds(f), ["fight"]);
+  assert.ok(!("squad" in f.posted[0].feed) && !("around" in f.posted[0].feed));
+  assert.deepStrictEqual(kinds(en), ["players"]);
+  assert.ok("squad" in state.feed, "the page's own feed is untouched");
+});
+
+test("a hidden squad frame catches up on the latest squad", () => {
+  const { h, state, ent } = feedHost();
+  state.feed = { n: 1, squad: { members: [] } };
+  const e = ent("a.hidden", ["squad"]);
+  state.closed.add(e.w);
+  h.fight(state.feed);
+  h.sync();
+  assert.deepStrictEqual(kinds(e), []);
+  state.feed = { n: 2, squad: { members: [{ account: ":B.2" }] } };
+  state.closed.delete(e.w);
+  h.sync();
+  assert.deepStrictEqual(kinds(e), ["squad"]);
+  assert.deepStrictEqual(e.posted[0].squad, { members: [{ account: ":B.2" }] });
+});
+
 test("accept: textures rules are a bounded list", () => {
   assert.strictEqual(ph.accept({ axidps: 1, type: "textures", rules: [] }), true);
   assert.strictEqual(ph.accept({ axidps: 1, type: "textures", rules: [{ target: "mentor" }] }), true);
@@ -578,7 +608,7 @@ test("storeModel uses sentence: deeper permissions are marked, network hosts nam
   assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses, [
     { text: "Reads your fight data.", deep: false },
     { text: "Changes how the game's icons look (commander tags, markers, targets).", deep: true },
-    { text: "Reads your squad and party.", deep: true },
+    { text: "Reads your squad and party.", deep: false },
     { text: "Talks to a.example.com and b.example.com.", deep: false },
   ]);
   const none = storePayload([listing("n.one", { permissions: [], network: ["x.com", "y.com", "z.com"] })]);

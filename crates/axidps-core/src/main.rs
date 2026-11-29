@@ -22,6 +22,7 @@ use axidps_core::relay::wire::{WireCombat, room_id};
 use axidps_core::relay::{DEFAULT_RELAY_URL, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
 use axidps_core::rules::{Trigger, WvwRules};
+use axidps_core::squad::Squad;
 use axidps_protocol::v2::{Event, RingHost};
 use axidps_ringbuf::v2::{EventReader, STUCK_TIMEOUT_MS};
 use chrono::TimeZone;
@@ -205,6 +206,7 @@ fn condi_line(r: &CondiReport) -> String {
 struct Live {
     stats: LiveStats,
     around: Around,
+    squad: Squad,
     writer: LiveWriter,
     /// A write failed and was reported; cleared by the next good write.
     failing: bool,
@@ -517,6 +519,7 @@ impl App {
         if let Some(l) = self.live.as_mut() {
             l.stats.after_step(&self.processor, &s, outcome.as_ref());
             l.around.after_step(&self.processor, &s);
+            l.squad.after_step(&self.processor, &s);
         }
         self.relay_after_step(&s);
         if let Some(o) = outcome {
@@ -686,6 +689,7 @@ impl App {
             &mut l.writer,
             &mut l.stats,
             &l.around,
+            &l.squad,
             &self.processor,
             now,
             now_unix_ms(),
@@ -927,6 +931,7 @@ fn main() -> ExitCode {
         app.live = Some(Live {
             stats: LiveStats::new(),
             around: Around::new(),
+            squad: Squad::new(),
             writer: LiveWriter::new(live_out),
             failing: false,
             settings: ui_json_path(),

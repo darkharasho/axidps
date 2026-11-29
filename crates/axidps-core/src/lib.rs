@@ -23,5 +23,6 @@ pub mod replay;
 pub mod rules;
 pub mod server;
 pub mod skill_names;
+pub mod squad;
 pub mod squad_markers;
 pub mod wvw;

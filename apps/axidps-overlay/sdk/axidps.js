@@ -113,7 +113,7 @@ b, strong { font-weight: 600; }
   border: 1px solid var(--line-hi); border-radius: var(--rs); white-space: nowrap; pointer-events: none;
   font-size: calc(11px * var(--text-scale)); z-index: 2147483647; }`;
 
-  const TYPES = ["fight", "players", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
+  const TYPES = ["fight", "players", "squad", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
   const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
   function str(v) {
     if (typeof v === "string") return v;
@@ -143,7 +143,7 @@ b, strong { font-weight: 600; }
       try { parent.postMessage(Object.assign({axidps: 1, type}, body || {}), "*"); } catch (e) { /* page gone */ }
     };
     const log = (level, msg) => post("log", {level, msg: String(msg).slice(0, 1000)});
-    const handlers = {fight: [], players: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
+    const handlers = {fight: [], players: [], squad: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
     const last = {};
     let info = null;
     const readyQ = [];
@@ -197,6 +197,7 @@ b, strong { font-weight: 600; }
           break;
         case "fight": emit("fight", m.feed); break;
         case "players": emit("players", m.players); break;
+        case "squad": emit("squad", m.squad); break;
         case "look": {
           // textScale: the text size as a factor (1 = Normal; a page without the setting sends none).
           const ts = typeof m.textScale === "number" ? textSize(Math.round(m.textScale * 100)) / 100 : 1;
@@ -275,6 +276,9 @@ b, strong { font-weight: 600; }
 
     const sdk = Object.assign({}, kit, {
       api: 1,
+      // The event types this axidps can send (`on` ignores any other): a plugin checks here for
+      // an event added after its own minimum axidps, like "squad".
+      events: TYPES.slice(),
       // The URL of a specialization's icon (the feed's `spec`, like "Firebrand"), the same icons
       // the built-in tables show; "" for none.
       specIcon(spec) { return typeof spec === "string" && spec ? "/_sdk/icons/" + encodeURIComponent(spec) + ".png" : ""; },
@@ -282,7 +286,8 @@ b, strong { font-weight: 600; }
         if (typeof fn !== "function") return;
         if (info) call(fn, clone(info)); else readyQ.push(fn);
       },
-      // on(type, fn): "fight" (the live feed), "players" (the players around you; needs `enemies`), "look" (theme and display), "edit" (bool),
+      // on(type, fn): "fight" (the live feed), "players" (the players around you; needs `enemies`),
+      // "squad" (your squad or party; needs `squad`), "look" (theme and display), "edit" (bool),
       // "settings" (this window's settings), "perf" ({fps, ping, tick_rate}, once a second;
       // 0 = unknown), "frame" ({clear, page}: a see-through window or a page in the hub's Options;
       // the body gets the classes axidps-clear and axidps-page too). A handler added late gets
