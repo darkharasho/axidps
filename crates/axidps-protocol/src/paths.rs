@@ -46,6 +46,12 @@ pub fn outline_path(host: RingHost) -> io::Result<PathBuf> {
     crate::shared::file(host, OUTLINE_FILE)
 }
 
+/// The cursor replacements (host-to-game) and the game cursors seen (game-to-host),
+/// `axidps_overlay_shm::cursors`, for `host`.
+pub fn cursors_path(host: RingHost) -> io::Result<PathBuf> {
+    crate::shared::file(host, CURSORS_FILE)
+}
+
 /// The live stats feed the overlay meter reads, for `host`.
 pub fn live_feed_path(host: RingHost) -> io::Result<PathBuf> {
     crate::shared::file(host, LIVE_FILE)
@@ -62,6 +68,7 @@ pub fn game_marker_path(host: RingHost) -> io::Result<PathBuf> {
 pub const OVERLAY_FILE: &str = "axidps-overlay";
 pub const TEXSTYLE_FILE: &str = "axidps-texstyle";
 pub const OUTLINE_FILE: &str = "axidps-outline";
+pub const CURSORS_FILE: &str = "axidps-cursors";
 pub const LIVE_FILE: &str = "axidps-live.json";
 pub const MARKER_FILE: &str = "axidps-game";
 
@@ -107,10 +114,11 @@ mod tests {
 
     #[test]
     fn shared_files_are_in_the_shared_folder() {
-        let names: [(PathFn, &str); 5] = [
+        let names: [(PathFn, &str); 6] = [
             (overlay_frames_path, "axidps-overlay"),
             (texstyle_path, "axidps-texstyle"),
             (outline_path, "axidps-outline"),
+            (cursors_path, "axidps-cursors"),
             (live_feed_path, "axidps-live.json"),
             (game_marker_path, "axidps-game"),
         ];

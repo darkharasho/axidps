@@ -1341,7 +1341,7 @@ fn main() -> anyhow::Result<()> {
     let outline = outline::File::create(&outline_path)
         .inspect_err(|e| println!("outline file {}: {e}", outline_path.display()))
         .ok();
-    let cursors_path = shm_path.with_file_name("axidps-cursors");
+    let cursors_path = shm_path.with_file_name(axidps_protocol::paths::CURSORS_FILE);
     let cursors = config.as_deref().and_then(|c| {
         let game = game_dir.clone().or_else(|| axidps_cursors::host::game_dir_from_app_json(c));
         axidps_cursors::host::Cursors::open(c, &cursors_path, game)
