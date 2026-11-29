@@ -93,7 +93,7 @@
     }
     return {looks, marks};
   }
-  const MAX_OUTLINE = 1024;
+  const MAX_OUTLINE = 4096;
   const PLUGIN_ID = /^[a-z0-9.-]{3,48}$/, WINDOW_ID = /^[a-z0-9-]+$/;
   const own = (o, k) => !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
 

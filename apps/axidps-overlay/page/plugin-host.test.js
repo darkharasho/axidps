@@ -1233,7 +1233,18 @@ test("accept: outline settings are an object or null, bounded", () => {
   assert.strictEqual(ph.accept({ axidps: 1, type: "outline", settings: null }), true);
   assert.strictEqual(ph.accept({ axidps: 1, type: "outline", settings: { on: true } }), true);
   assert.strictEqual(ph.accept({ axidps: 1, type: "outline", settings: [1] }), false);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "outline", settings: { s: "x".repeat(2000) } }), false);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "outline", settings: { s: "x".repeat(5000) } }), false);
+});
+test("an outline message carrying every marker key fits", () => {
+  const om = require("../plugins/axidps.outline/model.js");
+  const markers = {};
+  for (const [k, v] of Object.entries(om.normalize({}).markers)) {
+    markers[k] = Array.isArray(v) ? v.map(() => 0.123) : typeof v === "boolean" ? v : 12.345;
+  }
+  const settings = Object.assign(om.normalize({}), { markers });
+  assert.ok(Buffer.byteLength(JSON.stringify(settings)) <= 4096);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "outline", settings }), true);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "outline", settings: { s: "x".repeat(5000) } }), false);
 });
 test("outline: only a bundled plugin naming the permission reaches the host; dropping it turns the outline off", () => {
   const { h, ent } = feedHost();
