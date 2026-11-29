@@ -257,7 +257,7 @@ function plugSettingClick(e) {
   renderAll();
   return true;
 }
-// Holds the last fight up while a new one gets going (hold.js).
+// Holds the last fight up until a new one has numbers (hold.js).
 const hold = axidpsHold.create();
 const ui = {
   live: null,          // core's live feed
@@ -284,7 +284,7 @@ const ui = {
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", width: {}, noFight: {}, names: {},
-  win: {}, dragFree: false, dragDetails: false, detailAt: "beside", holdLast: axidpsHold.DEFAULT, profiles: [], profile: ""};
+  win: {}, dragFree: false, dragDetails: false, detailAt: "beside", profiles: [], profile: ""};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
@@ -3544,9 +3544,6 @@ const hub = defineWindow({
       `<span class="tog"><i></i></span></div>` +
       `<div class="opt" data-dragfree><div>Drag windows by their title bar<small>Move a window any time, without ` +
       `Move windows on screen. Needs window names shown.</small></div><span class="tog"><i></i></span></div>` +
-      `<div class="opt"><div>Keep the last fight up<small>When the squad starts fighting again, the last fight's ` +
-      `numbers stay until the new fight has gone this long. A fight under 10 seconds never replaces them.</small></div>` +
-      `<div class="seg" data-look="holdLast">${axidpsHold.CHOICES.map(v => `<button data-v="${v}">${v ? v + "s" : "Off"}</button>`).join("")}</div></div>` +
       `<h3 class="gap">Details</h3>` +
       `<div class="opt" data-dragdetails><div>Drag Details by its title bar<small>Just the breakdown that opens ` +
       `when you click a player. It stays where you drop it until you close it.</small></div><span class="tog"><i></i></span></div>` +
@@ -3890,8 +3887,6 @@ const hub = defineWindow({
     w.body.querySelector("[data-dragfree] .tog").classList.toggle("on", !!saved.dragFree);
     putHtml(w.body.querySelector(".profs"), profilesHtml());
     w.body.querySelector("[data-dragdetails] .tog").classList.toggle("on", !!(saved.dragDetails || saved.dragFree));
-    w.body.querySelectorAll('.seg[data-look="holdLast"] button').forEach(b =>
-      b.classList.toggle("on", Number(b.dataset.v) === axidpsHold.secs(saved.holdLast)));
     w.body.querySelectorAll('.seg[data-look="detailAt"] button').forEach(b =>
       b.classList.toggle("on", b.dataset.v === (saved.detailAt || "beside")));
     w.body.querySelector("[data-dev] .tog").classList.toggle("on", saved.dev === true);
@@ -3917,8 +3912,8 @@ window.axidps = {
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
   update(feed) {
-    // The last fight stays up a while after a new one starts (hold.js).
-    const d = hold.view(feed, saved.holdLast);
+    // The last fight stays up until a new one has numbers of its own (hold.js).
+    const d = hold.view(feed);
     // A past fight (the fight picker) is shown in every window but is not part of the history.
     const past = !!(d && d.past != null), was = ui.live && ui.live.past != null ? ui.live.past : null;
     const fightStart = !past && d && d.state === "fight" && !(ui.live && was == null && ui.live.state === "fight");
@@ -3959,7 +3954,6 @@ window.axidps = {
         names: axidpsCustom.normalizeNames(s.names, k => renamable(wins.find(x => x.key === k))),
         win: normalizeWin(s.win), dragFree: s.dragFree === true, dragDetails: s.dragDetails === true,
         detailAt: DETAIL_AT.some(([k]) => k === s.detailAt) ? s.detailAt : "beside",
-        holdLast: axidpsHold.secs(s.holdLast),
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
         rows: s.rows ?? Math.max(15, ...Object.values(s.cfg || {}).map(c => (c && c.maxRows) || 0))};

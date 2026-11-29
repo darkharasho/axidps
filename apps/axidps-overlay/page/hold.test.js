@@ -2,62 +2,61 @@ const test = require("node:test");
 const assert = require("node:assert");
 const H = require("./hold.js");
 
-const feed = (state, s, extra) => Object.assign({state, fight: {duration_ms: s * 1000}, players: [{name: state + s}],
+const feed = (state, players, extra) => Object.assign({state, fight: {duration_ms: 1000}, players,
   timeline: null, healing: null, detail: null, fights: [], relay: null}, extra);
+const hit = [{name: "A", damage: 900, taken: 0}];
+const zero = [{name: "A", damage: 0, taken: 0, healing: 40, boons: [{id: 740, up: 1}]}];
 
-test("a new fight shows only once it has gone the hold", () => {
-  const h = H.create(), last = feed("last", 90);
-  assert.strictEqual(h.view(last, 15), last);
-  const early = h.view(feed("fight", 3, {relay: "r"}), 15);
-  assert.strictEqual(early.state, "last");
-  assert.strictEqual(early.held, true);
-  assert.deepStrictEqual(early.players, last.players);
-  assert.strictEqual(early.relay, "r", "everything but the stats comes from the feed");
-  const later = feed("fight", 15);
-  assert.strictEqual(h.view(later, 15), later);
+test("a new fight with nothing counted keeps the last one up", () => {
+  const h = H.create(), last = feed("last", hit);
+  assert.strictEqual(h.view(last), last);
+  const v = h.view(feed("fight", zero, {relay: "r"}));
+  assert.strictEqual(v.state, "last");
+  assert.strictEqual(v.held, true);
+  assert.deepStrictEqual(v.players, hit);
+  assert.strictEqual(v.relay, "r", "everything but the stats comes from the feed");
+  // It ended with nothing counted: still the last real one.
+  assert.deepStrictEqual(h.view(feed("last", zero)).players, hit);
 });
 
-test("a fight too short to keep never replaces the last kept one", () => {
-  const h = H.create(), last = feed("last", 90);
-  h.view(last, 0);
-  assert.strictEqual(h.view(feed("fight", 4), 0).state, "fight", "hold 0 shows the new fight at once");
-  const after = h.view(feed("last", 4), 0);
-  assert.deepStrictEqual(after.players, last.players);
-  // A kept fight takes over.
-  const next = feed("last", 40);
-  assert.strictEqual(h.view(next, 15), next);
-  assert.deepStrictEqual(h.view(feed("fight", 1), 15).players, next.players);
+test("the first counted number shows the new fight, however short", () => {
+  const h = H.create();
+  h.view(feed("last", hit));
+  const f = feed("fight", [{name: "B", taken: 120}]);
+  assert.strictEqual(h.view(f), f);
+  const ended = feed("last", [{name: "B", taken: 120}]);
+  assert.strictEqual(h.view(ended), ended);
+  assert.deepStrictEqual(h.view(feed("fight", zero)).players, ended.players, "it is the one kept now");
+});
+
+test("healing and boons alone don't count", () => {
+  assert.strictEqual(H.hasNumbers(feed("fight", zero)), false);
+  assert.strictEqual(H.hasNumbers(feed("fight", [{cc: 1}])), true);
+  assert.strictEqual(H.hasNumbers(feed("fight", null)), false);
 });
 
 test("nothing kept yet: the feed as it is", () => {
-  const h = H.create(), short = feed("last", 3), f = feed("fight", 1);
-  assert.strictEqual(h.view(short, 15), short);
-  assert.strictEqual(h.view(f, 15), f);
+  const h = H.create(), f = feed("fight", zero);
+  assert.strictEqual(h.view(f), f);
 });
 
 test("idle, a past fight and drop() let go", () => {
   const h = H.create();
-  h.view(feed("last", 60), 15);
-  const past = feed("last", 5, {past: 7});
-  assert.strictEqual(h.view(past, 15), past);
-  assert.strictEqual(h.view(feed("fight", 1), 15).held, true, "a past fight keeps the hold");
-  h.view(feed("idle", 0), 15);
-  const f = feed("fight", 1);
-  assert.strictEqual(h.view(f, 15), f);
-  h.view(feed("last", 60), 15);
+  h.view(feed("last", hit));
+  const past = feed("last", zero, {past: 7});
+  assert.strictEqual(h.view(past), past);
+  assert.strictEqual(h.view(feed("fight", zero)).held, true, "a past fight keeps the hold");
+  h.view(feed("idle", zero));
+  const f = feed("fight", zero);
+  assert.strictEqual(h.view(f), f);
+  h.view(feed("last", hit));
   h.drop();
-  assert.strictEqual(h.view(f, 15), f);
+  assert.strictEqual(h.view(f), f);
 });
 
 test("details stay with the held fight only for the same player", () => {
   const h = H.create();
-  h.view(feed("last", 60, {detail: {account: "a.1", v: "old"}}), 15);
-  assert.deepStrictEqual(h.view(feed("fight", 1, {detail: {account: "a.1", v: "new"}}), 15).detail, {account: "a.1", v: "old"});
-  assert.strictEqual(h.view(feed("fight", 1, {detail: {account: "b.2", v: "new"}}), 15).detail, null);
-});
-
-test("unknown hold choices fall back to the default", () => {
-  assert.strictEqual(H.secs(7), H.DEFAULT);
-  assert.strictEqual(H.secs(0), 0);
-  assert.strictEqual(H.secs(undefined), H.DEFAULT);
+  h.view(feed("last", hit, {detail: {account: "a.1", v: "old"}}));
+  assert.deepStrictEqual(h.view(feed("fight", zero, {detail: {account: "a.1", v: "new"}})).detail, {account: "a.1", v: "old"});
+  assert.strictEqual(h.view(feed("fight", zero, {detail: {account: "b.2", v: "new"}})).detail, null);
 });
