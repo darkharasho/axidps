@@ -406,7 +406,7 @@
     const text = v => typeof v === "string" && v.length <= MAX_TEXT;
     const num = v => typeof v === "number" && Number.isFinite(v);
     switch (m.type) {
-      case "hello": return true;
+      case "hello": case "close": return true;
       case "resize": return num(m.w) && num(m.h);
       case "title": return text(m.text);
       case "status": return text(m.text) && (m.live === undefined || typeof m.live === "boolean");
@@ -761,9 +761,14 @@
     },
     // Default spot: beside-meter windows chain right of Support in list order; below-meter ones
     // sit under the meter (as Timeline does).
+    // The open window that opened `ent` beside it (window.toggle), or null.
+    besideOf(ent) {
+      const env = this.env;
+      return (ent.beside && this.entries.find(e => e.fullId === ent.beside.fullId && e.w && env.isOpen(e.w))) || null;
+    },
     at(ent) {
       const env = this.env;
-      const asker = () => ent.beside && this.entries.find(e => e.fullId === ent.beside.fullId && e.w && env.isOpen(e.w));
+      const asker = () => this.besideOf(ent);
       const base = this.defaultAt(ent);
       return (sc, el) => {
         // Windows that opened each other (or a longer ring): the one asked again keeps its own spot.
@@ -821,6 +826,7 @@
         id: w.alias, key: w.fullId, title, plugin: true, open: w.win.open === true,
         blurb: [title, String(w.win.description || "").slice(0, MAX_TEXT), glyph],
         at: this.at(ent),
+        beside: () => !!this.besideOf(ent),
         mount: win => this.mount(ent, win),
       });
       this.applyOpts(ent);
@@ -1045,6 +1051,8 @@
             ent.size = s;
             if (ent.frame && ent.hub) ent.frame.style.height = s[1] + "px";
             else if (ent.frame) { ent.frame.style.width = s[0] + "px"; ent.frame.style.height = s[1] + "px"; }
+            // Beside its asker, its spot depends on its size (kept on screen): place it again.
+            if (!ent.hub && this.besideOf(ent)) env.renderAll();
             env.scheduleReport();
           };
           apply();
@@ -1075,6 +1083,13 @@
           break;
         }
         case "pong":
+          break;
+        case "close":
+          // A window closing itself (window.close): one opened beside is let go, as its asker's
+          // second click would, so that click opens it again.
+          if (ent.hub || !ent.w || !env.isOpen(ent.w)) break;
+          if (ent.beside) { ent.beside = null; this.post(ent, "opened", {from: null, data: null}); }
+          env.setOpen(ent.w, false);
           break;
         case "toggle":
           this.toggleBeside(ent, m.window, m.data === undefined ? null : m.data);

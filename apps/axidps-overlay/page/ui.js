@@ -448,6 +448,8 @@ function setOpen(w, on) {
 // a window they moved there) moves beside it, so it isn't hidden underneath. Measured once drawn.
 function clearOthers(w) {
   if (!isOpen(w) || !movable().includes(w)) return;
+  // A plugin window opened beside another (window.toggle) stays beside it, over whatever is there.
+  if (w.def.beside && w.def.beside()) return;
   const others = movable().filter(o => o !== w && isOpen(o)).map(o => rectOf(o));
   const at = axidpsHub.openSpot(rectOf(w), others, ui.zones, ui.screen);
   if (!at) return;

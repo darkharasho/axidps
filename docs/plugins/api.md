@@ -18,7 +18,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
 | | [Manifest `settings`](#settings-in-the-hub) (options in the hub) | manifest | |
-| Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`](#axidpswindow) | call | |
+| Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`, `close`](#axidpswindow) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
 | Helpers | [`fmt`, `clock`, `esc`, `profColor`, `specIcon`, `fightStatus`, `emptyText`, `api`](#helpers) | value | |
 | Network | `fetch` / `XMLHttpRequest` to your [`network`](permissions.md#network-hosts) hosts | browser | manifest `network` |
@@ -132,6 +132,11 @@ bigger.
   while it is open from this window, it closes it. `data` is any JSON, at most 16 KB (or none).
   The opened window gets the `"opened"` event. Not for hub pages. Needs axidps 0.2.0-rc.22 or
   later; check `typeof axidps.window.toggle === "function"`.
+- `axidps.window.close()`: close this window. The player opens it again from the hub, or the
+  window that opened it with `toggle` does (its next click opens it rather than closing it). A
+  window opened with `toggle` gets `"opened"` with `{from: null, data: null}`. Use it when the
+  window has nothing left to show, such as when the window that opened it went away. Not for hub
+  pages. Needs axidps 0.2.0-rc.37 or later; check `typeof axidps.window.close === "function"`.
 - `axidps.window.resize(w, h)`: set the size yourself. Call `axidps.window.autoSize(false)`
   first, or the next body size change replaces it.
 - `axidps.window.tip(el, text)`: show `text` as a tooltip when the mouse is over `el`. A

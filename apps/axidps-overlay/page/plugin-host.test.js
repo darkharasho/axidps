@@ -1299,6 +1299,54 @@ test("toggle opens the plugin's own window beside the asking one, and tells it w
   assert.deepStrictEqual(bd.posted.filter(m => m.type === "opened").pop(), { axidps: 1, type: "opened", from: null, data: null });
 });
 
+test("a window opened beside is placed again when its size changes", () => {
+  const { h, sum, bd } = toggleHost();
+  let renders = 0;
+  h.env.renderAll = () => { renders++; };
+  h.env.scheduleReport = () => {};
+  Object.assign(bd, { size: [200, 900], sizeGate: () => 0, frame: { style: {} } });
+  h.handle(sum, toggle("breakdown", { team: "enemy-a" }));
+  const before = renders;
+  // Told which team to show, it shrinks: its spot beside the asker is worked out again.
+  h.handle(bd, { axidps: 1, type: "resize", w: 200, h: 300 });
+  assert.ok(renders > before, "placed again");
+  // A window nobody opened beside keeps its spot until the next redraw.
+  Object.assign(sum, { size: [300, 30], sizeGate: () => 0, frame: { style: {} } });
+  const after = renders;
+  h.handle(sum, { axidps: 1, type: "resize", w: 300, h: 40 });
+  assert.strictEqual(renders, after);
+});
+
+test("besideOf: the open window that opened this one, while it is open", () => {
+  const { h, state, sum, bd } = toggleHost();
+  assert.strictEqual(h.besideOf(bd), null);
+  h.handle(sum, toggle("breakdown", null));
+  assert.strictEqual(h.besideOf(bd), sum);
+  state.closed.add(sum.w);
+  assert.strictEqual(h.besideOf(bd), null);
+});
+
+test("close: a window closes itself, and one opened beside is let go", () => {
+  const { h, sum, bd, opened } = toggleHost();
+  assert.ok(ph.accept({ axidps: 1, type: "close" }));
+  h.handle(sum, toggle("breakdown", { team: "enemy-a" }));
+  h.handle(bd, { axidps: 1, type: "close" });
+  assert.deepStrictEqual(opened, [["bd", true], ["bd", false]]);
+  assert.strictEqual(h.besideOf(bd), null);
+  assert.deepStrictEqual(bd.posted.filter(m => m.type === "opened").pop(), { axidps: 1, type: "opened", from: null, data: null });
+  // The same click on the summary then opens it again, rather than "closing" it.
+  h.handle(sum, toggle("breakdown", { team: "enemy-a" }));
+  assert.deepStrictEqual(opened.at(-1), ["bd", true]);
+  // Already closed, or a hub page: nothing.
+  const n = opened.length;
+  h.handle(bd, { axidps: 1, type: "close" });
+  h.handle(bd, { axidps: 1, type: "close" });
+  assert.strictEqual(opened.length, n + 1);
+  sum.hub = true;
+  h.handle(sum, { axidps: 1, type: "close" });
+  assert.strictEqual(opened.length, n + 1);
+});
+
 test("toggle never reaches itself, a missing window or a hub page", () => {
   const { h, sum, bd, opened } = toggleHost();
   h.handle(sum, toggle("summary", null));

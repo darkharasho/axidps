@@ -4,7 +4,7 @@
 // - the overlay page itself (top level): only sets `axidpsKit`, the helpers the built-in windows
 //   use (fmt, clock, esc, PROF, profColor, fightStatus, emptyText);
 // - a plugin frame: also sets `window.axidps`, the plugin API, which talks to the page with
-//   postMessage ({axidps: 1, type, ...}; see docs/plugins/README.md for the wire protocol).
+//   postMessage ({axidps: 1, type, ...}; see docs/plugins/api.md#wire-protocol).
 // Frames are sandboxed (opaque origin): the page is reached only through window.parent.
 (function () {
   "use strict";
@@ -310,7 +310,7 @@ b, strong { font-weight: 600; }
         },
       },
       // Restyling the game's own icons. Needs the `textures` permission; without it the page
-      // ignores these. set(rules) replaces this plugin's rules (see docs/plugins/README.md for a
+      // ignores these. set(rules) replaces this plugin's rules (see docs/plugins/api.md#axidpstextures for a
       // rule's fields); clear() removes them. Rules stay while the plugin is enabled.
       textures: {
         targets: TEXTURE_TARGETS.slice(),
@@ -373,6 +373,9 @@ b, strong { font-weight: 600; }
           if (size < 0 || size > MAX_SETTINGS) { log("error", "window.toggle: data must be JSON, at most 16 KB; not sent"); return; }
           post("toggle", {window: id.slice(0, 80), data: copy});
         },
+        // Close this window (the player opens it again from the hub, or the window that opened
+        // it with toggle does). One opened beside hears on("opened", {from: null, data: null}).
+        close() { post("close", {}); },
         autoSize(on) { auto = on !== false; if (auto) { lastSize = ""; measure(); } },
         tip(el, text) { if (el && el.dataset) el.dataset.tip = String(text ?? ""); },
       },

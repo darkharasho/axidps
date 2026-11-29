@@ -389,6 +389,13 @@ test("sdk window.toggle asks for one of the plugin's windows, with JSON data", (
   assert.strictEqual(msgs(w, "log").length, 2);
 });
 
+test("sdk window.close asks to close this window", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  sdk.window.close();
+  assert.deepStrictEqual(msgs(w, "close"), [{ axidps: 1, type: "close" }]);
+});
+
 test("sdk opened reaches the plugin", () => {
   const w = fakeWin();
   const sdk = makeSdk(w);
