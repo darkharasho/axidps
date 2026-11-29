@@ -54,6 +54,8 @@ h3 { font-size: 1.35rem; line-height: 1.15; font-stretch: 100%; font-weight: 700
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: .55rem; color: var(--title); text-decoration: none;
   font: 800 1.2rem/1 var(--display); font-stretch: 115%; letter-spacing: -.01em; }
+.mark { flex: none; color: var(--title); vertical-align: middle; }
+.mark .mark-accent { fill: var(--accent); }
 .top nav { display: flex; gap: 1.5rem; margin-left: auto; }
 .top nav a { color: var(--dim); text-decoration: none; font-size: .95rem; }
 .top nav a:hover, .top nav a[aria-current] { color: var(--title); }
