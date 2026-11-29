@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // dps.axi.link: static assets only (the landing page and the rendered docs), no Worker code.
+  "name": "axidps-site",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    // /docs/guide/install -> /docs/guide/install/ (index.html), and the 404 page for anything else.
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  // axi.link DNS is already on Cloudflare, so the first deploy provisions dps.axi.link and its record.
+  "routes": [{ "pattern": "dps.axi.link", "custom_domain": true }]
+}

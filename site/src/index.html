@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>axidps: a live combat meter and plugin platform for Guild Wars 2</title>
+<meta name="description" content="A live combat meter, log recorder and plugin platform for Guild Wars 2. One hub for windows, plugins and updates. Windows, Linux and Steam Deck.">
+<meta property="og:title" content="axidps">
+<meta property="og:description" content="Your squad's fight, live over the game. A combat meter, log recorder and plugin platform for Guild Wars 2.">
+<meta property="og:image" content="https://dps.axi.link/assets/og.png">
+<meta property="og:url" content="https://dps.axi.link/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Fira+Code:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Lato:wght@400;700&display=swap">
+<link rel="stylesheet" href="/site.css">
+<script src="/theme.js"></script>
+</head>
+<body class="landing">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="/" aria-label="axidps home"><img src="/assets/icon.svg" alt="" width="28" height="28"><span>axidps</span></a>
+  <nav aria-label="Main">
+    <a href="/docs/guide/">Guide</a>
+    <a href="/docs/plugins/">Plugins</a>
+    <a href="/docs/plugins/api/">API</a>
+    <a href="https://github.com/darkharasho/axidps">GitHub</a>
+  </nav>
+  <a class="btn btn-small" data-download href="https://github.com/darkharasho/axidps/releases">Download</a>
+</header>
+
+<main id="main">
+
+<!-- ============ HERO: the meter, live ============ -->
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <h1 id="hero-title">Your squad’s fight, live over the game.</h1>
+    <p class="lede">axidps is a combat meter, log recorder and plugin platform for Guild Wars&nbsp;2.
+      One install, one hub, and it keeps itself up to date.</p>
+    <div class="cta">
+      <a class="btn" data-download href="https://github.com/darkharasho/axidps/releases"><span data-download-label>Download axidps</span></a>
+      <a class="link" data-download-alt href="/docs/guide/install/">Installing on Linux and Steam Deck</a>
+    </div>
+    <p class="fine" data-download-meta>Free and open source. Windows, Linux and Steam Deck.</p>
+
+    <fieldset class="themes" aria-describedby="theme-note">
+      <legend>Pick a theme</legend>
+      <div class="theme-row" role="radiogroup" aria-label="Overlay theme"></div>
+      <p id="theme-note" class="fine">Seven themes ship with it. The page wears the one you pick.</p>
+    </fieldset>
+  </div>
+
+  <div class="stage" id="stage" aria-label="A live demo of the axidps overlay">
+    <canvas class="contours" aria-hidden="true"></canvas>
+    <p class="stage-hint" aria-hidden="true">These windows are live. Drag them by their title.</p>
+
+    <div class="win" data-win="meter" style="--x:2%;--y:6%">
+      <div class="win-bar"><b>axidps</b><span class="state"><i></i><span data-clock>0:00</span></span></div>
+      <div class="tbl-head"><span>#</span><span>Name</span><span class="num sorted">Dmg</span><span class="num">DPS</span><span class="num hide-s">Down</span></div>
+      <div class="rows" data-rows></div>
+      <div class="win-foot"><span data-meter-foot>15 players</span></div>
+    </div>
+
+    <div class="win" data-win="you" style="--x:62%;--y:6%">
+      <div class="win-bar"><b>Your DPS</b><span class="state"><i></i><span data-clock>0:00</span></span></div>
+      <div class="you"><strong data-you-dps>0</strong><span>your DPS</span></div>
+    </div>
+
+    <div class="win" data-win="fight" style="--x:62%;--y:36%">
+      <div class="win-bar"><b>Fight</b><span class="state"><i></i><span data-clock>0:00</span></span></div>
+      <dl class="fight" data-fight></dl>
+    </div>
+
+    <div class="win" data-win="timeline" style="--x:2%;--y:66%">
+      <div class="win-bar"><b>Timeline</b><span class="state"><i></i><span data-clock>0:00</span></span></div>
+      <svg class="tl" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true">
+        <polyline data-tl="dealt" fill="none" vector-effect="non-scaling-stroke"/>
+        <polyline data-tl="taken" fill="none" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="win-foot"><span><b class="good">dealt</b> and <b class="bad">taken</b> per second</span></div>
+    </div>
+
+    <div class="toast" data-toast role="status" aria-live="polite"></div>
+  </div>
+</section>
+
+<!-- ============ ONE HUB ============ -->
+<section class="band" id="hub" aria-labelledby="hub-title">
+  <div class="band-copy">
+    <h2 id="hub-title">One hub for everything it does.</h2>
+    <p>Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> in game and the hub opens over a dimmed screen.
+      Your windows, your plugins, your settings and your updates are all in it. There is nothing
+      else to install, and nothing to keep track of.</p>
+    <dl class="facts">
+      <dt>Windows</dt>
+      <dd>Show, hide, rename and arrange the meter windows, or build your own from any stats you pick.</dd>
+      <dt>Plugins</dt>
+      <dd>Browse the store and switch plugins on in one click. Each one says what it reads before it runs.</dd>
+      <dt>Updates</dt>
+      <dd>New versions download in the background and install when you close the game.</dd>
+    </dl>
+    <p class="fine">The hub on the right works. Try the tabs.</p>
+  </div>
+
+  <div class="hub" data-hub>
+    <div class="hub-top">
+      <b>axidps</b>
+      <div class="hub-tabs" role="tablist" aria-label="Hub">
+        <button role="tab" aria-selected="true" aria-controls="hub-windows" id="tab-windows">Windows</button>
+        <button role="tab" aria-selected="false" aria-controls="hub-plugins" id="tab-plugins" tabindex="-1">Plugins</button>
+        <button role="tab" aria-selected="false" aria-controls="hub-options" id="tab-options" tabindex="-1">Options</button>
+      </div>
+    </div>
+
+    <div class="hub-page" role="tabpanel" id="hub-windows" aria-labelledby="tab-windows">
+      <p class="hub-label">On screen</p>
+      <ul class="hub-list" data-hub-windows></ul>
+      <p class="hub-note">These switch the windows in the demo above.</p>
+    </div>
+
+    <div class="hub-page" role="tabpanel" id="hub-plugins" aria-labelledby="tab-plugins" hidden>
+      <ul class="plugins" data-plugins></ul>
+    </div>
+
+    <div class="hub-page" role="tabpanel" id="hub-options" aria-labelledby="tab-options" hidden>
+      <p class="hub-label">Updates</p>
+      <div class="update" data-update>
+        <p class="update-line" data-update-line>Up to date</p>
+        <div class="update-track" aria-hidden="true"><i data-update-bar></i></div>
+        <ul class="update-checks" data-update-checks></ul>
+        <div class="update-actions">
+          <button class="btn btn-small" data-update-go>Release a new version</button>
+          <button class="btn btn-small btn-ghost" data-update-close disabled>Close the game</button>
+        </div>
+      </div>
+      <label class="switch"><input type="checkbox" checked data-update-auto> <span>Install updates automatically</span></label>
+    </div>
+  </div>
+</section>
+
+<!-- ============ RESILIENCE ============ -->
+<section class="band band-alt" id="safe" aria-labelledby="safe-title">
+  <div class="band-copy">
+    <h2 id="safe-title">Patch day is a normal day.</h2>
+    <p>Guild Wars&nbsp;2 updates on its own schedule. Each time the game starts, axidps checks every one of its
+      features against the game build that’s running and switches off only the ones it can’t verify.
+      The rest keeps working, and the game keeps running.</p>
+    <p class="fine">Apply a game update and watch what happens.</p>
+  </div>
+
+  <div class="patch" data-patch>
+    <div class="patch-head">
+      <div><span class="fine">Game build</span> <strong data-build>187,402</strong></div>
+      <button class="btn btn-small" data-patch-go>Apply a game update</button>
+    </div>
+    <ul class="features" data-features></ul>
+    <p class="patch-out" data-patch-out role="status" aria-live="polite">Every feature verified against this build.</p>
+  </div>
+
+  <div class="guards">
+    <h3>Every update proves where it came from</h3>
+    <ol class="chain">
+      <li><b>It downloads in the background</b><span>The launcher checks for new releases every six hours.</span></li>
+      <li><b>It has to pass its checks</b><span>Each file must match the release’s checksums. Windows installers must carry a valid signature. Linux checksums are signed with a key kept offline, away from every build server.</span></li>
+      <li><b>It waits for you to close the game</b><span>Nothing changes under you mid-fight. A file that fails is deleted and fetched again.</span></li>
+    </ol>
+    <p class="fine">Uninstalling puts the game folder back exactly as it was.</p>
+  </div>
+
+  <div class="layers-wrap">
+    <div class="layers-copy">
+      <h3>Plugins run inside three walls</h3>
+      <p>A plugin is someone else’s code over your game, so axidps limits it three ways.
+        Select a wall to see what it holds back.</p>
+      <div class="layer-text" data-layer-text role="status" aria-live="polite"></div>
+    </div>
+    <div class="layers" data-layers>
+      <div class="layer l3"><button data-layer="trust">Trust</button>
+        <div class="layer l2"><button data-layer="perm">Permissions</button>
+          <div class="layer l1"><button data-layer="sandbox">Sandbox</button>
+            <span class="core">your plugin</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ARCHITECTURE ============ -->
+<section class="band" id="inside" aria-labelledby="inside-title">
+  <div class="band-copy">
+    <h2 id="inside-title">Rust underneath. The web on top.</h2>
+    <p>Capture and fight processing are written in Rust. The windows are drawn by Servo, a browser engine also
+      written in Rust, so everything you see in game is plain HTML, CSS and JavaScript. Anyone can build more.</p>
+  </div>
+
+  <div class="pipe" data-pipe>
+    <svg class="pipe-lines" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
+      <path id="p1" d="M120 150 H300"/><path id="p2" d="M420 150 H560"/>
+      <path id="p3" d="M680 150 C740 150 740 70 800 70"/><path id="p4" d="M680 150 C740 150 740 230 800 230"/>
+    </svg>
+    <button class="node" style="--nx:0%;--ny:50%" data-node="dll"><b>In the game</b><span>axidps DLL</span></button>
+    <button class="node" style="--nx:27%;--ny:50%" data-node="ring"><b>Event ring</b><span>shared memory</span></button>
+    <button class="node" style="--nx:53%;--ny:50%" data-node="core"><b>axidps-core</b><span>Rust</span></button>
+    <button class="node" style="--nx:80%;--ny:20%" data-node="overlay"><b>Overlay</b><span>Servo</span></button>
+    <button class="node" style="--nx:80%;--ny:80%" data-node="logs"><b>Logs</b><span>.zevtc</span></button>
+  </div>
+  <div class="node-text" data-node-text role="status" aria-live="polite"></div>
+
+  <div class="dev">
+    <div class="dev-copy">
+      <h3>Build a window in an afternoon</h3>
+      <p>A plugin is a folder with a manifest and some HTML. No build step and no framework. Preview it in your
+        browser against a sample fight that keeps playing, then load it in the game.</p>
+      <p>The API gives you live feeds for your fight, squad, combat events, position and build, plus world markers,
+        saved logs and the player’s own theme, each behind a permission the player approves.</p>
+      <p class="links"><a class="link" href="/docs/plugins/">Read the plugin guide</a> <a class="link" href="/docs/plugins/api/">See the API</a></p>
+    </div>
+    <div class="editor">
+      <div class="editor-tabs" role="tablist" aria-label="Example plugin files">
+        <button role="tab" aria-selected="true" aria-controls="f-js" id="t-js">card.js</button>
+        <button role="tab" aria-selected="false" aria-controls="f-json" id="t-json" tabindex="-1">axidps-plugin.json</button>
+      </div>
+<pre class="code" role="tabpanel" id="f-js" aria-labelledby="t-js"><code><span class="k">axidps</span>.<span class="f">on</span>(<span class="s">"fight"</span>, feed =&gt; {
+  <span class="k">const</span> me = feed?.players.<span class="f">find</span>(p =&gt; p.me);
+  document.body.textContent =
+    me ? <span class="k">axidps</span>.<span class="f">fmt</span>(me.dps) : <span class="s">"—"</span>;
+});</code></pre>
+<pre class="code" role="tabpanel" id="f-json" aria-labelledby="t-json" hidden><code>{
+  <span class="s">"id"</span>: <span class="s">"example.your-dps"</span>,
+  <span class="s">"name"</span>: <span class="s">"Your DPS"</span>,
+  <span class="s">"version"</span>: <span class="s">"1.0.0"</span>,
+  <span class="s">"api"</span>: 1,
+  <span class="s">"permissions"</span>: [<span class="s">"fight"</span>],
+  <span class="s">"windows"</span>: [{ <span class="s">"id"</span>: <span class="s">"card"</span>, <span class="s">"entry"</span>: <span class="s">"card.html"</span> }]
+}</code></pre>
+      <div class="editor-out">
+        <span class="fine">Running against the demo fight</span>
+        <output class="plugin-out" data-plugin-out>—</output>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ IN THE BOX ============ -->
+<section class="band band-alt" id="box" aria-labelledby="box-title">
+  <h2 id="box-title">What you get</h2>
+  <dl class="box">
+    <div><dt>Meter windows</dt><dd>Damage, support, defense, healing, a fight summary, a damage timeline and a per-player breakdown with boons. Sort any column, open any player.</dd></div>
+    <div><dt>Your own windows</dt><dd>Up to sixteen custom windows of any stats you choose, over this fight, the last few or the whole session.</dd></div>
+    <div><dt>Logs with no setup</dt><dd>Every fight is saved as a standard <code>.zevtc</code> log, in the folder Elite Insights and log uploaders already watch.</dd></div>
+    <div><dt>Healing built in</dt><dd>Healing and barrier come included. Squadmates running axidps can share theirs so everyone sees the full picture.</dd></div>
+    <div><dt>Linux, properly</dt><dd>Runs under Proton and on the Steam Deck as an AppImage, with the same meter, logs and plugins as Windows.</dd></div>
+    <div><dt>Multiboxing</dt><dd>Each game client gets its own event stream, so every client is logged.</dd></div>
+    <div><dt>Your cursors</dt><dd>Swap the game’s mouse cursors for your own images, or bring an existing cursor setup over in one click.</dd></div>
+    <div><dt>Placed where you want</dt><dd>Windows snap to the screen and to each other, join into one, and can steer clear of the game’s own UI.</dd></div>
+  </dl>
+</section>
+
+<!-- ============ GET IT ============ -->
+<section class="band end" aria-labelledby="end-title">
+  <h2 id="end-title">Ready for your next fight.</h2>
+  <ol class="steps">
+    <li><b>Download it</b><span>The Windows installer, or the AppImage for Linux and Steam Deck.</span></li>
+    <li><b>Run it once</b><span>The launcher sets up the game folder and keeps itself current from then on.</span></li>
+    <li><b>Start Guild Wars 2</b><span>Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> to open the hub.</span></li>
+  </ol>
+  <div class="cta">
+    <a class="btn" data-download href="https://github.com/darkharasho/axidps/releases"><span data-download-label>Download axidps</span></a>
+    <a class="link" href="/docs/guide/">Read the user guide</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p><img src="/assets/icon.svg" alt="" width="20" height="20"> axidps is free software under the MIT license.</p>
+  <nav aria-label="Footer">
+    <a href="/docs/guide/">User guide</a><a href="/docs/plugins/">Plugins</a><a href="/docs/plugins/permissions/">Permissions</a>
+    <a href="https://github.com/darkharasho/axidps/releases">Releases</a><a href="https://github.com/darkharasho/axidps">Source</a>
+  </nav>
+  <p class="fine">Not affiliated with ArenaNet. Guild Wars 2 is a trademark of ArenaNet, LLC.</p>
+</footer>
+
+<script src="/landing.js" type="module"></script>
+</body>
+</html>

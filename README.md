@@ -13,6 +13,7 @@ Windows and Linux (Proton, Steam Deck included).
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Steam%20Deck-555)
 
 [**Download**](https://github.com/darkharasho/axidps/releases) ·
+[Website](https://dps.axi.link) ·
 [User guide](docs/guide/README.md) ·
 [Write a plugin](docs/plugins/README.md) ·
 [API reference](docs/plugins/api.md) ·
