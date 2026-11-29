@@ -10,6 +10,12 @@
 //! other `[null, species]`, and (condition targets only) an unnamed enemy player
 //! `[prof, elite, team, x, y, z]`: its position in whole game units when the tick landed.
 //!
+//! Instance ids: `"heal_ids":[[src, dst], ..]` (and `"condi_ids"` for `condi`), one pair per
+//! entry in order, are the game's instance ids of the two endpoints (0: not known). Every
+//! client on the same map instance shares them, so they tell apart agents the description
+//! cannot (two of one species, enemy players of one build); a receiver uses one only when its
+//! agent fits the description. Sent only when some id is known; older clients ignore them.
+//!
 //! A batch may also carry `"condi":[[t_unix_ms, src, dst, buff, damage, barrier], ..]`: the
 //! sender's own condition ticks (its or its minions'), the game's exact amounts (`damage`
 //! includes `barrier`). Older clients ignore it.
@@ -26,6 +32,8 @@
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+
+use axidps_protocol::v2::AgentKind;
 
 use crate::registry::Registry;
 
@@ -117,6 +125,9 @@ pub struct WireHeal {
     pub barrier: u32,
     pub buff: bool,
     pub downed: bool,
+    /// The game's instance ids of `src` and `dst` (0: not known), the same for every client on
+    /// the map instance: exact where the description alone is ambiguous (see `agent_by_id`).
+    pub ids: [u32; 2],
 }
 
 impl WireHeal {
@@ -149,6 +160,7 @@ impl WireHeal {
             barrier: n(5)?,
             buff: flags & 1 != 0,
             downed: flags & 2 != 0,
+            ids: [0, 0],
         })
     }
 }
@@ -163,6 +175,8 @@ pub struct WireCondi {
     pub buff: u32,
     pub damage: u32,
     pub barrier: u32,
+    /// As in [`WireHeal::ids`].
+    pub ids: [u32; 2],
 }
 
 impl WireCondi {
@@ -190,6 +204,7 @@ impl WireCondi {
             buff: n(3)?,
             damage: n(4)?,
             barrier: n(5)?,
+            ids: [0, 0],
         })
     }
 }
@@ -298,10 +313,24 @@ pub fn parse_server(text: &str) -> Option<ServerMsg> {
 }
 
 pub fn batch(from: &str, heals: &[WireHeal], condi: &[WireCondi], combat: &[WireCombat]) -> String {
-    let heals: Vec<Value> = heals.iter().map(WireHeal::to_json).collect();
-    let mut v = json!({"v": VERSION, "from": from, "heals": heals});
+    let ids = |ids: Vec<[u32; 2]>| {
+        ids.iter()
+            .any(|p| *p != [0, 0])
+            .then(|| json!(ids))
+    };
+    let mut v = json!({
+        "v": VERSION,
+        "from": from,
+        "heals": heals.iter().map(WireHeal::to_json).collect::<Vec<_>>(),
+    });
+    if let Some(i) = ids(heals.iter().map(|h| h.ids).collect()) {
+        v["heal_ids"] = i;
+    }
     if !condi.is_empty() {
         v["condi"] = Value::Array(condi.iter().map(WireCondi::to_json).collect());
+        if let Some(i) = ids(condi.iter().map(|c| c.ids).collect()) {
+            v["condi_ids"] = i;
+        }
     }
     if !combat.is_empty() {
         v["combat"] = Value::Array(combat.iter().map(|c| c.to_json()).collect());
@@ -317,16 +346,40 @@ pub fn parse(text: &str) -> Option<Batch> {
         return None;
     }
     let from = v.get("from")?.as_str()?.to_string();
+    // The i-th entry's instance ids: `[0, 0]` when absent or malformed.
+    let ids_of = |key: &str, i: usize| -> [u32; 2] {
+        let n = |x: &Value| x.as_u64().and_then(|n| u32::try_from(n).ok());
+        v.get(key)
+            .and_then(|a| a.get(i))
+            .and_then(|p| Some([n(p.get(0)?)?, n(p.get(1)?)?]))
+            .unwrap_or([0, 0])
+    };
     let heals = v
         .get("heals")?
         .as_array()?
         .iter()
-        .filter_map(WireHeal::from_json)
+        .enumerate()
+        .filter_map(|(i, h)| {
+            Some(WireHeal {
+                ids: ids_of("heal_ids", i),
+                ..WireHeal::from_json(h)?
+            })
+        })
         .collect();
     let condi = v
         .get("condi")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(WireCondi::from_json).collect())
+        .map(|a| {
+            a.iter()
+                .enumerate()
+                .filter_map(|(i, c)| {
+                    Some(WireCondi {
+                        ids: ids_of("condi_ids", i),
+                        ..WireCondi::from_json(c)?
+                    })
+                })
+                .collect()
+        })
         .unwrap_or_default();
     let combat = v
         .get("combat")
@@ -364,6 +417,40 @@ pub fn endpoint_of(reg: &Registry, id: u32) -> Option<Endpoint> {
 
 /// The local agent id an endpoint names, if it resolves. A [`Endpoint::Foe`] needs positions:
 /// see `link::Positions::foe`.
+/// The local agent a peer's instance id `id` names, if it is live here and fits the
+/// description `e` (so a peer on another map instance, where ids name other agents, is never
+/// believed). `None` for 0 or a misfit: then [`agent_of`] decides.
+pub fn agent_by_id(reg: &Registry, e: &Endpoint, id: u32) -> Option<u32> {
+    if id == 0 || !reg.is_live(id) {
+        return None;
+    }
+    let a = reg.agent(id)?;
+    let fits = match e {
+        Endpoint::Player(acc) => !a.account.is_empty() && a.account == *acc,
+        Endpoint::Minion { owner, species } => {
+            a.species == *species
+                && a.master.and_then(|m| is_player(reg, m)) == Some(owner.as_str())
+        }
+        Endpoint::Other { species } => a.account.is_empty() && a.species == *species,
+        Endpoint::Foe {
+            prof, elite, team, ..
+        } => {
+            a.kind == AgentKind::Player
+                && a.account.is_empty()
+                && a.prof == *prof
+                && a.elite == *elite
+                && a.team == Some(*team)
+        }
+    };
+    fits.then_some(id)
+}
+
+/// The local agent for `e`: by its instance id when that fits ([`agent_by_id`]), else by the
+/// description ([`agent_of`]).
+pub fn resolve(reg: &Registry, e: &Endpoint, id: u32) -> Option<u32> {
+    agent_by_id(reg, e, id).or_else(|| agent_of(reg, e))
+}
+
 pub fn agent_of(reg: &Registry, e: &Endpoint) -> Option<u32> {
     let player = |acc: &str| {
         reg.live_agents()
@@ -397,6 +484,7 @@ mod tests {
 
     fn sample() -> Vec<WireHeal> {
         let h = |src, dst, flags: u32| WireHeal {
+            ids: [0, 0],
             t_unix_ms: 1_700_000_000_123,
             src,
             dst,
@@ -487,6 +575,7 @@ mod tests {
     fn condi_round_trip() {
         let condi = vec![
             WireCondi {
+                ids: [0, 0],
                 t_unix_ms: 5,
                 src: Endpoint::Player(":a.1".into()),
                 dst: Endpoint::Foe {
@@ -500,6 +589,7 @@ mod tests {
                 barrier: 30,
             },
             WireCondi {
+                ids: [0, 0],
                 t_unix_ms: 6,
                 src: Endpoint::Minion {
                     owner: ":a.1".into(),
@@ -678,5 +768,44 @@ mod tests {
         };
         assert_eq!(agent_of(&r, &unknown), Some(1));
         assert_eq!(agent_of(&r, &Endpoint::Player(":zz.9".into())), None);
+    }
+
+    // Instance ids ride in `heal_ids` / `condi_ids`, one pair per entry, so older clients
+    // (which check each entry's length) still read the entries. None known: no key at all.
+    #[test]
+    fn instance_ids_ride_beside_the_entries() {
+        let h = |ids| WireHeal { ids, ..sample()[0].clone() };
+        let c = |ids| WireCondi {
+            t_unix_ms: 5,
+            src: Endpoint::Player(":a.1".into()),
+            dst: Endpoint::Other { species: 3 },
+            buff: 736,
+            damage: 20,
+            barrier: 0,
+            ids,
+        };
+        let text = batch(":a.1", &[h([5, 6]), h([0, 0])], &[c([7, 9])], &[]);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["heal_ids"], json!([[5, 6], [0, 0]]));
+        assert_eq!(v["condi_ids"], json!([[7, 9]]));
+        assert_eq!(v["heals"][0].as_array().unwrap().len(), 7);
+        let b = parse(&text).unwrap();
+        assert_eq!(b.heals.iter().map(|h| h.ids).collect::<Vec<_>>(), [[5, 6], [0, 0]]);
+        assert_eq!(b.condi[0].ids, [7, 9]);
+        let plain = batch(":a.1", &[h([0, 0])], &[c([0, 0])], &[]);
+        assert!(!plain.contains("heal_ids") && !plain.contains("condi_ids"));
+    }
+
+    #[test]
+    fn instance_ids_stay_with_their_entry_past_a_bad_one() {
+        let text = r#"{"v":1,"from":":a.1","heals":[
+            [1,":a.1",":b.2",5,10,0,0], "bad", [2,":a.1",":b.2",5,10,0,0]],
+            "heal_ids":[[1,2],[3,4],[5,6]]}"#;
+        let b = parse(text).unwrap();
+        assert_eq!(b.heals.iter().map(|h| (h.t_unix_ms, h.ids)).collect::<Vec<_>>(),
+            [(1, [1, 2]), (2, [5, 6])]);
+        // Missing or short: unknown.
+        let text = r#"{"v":1,"from":":a.1","heals":[[1,":a.1",":b.2",5,10,0,0]],"heal_ids":[]}"#;
+        assert_eq!(parse(text).unwrap().heals[0].ids, [0, 0]);
     }
 }

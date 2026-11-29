@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use axidps_protocol::v2::{AgentKind, AgentState, Event, MotionKind};
 
-use super::wire::{Endpoint, WireCombat, WireCondi, WireHeal, agent_of, endpoint_of};
+use super::wire::{Endpoint, WireCombat, WireCondi, WireHeal, agent_by_id, agent_of, endpoint_of, resolve};
 use crate::registry::Registry;
 
 /// How long agent positions are kept: enough for a peer's tick to arrive and be matched.
@@ -130,6 +130,7 @@ pub fn outgoing(reg: &Registry, unix_ms: u64, ev: &Event) -> Option<WireHeal> {
         barrier,
         buff,
         downed: reg.agent(dst).and_then(|a| a.state) == Some(AgentState::Down),
+        ids: [src, dst],
     })
 }
 
@@ -180,6 +181,7 @@ pub fn outgoing_condi(
         buff,
         damage,
         barrier: barrier.min(damage),
+        ids: [src, dst],
     })
 }
 
@@ -198,18 +200,19 @@ pub fn incoming_condi(
         return None;
     }
     let sender = agent_of(reg, &Endpoint::Player(from.to_string()))?;
-    let src = agent_of(reg, &c.src)?;
+    let src = resolve(reg, &c.src, c.ids[0])?;
     if src != sender && reg.agent(src).and_then(|a| a.master) != Some(sender) {
         return None;
     }
     let value = i32::try_from(c.damage).ok().filter(|&v| v > 0)?;
     // Where the target was when the tick landed, not when it arrived (the floor only orders).
     let at = local_time(c.t_unix_ms, clock, 0);
-    let dst = match c.dst {
-        Endpoint::Foe { .. } => pos.foe(reg, &c.dst, at),
-        ref e => agent_of(reg, e),
-    }
-    .unwrap_or(0);
+    let dst = agent_by_id(reg, &c.dst, c.ids[1])
+        .or_else(|| match c.dst {
+            Endpoint::Foe { .. } => pos.foe(reg, &c.dst, at),
+            ref e => agent_of(reg, e),
+        })
+        .unwrap_or(0);
     Some((
         at.max(floor),
         Event::RelayBuffDamage {
@@ -238,8 +241,8 @@ pub fn incoming(
         return None;
     }
     let sender = agent_of(reg, &Endpoint::Player(from.to_string()))?;
-    let src = agent_of(reg, &h.src)?;
-    let dst = agent_of(reg, &h.dst)?;
+    let src = resolve(reg, &h.src, h.ids[0])?;
+    let dst = resolve(reg, &h.dst, h.ids[1])?;
     // The game reports only heals its own player (or that player's minions) gives or gets.
     let own = |id: u32| id == sender || reg.agent(id).and_then(|a| a.master) == Some(sender);
     if !own(src) && !own(dst) {
@@ -316,6 +319,7 @@ mod tests {
 
     fn wire(src: &str, dst: &str, t_unix_ms: u64) -> WireHeal {
         WireHeal {
+            ids: [0, 0],
             t_unix_ms,
             src: Endpoint::Player(src.into()),
             dst: Endpoint::Player(dst.into()),
@@ -344,9 +348,13 @@ mod tests {
             barrier: 40,
             buff: true,
         };
+        // With both sides' instance ids, which every client on the map shares.
         assert_eq!(
             outgoing(&r, 5_000, &heal),
-            Some(wire(":a.1", ":b.2", 5_000))
+            Some(WireHeal {
+                ids: [1, 2],
+                ..wire(":a.1", ":b.2", 5_000)
+            })
         );
         r.apply(
             0,
@@ -477,6 +485,7 @@ mod tests {
 
     fn tick(dst: Endpoint) -> WireCondi {
         WireCondi {
+            ids: [0, 0],
             t_unix_ms: 1_000_500,
             src: Endpoint::Player(":b.2".into()),
             dst,
@@ -500,6 +509,7 @@ mod tests {
         assert_eq!(
             outgoing_condi(&r, &pos, 11_000, 5, &ev(1, 7, 200)),
             Some(WireCondi {
+                ids: [1, 7],
                 t_unix_ms: 5,
                 src: Endpoint::Player(":a.1".into()),
                 dst: Endpoint::Foe {
@@ -625,5 +635,83 @@ mod tests {
         let r = reg();
         let h = wire(":b.2", ":a.1", 1_000_000);
         assert_eq!(incoming(&r, ":a.1", &h, (10_000, 1_000_000), 0), None);
+    }
+
+    /// `reg()` plus two NPCs of one species (ids 20 and 21).
+    fn twins() -> Registry {
+        let mut r = reg();
+        for id in [20, 21] {
+            r.apply(
+                0,
+                &Event::AgentAdd {
+                    id,
+                    kind: AgentKind::Npc,
+                    prof: 0,
+                    elite: 0,
+                    species: 4242,
+                    team: 0,
+                    subgroup: 0,
+                    wvw_rank: 0,
+                    wvw_rank_def: 0,
+                },
+            );
+        }
+        r
+    }
+
+    // Two of a kind: by description alone the heal is ambiguous and dropped; the instance id
+    // names the one.
+    #[test]
+    fn instance_id_picks_one_of_two_alike() {
+        let r = twins();
+        let h = WireHeal {
+            dst: Endpoint::Other { species: 4242 },
+            ..wire(":b.2", ":a.1", 1_000_000)
+        };
+        assert_eq!(incoming(&r, ":b.2", &h, (10_000, 1_000_000), 0), None);
+        let h = WireHeal { ids: [2, 21], ..h };
+        let (_, ev) = incoming(&r, ":b.2", &h, (10_000, 1_000_000), 0).unwrap();
+        assert!(matches!(ev, Event::RelayHeal { src: 2, dst: 21, .. }), "{ev:?}");
+    }
+
+    // An id naming an agent that does not fit the description (a peer on another map, where
+    // the ids mean other agents) is ignored: the description decides, as without ids.
+    #[test]
+    fn instance_id_that_does_not_fit_is_ignored() {
+        let r = twins();
+        let h = WireHeal {
+            ids: [20, 21],
+            ..wire(":b.2", ":a.1", 1_000_000)
+        };
+        let (_, ev) = incoming(&r, ":b.2", &h, (10_000, 1_000_000), 0).unwrap();
+        assert!(matches!(ev, Event::RelayHeal { src: 2, dst: 1, .. }), "{ev:?}");
+    }
+
+    #[test]
+    fn instance_id_names_an_enemy_player() {
+        let (r, pos) = foes();
+        // Far from both foes of that build: by place, nobody.
+        let far = Endpoint::Foe {
+            prof: 2,
+            elite: 18,
+            team: 9,
+            xyz: [90_000, 0, 0],
+        };
+        let c = tick(far.clone());
+        let (_, ev) = incoming_condi(&r, &pos, ":b.2", &c, (10_000, 1_000_000), 0).unwrap();
+        assert!(matches!(ev, Event::RelayBuffDamage { dst: 0, .. }), "{ev:?}");
+        let c = WireCondi { ids: [2, 8], ..tick(far) };
+        let (_, ev) = incoming_condi(&r, &pos, ":b.2", &c, (10_000, 1_000_000), 0).unwrap();
+        assert!(matches!(ev, Event::RelayBuffDamage { src: 2, dst: 8, .. }), "{ev:?}");
+        // An id that is not a foe of that build: by place again.
+        let near = Endpoint::Foe {
+            prof: 2,
+            elite: 18,
+            team: 9,
+            xyz: [1000, 0, 0],
+        };
+        let c = WireCondi { ids: [2, 1], ..tick(near) };
+        let (_, ev) = incoming_condi(&r, &pos, ":b.2", &c, (10_000, 1_000_000), 0).unwrap();
+        assert!(matches!(ev, Event::RelayBuffDamage { dst: 7, .. }), "{ev:?}");
     }
 }

@@ -213,12 +213,14 @@ enum Item {
 }
 
 impl Item {
-    /// Its size in a batch's list, with the separating comma.
+    /// Its size in a batch: its entry and its instance ids pair (`[src,dst]`), each with the
+    /// separating comma. The pair is counted even when the batch ends up sending none.
     fn size(&self) -> usize {
-        1 + match self {
-            Item::Heal(h) => h.to_json().to_string().len(),
-            Item::Condi(c) => c.to_json().to_string().len(),
-        }
+        let (entry, ids) = match self {
+            Item::Heal(h) => (h.to_json().to_string().len(), h.ids),
+            Item::Condi(c) => (c.to_json().to_string().len(), c.ids),
+        };
+        entry + 1 + serde_json::json!(ids).to_string().len() + 1
     }
 }
 
@@ -574,9 +576,9 @@ fn take_batch(
     pending: &mut VecDeque<(Instant, Item)>,
     combat: &[WireCombat],
 ) -> Option<String> {
-    // Room for the `"condi":[]` key the first tick adds.
-    const CONDI_KEY: usize = 12;
-    let mut size = wire::batch(from, &[], &[], combat).len() + CONDI_KEY;
+    // Room for the `"condi":[]`, `"heal_ids":[]` and `"condi_ids":[]` keys entries may add.
+    const KEYS: usize = 12 + 15 + 16;
+    let mut size = wire::batch(from, &[], &[], combat).len() + KEYS;
     let mut n = 0;
     for (_, item) in pending.iter() {
         let add = item.size();
@@ -796,6 +798,7 @@ mod tests {
 
     fn heal(t: u64) -> WireHeal {
         WireHeal {
+            ids: [0, 0],
             t_unix_ms: t,
             src: Endpoint::Player(":a.1".into()),
             dst: Endpoint::Player(":b.2".into()),
@@ -1065,7 +1068,13 @@ mod tests {
         join(&r, ROOM_A);
         assert!(matches!(s.next(), Ev::Open(_)));
         assert!(matches!(s.next(), Ev::Text(_)));
-        let want: Vec<WireHeal> = (0..1000).map(|t| heal(1_700_000_000_000 + t)).collect();
+        // With instance ids, which ride beside the heals and count toward the limit too.
+        let want: Vec<WireHeal> = (0..1000)
+            .map(|t| WireHeal {
+                ids: [4_000_000_000 + t as u32, 4_100_000_000],
+                ..heal(1_700_000_000_000 + t)
+            })
+            .collect();
         assert!(wire::batch(":a.1", &want, &[], &[]).len() > MAX_MESSAGE);
         for h in &want {
             r.send(Cmd::Heal(h.clone()));
@@ -1091,6 +1100,7 @@ mod tests {
         assert!(matches!(s.next(), Ev::Open(_)));
         assert!(matches!(s.next(), Ev::Text(_)));
         let tick = |t: u64| WireCondi {
+            ids: [0, 0],
             t_unix_ms: t,
             src: Endpoint::Player(":a.1".into()),
             dst: Endpoint::Foe {

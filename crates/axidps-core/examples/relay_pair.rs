@@ -29,6 +29,7 @@ fn random_key() -> [u8; 16] {
 
 fn heal(me: &str, skill: u32) -> WireHeal {
     WireHeal {
+        ids: [0, 0],
         t_unix_ms: 1_700_000_000_000,
         src: Endpoint::Player(me.into()),
         dst: Endpoint::Player(me.into()),
