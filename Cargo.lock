@@ -352,6 +352,7 @@ version = "0.1.0"
 dependencies = [
  "axidps-overlay-shm",
  "base64 0.22.1",
+ "memmap2",
  "png 0.18.1",
  "serde_json",
  "tempfile",

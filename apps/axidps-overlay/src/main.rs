@@ -458,6 +458,8 @@ struct Delegate {
     store: RefCell<Vec<serde_json::Value>>,
     /// The character outline's settings (`{"outline": {...} | null}`).
     outline: RefCell<Option<axidps_overlay_shm::outline::Settings>>,
+    /// Messages from the Cursors plugin (`{"cursors": {...}}`), for `axidps_cursors::host`.
+    cursors: RefCell<Vec<serde_json::Value>>,
 }
 
 impl WebViewDelegate for Delegate {
@@ -539,6 +541,9 @@ impl WebViewDelegate for Delegate {
         }
         if let Some(o) = v.get("outline") {
             *self.outline.borrow_mut() = Some(outline::settings(o));
+        }
+        if let Some(c) = v.get("cursors") {
+            self.cursors.borrow_mut().push(c.clone());
         }
         // `?test` pages only (tools/overlay-fake-dll.py): the plugin windows' status and error
         // counts, as one log line.
@@ -713,6 +718,8 @@ struct App {
     textures: Option<textures::File>,
     outline: Option<outline::File>,
     outline_on: bool,
+    /// The Cursors plugin's replacements and the game cursors the DLL saw.
+    cursors: Option<axidps_cursors::host::Cursors>,
     start: Instant,
     state: Option<Running>,
     live: LiveFeed,
@@ -878,8 +885,19 @@ impl App {
             }
             o.set(&s);
         }
-        let shm = &self.shm;
         let loaded = st.delegate.loaded.get();
+        if let (true, Some(c)) = (loaded, &mut self.cursors) {
+            let now = textures::now_ms();
+            let msgs = std::mem::take(&mut *st.delegate.cursors.borrow_mut());
+            let mut tell = None;
+            for m in &msgs {
+                tell = c.on_page(m, now).or(tell);
+            }
+            if let Some(s) = c.tick(now).or(tell) {
+                Self::js(st, format!("axidps.cursors({s})"));
+            }
+        }
+        let shm = &self.shm;
         if let Some(d) = st
             .delegate
             .page_lines
@@ -1181,6 +1199,7 @@ fn main() -> anyhow::Result<()> {
     let mut live = None;
     let mut shm_path = None;
     let mut ui = ui_path();
+    let mut game_dir: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -1223,6 +1242,12 @@ fn main() -> anyhow::Result<()> {
                     .next()
                     .ok_or_else(|| anyhow!("--ui needs a path"))?
                     .into()
+            }
+            "--game-dir" => {
+                game_dir = Some(PathBuf::from(
+                    args.next()
+                        .ok_or_else(|| anyhow!("--game-dir needs a folder"))?,
+                ))
             }
             p => page = Some(p.to_string()),
         }
@@ -1316,6 +1341,13 @@ fn main() -> anyhow::Result<()> {
     let outline = outline::File::create(&outline_path)
         .inspect_err(|e| println!("outline file {}: {e}", outline_path.display()))
         .ok();
+    let cursors_path = shm_path.with_file_name("axidps-cursors");
+    let cursors = config.as_deref().and_then(|c| {
+        let game = game_dir.clone().or_else(|| axidps_cursors::host::game_dir_from_app_json(c));
+        axidps_cursors::host::Cursors::open(c, &cursors_path, game)
+            .inspect_err(|e| println!("cursors file {}: {e}", cursors_path.display()))
+            .ok()
+    });
     // A heartbeat left over from an earlier game session must not count as a live game.
     let hb0 = shm.atomic(fmt::DLL_HB_OFF).load(Ordering::Relaxed);
     let mut app = App {
@@ -1334,6 +1366,7 @@ fn main() -> anyhow::Result<()> {
         textures,
         outline,
         outline_on: false,
+        cursors,
         start: Instant::now(),
         state: None,
         live: LiveFeed {

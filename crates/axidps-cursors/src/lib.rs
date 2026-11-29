@@ -28,3 +28,4 @@ pub fn cursor_ext(name: &str) -> Option<&'static str> {
 pub fn id_hex(id: u64) -> String {
     format!("{id:016x}")
 }
+pub mod host;

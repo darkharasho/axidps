@@ -416,10 +416,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "axidps-cursors"
+version = "0.1.0"
+dependencies = [
+ "axidps-overlay-shm",
+ "base64 0.22.1",
+ "memmap2",
+ "png",
+ "serde_json",
+]
+
+[[package]]
 name = "axidps-overlay"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axidps-cursors",
  "axidps-overlay-shm",
  "axidps-plugins",
  "axidps-protocol",

@@ -8,6 +8,7 @@ description = "Player cursor images: .cur/.png decoding, the cursors folder, sav
 [dependencies]
 axidps-overlay-shm = { path = "../axidps-overlay-shm" }
 base64 = "0.22"
+memmap2 = "0.9"
 png = "0.18"
 serde_json = "1"
 
