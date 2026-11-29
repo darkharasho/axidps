@@ -1,0 +1,83 @@
+# Logs
+
+axidps writes every fight it keeps as an EVTC log (`.zevtc`), the format arcdps writes. You
+don't set anything up: it goes in the folder arcdps uses, where Elite Insights and log
+uploaders already look.
+
+## Where logs go
+
+| System | Folder |
+| --- | --- |
+| Windows | `Documents\Guild Wars 2\addons\arcdps\arcdps.cbtlogs` |
+| Linux, Steam (Proton) | The same path inside the game's Proton prefix: `<Steam library>/steamapps/compatdata/1284210/pfx/drive_c/users/steamuser/Documents/Guild Wars 2/addons/arcdps/arcdps.cbtlogs` |
+| Linux, Lutris, Bottles or Wine | The same path inside the Wine prefix the game folder is in (`drive_c/users/<user>/Documents/...`) |
+
+On Linux, axidps never writes logs to your own `~/Documents`. If it finds no prefix, it writes
+no logs and waits for one (see [Troubleshooting](troubleshooting.md#no-logs-on-linux)).
+
+On Windows, the tray icon's **Open logs folder** opens this folder.
+
+Each log is named after the local time the fight ended, with `_axidps` at the end:
+`20261128-203015_axidps.zevtc`. A name already taken gets `_2`, `_3` and so on. A log only
+appears once it is complete, so a folder watcher never picks up half a file.
+
+## When a fight starts and ends
+
+A fight starts when a squad member (you count as one) enters combat, or when a squad member
+still in combat hits or is hit by a strike or a condition tick.
+
+It ends when:
+
+- every squad member who was in combat has left combat;
+- 20 s pass with no squad activity (strikes and condition ticks from or on squad members, or
+  them entering or leaving combat);
+- you change maps;
+- axidps stops (for an update, or when the launcher quits): it finishes the fight in progress
+  first.
+
+A fight is kept only if it lasted at least **10 s** and at least **5 squad members** were seen
+in it. Shorter fights, and fights with fewer squad members, are discarded.
+
+The options in the hub's Options > What gets counted (**WvW: count siege, gates and walls**,
+**WvW: count NPCs**) change what the meter shows, not what the logs hold.
+
+## What the logs hold
+
+- **Healing.** Logs carry healing rows in the format the arcdps healing stats addon writes.
+  They include the heals squadmates shared with you over the relay (see
+  [Healing and sharing](healing.md)).
+- **Condition damage.** The game reports exact condition ticks only for your own. For other
+  players, logs carry axidps's estimates (as arcdps logs carry arcdps's), and the exact ticks
+  of squadmates who share them over the relay.
+
+## Elite Insights and uploaders
+
+Point Elite Insights, or any uploader that watches `arcdps.cbtlogs`, at the folder above. axidps
+needs nothing else from them.
+
+If you also run arcdps, both write a log of the same fight into the same folder. axidps's name
+ends in `_axidps`, so the two never take each other's name.
+
+## Multiboxing
+
+Each game client writes its own event stream, so a second client doesn't replace the first.
+axidps reads every running client and writes **every client's logs**.
+
+The live meter, the relay and the overlay's numbers follow one client at a time: the first one
+running. When it closes, the next one takes over.
+
+## Running core by hand
+
+These are for development and testing; the launcher doesn't use them. `axidps-core` takes:
+
+| Option | What it does |
+| --- | --- |
+| `--log-dir <folder>` | Write logs here instead. |
+| `--trigger squad\|any` | `squad` (the default): only squad members start a fight. `any`: every agent counts as a squad member. |
+| `--min-squad <n>` | Keep a log only if at least this many squad members were seen (default 5). |
+| `--min-duration-s <n>` | Keep a log only if it lasted at least this long (default 10). |
+| `--no-relay` | Don't connect to the relay. |
+| `--ring <path>` | Read only this event ring. |
+
+For example, `axidps-core --trigger any --min-squad 0` logs every fight, even solo. Run
+`axidps-core --help` for the rest. Quit the launcher first, so only one core runs.

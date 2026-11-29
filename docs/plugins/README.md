@@ -62,7 +62,7 @@ served.
 
 ### Developer mode
 
-Turn on Developer mode in the hub, under Settings > Plugins. As the hub says, "The overlay
+Turn on Developer mode in the hub, under Options > Updates. As the hub says, "The overlay
 restarts to switch developer mode." Developer mode changes how fast you see your work, never what a plugin may do: the
 sandbox, the Content-Security-Policy and the permissions stay the same. With it on:
 

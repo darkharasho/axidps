@@ -1,0 +1,126 @@
+# Troubleshooting
+
+This page lists what axidps itself reports when something is wrong, and what to do.
+
+## The log
+
+Most of what goes wrong is written to the axidps log. The launcher, core and the overlay host
+all write to it.
+
+- **Windows:** `%APPDATA%\axidps\axidps.log` (the previous one is `axidps.log.1`).
+- **Linux:** `~/.config/axidps/axidps.log`, or the terminal if you started axidps from one.
+
+The log is moved to `axidps.log.1` when it reaches 4 MB. Lines quoted below start with
+`axidps:` there.
+
+## Windows say "Waiting for axidps core."
+
+The overlay is running but core isn't sending it anything. The title bars say "waiting for
+core", and Options > Updates in the hub says Core is "not connected". The launcher restarts core
+when it stops; check the log for why.
+
+"No fight yet." means core is running and no fight has started since. "Cleared. The next fight
+starts fresh." follows **Clear this fight**.
+
+## The launcher can't find Guild Wars 2
+
+It asks: "axidps couldn't find Guild Wars 2. Pick the folder that contains Gw2-64.exe." Pick the
+game folder (or its `bin64`). If you cancel, the log says `Guild Wars 2 not found; looking again
+every 15 s` and it keeps looking. See [Finding the game](install.md#finding-the-game).
+
+## The game folder needs administrator access (Windows)
+
+When the game folder isn't writable for your account, the log says `<folder> needs
+administrator access` and Windows asks once for administrator access to it. If you said no, the
+DLL isn't installed; restart the launcher, or run `axidps --install-game`, to be asked again.
+
+If access was granted before and the folder still isn't writable, the log says `access to
+<folder> was granted earlier but it is still not writable; not asking again`. Check the folder's
+permissions yourself.
+
+## The game folder keeps a newer DLL
+
+`the game folder has axidps DLL <x>, not older than this app's <y>; leaving it (update this app
+if it is older)`: another, newer axidps install put its DLL there. The launcher never downgrades
+it. Update this install, or remove the other one.
+
+## No logs on Linux
+
+Core writes logs only inside the game's Wine or Proton prefix, never to your own `~/Documents`.
+With no prefix found, the log says:
+
+> no log folder: pass --log-dir or install GW2 under Steam/Proton; waiting for one
+
+It looks again every 10 s. Start the game once through Steam (or your Wine launcher) so the
+prefix's `Documents` folder exists. See [Where logs go](logs.md#where-logs-go).
+
+## No logs at all
+
+- A fight is kept only if it lasted 10 s and at least 5 squad members were in it. Shorter or
+  smaller fights are discarded on purpose. See [Logs](logs.md#when-a-fight-starts-and-ends).
+- **Linux:** check the Steam launch option `WINEDLLOVERRIDES="d3d11=n,b" %command%`. Without it
+  the game doesn't load axidps's DLL. See [Linux and Steam Deck](install.md#linux-and-steam-deck).
+- **A feature the DLL can't verify.** The DLL checks each of its features against the running
+  game build and turns off any it can't verify. While its capture is off, core starts no new
+  fight and ends the one in progress.
+
+## Linux: started by the game, but no overlay
+
+`started by the game with no display (DISPLAY and WAYLAND_DISPLAY are unset in systemd --user);
+the overlay cannot open`. The game started the launcher through systemd, which didn't know your
+desktop session. Start axidps yourself once from your desktop session; it records the session
+for the next time.
+
+## Linux: an "axidps overlay host" window on the taskbar
+
+On desktops other than KDE, the overlay host's own window shows on the taskbar. Leave it open:
+it is the overlay. On KDE, the launcher hides it with a KWin rule when `kwriteconfig6` is
+installed.
+
+## The shared folder is refused
+
+The game and axidps share files through a folder only you can use: `/dev/shm/axidps-<uid>` on
+Linux, `%TEMP%\axidps` on Windows. If a folder by that name belongs to another user, axidps
+refuses it and says `<folder> belongs to uid <n>, not to this user (<m>)`. Nothing is captured
+or shown until that folder is gone. A folder you own that others can open is closed to you alone first.
+
+## A window won't open
+
+- "axidps can show 14 windows at once. Hide one first." Hide a window, or turn off a plugin.
+- "No room for more windows; close one first." The open windows fill the space the overlay draws
+  them in. Close one.
+
+## Updates
+
+The hub's Options > Updates page says what the updater is doing. See
+[Updates](install.md#updates) for every status. In the log:
+
+- `update check failed: …`: the release list couldn't be fetched. It tries again in 6 hours, or
+  use **Check for updates** in the tray (Windows).
+- `update <x> not installed: …`: the download failed its checksum or signature check, or the
+  release isn't signed yet. Nothing was installed.
+- `not running from an AppImage; update downloaded but not applied` (Linux): run axidps from the
+  AppImage.
+
+## Uninstalling fails
+
+The uninstaller (and `--uninstall`) refuse while Guild Wars 2 runs. Close the game and try
+again. See [Uninstalling](install.md#uninstalling).
+
+## Hiding or turning off the overlay
+
+- <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> hides the whole overlay; press it again to bring
+  it back.
+- To turn the overlay off completely, create an empty file named `axidps-overlay.off` in the
+  game folder (beside `Gw2-64.exe`). Logs are still recorded. Delete the file to turn the
+  overlay back on.
+
+## Custom Cursors and Cursors both change the cursor
+
+The Cursors page says "Custom Cursors is also running. Turn one of them off, or both will change
+the same cursors." See [Cursors](cursors.md#with-custom-cursors-still-installed).
+
+## Plugin problems
+
+A plugin's own errors go to the same log as `plugin <id>: <message>`. Developer mode adds an
+error count to its windows. See [The log](../plugins/README.md#the-log) in the plugin guide.

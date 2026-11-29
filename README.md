@@ -13,6 +13,7 @@ Windows and Linux (Proton, Steam Deck included).
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Steam%20Deck-555)
 
 [**Download**](https://github.com/darkharasho/axidps/releases) ·
+[User guide](docs/guide/README.md) ·
 [Write a plugin](docs/plugins/README.md) ·
 [API reference](docs/plugins/api.md) ·
 [Permissions](docs/plugins/permissions.md)
@@ -23,9 +24,10 @@ Windows and Linux (Proton, Steam Deck included).
 
 ## Why axidps
 
-- **A live meter in game.** Damage, support, defense, healing and barrier, boons, a fight
-  summary, a damage timeline and per-player details, drawn over the game in windows you place
-  yourself. Seven themes, adjustable text size and opacity.
+- **A live meter in game.** Damage, support, defense, healing and barrier, a fight summary, a
+  damage timeline and per-player details (boons included), drawn over the game in windows you
+  place yourself, plus [custom windows](docs/custom-windows-stats.md) of any stats you pick.
+  Seven themes, adjustable text size and opacity.
 - **Standard logs, no setup.** Every fight is written as an EVTC log (`.zevtc`) to the folder
   arcdps uses, so Elite Insights and your log uploaders pick it up as they already do.
 - **Healing built in.** Healing and barrier stats come with it, not as an extra addon, and
@@ -33,7 +35,7 @@ Windows and Linux (Proton, Steam Deck included).
 - **Plugins, safely.** Add your own windows in plain HTML, CSS and JavaScript, or install them
   from the in-game store. Each one runs in a sandbox and only gets what the player allowed.
 - **Linux first-class.** Runs under Proton and on the Steam Deck, as an AppImage, with the same
-  features as Windows.
+  meter, logs and plugins as Windows.
 - **Your own cursors.** Swap the game's mouse cursors for your own, or bring over your Custom
   Cursors setup in one click.
 - **Multiboxing.** Each game client gets its own event ring, so every client is logged.
@@ -46,6 +48,8 @@ Windows and Linux (Proton, Steam Deck included).
    - **Linux / Steam Deck:** `axidps-<version>.AppImage` (make it executable and run it)
 2. Run it. The launcher installs the in-game DLL and starts the log recorder and overlay.
 3. Start Guild Wars 2.
+
+Steam, Proton, arcdps alongside, updates and uninstalling: see [Installing](docs/guide/install.md).
 
 | In game | |
 | --- | --- |
@@ -84,6 +88,7 @@ axidps plugin preview my-plugin/
 
 | Doc | What's in it |
 | --- | --- |
+| [User guide](docs/guide/README.md) | Installing, the overlay and hub, healing sharing, cursors, logs, troubleshooting |
 | [Plugin guide](docs/plugins/README.md) | Building, previewing, developer mode, the manifest, limits |
 | [API reference](docs/plugins/api.md) | The SDK, events, the live and players feeds, theming, the wire protocol |
 | [Permissions and trust](docs/plugins/permissions.md) | Permission levels, network hosts, the sandbox, verification and signatures |
@@ -136,6 +141,7 @@ crates/
 apps/
   axidps-overlay/        Overlay host (Servo), the overlay page and the plugin SDK
 packaging/               Windows installer (NSIS) and Linux AppImage
+docs/guide/              The user guide (also on the wiki)
 docs/plugins/            Plugin guide, API reference, permissions
 docs/RELEASING.md        How releases are built and published
 ```

@@ -11,7 +11,7 @@ function sharingLine(relay, players) {
   if (!relay) return null;
   if (relay.state === "off") {
     return {who: "Sharing off", state: "", warn: false,
-      tip: "Turn on \"Share healing and condition damage with my squad\" in Settings to see\nsquadmates' healing and condition damage, and share yours."};
+      tip: "Turn on \"Share healing and condition damage with my squad\" in Options > What gets counted to see\nsquadmates' healing and condition damage, and share yours."};
   }
   const [state, more] = SHARE_STATE[relay.state] || ["", ""];
   const names = new Map((players || []).map(p => [p.account, p.name]));

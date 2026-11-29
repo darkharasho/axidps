@@ -4,6 +4,7 @@
 .github/workflows/release.yml
 .github/workflows/cache-warm.yml
 .github/workflows/prune-caches.yml
+.github/workflows/wiki.yml
 .github/private-ref
 .gitignore
 .gitattributes
@@ -34,8 +35,10 @@ tools/sign-release
 tools/overlay-host-key
 tools/quiet-build
 tools/prune-caches
+tools/wiki-sync
 packaging
 docs/plugins
 docs/assets
 docs/RELEASING.md
 docs/custom-windows-stats.md
+docs/guide

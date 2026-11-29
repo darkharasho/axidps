@@ -1,0 +1,37 @@
+# Rebuilds the GitHub wiki from docs/ (see tools/wiki-sync). The wiki is a copy: edit docs/.
+name: Wiki
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', 'tools/wiki-sync', '.github/workflows/wiki.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the pages
+        run: tools/wiki-sync "$RUNNER_TEMP/pages"
+      - name: Push to the wiki
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" wiki
+          # Replace everything, so pages for removed docs go too.
+          find wiki -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp "$RUNNER_TEMP"/pages/*.md wiki/
+          cd wiki
+          git add -A
+          if git diff --cached --quiet; then echo "Wiki already up to date"; exit 0; fi
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit -m "Sync from ${GITHUB_SHA::7}"
+          git push

@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Builds the GitHub wiki from docs/. Usage: tools/wiki-sync <out dir>
+
+The docs in this repo are the source; the wiki is a copy, rebuilt by .github/workflows/wiki.yml
+on every push to main that touches docs/. Don't edit the wiki by hand: the next sync replaces it.
+
+- Each page in PAGES (plus every docs/guide/*.md) becomes one wiki page, named by PAGES or
+  after its file.
+- Links to another synced page become wiki links (anchors kept). Links to anything else in the
+  repo (code, the example plugin, images) become links to the file on GitHub.
+- Home.md is the root README's doc index plus the guide; _Sidebar.md lists every page.
+- Fails on a relative link to a file that doesn't exist, so a broken doc link fails the sync.
+"""
+import glob, os, re, sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+REPO = 'https://github.com/darkharasho/axidps'
+
+# Source file -> wiki page name, in sidebar order within each section.
+SECTIONS = [
+    ('Playing', [
+        ('docs/guide/README.md', 'User-Guide'),
+        ('docs/guide/install.md', 'Install'),
+        ('docs/guide/overlay.md', 'Overlay'),
+        ('docs/guide/healing.md', 'Healing'),
+        ('docs/guide/cursors.md', 'Cursors'),
+        ('docs/guide/logs.md', 'Logs'),
+        ('docs/custom-windows-stats.md', 'Custom-Window-Stats'),
+        ('docs/guide/troubleshooting.md', 'Troubleshooting'),
+    ]),
+    ('Plugins', [
+        ('docs/plugins/README.md', 'Plugin-Guide'),
+        ('docs/plugins/api.md', 'Plugin-API'),
+        ('docs/plugins/permissions.md', 'Plugin-Permissions'),
+    ]),
+    ('Development', [
+        ('docs/RELEASING.md', 'Releasing'),
+    ]),
+]
+
+LINK = re.compile(r'(!?)\[([^\]]*)\]\(([^)\s]+)\)')
+
+
+def pages():
+    out, known = [], set()
+    for title, items in SECTIONS:
+        sec = [(src, name) for src, name in items if os.path.isfile(os.path.join(ROOT, src))]
+        if title == 'Playing':
+            for src in sorted(glob.glob(os.path.join(ROOT, 'docs/guide/*.md'))):
+                rel = os.path.relpath(src, ROOT)
+                if rel not in dict(items):
+                    sec.append((rel, os.path.splitext(os.path.basename(rel))[0].replace('_', '-').title()))
+        out.append((title, sec))
+    return out
+
+
+def heading(src):
+    with open(os.path.join(ROOT, src)) as f:
+        for line in f:
+            if line.startswith('# '):
+                return line[2:].strip()
+    return src
+
+
+def rewrite(text, src, names):
+    """Rewrites the relative links in `text`, which lives at repo path `src`."""
+    errors = []
+
+    def sub(m):
+        bang, label, url = m.groups()
+        if re.match(r'[a-z]+:|#', url):
+            return m.group(0)
+        path, _, anchor = url.partition('#')
+        target = os.path.normpath(os.path.join(os.path.dirname(src), path))
+        full = os.path.join(ROOT, target)
+        if not os.path.exists(full):
+            errors.append(f'{src}: link to missing {url}')
+            return m.group(0)
+        frag = '#' + anchor if anchor else ''
+        if target in names:
+            return f'{bang}[{label}]({names[target]}{frag})'
+        if bang:
+            return f'{bang}[{label}]({REPO}/raw/main/{target})'
+        kind = 'tree' if os.path.isdir(full) else 'blob'
+        return f'[{label}]({REPO}/{kind}/main/{target}{frag})'
+
+    out = []
+    fence = False
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith('```'):
+            fence = not fence
+        out.append(line if fence else LINK.sub(sub, line))
+    return ''.join(out), errors
+
+
+def home(names):
+    lines = ['# axidps wiki', '',
+             'A combat meter, log recorder and plugin-powered overlay for Guild Wars 2.',
+             f'[Download]({REPO}/releases) · [Source]({REPO})', '',
+             '> This wiki is built from the `docs/` folder of the repo. To fix a page, edit the file',
+             '> in `docs/` and open a pull request; edits made here are replaced on the next sync.', '']
+    for title, sec in pages():
+        lines += [f'## {title}', '']
+        lines += [f'- [{heading(src)}]({name})' for src, name in sec]
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def sidebar():
+    lines = ['**[Home](Home)**', '']
+    for title, sec in pages():
+        lines += [f'**{title}**', '']
+        lines += [f'- [{heading(src)}]({name})' for src, name in sec]
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    out = sys.argv[1]
+    os.makedirs(out, exist_ok=True)
+    names = {src: name for _, sec in pages() for src, name in sec}
+    errors = []
+    for src, name in names.items():
+        with open(os.path.join(ROOT, src)) as f:
+            text, errs = rewrite(f.read(), src, names)
+        errors += errs
+        note = f'<!-- Built from {src} by tools/wiki-sync. Edit that file, not this page. -->\n'
+        with open(os.path.join(out, name + '.md'), 'w') as f:
+            f.write(note + text)
+    with open(os.path.join(out, 'Home.md'), 'w') as f:
+        f.write(home(names))
+    with open(os.path.join(out, '_Sidebar.md'), 'w') as f:
+        f.write(sidebar())
+    for e in errors:
+        print(e, file=sys.stderr)
+    if errors:
+        sys.exit(1)
+    print(f'{len(names) + 2} pages')
+
+
+if __name__ == '__main__':
+    main()

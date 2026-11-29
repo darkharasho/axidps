@@ -1,0 +1,107 @@
+# Healing and sharing
+
+axidps counts healing and barrier itself; you don't need a separate healing addon. Squadmates
+who run axidps can also share theirs with you over the **relay**, so everyone sees the whole
+group's healing.
+
+## What the game tells you
+
+The game reports a heal only when it involves you: heals and barrier you (or your pets and
+minions) give, and those you receive. So without sharing:
+
+- **Your own** healing and barrier are complete.
+- **Anyone else's** numbers are only what passed between you: what they gave you, or what you
+  gave them. These numbers are shown dimmed.
+
+A squadmate who shares over the relay sends you everything the game reports to them, so their
+numbers are complete too.
+
+## Where healing shows
+
+- **The Healing window** lists the whole squad, zeros included, like the meter. Its columns
+  are **Heal** (healing given), **Barr** (barrier given) and **HPS** (healing and barrier given
+  per second). The footer has the squad's totals, and under it the [sharing line](#the-sharing-line).
+- **The Fight window** shows **Your healing**: your healing plus barrier.
+- **Details:** click a player in the Healing window for their Healing or Heal in view, by skill
+  or by player. For someone who isn't sharing, its footer says "only what passed between you".
+- **Your own windows** can show Healing, Barrier, Healing per second, Healing received and
+  Barrier received (see [Custom window stats](../custom-windows-stats.md)).
+- **Logs** carry healing rows in the format the arcdps healing stats addon writes, including
+  the heals squadmates shared. See [Logs](logs.md).
+
+## Sharing over the relay
+
+Sharing is on by default. The setting is **Share healing and condition damage with my squad**
+in the hub, under Options > What gets counted. It sends your heals and your exact condition
+damage to squad and party members running axidps, and shows theirs.
+
+### When it connects
+
+axidps connects to the relay while you are **in a squad or party** and **your account name is
+known**, in a fight or not. It stays connected between fights, so the Healing window can show
+who runs axidps. Solo, it doesn't connect.
+
+If the connection drops, it tries again after 1 s, then waits twice as long each time, up to
+30 s.
+
+### What is sent
+
+When it connects, your client says who it is: your **account name** and its axidps version.
+
+While connected, it sends batches (at most four a second) of:
+
+- **Heals and barrier the game reports to you**: when, from whom and to whom, the skill, the
+  amounts, whether it was a heal over time, and whether the target was downed. Players are named
+  by account name; pets and minions by their owner's account and their kind; anything else by
+  its kind only.
+- **Your own condition damage ticks** (yours and your minions'): when, the target, the
+  condition, and the game's exact amounts. An enemy player has no name, so they are described by
+  profession, elite specialization, team and where they stood when the tick landed.
+- **When you enter and leave combat**, so peers count your heals the way the healing addon
+  does.
+- The game's instance ids of both ends of each heal or tick, so peers on the same map can tell
+  apart, say, two minions of one kind.
+
+Nothing is sent while sharing is off. Heals that can't be sent within 5 s are dropped.
+
+### Rooms and privacy
+
+Everyone in your squad or party joins the same **room** on the relay. axidps reads a 16-byte
+key for your squad or party, the same for every member. It names the room by a SHA-256 hash of
+that key, so the relay gets the room's hash, never the key. A new squad or party is a new room.
+
+The relay passes each batch to the others in the room, marked with the sender's account name.
+The first time an account joins a room, the relay binds the name to that connection and hands
+back a token; your client keeps it in memory only and must show it to join that room under that
+name again. Another client can't take your name in a room you're bound to. The relay also tells
+your client which other accounts are connected in the room.
+
+The relay server's code isn't in this repository. What it receives is what is listed above:
+your account name, the room hash, and the batches.
+
+### The sharing line
+
+Under the Healing window's footer, one line says who in your group runs axidps:
+
+| Line | Meaning |
+| --- | --- |
+| Sharing: you | No other squadmate running axidps is connected. |
+| Sharing: you + *N* | *N* squadmates running axidps are connected. |
+| · relay connected | Connected to the room. |
+| · relay idle | Sharing is on but you're not in a squad or party (or your account isn't known yet). It connects when you join one. |
+| · relay reconnecting | The connection dropped; it is retrying. Shown in red. |
+| Sharing off | The setting is off. |
+
+Hover the line for the list: each squadmate with their account name, marked **sharing now**
+(heard from in the last 5 s) or **online** (connected, nothing heard just now). With nobody
+else it says "No squadmates running axidps yet".
+
+A squadmate shown as connected counts as complete in the Healing window even before their first
+heal arrives.
+
+## Condition damage
+
+The same applies to condition damage: the game tells you exact condition ticks only for your
+own. For other players, axidps estimates them, and those numbers are dimmed (Details says
+"condition damage estimated"). A squadmate sharing over the relay sends their exact ticks, so
+theirs are exact.
