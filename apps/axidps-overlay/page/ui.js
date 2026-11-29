@@ -175,6 +175,7 @@ const GLYPHS = {
   "chev-l": ["M15 4.5 L7.5 12 L15 19.5"],
   "chev-r": ["M9 4.5 L16.5 12 L9 19.5"],
   list: ["M3.5 6.5 L20.5 6.5", "M3.5 12 L20.5 12", "M3.5 17.5 L20.5 17.5"],
+  alert: ["M12 3 L21.5 20.5 L2.5 20.5 Z", "M12 9 L12 14.5", "M12 16.5 L12 18.5"],
 };
 // Glyphs are drawn on canvases, not inline SVG: Servo rasterises new SVG asynchronously, so the
 // first frame after one is inserted paints its window white. A canvas draws synchronously.
@@ -274,6 +275,7 @@ const ui = {
   update: null,        // the launcher's self-update status (host, from update-status.json)
   zones: [],           // the game's own UI (host, from MumbleLink): [{id, label, x, y, w, h}]
   notice: "",          // the hub's Windows tab note (a window that could not open)
+  clash: 0,            // another addon stopping one of ours (host, the DLL's CLASH_* bits)
   capRefused: false,   // a Show was turned down at the cap (the note stays until there is room)
   text: null,          // the hub's focused name field: {id, value, caret, orig}; keys come from the DLL
 };
@@ -284,7 +286,8 @@ const ui = {
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", width: {}, noFight: {}, names: {},
-  win: {}, dragFree: false, dragDetails: false, detailAt: "beside", profiles: [], profile: ""};
+  win: {}, dragFree: false, dragDetails: false, detailAt: "beside", profiles: [], profile: "",
+  clashOk: []};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
@@ -3489,6 +3492,8 @@ const hub = defineWindow({
       `<button class="quiet recentre" data-act="recentre" data-tip="put it back in the middle">Centre</button>` +
       `<button class="quiet unpop" data-act="unpop" data-tip="back to all the options">Options</button>` +
       `<button class="x" data-act="close" data-tip="close (Esc)">${icon("x", 12)}</button></div>` +
+      // Another addon stopping one of ours (axidpsHub.clashNotes), on every tab until dismissed
+      `<div class="clash"></div>` +
       `<main>` +
       // Windows: the list on the left, the selected window's settings and the bottom bar on the right
       `<section data-tab="windows" class="wsec"><div class="wl"><div class="lst"></div><div class="foot">` +
@@ -3616,6 +3621,12 @@ const hub = defineWindow({
     q('[data-act="close"]').onclick = () => setOpen(w, false);
     q('[data-act="unpop"]').onclick = popIn;
     q('[data-act="recentre"]').onclick = () => { ui.hubMoved = null; renderAll(); };
+    q(".clash").onclick = e => {
+      const b = e.target.closest("[data-clashok]");
+      if (!b) return;
+      saved.clashOk = (saved.clashOk || []).filter(k => k !== b.dataset.clashok).concat(b.dataset.clashok);
+      save(); renderAll();
+    };
     q('[data-act="clear"]').onclick = clearFight;
     q('[data-act="clearsession"]').onclick = () => { spanHistory.clearSession(); renderAll(); };
     q('[data-act="addtable"]').onclick = () => { w.addMenu = !w.addMenu; w.def.render(w); };
@@ -3851,6 +3862,9 @@ const hub = defineWindow({
       hubEl.style.maxHeight = "";
     }
     w.body.querySelector(".ptitle").textContent = pg ? pg.title : "";
+    const notes = axidpsHub.clashNotes(ui.clash, saved.clashOk);
+    putHtml(w.body.querySelector(".clash"), notes.map(n => `<div class="cl">${icon("alert", 14, "accent")}` +
+      `<span>${esc(n.text)}</span><button class="quiet" data-clashok="${esc(n.key)}" data-tip="don't show this again">Got it</button></div>`).join(""));
     w.body.querySelector('[data-act="close"]').dataset.tip = pg ? "close" : "close (Esc)";
     w.body.querySelectorAll(".tabb").forEach(n => n.classList.toggle("on", n.dataset.tab === w.tab));
     w.body.querySelectorAll("section").forEach(sc => sc.classList.toggle("on", sc.dataset.tab === w.tab));
@@ -3967,6 +3981,7 @@ window.axidps = {
         detailAt: DETAIL_AT.some(([k]) => k === s.detailAt) ? s.detailAt : "beside",
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
+        clashOk: Array.isArray(s.clashOk) ? s.clashOk.filter(k => typeof k === "string") : [],
         rows: s.rows ?? Math.max(15, ...Object.values(s.cfg || {}).map(c => (c && c.maxRows) || 0))};
     }
     // Details was a window of its own, saved open and placed: now it opens only from a click.
@@ -4005,6 +4020,13 @@ window.axidps = {
   // The launcher's self-update status (host, from update-status.json; null when there is none).
   updateStatus(u) {
     ui.update = u && typeof u === "object" ? u : null;
+    renderAll();
+  },
+  // Another addon stopping one of ours (host, the DLL's CLASH_* bits; 0 from older DLLs).
+  clash(bits) {
+    const b = Number(bits) >>> 0;
+    if (b === ui.clash) return;
+    ui.clash = b;
     renderAll();
   },
   gameui(z) {

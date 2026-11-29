@@ -310,3 +310,14 @@ test("openSpot: a window opened onto another moves beside it, clear of the game 
   // No room anywhere: null.
   assert.strictEqual(H.openSpot(support, [{x: 0, y: 0, w: 800, h: 600}], [], [800, 600]), null);
 });
+
+test("clashNotes lists each clash the player hasn't dismissed", () => {
+  assert.deepStrictEqual(H.clashNotes(0, []), []);
+  assert.deepStrictEqual(H.clashNotes(1, []).map(n => n.key), ["cta"]);
+  assert.deepStrictEqual(H.clashNotes(3, undefined).map(n => n.key), ["cta", "outline"]);
+  assert.deepStrictEqual(H.clashNotes(3, ["cta"]).map(n => n.key), ["outline"]);
+  // Bits from a newer DLL that this page doesn't know are left out.
+  assert.deepStrictEqual(H.clashNotes(4, []), []);
+  assert.match(H.clashNotes(1, [])[0].text, /Commander Tag Accessibility/);
+  assert.match(H.clashNotes(2, [])[0].text, /Player Outline/);
+});

@@ -105,6 +105,20 @@ const axidpsHub = (() => {
     return "";
   }
 
+  // Another addon stopping one of ours (the DLL's clash bits): the hub's notes, one per clash the
+  // player hasn't dismissed (ok: the dismissed keys). The DLL reports a clash only while the player
+  // has our feature turned on.
+  const CLASHES = [
+    [1, "cta", "Commander Tag Accessibility is loaded, so axidps isn't restyling icons. " +
+      "Turn one of them off in Nexus to use the other."],
+    [2, "outline", "arcdps Player Outline is loaded, so the axidps outline and markers are off. " +
+      "Remove one of them to use the other."],
+  ];
+  function clashNotes(bits, ok) {
+    const done = Array.isArray(ok) ? ok : [];
+    return CLASHES.filter(([bit, key]) => (bits & bit) && !done.includes(key)).map(([, key, text]) => ({key, text}));
+  }
+
   // A merged window's head: its cell in the lowest row, then the lowest column.
   const groupHead = cells => (cells || []).slice().sort((a, b) => a.r - b.r || a.c - b.c)[0] || null;
 
@@ -201,7 +215,7 @@ const axidpsHub = (() => {
     return {items, sel: items.some(i => i.id === sel) ? sel : "look"};
   }
 
-  return {TABS, tabFor, hubSize, hubFit, hubAt, windowList, showBlock, notice, groupHead, scrollThumb, scrollForThumb,
+  return {TABS, tabFor, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;
