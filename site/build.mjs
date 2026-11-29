@@ -219,7 +219,7 @@ ${footer}
 // ---------- write ----------
 rmSync(OUT, {recursive: true, force: true});
 mkdirSync(OUT, {recursive: true});
-for (const f of ["index.html", "site.css", "docs.css", "theme.js", "landing.js", "docs.js"]) cpSync(join(SRC, f), join(OUT, f));
+for (const f of ["index.html", "site.css", "docs.css", "theme.js", "landing.js", "scene.js", "docs.js"]) cpSync(join(SRC, f), join(OUT, f));
 mkdirSync(join(OUT, "assets/spec"), {recursive: true});
 cpSync(join(ROOT, "packaging/icon.svg"), join(OUT, "assets/icon.svg"));
 if (existsSync(join(SRC, "assets"))) cpSync(join(SRC, "assets"), join(OUT, "assets"), {recursive: true});

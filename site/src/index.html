@@ -35,6 +35,7 @@
 
 <!-- ============ HERO: the meter, live ============ -->
 <section class="hero" aria-labelledby="hero-title">
+  <svg class="scene" data-scene data-seed="7" data-keep=".8" aria-hidden="true"></svg>
   <div class="hero-copy">
     <h1 id="hero-title">Your squad’s fight, live over the game.</h1>
     <p class="lede">axidps is a combat meter, log recorder and plugin platform for Guild Wars&nbsp;2.
@@ -53,7 +54,6 @@
   </div>
 
   <div class="stage" id="stage" aria-label="A live demo of the axidps overlay">
-    <canvas class="contours" aria-hidden="true"></canvas>
     <p class="stage-hint" aria-hidden="true">These windows are live. Drag them by their title.</p>
 
     <div class="win" data-win="meter" style="--x:2%;--y:6%">
@@ -104,6 +104,8 @@
     <p class="fine">The hub below works. Try the tabs.</p>
   </div>
 
+  <div class="hub-world">
+  <svg class="scene" data-scene data-seed="19" data-keep=".9" data-align="xMidYMid" aria-hidden="true"></svg>
   <div class="hub" data-hub>
     <div class="hub-top">
       <span class="hub-brand"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5.5 20.5 L5.5 13.5M12 20.5 L12 8.5M18.5 20.5 L18.5 3.5"/></svg><b>axidps</b></span>
@@ -162,6 +164,7 @@
       </div>
     </div>
   </div>
+  </div>
 </section>
 
 <!-- ============ RESILIENCE ============ -->
@@ -179,6 +182,7 @@
       <div><span class="fine">Game build</span> <strong data-build>187,402</strong></div>
       <button class="btn btn-small" data-patch-go>Apply a game update</button>
     </div>
+    <div class="segs" data-segs aria-hidden="true"></div>
     <ul class="features" data-features></ul>
     <p class="patch-out" data-patch-out role="status" aria-live="polite">Every feature verified against this build.</p>
   </div>
@@ -272,19 +276,20 @@
 <section class="band band-alt" id="box" aria-labelledby="box-title">
   <h2 id="box-title">What you get</h2>
   <dl class="box">
-    <div><dt>Meter windows</dt><dd>Damage, support, defense, healing, a fight summary, a damage timeline and a per-player breakdown with boons. Sort any column, open any player.</dd></div>
-    <div><dt>Your own windows</dt><dd>Up to sixteen custom windows of any stats you choose, over this fight, the last few or the whole session.</dd></div>
-    <div><dt>Logs with no setup</dt><dd>Every fight is saved as a standard <code>.zevtc</code> log, in the folder Elite Insights and log uploaders already watch.</dd></div>
-    <div><dt>Healing built in</dt><dd>Healing and barrier come included. Squadmates running axidps can share theirs so everyone sees the full picture.</dd></div>
-    <div><dt>Linux, properly</dt><dd>Runs under Proton and on the Steam Deck as an AppImage, with the same meter, logs and plugins as Windows.</dd></div>
-    <div><dt>Multiboxing</dt><dd>Each game client gets its own event stream, so every client is logged.</dd></div>
-    <div><dt>Your cursors</dt><dd>Swap the game’s mouse cursors for your own images, or bring an existing cursor setup over in one click.</dd></div>
-    <div><dt>Placed where you want</dt><dd>Windows snap to the screen and to each other, join into one, and can steer clear of the game’s own UI.</dd></div>
+    <div><dt><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h15M4 11h11M4 16h7"/><path d="M4 20h16" opacity=".4"/></svg>Meter windows</dt><dd>Damage, support, defense, healing, a fight summary, a damage timeline and a per-player breakdown with boons. Sort any column, open any player.</dd></div>
+    <div><dt><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M12 12v5M9.5 14.5h5"/></svg>Your own windows</dt><dd>Up to sixteen custom windows of any stats you choose, over this fight, the last few or the whole session.</dd></div>
+    <div><dt><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg>Logs with no setup</dt><dd>Every fight is saved as a standard <code>.zevtc</code> log, in the folder Elite Insights and log uploaders already watch.</dd></div>
+    <div><dt><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z"/></svg>Healing built in</dt><dd>Healing and barrier come included. Squadmates running axidps can share theirs so everyone sees the full picture.</dd></div>
+    <div><dt><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><circle cx="5.5" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></svg>Linux, properly</dt><dd>Runs under Proton and on the Steam Deck as an AppImage, with the same meter, logs and plugins as Windows.</dd></div>
+    <div><dt><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="12" height="11" rx="1.5"/><path d="M8 8V5h13v11h-6"/></svg>Multiboxing</dt><dd>Each game client gets its own event stream, so every client is logged.</dd></div>
+    <div><dt><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l13 7-5.5 1.8L10.5 18z"/><path d="M13 13l5 5"/></svg>Your cursors</dt><dd>Swap the game’s mouse cursors for your own images, or bring an existing cursor setup over in one click.</dd></div>
+    <div><dt><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="8" height="7" rx="1"/><rect x="13" y="4" width="8" height="11" rx="1"/><path d="M3 19h18" stroke-dasharray="2 2.5"/></svg>Placed where you want</dt><dd>Windows snap to the screen and to each other, join into one, and can steer clear of the game’s own UI.</dd></div>
   </dl>
 </section>
 
 <!-- ============ GET IT ============ -->
 <section class="band end" aria-labelledby="end-title">
+  <svg class="scene" data-scene data-seed="31" data-keep=".78" aria-hidden="true"></svg>
   <h2 id="end-title">Ready for your next fight.</h2>
   <ol class="steps">
     <li><b>Download it</b><span>The Windows installer, or the AppImage for Linux and Steam Deck.</span></li>
