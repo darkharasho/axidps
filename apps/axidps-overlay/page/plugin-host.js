@@ -25,6 +25,9 @@
     enemies: "Reads players around you, enemies included",
     textures: "Changes how the game's icons look (commander tags, markers, targets)",
     outline: "Outlines your character", cursors: "Changes your mouse cursor"};
+  // What permissions give together, beyond each alone: a line of its own on the card.
+  const COMBO_TEXT = [{all: ["squad", "position"], text: "Sees where your squad mates are"}];
+  const combosOf = perms => COMBO_TEXT.filter(c => c.all.every(k => perms.includes(k)));
   const MAX_TEXTURE_RULES = 64;
   const MAX_OUTLINE = 1024;
   const PLUGIN_ID = /^[a-z0-9.-]{3,48}$/, WINDOW_ID = /^[a-z0-9-]+$/;
@@ -161,6 +164,7 @@
     const perms = Array.isArray(p && p.permissions) ? p.permissions : [];
     const net = Array.isArray(p && p.network) ? p.network : [];
     return perms.filter(x => own(PERMISSION_TEXT, x)).map(x => PERMISSION_TEXT[x])
+      .concat(combosOf(perms).map(c => c.text))
       .concat(net.filter(x => typeof x === "string").map(h => "Talks to " + h));
   }
 
@@ -255,6 +259,7 @@
     const net = Array.isArray(x && x.network) ? x.network.filter(h => typeof h === "string") : [];
     const out = perms.filter(k => own(PERMISSION_TEXT, k))
       .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k)}));
+    for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k))});
     if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false});
     return out;
   }
@@ -947,15 +952,47 @@
     hasPlayers(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("enemies"); },
     // Whether a plugin may read combat events (core's combat feed).
     hasCombat(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("combat"); },
-    // Core writes its combat feed only while a `combat` plugin runs: ui.json `combat_feed`.
+    // Core keeps its combat feed only while a `combat` plugin runs (ui.json `combat_feed`), and
+    // squad positions only while a plugin with `position` and `squad` runs (`position_feed`).
     syncCombatFlag() {
       const env = this.env;
       if (!env || typeof env.saved !== "function") return;
-      const want = this.entries.some(e => this.hasCombat(e));
+      const want = {combat_feed: this.entries.some(e => this.hasCombat(e)),
+        position_feed: this.entries.some(e => this.hasPosition(e) && this.hasSquad(e))};
       const saved = env.saved();
-      if (!!saved.combat_feed === want) return;
-      saved.combat_feed = want;
-      if (typeof env.save === "function") env.save();
+      let changed = false;
+      for (const k of Object.keys(want)) {
+        if (!!saved[k] !== want[k]) { saved[k] = want[k]; changed = true; }
+      }
+      if (changed && typeof env.save === "function") env.save();
+    },
+    // Whether a plugin may read your position and camera.
+    hasPosition(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("position"); },
+    // The `position` message for a frame: your pose (the DLL's, from MumbleLink), plus your
+    // squad mates' and the squad markers' positions (core's) only with `squad` too.
+    positionFor(ent) {
+      const pose = this.lastPose;
+      if (!pose) return null;
+      const out = Object.assign({}, pose);
+      if (this.hasSquad(ent)) {
+        const sp = this.lastPositions;
+        out.squad = sp && Array.isArray(sp.squad) ? sp.squad : [];
+        out.markers = sp && Array.isArray(sp.markers) ? sp.markers : [];
+      }
+      return out;
+    },
+    postPositions() {
+      for (const ent of this.entries) {
+        if (!ent.hello || !this.hasPosition(ent)) continue;
+        if (this.fed(ent)) this.post(ent, "position", {position: this.positionFor(ent)});
+        else ent.positionStale = true;
+      }
+    },
+    // The player's pose from the host (axidps.pose), up to 20 a second.
+    pose(p) {
+      if (!p || typeof p !== "object") return;
+      this.lastPose = p;
+      this.postPositions();
     },
     // Core's combat feed, as the host read it: each event once, by `seq`, to every `combat`
     // frame that answers (open or not: it is a stream, not a state to catch up on). A batch
@@ -985,12 +1022,12 @@
     // `squad` one and `logs` the saved logs without their paths on disk. Each is null when
     // there is none.
     split(feed) {
-      if (!feed || typeof feed !== "object") return {fight: null, players: null, squad: null, logs: null};
-      const {around, squad, logs, ...fight} = feed;
+      if (!feed || typeof feed !== "object") return {fight: null, players: null, squad: null, logs: null, positions: null};
+      const {around, squad, logs, positions, ...fight} = feed;
       const list = Array.isArray(logs) ? logs.filter(l => l && typeof l === "object")
         .map(({path, ...l}) => l) : null;
       return {fight, players: around === undefined ? null : around, squad: squad === undefined ? null : squad,
-        logs: list};
+        logs: list, positions: positions && typeof positions === "object" ? positions : null};
     },
     hasFight(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("fight"); },
     // A window in trouble (not responding, or developer mode's error count) shows its title bar
@@ -1078,11 +1115,12 @@
           if (this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
           if (this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
           if (this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
+          if (this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
           if (this.hasLogs(ent)) { ent.logsSent = JSON.stringify(sp.logs); this.post(ent, "logs", {logs: sp.logs}); }
           if (this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
           if (ent.beside) this.post(ent, "opened", {from: ent.beside.from, data: ent.beside.data});
           if (this.lastCursors && this.hasCursors(ent)) this.post(ent, "cursors", {state: this.lastCursors});
-          ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = false;
+          ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = ent.positionStale = false;
           break;
         }
         case "resize": {
@@ -1226,17 +1264,24 @@
         if (ent.squadStale && this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
       }
       if (ent.perfStale && this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
-      ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = false;
+      if (ent.positionStale && this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
+      ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = ent.positionStale = false;
     },
     // A window opened or closed (ui.js, after each render): frames that are fed again catch up.
     sync() {
       for (const ent of this.entries) {
-        if (ent.lookStale || ent.feedStale || ent.perfStale || ent.playersStale || ent.squadStale) this.catchUp(ent);
+        if (ent.lookStale || ent.feedStale || ent.perfStale || ent.playersStale || ent.squadStale || ent.positionStale) this.catchUp(ent);
       }
     },
     // Page state the frames follow (ui.js calls these when it changes).
     fight(feed) {
       const sp = this.split(feed);
+      const pos = JSON.stringify(sp.positions);
+      if (pos !== this.lastPositionsKey) {
+        this.lastPositionsKey = pos;
+        this.lastPositions = sp.positions;
+        if (this.lastPose) this.postPositions();
+      }
       for (const ent of this.entries) {
         if (!ent.hello) continue;
         if (this.hasFight(ent)) {

@@ -17,6 +17,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [`on("players")`](#the-players-feed) | event | `enemies` (verified) |
 | | [`on("combat")`](#the-combat-feed) | event | `combat` (verified) |
 | | [`on("logs")`, `logs.fetch(name)`](#saved-logs) | event, call | `logs` (verified) |
+| | [`on("position")`](#the-position-feed) | event | `position` (verified); squad mates also need `squad` |
 | | [`on("look")`](#theming) | event | |
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
@@ -62,6 +63,7 @@ don't stop other handlers.
 | `"players"` | The players feed (see [The players feed](#the-players-feed)), or `null` until core sends one. Only sent if the manifest names `enemies`. |
 | `"combat"` | A batch of new combat events (see [The combat feed](#the-combat-feed)). Only sent if the manifest names `combat`. Unlike the other events it is a stream: each batch holds only events not sent before, and a handler added later gets nothing until the next batch. Check `(axidps.events || []).includes("combat")`. |
 | `"logs"` | The logs axidps saved this session, newest first (see [Saved logs](#saved-logs)). Only sent if the manifest names `logs`, and only when the list changes; a closed window hears it too. Check `(axidps.events || []).includes("logs")`. |
+| `"position"` | Your position and camera, up to 20 times a second while they change (see [The position feed](#the-position-feed)). Only sent if the manifest names `position`. Check `(axidps.events || []).includes("position")`. |
 | `"look"` | `{theme, tokens, style, opacity, compact, rows, textScale}` (see [Theming](#theming)). |
 | `"edit"` | `true` while the player is arranging windows. Your frame gets no mouse input then. |
 | `"settings"` | This window's saved settings (`{}` if none). |
@@ -358,6 +360,39 @@ What the feed carries:
   casts and states come for everyone near you.
 - No positions, ever.
 
+## The position feed
+
+The `position` event's value: where you are and where the camera looks, from the game's
+MumbleLink. It comes up to 20 times a second while either changes, and not at all while you
+stand still with the camera at rest. With `squad` as well, it also carries your squad mates' and
+the squad markers' positions, which change about twice a second.
+
+```json
+{
+  "map": 38,
+  "avatar": {"pos": [-412.31, 21.07, 993.6], "front": [0.71, 0, 0.71]},
+  "camera": {"pos": [-416.9, 24.3, 988.1], "front": [0.62, -0.31, 0.72], "fov": 1.222},
+  "map_open": false,
+  "squad": [{"account": ":Jo.5678", "me": false, "pos": [-398.5, 20.9, 1002.13]}],
+  "markers": [{"slot": 0, "pos": [-380.0, 19.5, 1010.0]}]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `map` | The map id. |
+| `avatar` | `{pos, front}`: your character's position and the unit vector it faces. |
+| `camera` | `{pos, front, fov}`: the camera's position, the unit vector it looks along, and the vertical field of view in radians. |
+| `map_open` | `true` while the world map is open. |
+| `squad` | With `squad` only: `{account, me, pos}` for each squad or party member near enough for the game to show (you included, `me: true`). |
+| `markers` | With `squad` only: the squad's ground markers that are placed, `{slot, pos}`, `slot` 0–7 in the game's order. |
+
+Positions are in metres on MumbleLink's axes: `x` east, `y` up, `z` north, the same numbers
+MumbleLink gives other addons. For a top-down map, plot `x` against `z`.
+
+No position of anyone outside your squad or party is ever in this feed, or anywhere else in the
+plugin API.
+
 ## Saved logs
 
 With the `logs` permission, `on("logs")` gets the logs axidps core wrote this session, newest
@@ -380,6 +415,7 @@ first (at most 20), each time a new one is written:
 log), for example to upload it to a log site named in your `network`:
 
 ```js
+let lastUploaded = "";
 axidps.on("logs", async logs => {
   const newest = logs[0];
   if (!newest || newest.name === lastUploaded) return;
@@ -521,6 +557,7 @@ Page to frame:
 | `squad` | `squad` | The squad feed (only with the `squad` permission). |
 | `combat` | `batch` | New combat events (only with the `combat` permission). |
 | `logs` | `logs` | The saved logs (only with the `logs` permission). |
+| `position` | `position` | Your position and camera, and your squad's with `squad` (only with the `position` permission). |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
 
 After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players` and `squad` (each only with its permission). The page drops

@@ -54,7 +54,7 @@ test("grantsOf and permissionLines", () => {
     ["Reads your fight data", "Talks to api.example.com", "Talks to *.cdn.example.com"]);
   assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["fight", "world", "position", "squad", "enemies"] })),
     ["Reads your fight data", "Draws over the game world", "Reads your position and camera",
-      "Reads your squad and party", "Reads players around you, enemies included"]);
+      "Reads your squad and party", "Reads players around you, enemies included", "Sees where your squad mates are"]);
 });
 
 test("migrateSaved moves the plugin windows' position and open state back to the built-in ids, once", () => {
@@ -550,6 +550,48 @@ test("logs go to logs plugins without their paths, when the list changes", () =>
   assert.deepStrictEqual(kinds(l), ["logs"], "unchanged list, not sent again");
   h.fight({ n: 3, logs: [Object.assign({}, log, { name: "b.zevtc" }), log] });
   assert.deepStrictEqual(l.posted[1].logs.map(x => x.name), ["b.zevtc", "a.zevtc"]);
+});
+
+test("position: the pose to position frames, squad mates only with squad too", () => {
+  const { h, state, ent } = feedHost();
+  const me = ent("a.me", ["position"]), both = ent("a.both", ["position", "squad"]), sq = ent("a.sq", ["squad"]);
+  state.feed = { n: 1, positions: { squad: [{ account: ":A.1", pos: [1, 2, 3] }], markers: [] } };
+  h.fight(state.feed);
+  const pose = { map: 38, avatar: { pos: [0, 0, 0], front: [0, 0, 1] }, camera: { pos: [0, 1, -2], front: [0, 0, 1], fov: 1.2 }, map_open: false };
+  h.pose(pose);
+  const last = e => e.posted.filter(m => m.type === "position").pop();
+  assert.deepStrictEqual(last(me).position, pose, "no squad positions without squad");
+  assert.deepStrictEqual(last(both).position.squad, [{ account: ":A.1", pos: [1, 2, 3] }]);
+  assert.ok(!kinds(sq).includes("position"), "squad alone: no positions");
+  for (const e of [me, both, sq]) for (const m of e.posted) if (m.type === "fight") assert.ok(!("positions" in m.feed));
+  // Squad positions move: position frames hear it with the last pose.
+  h.fight({ n: 2, positions: { squad: [{ account: ":A.1", pos: [4, 5, 6] }], markers: [] } });
+  assert.deepStrictEqual(last(both).position.squad[0].pos, [4, 5, 6]);
+  // A closed frame catches up on the latest.
+  state.closed.add(me.w);
+  h.pose(Object.assign({}, pose, { map: 50 }));
+  const n = me.posted.length;
+  state.closed.delete(me.w);
+  h.sync();
+  assert.strictEqual(me.posted.length, n + 1);
+  assert.strictEqual(last(me).position.map, 50);
+});
+
+test("position_feed is on while a plugin with position and squad runs", () => {
+  const { h, ent } = feedHost();
+  h.env.save = () => {};
+  ent("a.me", ["position"]);
+  h.syncCombatFlag();
+  assert.strictEqual(!!h.env.saved().position_feed, false);
+  ent("a.both", ["position", "squad"]);
+  h.syncCombatFlag();
+  assert.strictEqual(h.env.saved().position_feed, true);
+});
+
+test("usesOf adds a line for squad with position", () => {
+  const s = storePayload([listing("s.map", { permissions: ["squad", "position"] })]);
+  assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses.map(u => u.text),
+    ["Reads your squad and party.", "Reads your position and camera.", "Sees where your squad mates are."]);
 });
 
 test("accept: textures rules are a bounded list", () => {

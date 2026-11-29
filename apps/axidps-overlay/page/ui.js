@@ -3407,6 +3407,8 @@ applyTheme();
 window.axidps = {
   // Core's combat feed (axidps-combat.json), for `combat` plugins only; `null` when it's gone.
   combat(d) { pluginHost.combat(d); },
+  // The player's pose (the DLL's MumbleLink copy), for `position` plugins only.
+  pose(p) { pluginHost.pose(p); },
   update(d) {
     if (d && d.state === "fight" && !(ui.live && ui.live.state === "fight")) chartGen++;
     spanHistory.push(d);
@@ -3430,7 +3432,7 @@ window.axidps = {
         pwin: s.pwin && typeof s.pwin === "object" && !Array.isArray(s.pwin) ? s.pwin : {},
         dev: s.dev === true, storeAutoUpdate: s.storeAutoUpdate !== false,
         // Kept so core's combat feed doesn't blink off; plugin-host syncs it as plugins load.
-        combat_feed: s.combat_feed === true,
+        combat_feed: s.combat_feed === true, position_feed: s.position_feed === true,
         merge: s.merge === true, groups: Array.isArray(s.groups) ? s.groups : [],
         snapGap: Number.isFinite(s.snapGap) ? s.snapGap : 6, fightAt: s.fightAt === "title" ? "title" : "foot",
         titles: s.titles !== false, titleSize: axidpsText.size(s.titleSize),

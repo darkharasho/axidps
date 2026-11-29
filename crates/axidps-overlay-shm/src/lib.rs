@@ -18,6 +18,10 @@
 //!       u32 table flags (`TABLE_HIDE_ZONES`, `TABLE_TEXT_FOCUS`, `TABLE_SNAP_GAP`), u32 snap gap,
 //!       then per window name[16],
 //!       i32 atlas x/y/w/h, i32 sx/sy, i32 drag x/y/w/h, u32 flags, u8 radius, u8 blur, u16 pad
+//! 14592 DLL -> host: the player's pose from MumbleLink (see `Pose`): u32 seq (0 = none yet,
+//!       bumped each write), u32 map id, then f32 avatar position and front, camera position and
+//!       front (3 each, Mumble's metres and axes), f32 vertical fov (radians). Older DLLs leave
+//!       it zero.
 //! 16384 frame buffers 0 and 1: max_w x max_h RGBA8 premultiplied, row stride max_w*4
 //! ```
 //!
@@ -51,6 +55,8 @@ pub const EDIT_OFF: usize = 12368;
 pub const GAMEUI_OFF: usize = 12372;
 pub const PERF_OFF: usize = 12384;
 pub const TABLE_OFF: [usize; 2] = [12416, 13504];
+pub const POSE_OFF: usize = 14592;
+pub const POSE_WORDS: usize = 15;
 pub const MAX_WINDOWS: usize = 16;
 pub const WIN_LEN: usize = 64;
 pub const FRAME_OFF: usize = 16384;
@@ -456,6 +462,58 @@ impl Perf {
     }
     pub fn encode(&self) -> [u32; 3] {
         [self.fps, self.ping_ms, self.tick_rate]
+    }
+}
+
+/// The player's avatar and camera from MumbleLink, as the DLL last wrote them: positions in
+/// Mumble's metres and axes (x east, y up, z north), fronts as unit vectors.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pose {
+    /// Bumped by every write; 0 = no pose yet (or an older DLL).
+    pub seq: u32,
+    pub map_id: u32,
+    pub avatar: [f32; 3],
+    pub avatar_front: [f32; 3],
+    pub cam: [f32; 3],
+    pub cam_front: [f32; 3],
+    /// Vertical field of view, radians.
+    pub fov: f32,
+}
+
+impl Pose {
+    /// The pose in `b`, or `None` before the DLL wrote one.
+    pub fn read(b: &[u8]) -> Option<Self> {
+        let w = |i: usize| u32_at(b, POSE_OFF + 4 * i);
+        let f = |i: usize| f32::from_bits(w(i));
+        let v = |i: usize| [f(i), f(i + 1), f(i + 2)];
+        let p = Pose {
+            seq: w(0),
+            map_id: w(1),
+            avatar: v(2),
+            avatar_front: v(5),
+            cam: v(8),
+            cam_front: v(11),
+            fov: f(14),
+        };
+        (p.seq != 0).then_some(p)
+    }
+
+    /// The words to write at `POSE_OFF`, `seq` first.
+    pub fn encode(&self) -> [u32; POSE_WORDS] {
+        let mut out = [0u32; POSE_WORDS];
+        out[0] = self.seq;
+        out[1] = self.map_id;
+        let floats = self
+            .avatar
+            .iter()
+            .chain(&self.avatar_front)
+            .chain(&self.cam)
+            .chain(&self.cam_front)
+            .chain(std::iter::once(&self.fov));
+        for (o, v) in out[2..].iter_mut().zip(floats) {
+            *o = v.to_bits();
+        }
+        out
     }
 }
 
@@ -931,6 +989,27 @@ mod tests {
         }
         assert_eq!(Perf::read(&shm), p);
         assert!(PERF_OFF + 12 <= TABLE_OFF[0]);
+    }
+
+    #[test]
+    fn pose_round_trips_and_fits() {
+        assert!(TABLE_OFF[1] + 16 + MAX_WINDOWS * WIN_LEN <= POSE_OFF);
+        assert!(POSE_OFF + 4 * POSE_WORDS <= FRAME_OFF);
+        let mut shm = vec![0u8; FRAME_OFF];
+        assert_eq!(Pose::read(&shm), None, "an older DLL writes nothing");
+        let p = Pose {
+            seq: 7,
+            map_id: 38,
+            avatar: [1.5, -20.25, 300.0],
+            avatar_front: [0.0, 0.0, 1.0],
+            cam: [1.0, -18.0, 296.0],
+            cam_front: [0.1, -0.2, 0.97],
+            fov: 1.222,
+        };
+        for (i, v) in p.encode().iter().enumerate() {
+            shm[POSE_OFF + 4 * i..POSE_OFF + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        assert_eq!(Pose::read(&shm), Some(p));
     }
 
     #[test]

@@ -272,6 +272,25 @@ fn perf_call(p: &fmt::Perf) -> String {
     )
 }
 
+/// The page call with the player's pose (`axidps.pose({map, avatar, camera, map_open})`), for
+/// plugins with `position`. Mumble's metres and axes.
+fn pose_call(p: &fmt::Pose, map_open: bool) -> String {
+    let v = |a: [f32; 3]| serde_json::json!([a[0], a[1], a[2]]);
+    let j = serde_json::json!({
+        "map": p.map_id,
+        "avatar": {"pos": v(p.avatar), "front": v(p.avatar_front)},
+        "camera": {"pos": v(p.cam), "front": v(p.cam_front), "fov": p.fov},
+        "map_open": map_open,
+    });
+    format!("window.axidps && window.axidps.pose && window.axidps.pose({j})")
+}
+
+/// The pose in the shared file, if two reads in a row agree (the DLL writes it at any time).
+fn read_pose(map: &[u8]) -> Option<fmt::Pose> {
+    let a = fmt::Pose::read(map)?;
+    (fmt::Pose::read(map) == Some(a)).then_some(a)
+}
+
 /// The page call that tells it where the game's UI is: `axidps.gameui([{id, label, x, y, w,
 /// h}])`, or an empty list when that isn't known.
 fn gameui_call(ui: &fmt::GameUi, screen: (u32, u32)) -> String {
@@ -746,6 +765,8 @@ struct App {
     told_ui: Option<((u32, u32), fmt::GameUi)>,
     /// The last frame rate, ping and tick rate given to the page.
     told_perf: Option<fmt::Perf>,
+    /// The pose seq last given to the page, and when (at most 20 a second).
+    told_pose: Option<(u32, Instant)>,
 }
 
 impl App {
@@ -986,6 +1007,7 @@ impl App {
                 self.told = None;
                 self.told_ui = None;
                 self.told_perf = None;
+                self.told_pose = None;
                 self.update.seen = None;
                 self.update.last_check = None;
             }
@@ -1024,6 +1046,16 @@ impl App {
             if self.told_perf != Some(perf) {
                 self.told_perf = Some(perf);
                 Self::js(st, perf_call(&perf));
+            }
+            let due = self
+                .told_pose
+                .is_none_or(|(_, at)| at.elapsed() >= Duration::from_millis(50));
+            if due
+                && let Some(p) = read_pose(&shm.borrow().map)
+                && self.told_pose.map(|(seq, _)| seq) != Some(p.seq)
+            {
+                self.told_pose = Some((p.seq, Instant::now()));
+                Self::js(st, pose_call(&p, ui.known && ui.ui_state & 1 != 0));
             }
             self.live.poll();
             if let Some(json) = self.live.pending.take() {
@@ -1423,6 +1455,7 @@ fn main() -> anyhow::Result<()> {
         told: None,
         told_ui: None,
         told_perf: None,
+        told_pose: None,
     };
     println!(
         "axidps overlay host: {} -> {} ({})",

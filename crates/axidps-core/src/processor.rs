@@ -469,6 +469,11 @@ impl Processor {
         &self.condi
     }
 
+    /// The squad's ground markers, as the poll last sent them.
+    pub fn squad_markers(&self) -> &SquadMarkers {
+        &self.squad_markers
+    }
+
     /// The WvW team ids by colour slot (red, blue, green), as the poll last sent them.
     pub fn wvw_teams(&self) -> Teams {
         self.wvw_teams

@@ -23,6 +23,7 @@ use axidps_core::relay::{DEFAULT_RELAY_URL, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
 use axidps_core::rules::{Trigger, WvwRules};
 use axidps_core::squad::Squad;
+use axidps_core::position::Positions;
 use axidps_core::saved_logs::{Saved, SavedLogs};
 use axidps_core::combat_feed::{self, CombatFeed};
 use axidps_protocol::v2::{Event, RingHost};
@@ -209,6 +210,8 @@ struct Live {
     stats: LiveStats,
     around: Around,
     squad: Squad,
+    /// Squad mates' positions, while a `position` plugin that may see the squad runs.
+    positions: Positions,
     writer: LiveWriter,
     /// Raw combat events for `combat` plugins, beside the live feed (on while ui.json asks).
     combat: CombatFeed,
@@ -529,6 +532,7 @@ impl App {
             l.stats.after_step(&self.processor, &s, outcome.as_ref());
             l.around.after_step(&self.processor, &s);
             l.squad.after_step(&self.processor, &s);
+            l.positions.after_step(&self.processor, &s);
             l.combat.after_step(&self.processor, &s);
         }
         self.relay_after_step(&s);
@@ -670,6 +674,10 @@ impl App {
                             .and_then(|k| u32::try_from(k).ok())
                             .filter(|&k| k != 0),
                     );
+                    // A plugin reading squad positions is running in the overlay.
+                    l.positions.set_on(
+                        v.get("position_feed").and_then(serde_json::Value::as_bool) == Some(true),
+                    );
                     // A `combat` plugin is running in the overlay.
                     l.combat
                         .set_on(v.get("combat_feed").and_then(serde_json::Value::as_bool) == Some(true));
@@ -701,9 +709,12 @@ impl App {
         let wrote = live::write_feed(
             &mut l.writer,
             &mut l.stats,
-            &l.around,
-            &l.squad,
-            &self.saved,
+            &live::Extras {
+                around: &l.around,
+                squad: &l.squad,
+                logs: &self.saved,
+                positions: &l.positions,
+            },
             &self.processor,
             now,
             now_unix_ms(),
@@ -969,6 +980,7 @@ fn main() -> ExitCode {
             stats: LiveStats::new(),
             around: Around::new(),
             squad: Squad::new(),
+            positions: Positions::new(),
             combat: CombatFeed::new(combat_feed::path_beside(&live_out)),
             writer: LiveWriter::new(live_out),
             failing: false,
