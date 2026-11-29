@@ -14,7 +14,7 @@ test("catalog shape", () => {
   assert.deepStrictEqual(C.STATS.hps.rate, ["healing", "barrier"]);
   assert.deepStrictEqual(C.STATS.dps.rate, ["damage"]);
   assert.strictEqual(C.STATS.cleanses.count, true);
-  assert.strictEqual(C.MAX_CUSTOM, 8);
+  assert.strictEqual(C.MAX_CUSTOM, 16);
 });
 
 test("normalizeSpec drops unknown stats and keeps order", () => {
@@ -67,7 +67,7 @@ test("normalizeAll", () => {
   assert.strictEqual(dup.length, 1);
   assert.strictEqual(dup[0].name, "A");
   const ten = Array.from({ length: 10 }, (_, i) => ({ id: "c" + (i + 1) }));
-  assert.strictEqual(normalizeAll(ten).length, 8);
+  assert.strictEqual(normalizeAll(ten).length, 10);
   assert.deepStrictEqual(normalizeAll([{ id: "t1" }]), []);
 });
 
@@ -815,4 +815,28 @@ test("colWidth: never narrower than the stat's numbers or its header", () => {
   // Short headers keep the stat's own width.
   assert.strictEqual(C.colWidth({key: "deaths", as: "total"}), 26);
   assert.strictEqual(C.colWidth({key: "damage", as: "per_s"}), 70);
+});
+
+test("pageRows: a set row count is how many show at once; the rest scroll", () => {
+  const spec = mk({ stats: [{ key: "damage" }], sort: { key: "damage", asc: false }, limit: 2 });
+  const v = { players: fixture(), seconds: 10 };
+  const top = C.pageRows(spec, v, String, 0, 5);
+  assert.strictEqual(top.page, 2);
+  assert.strictEqual(top.rows.length, fixture().length);
+  assert.deepStrictEqual(top.shown.map(x => x.p.name), ["D", "B"]);
+  const next = C.pageRows(spec, v, String, 1, 5);
+  assert.strictEqual(next.offset, 1);
+  assert.deepStrictEqual(next.shown.map(x => x.p.name), ["B", top.rows[2].p.name]);
+  // Scrolled past the end: the last page.
+  assert.strictEqual(C.pageRows(spec, v, String, 99, 5).offset, fixture().length - 2);
+  // Auto: the Settings row count.
+  assert.strictEqual(C.pageRows(mk({ stats: [{ key: "damage" }] }), v, String, 0, 3).page, 3);
+});
+
+test("normalizeAll keeps up to 16 windows, ids c1 to c16", () => {
+  const list = Array.from({ length: 18 }, (_, i) => ({ id: "c" + (i + 1), name: "W" + (i + 1), stats: [{ key: "damage" }] }));
+  const out = C.normalizeAll(list);
+  assert.strictEqual(out.length, 16);
+  assert.strictEqual(out[15].id, "c16");
+  assert.strictEqual(C.normalizeAll([{ id: "c17", name: "x", stats: [{ key: "damage" }] }]).length, 0);
 });

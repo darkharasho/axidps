@@ -91,7 +91,7 @@ const axidpsCustom = (() => {
   const isMeasure = k => !!STATS[k] && STATS[k].kind === "boons";
   // Summed keys, fight stats first: the history keeps and differences every one of them.
   const BASE_KEYS = Object.keys(STATS).filter(k => !STATS[k].rate && !isMeasure(k));
-  const MAX_CUSTOM = 8, MAX_STATS = 8, NAME_MAX = 24, MAX_LIMIT = 50, MAX_FILTERS = 9;
+  const MAX_CUSTOM = 16, MAX_STATS = 8, NAME_MAX = 24, MAX_LIMIT = 50, MAX_FILTERS = 9;
   const SPANS = ["fight", "last:10", "last:30", "last:60", "session"];
   const LOOKS = ["table", "bars", "number", "chart"];
   const FILTER_RE = /^(spec:[A-Za-z ]{1,24}|prof:[1-9])$/;
@@ -100,7 +100,7 @@ const axidpsCustom = (() => {
   const ROWS = ["players", "total", "boons"];
   // A boons window with no measure left.
   const BOON_DEFAULT = "boons:up";
-  const ID_RE = /^c[1-8]$/;
+  const ID_RE = /^c([1-9]|1[0-6])$/;
 
   const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
   const idNum = id => String(id).replace(/\D/g, "") || "1";
@@ -342,6 +342,15 @@ const axidpsCustom = (() => {
       parts.push(`${fmt(sums[i])} ${STATS[s.key].label.toLowerCase()}`);
     });
     return {rows, footer: parts.join(" \u00b7 ")};
+  }
+
+  // What a list window shows: every row (computeRows with no cut), `page` of them at once from
+  // `offset` (kept in range), the rest by wheel. page: the window's row count, else autoRows.
+  function pageRows(spec, view, fmt, offset, autoRows) {
+    const r = computeRows(Object.assign({}, spec, {limit: null}), view, fmt, 0);
+    const page = spec.limit || autoRows;
+    const at = Math.max(0, Math.min(offset || 0, r.rows.length - page));
+    return Object.assign(r, {page, offset: at, shown: r.rows.slice(at, at + page)});
   }
 
   // History of the live feed for spans other than "fight": a 60 s ring of snapshots (last:N), the
@@ -643,7 +652,7 @@ const axidpsCustom = (() => {
   }
 
   return {STATS, BASE_KEYS, FIGHT_KEYS, BOON_MEASURE_KEYS, CHART_KEYS, MAX_CUSTOM, MAX_STATS, NAME_MAX, SPANS, LOOKS, SQUAD_BOONS,
-    filterWho, statValue, computeRows, normalizeSpec, normalizeAll, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
+    filterWho, statValue, computeRows, pageRows, normalizeSpec, normalizeAll, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
     boonRate, formatBoon, headText, headWidth, colWidth};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsCustom;

@@ -2078,11 +2078,9 @@ function renderCustom(w) {
     w.body.querySelector(".big small").textContent = any ? `${STATS[s.key].name} · ${spanText(spec.span)}` : emptyText();
     return;
   }
-  // limit: a fixed number of rows; else Settings' Rows shown, the rest by wheel.
-  const {rows, footer} = axidpsCustom.computeRows(spec, view, fmt, 0);
-  const page = spec.limit || maxRows();
-  w.offset = Math.max(0, Math.min(w.offset, rows.length - page));
-  const shown = rows.slice(w.offset, w.offset + page);
+  // limit: how many rows show at once; else Settings' Rows shown. The rest by wheel.
+  const {rows, footer, page, offset, shown} = axidpsCustom.pageRows(spec, view, fmt, w.offset, maxRows());
+  w.offset = offset;
   // The name bar follows the sorted stat (the first one when sorted by name).
   const si = Math.max(0, spec.stats.findIndex(s => s.key === spec.sort.key));
   const bi = spec.look === "bars" ? 0 : si;

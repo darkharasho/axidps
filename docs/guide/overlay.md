@@ -112,7 +112,7 @@ Skill icons come from ArenaNet's API (`api.guildwars2.com`).
 ## Your own windows
 
 Click **+ New window** in the Windows tab and pick **Blank** or **Copy of** a window you have.
-You can have up to 8 of your own windows, with up to 8 columns each. A custom window's settings:
+You can have up to 16 of your own windows, with up to 8 columns each. A custom window's settings:
 
 | Setting | Choices |
 | --- | --- |
@@ -123,7 +123,7 @@ You can have up to 8 of your own windows, with up to 8 columns each. A custom wi
 | Show it as | Table, Bars, One number, Chart |
 | Columns | **+ Add a column** to search the stats; drag the grip to reorder. Each column shows its total, per second (`/s`) or share (`%`). |
 | Sort by | Any column or Name, Highest first or Lowest first |
-| How many rows | Auto, or a number |
+| How many rows | How many players show at once: Auto (Options > Windows > How many players to show) or a number. Scroll the wheel over the window for the rest. |
 
 Every stat you can pick, and why it is allowed, is listed in
 [Custom window stats](../custom-windows-stats.md). Click **Remove** to delete a custom window.
