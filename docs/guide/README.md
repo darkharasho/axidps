@@ -9,5 +9,5 @@ If you want to write your own windows, see the [plugin guide](../plugins/README.
 | [The overlay](overlay.md) | The hub, hotkeys, moving windows, the built-in windows, themes and the other look settings, your own windows, plugins |
 | [Healing and sharing](healing.md) | Healing and barrier stats, and sharing them with squadmates over the relay: what is sent, and who sees it |
 | [Cursors](cursors.md) | Using your own mouse cursors, and importing a Custom Cursors setup |
-| [Logs](logs.md) | Where `.zevtc` logs go, when a fight starts and ends, Elite Insights and uploaders, multiboxing |
+| [Logs](logs.md) | Where `.zevtc` logs go, when a fight starts and ends, WvW and PvE, Elite Insights and uploaders, multiboxing |
 | [Troubleshooting](troubleshooting.md) | What axidps says when something is wrong, and what to do about it |

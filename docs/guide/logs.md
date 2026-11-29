@@ -41,6 +41,22 @@ in it. Shorter fights, and fights with fewer squad members, are discarded.
 The options in the hub's Options > What gets counted (**WvW: count siege, gates and walls**,
 **WvW: count NPCs**) change what the meter shows, not what the logs hold.
 
+## WvW and PvE
+
+axidps is built for WvW. On a WvW map its logs are WvW logs, as arcdps writes them.
+
+On any other map axidps still records, by the rules above, but it doesn't detect bosses yet:
+
+- A log covers a stretch of squad combat, not one boss encounter, and isn't named or filed by
+  boss.
+- Its header marks it as a map log, not a boss, so Elite Insights reads it as a general log:
+  no encounter mechanics, phases or success.
+- The 5-squad-member rule still applies, so solo golem runs and most fractal groups are
+  discarded.
+
+For raid, strike and fractal logs, keep arcdps for now. Boss encounter logs are planned for a
+later release.
+
 ## What the logs hold
 
 - **Healing.** Logs carry healing rows in the format the arcdps healing stats addon writes.
