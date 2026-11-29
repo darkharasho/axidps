@@ -664,7 +664,9 @@ any message that isn't one of these with fields of the right types.
 `api` is the major version of everything in this guide. Within version 1, calls, events,
 message types and fields are only ever added, never removed or changed. The overlay serves
 `/_sdk/axidps.js` itself, so your plugin always runs with the SDK that matches the player's
-axidps. A plugin for a later `api` is listed as "needs a newer axidps" instead of loading.
+axidps. A plugin for a later `api` is listed as "needs a newer axidps" instead of loading. A
+breaking change would come as a new `api` that axidps loads beside the old one; see
+[API versions](README.md#api-versions) for how an old one is retired.
 
 So a plugin can run on an axidps older than a feature it uses: check before relying on one.
 Events are listed in `axidps.events`; calls are checked with `typeof`, like

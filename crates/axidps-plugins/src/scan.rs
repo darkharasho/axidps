@@ -2,7 +2,7 @@
 
 use crate::manifest::{MAX_MANIFEST_BYTES, Manifest, problems};
 use crate::trust::{Ctx, Decision, Trust, decide};
-use crate::{MANIFEST_FILE, SUPPORTED_API};
+use crate::{MANIFEST_FILE, api_problem, api_supported};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Read;
@@ -187,7 +187,7 @@ pub fn loadable(p: &Plugin) -> bool {
     p.error.is_none()
         && p.trust.level != Trust::Revoked
         && p.manifest.as_ref().is_some_and(|m| {
-            m.api == SUPPORTED_API && deeper_granted(p, m) && privileged_allowed(p, m)
+            api_supported(m.api) && deeper_granted(p, m) && privileged_allowed(p, m)
         })
 }
 
@@ -270,7 +270,7 @@ fn one(p: &Plugin) -> Value {
             "Revoked: {}",
             p.trust.reason.as_deref().unwrap_or("no reason given")
         )),
-        (None, Some(m)) if m.api != SUPPORTED_API => Some("needs a newer axidps".into()),
+        (None, Some(m)) if !api_supported(m.api) => api_problem(m.api).map(Into::into),
         (None, Some(m)) if !privileged_allowed(p, m) => Some("only for built-in plugins".into()),
         (None, Some(m)) if !deeper_granted(p, m) => Some("needs verification".into()),
         _ => None,
