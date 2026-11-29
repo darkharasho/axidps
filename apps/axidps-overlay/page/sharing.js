@@ -1,11 +1,11 @@
-// The Healing window's sharing line: who runs axidps and shares over the relay. `relay` is the
-// live feed's `relay` ({state, peers: [{account, fresh}]}, null without a relay); `players` the
-// feed's rows, for names. Returns null (no line) or {who, state, warn, tip}: plain text, the
+// The Healing window's sharing line: who in the group runs axidps (connected to the relay, in or
+// out of a fight) and who is sending data right now. `relay` is the live feed's `relay` ({state,
+// peers: [{account, fresh}]}, null without a relay); `players` the feed's rows, for names. Returns null (no line) or {who, state, warn, tip}: plain text, the
 // caller escapes it.
 const SHARE_STATE = {
   connected: ["relay connected", ""],
   reconnecting: ["relay reconnecting", ": retrying"],
-  idle: ["relay idle", ": connects when a fight starts"],
+  idle: ["relay idle", ": connects when you join a squad or party"],
 };
 function sharingLine(relay, players) {
   if (!relay) return null;
@@ -20,11 +20,10 @@ function sharingLine(relay, players) {
     const name = names.get(p.account);
     return {label: name ? `${name} (${p.account})` : p.account, key: name || p.account, known: !!name, fresh: !!p.fresh};
   }).sort((a, b) => (b.fresh - a.fresh) || (b.known - a.known) || a.key.localeCompare(b.key));
-  const quiet = peers.filter(p => !p.fresh).length;
-  const who = "Sharing: you" + (peers.length ? ` + ${peers.length}` : "") + (quiet ? ` (${quiet} quiet)` : "");
+  const who = "Sharing: you" + (peers.length ? ` + ${peers.length}` : "");
   const lines = [`You (${state}${more})`].concat(peers.length
-    ? peers.map(p => p.label + (p.fresh ? "" : " · no data in the last few seconds"))
-    : ["No squadmates sharing yet"]);
+    ? peers.map(p => p.label + (p.fresh ? " · sharing now" : " · online"))
+    : ["No squadmates running axidps yet"]);
   return {who, state, warn: relay.state === "reconnecting", tip: lines.join("\n")};
 }
 if (typeof module !== "undefined" && module.exports) module.exports = { sharingLine };

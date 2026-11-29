@@ -1334,7 +1334,7 @@ tableWindow({
   cols: ["healing", "barrier", "hps"],
   rows: ps => ps.filter(p => p.heal_full && (p.me || (p.healing || 0) + (p.barrier || 0) > 0)),
   sum: ps => `${fmt(sumOf(ps, "healing"))} healing · ${fmt(sumOf(ps, "barrier"))} barrier · ${ps.length} player${ps.length === 1 ? "" : "s"}`,
-  // Who runs axidps and shares over the relay (hover: names, and who went quiet).
+  // Who in the group runs axidps (hover: names, and who is sending right now).
   note: () => sharingLine(ui.live && ui.live.relay, ui.live && ui.live.players),
 });
 

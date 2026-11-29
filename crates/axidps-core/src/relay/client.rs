@@ -1,13 +1,14 @@
 //! Relay client: one background thread owns the WebSocket to the relay room, so core's
 //! processing loop only ever touches two channels and never blocks on the network.
 //!
-//! The thread is connected only while there is a room, a known account, and a fight on (or
-//! a fight ended / a heal was sent / a peer batch arrived less than `Timing::idle` ago). It
-//! sends hello first, then at most one batch per `Timing::batch`, each under the server's
+//! The thread is connected while there is a room (a squad or party) and a known account, fights
+//! or not, so the relay can tell the room who runs axidps. It sends hello first, then at most one batch per `Timing::batch`, each under the server's
 //! size limit. Heals and condition ticks wait at most `Timing::buffer` for a socket. Lost connections are retried
 //! with backoff 1 s doubling to `Timing::backoff_max` while still wanted. A keepalive ping
-//! goes out every `Timing::ping`; once the relay has answered one, `Timing::dead` with nothing
-//! from it means the connection died without closing, and it is replaced.
+//! goes out every `Timing::ping` in a fight (or with traffic less than `Timing::idle` ago), else
+//! every `Timing::ping_idle`; once the relay has answered one, a ping unanswered for
+//! `Timing::dead` (nothing at all from the relay since) means the connection died without
+//! closing, and it is replaced.
 //!
 //! The token the server hands back for the account in a room (see `wire`) is kept in memory
 //! for this thread's life, per room and account, and goes in every later hello there. It is not
@@ -62,7 +63,7 @@ pub enum Cmd {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
-    /// Close after this long with no fight and no relay traffic.
+    /// Ping slowly after this long with no fight and no relay traffic.
     pub idle: Duration,
     /// Send at most one batch this often.
     pub batch: Duration,
@@ -70,10 +71,12 @@ pub struct Timing {
     pub buffer: Duration,
     /// Reconnect backoff ceiling (starts at 1 s, or this if lower).
     pub backoff_max: Duration,
-    /// Send a keepalive ping this often.
+    /// Send a keepalive ping this often in a fight (or with traffic in the last `idle`).
     pub ping: Duration,
-    /// A connection whose relay has answered a ping is dead after this long with nothing from
-    /// it, and is replaced.
+    /// And this often between fights, when the connection only says we are here.
+    pub ping_idle: Duration,
+    /// A connection whose relay has answered a ping is dead when a ping goes this long with
+    /// nothing from it, and is replaced.
     pub dead: Duration,
 }
 
@@ -85,6 +88,7 @@ impl Default for Timing {
             buffer: Duration::from_secs(5),
             backoff_max: Duration::from_secs(30),
             ping: Duration::from_secs(2),
+            ping_idle: Duration::from_secs(30),
             dead: Duration::from_secs(6),
         }
     }
@@ -172,8 +176,9 @@ struct Conn {
     opened: Instant,
     last_batch: Instant,
     last_ping: Instant,
-    /// When anything last came from the relay, and whether it answers pings.
-    last_rx: Instant,
+    /// The first ping sent since anything last came from the relay; and whether it answers
+    /// pings.
+    unanswered: Option<Instant>,
     pongs: bool,
 }
 
@@ -267,7 +272,7 @@ impl Worker {
             {
                 self.pending.pop_front();
             }
-            if !self.wanted(now) {
+            if !self.wanted() {
                 if self.conn.is_some() {
                     self.close("idle");
                 }
@@ -285,7 +290,7 @@ impl Worker {
             }
             let link = if self.conn.is_some() {
                 LINK_CONNECTED
-            } else if self.wanted(now) {
+            } else if self.wanted() {
                 LINK_RECONNECTING
             } else {
                 LINK_IDLE
@@ -296,13 +301,18 @@ impl Worker {
         self.link.store(LINK_IDLE, Ordering::Relaxed);
     }
 
-    fn wanted(&self, now: Instant) -> bool {
-        self.room.is_some()
-            && self.account.is_some()
-            && (self.active
-                || self
-                    .last_activity
-                    .is_some_and(|t| now.duration_since(t) < self.timing.idle))
+    /// In a group with a known account: connected even between fights, so the room knows who
+    /// runs axidps.
+    fn wanted(&self) -> bool {
+        self.room.is_some() && self.account.is_some()
+    }
+
+    /// In a fight, or with traffic less than `Timing::idle` ago: fast keepalive pings.
+    fn busy(&self, now: Instant) -> bool {
+        self.active
+            || self
+                .last_activity
+                .is_some_and(|t| now.duration_since(t) < self.timing.idle)
     }
 
     /// Applies queued commands; waits up to the read timeout for one when there is no
@@ -411,7 +421,7 @@ impl Worker {
                     // Anything buffered while connecting goes out at once.
                     last_batch: now.checked_sub(self.timing.batch).unwrap_or(now),
                     last_ping: now,
-                    last_rx: now,
+                    unanswered: None,
                     pongs: false,
                 });
             }
@@ -435,6 +445,11 @@ impl Worker {
 
     /// One connected iteration: maybe send a batch, then read for up to the read timeout.
     fn step(&mut self, now: Instant) {
+        let every = if self.busy(now) {
+            self.timing.ping
+        } else {
+            self.timing.ping_idle
+        };
         let Some(conn) = self.conn.as_mut() else {
             return;
         };
@@ -450,14 +465,15 @@ impl Worker {
                 result = conn.ws.send(Message::text(text));
             }
         }
-        if result.is_ok() && now.duration_since(conn.last_ping) >= self.timing.ping {
+        if result.is_ok() && now.duration_since(conn.last_ping) >= every {
             conn.last_ping = now;
+            conn.unanswered.get_or_insert(now);
             result = conn.ws.send(Message::text(wire::PING));
         }
         if result.is_ok() {
             let read = conn.ws.read();
             if read.is_ok() {
-                conn.last_rx = now;
+                conn.unanswered = None;
             }
             match read {
                 Ok(Message::Text(t)) if t.as_str() == wire::PONG => conn.pongs = true,
@@ -474,7 +490,12 @@ impl Worker {
                 Err(e) => result = Err(e),
             }
         }
-        if result.is_ok() && conn.pongs && now.duration_since(conn.last_rx) >= self.timing.dead {
+        if result.is_ok()
+            && conn.pongs
+            && conn
+                .unanswered
+                .is_some_and(|t| now.duration_since(t) >= self.timing.dead)
+        {
             let dead = std::io::Error::new(ErrorKind::TimedOut, "the relay stopped answering");
             result = Err(tungstenite::Error::Io(dead));
         }
@@ -638,6 +659,8 @@ mod tests {
     use super::*;
     use crate::relay::wire::{self, Endpoint};
     use std::net::{TcpListener, TcpStream};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::{self, Receiver, Sender};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -666,6 +689,8 @@ mod tests {
         port: u16,
         events: Receiver<Ev>,
         push: Sender<String>,
+        /// Keepalive pings received, over all sockets.
+        pings: Arc<AtomicUsize>,
     }
 
     impl Server {
@@ -677,13 +702,20 @@ mod tests {
             let port = listener.local_addr().unwrap().port();
             let (ev_tx, events) = mpsc::channel();
             let (push, push_rx) = mpsc::channel::<String>();
+            let pings = Arc::new(AtomicUsize::new(0));
+            let counted = Arc::clone(&pings);
             thread::spawn(move || {
                 for stream in listener.incoming() {
                     let Ok(stream) = stream else { break };
-                    serve(stream, &ev_tx, &push_rx);
+                    serve(stream, &ev_tx, &push_rx, &counted);
                 }
             });
-            Server { port, events, push }
+            Server {
+                port,
+                events,
+                push,
+                pings,
+            }
         }
 
         fn base(&self) -> String {
@@ -695,7 +727,7 @@ mod tests {
         }
     }
 
-    fn serve(stream: TcpStream, ev: &Sender<Ev>, push: &Receiver<String>) {
+    fn serve(stream: TcpStream, ev: &Sender<Ev>, push: &Receiver<String>, pings: &AtomicUsize) {
         let mut path = String::new();
         // The callback's error type is tungstenite's, not ours.
         #[allow(clippy::result_large_err)]
@@ -728,6 +760,7 @@ mod tests {
             match ws.read() {
                 // Keepalive: answered like the relay does, and not reported.
                 Ok(Message::Text(t)) if t.as_str() == wire::PING => {
+                    pings.fetch_add(1, Ordering::Relaxed);
                     if pong {
                         let _ = ws.send(Message::text(wire::PONG));
                     }
@@ -756,6 +789,7 @@ mod tests {
             buffer: Duration::from_secs(5),
             backoff_max: Duration::from_millis(100),
             ping: Duration::from_millis(30),
+            ping_idle: Duration::from_millis(500),
             dead: Duration::from_millis(300),
         }
     }
@@ -787,6 +821,7 @@ mod tests {
         assert_eq!(t.buffer, Duration::from_secs(5));
         assert_eq!(t.backoff_max, Duration::from_secs(30));
         assert_eq!(t.ping, Duration::from_secs(2));
+        assert_eq!(t.ping_idle, Duration::from_secs(30));
         assert_eq!(t.dead, Duration::from_secs(6));
     }
 
@@ -893,20 +928,39 @@ mod tests {
         assert!(s.events.recv_timeout(Duration::from_millis(300)).is_err());
     }
 
+    // In a group the connection stays up between fights, so the room knows who runs axidps:
+    // pings slow down once idle, and slow pings are not a dead connection. Leaving the group
+    // closes it.
     #[test]
-    fn idle_closes_after_timeout() {
+    fn stays_connected_between_fights() {
         let s = Server::start();
         let r = Relay::start_with(s.base(), fast());
         join(&r, ROOM_A);
         assert!(matches!(s.next(), Ev::Open(_)));
         assert!(matches!(s.next(), Ev::Text(_)));
-        // Still open while the fight is on, well past the idle time.
-        thread::sleep(Duration::from_millis(400));
         r.send(Cmd::Active(false));
-        let ended = Instant::now();
+        // Past the idle time and past a slow ping plus the dead time: still the same socket.
+        assert!(s.events.recv_timeout(Duration::from_millis(1200)).is_err());
+        assert_eq!(r.link(), Link::Connected);
+        r.send(Cmd::Room(None));
         assert_eq!(s.next(), Ev::Closed);
-        assert!(ended.elapsed() >= Duration::from_millis(150));
-        assert!(s.events.recv_timeout(Duration::from_millis(300)).is_err());
+    }
+
+    #[test]
+    fn pings_slowly_between_fights() {
+        let s = Server::start();
+        let r = Relay::start_with(s.base(), fast());
+        join(&r, ROOM_A);
+        assert!(matches!(s.next(), Ev::Open(_)));
+        thread::sleep(Duration::from_millis(300));
+        assert!(s.pings.load(Ordering::Relaxed) >= 4, "fast pings in a fight");
+        r.send(Cmd::Active(false));
+        // Idle after `fast().idle` (200 ms); then one ping per 500 ms at most.
+        thread::sleep(Duration::from_millis(300));
+        let before = s.pings.load(Ordering::Relaxed);
+        thread::sleep(Duration::from_millis(600));
+        let slow = s.pings.load(Ordering::Relaxed) - before;
+        assert!(slow <= 2, "{slow} pings in 600 ms while idle");
     }
 
     #[test]
@@ -1240,13 +1294,13 @@ mod tests {
     }
 
     #[test]
-    fn inactive_never_connects() {
+    fn connects_in_a_group_without_a_fight() {
         let s = Server::start();
         let r = Relay::start_with(s.base(), fast());
         r.send(Cmd::Account(":a.1".into()));
         r.send(Cmd::Room(Some(ROOM_A.into())));
         r.send(Cmd::Active(false));
-        assert!(s.events.recv_timeout(Duration::from_millis(400)).is_err());
+        assert_eq!(s.next(), Ev::Open(format!("/v1/room/{ROOM_A}")));
         // No account yet: still nothing even when active.
         let s2 = Server::start();
         let r2 = Relay::start_with(s2.base(), fast());

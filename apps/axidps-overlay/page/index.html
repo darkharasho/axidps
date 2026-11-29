@@ -522,6 +522,8 @@
   .foot .good { color: var(--good); } .foot .bad { color: var(--bad); }
   /* The Healing window's "who's sharing" line, under its footer. */
   .foot.share { border-top: 0; margin-top: -4px; justify-content: flex-start; }
+  /* Not the hub's .note (a paragraph with a top margin): that pushed the line out of its row. */
+  .foot .note { margin: 0; font-size: inherit; color: inherit; }
   /* Details window */
   tr[data-acct] { cursor: pointer; }
   .dhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 6px; }

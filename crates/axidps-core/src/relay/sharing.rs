@@ -18,7 +18,7 @@ pub enum Link {
     /// The setting is off: nothing is sent or received.
     #[default]
     Off,
-    /// On, but not wanted now (no group, or out of combat for a while).
+    /// On, but not in a squad or party (or its account is not known yet).
     Idle,
     /// Wanted but not connected: connecting, or retrying after a lost connection.
     Reconnecting,
