@@ -333,10 +333,13 @@
   // the query under each filter. `list` (the plugin list) marks installed plugins that were
   // revoked. Row action: "install" | "update" | "installed" (Uninstall) | "replace" (over the
   // player's own folder, after asking) | "revoked" (installed but turned off; Uninstall only) |
-  // null (needs a newer axidps). trust: "verified" | "approved" (a standing approval) |
+  // null (needs a newer or older axidps). trust: "verified" | "approved" (a standing approval) |
   // "unverified" | "revoked". uses: usesOf plus "You have <v>." for an update and the awaiting-
   // review sentence. note: the player's own copy, the revocation or the last error (bad: true for
   // those last two).
+  // The host's errors for a plugin written for an api this build doesn't load (axidps-plugins
+  // NEEDS_NEWER, API_TOO_OLD): nothing to install.
+  const UNSUPPORTED_API = ["needs a newer axidps", "made for an older axidps"];
   function storeModel(store, query, list, filter) {
     const st = store && typeof store === "object" ? store : {};
     const state = typeof st.state === "string" ? st.state : "offline";
@@ -353,7 +356,7 @@
       const revoked = mine && mine.trust === "revoked" ? String(mine.error || "Revoked") : "";
       // A revoked install is turned off: nothing to install or update, only Uninstall.
       const action = x.handInstalled ? "replace" : x.installed ? (revoked ? "revoked" : x.update ? "update" : "installed")
-        : err === "needs a newer axidps" ? null : "install";
+        : UNSUPPORTED_API.includes(err) ? null : "install";
       const title = str(x.name) || x.id;
       const uses = usesOf(x);
       if (action === "update") uses.push({text: `You have ${str(x.installed)}.`, deep: false});

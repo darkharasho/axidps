@@ -163,7 +163,7 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `name` | yes | Shown on the hub card. |
 | `version` | yes | A semantic version, like `1.0.0`. |
 | `author` | no | Shown on the hub card. |
-| `api` | yes | Must be `1`. Any other number lists the plugin as "needs a newer axidps" and it doesn't load. |
+| `api` | yes | The plugin API version it's written for: `1`. A number newer than this axidps loads lists the plugin as "needs a newer axidps"; one it no longer loads, as "made for an older axidps". Neither loads. See [API versions](#api-versions). |
 | `permissions` | no | A list from `fight`, `squad` (basic) and `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
 | `network` | no | Host names your plugin may reach over HTTPS on port 443, like `api.example.com`, or `*.example.com` for any subdomain (not the bare domain). No scheme, port or path. Public names only: no IP addresses, no single-label names like `localhost`, no `*.com`, and nothing under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. |
 | `windows` | yes | 1 to 4 windows. |
@@ -184,6 +184,19 @@ Each window:
 | `settings` | no | Options the player sets from the hub's cog, at most 16. See [Settings in the hub](api.md#settings-in-the-hub). |
 
 Text the page shows (titles, names, statuses) is cut to 80 characters.
+
+### API versions
+
+`api` says which version of the plugin API your plugin is written for. Today that's `1`.
+
+- **Within an api, changes only add.** New events, feeds, fields, calls, permissions and
+  manifest keys may appear in any release; nothing is renamed, removed or changes meaning. Check
+  for what you use (see [Versioning](api.md#versioning)) instead of assuming a version.
+- **A breaking change gets a new api number**, and axidps keeps loading the old one beside it,
+  so a plugin written for `api: 1` keeps working unchanged when `api: 2` arrives.
+- **An old api is dropped only after it was deprecated**: announced in the release notes at
+  least one release before the one that stops loading it. Its plugins then show "made for an
+  older axidps" in the hub and the store.
 
 ## Permissions
 
