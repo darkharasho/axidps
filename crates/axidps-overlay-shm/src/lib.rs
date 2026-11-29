@@ -499,6 +499,18 @@ impl PerfCounter {
     }
 }
 
+/// Whether Nexus puts its quick-access icons in the row after the game's menu icons, from its
+/// `addons/Nexus/Settings.json`: `QALocation` 0 (extend the menu bar) or 3 (a custom spot, which
+/// may be there). 1 (under the menu bar) and 2 (bottom) leave that row free. Unreadable: assume
+/// it does.
+pub fn nexus_qa_in_menu_row(settings: &str) -> bool {
+    let Some(at) = settings.find("\"QALocation\"") else { return true };
+    let rest = settings[at + "\"QALocation\"".len()..].trim_start();
+    let Some(rest) = rest.strip_prefix(':') else { return true };
+    let digits: String = rest.trim_start().chars().take_while(char::is_ascii_digit).collect();
+    !matches!(digits.as_str(), "1" | "2")
+}
+
 /// A part of the game's UI that windows should not cover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Zone {
@@ -653,6 +665,18 @@ pub fn keep_on_screen(x: i32, y: i32, w: i32, h: i32, sw: i32, sh: i32, keep: i3
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nexus_quick_access_row() {
+        let s = |v: &str| format!("{{\"QAShowArcDPS\": true, \"QALocation\": {v}, \"QAOffsetX\": 25.0}}");
+        assert!(nexus_qa_in_menu_row(&s("0")));
+        assert!(!nexus_qa_in_menu_row(&s("1")));
+        assert!(!nexus_qa_in_menu_row(&s("2")));
+        assert!(nexus_qa_in_menu_row(&s("3")));
+        assert!(!nexus_qa_in_menu_row("{\"QALocation\":1}"));
+        assert!(nexus_qa_in_menu_row("{}"));
+        assert!(nexus_qa_in_menu_row("garbage"));
+    }
+
     #[test]
     fn grab_target_finds_the_hand_off() {
         let r = |x, y| Rect::new(x, y, 0, 0);

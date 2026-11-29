@@ -720,6 +720,11 @@ struct App {
     outline_on: bool,
     /// The Cursors plugin's replacements and the game cursors the DLL saw.
     cursors: Option<axidps_cursors::host::Cursors>,
+    /// Nexus's settings file, whether its quick access sits in the row after the game's menu
+    /// icons (`fmt::nexus_qa_in_menu_row`), and when that was last read.
+    nexus_settings: Option<PathBuf>,
+    nexus_row: bool,
+    nexus_checked: Option<Instant>,
     start: Instant,
     state: Option<Running>,
     live: LiveFeed,
@@ -1000,7 +1005,14 @@ impl App {
                 }
                 self.told = Some(now);
             }
-            let ui = fmt::GameUi::read(&shm.borrow().map);
+            let mut ui = fmt::GameUi::read(&shm.borrow().map);
+            if ui.nexus && self.nexus_checked.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
+                self.nexus_checked = Some(Instant::now());
+                self.nexus_row = self.nexus_settings.as_ref().and_then(|p| std::fs::read_to_string(p).ok())
+                    .is_none_or(|s| fmt::nexus_qa_in_menu_row(&s));
+            }
+            // Nexus's icons elsewhere (under the menu bar, at the bottom): the row is free.
+            ui.nexus &= self.nexus_row;
             let key = ((now.0, now.1), ui);
             if self.told_ui != Some(key) {
                 self.told_ui = Some(key);
@@ -1342,9 +1354,10 @@ fn main() -> anyhow::Result<()> {
         .inspect_err(|e| println!("outline file {}: {e}", outline_path.display()))
         .ok();
     let cursors_path = shm_path.with_file_name(axidps_protocol::paths::CURSORS_FILE);
+    let game_dir = game_dir.or_else(|| config.as_deref().and_then(axidps_cursors::host::game_dir_from_app_json));
+    let nexus_settings = game_dir.as_ref().map(|g| g.join("addons").join("Nexus").join("Settings.json"));
     let cursors = config.as_deref().and_then(|c| {
-        let game = game_dir.clone().or_else(|| axidps_cursors::host::game_dir_from_app_json(c));
-        axidps_cursors::host::Cursors::open(c, &cursors_path, game)
+        axidps_cursors::host::Cursors::open(c, &cursors_path, game_dir.clone())
             .inspect_err(|e| println!("cursors file {}: {e}", cursors_path.display()))
             .ok()
     });
@@ -1367,6 +1380,9 @@ fn main() -> anyhow::Result<()> {
         outline,
         outline_on: false,
         cursors,
+        nexus_settings,
+        nexus_row: true,
+        nexus_checked: None,
         start: Instant::now(),
         state: None,
         live: LiveFeed {
