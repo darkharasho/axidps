@@ -55,3 +55,23 @@ test("names are text, not markup", () => {
   const l = sharingLine({ state: "connected", peers: [peer("<b>x.1", true)] }, []);
   assert.strictEqual(l.tip, "You (relay connected)\n<b>x.1 · sharing now");
 });
+
+const { healingRows } = require("./sharing.js");
+
+test("healing rows: the whole squad, zeros too; axidps users online count as complete", () => {
+  const ps = [
+    { account: ":a.1", me: true, healing: 0, barrier: 0, heal_full: true },
+    { account: ":b.2", healing: 0, barrier: 0, heal_full: false },      // online, nothing yet
+    { account: ":c.3", healing: 500, barrier: 0, heal_full: true },     // shared earlier
+    { account: ":d.4", healing: 900, barrier: 0, heal_full: false },    // no axidps: partial
+  ];
+  const rows = healingRows(ps, { state: "connected", peers: [peer(":b.2", false)] });
+  assert.deepStrictEqual(rows.map(p => p.account), [":a.1", ":b.2", ":c.3", ":d.4"]);
+  assert.deepStrictEqual(rows.map(p => p.heal_full), [true, true, true, false]);
+  assert.strictEqual(ps[1].heal_full, false, "the feed's rows are not changed");
+});
+
+test("healing rows without a relay: everyone, as the feed says", () => {
+  const ps = [{ account: ":a.1", me: true, heal_full: true }, { account: ":c.3", heal_full: false }];
+  assert.deepStrictEqual(healingRows(ps, null), ps);
+});

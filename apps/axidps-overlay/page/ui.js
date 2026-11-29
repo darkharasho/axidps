@@ -1325,14 +1325,14 @@ tableWindow({
   sum: ps => `${fmt(sumOf(ps, "taken"))} taken · ${sumOf(ps, "downed")} downs · ${sumOf(ps, "deaths")} deaths`,
 });
 
-// Healing: you and squadmates sharing their heals, per fight like damage. For anyone else only
-// what passed between you is known, so they are left out.
+// Healing: the whole squad, per fight like damage. Squadmates running axidps share their heals
+// and show in full; for anyone else only what passed between you is known (shown faint).
 tableWindow({
   id: "healing", blurb: ["Healing", "healing and barrier by player", "plus"], title: "Healing", nameW: 170,
   cfg: {sortKey: "healing", sortAsc: false, groupOnly: false},
   at: () => besideMeter(["support", "fight"], 0),
   cols: ["healing", "barrier", "hps"],
-  rows: ps => ps.filter(p => p.heal_full && (p.me || (p.healing || 0) + (p.barrier || 0) > 0)),
+  rows: ps => healingRows(ps, ui.live && ui.live.relay),
   sum: ps => `${fmt(sumOf(ps, "healing"))} healing · ${fmt(sumOf(ps, "barrier"))} barrier · ${ps.length} player${ps.length === 1 ? "" : "s"}`,
   // Who in the group runs axidps (hover: names, and who is sending right now).
   note: () => sharingLine(ui.live && ui.live.relay, ui.live && ui.live.players),

@@ -26,4 +26,11 @@ function sharingLine(relay, players) {
     : ["No squadmates running axidps yet"]);
   return {who, state, warn: relay.state === "reconnecting", tip: lines.join("\n")};
 }
-if (typeof module !== "undefined" && module.exports) module.exports = { sharingLine };
+// The Healing window's rows: the whole squad, zeros too, like the main meter. A squadmate online
+// over the relay shares everything they heal, so their numbers are complete (`heal_full`) even
+// before their first heal arrives; anyone else's stay partial (only what passed between you).
+function healingRows(players, relay) {
+  const online = new Set(((relay && relay.peers) || []).map(p => p.account));
+  return (players || []).map(p => !p.heal_full && online.has(p.account) ? Object.assign({}, p, {heal_full: true}) : p);
+}
+if (typeof module !== "undefined" && module.exports) module.exports = { sharingLine, healingRows };
