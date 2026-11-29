@@ -22,7 +22,7 @@
     position: "Reads your position and camera", squad: "Reads your squad and party",
     enemies: "Reads players around you, enemies included",
     textures: "Changes how the game's icons look (commander tags, markers, targets)",
-    outline: "Outlines your character"};
+    outline: "Outlines your character", cursors: "Changes your mouse cursor"};
   const MAX_TEXTURE_RULES = 64;
   const MAX_OUTLINE = 1024;
   const PLUGIN_ID = /^[a-z0-9.-]{3,48}$/, WINDOW_ID = /^[a-z0-9-]+$/;
@@ -1083,6 +1083,10 @@
     },
     hasTextures(ent) {
       return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("textures");
+    },
+    hasCursors(ent) {
+      return ent.plugin.bundled === true && Array.isArray(ent.plugin.permissions)
+        && ent.plugin.permissions.includes("cursors");
     },
     hasOutline(ent) {
       return ent.plugin.bundled === true && Array.isArray(ent.plugin.permissions)

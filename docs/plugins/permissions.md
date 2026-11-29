@@ -29,6 +29,7 @@ flowchart LR
 | `world` | deeper | Reserved, no API yet. | "Draws over the game world" |
 | `position` | deeper | Reserved, no API yet. | "Reads your position and camera" |
 | `squad` | deeper | Reserved, no API yet. | "Reads your squad and party" |
+| `cursors` | privileged | Replaces the game's mouse cursors with the player's images. Built-in plugins only. | "Changes your mouse cursor" |
 | `outline` | privileged | The character outline. Built-in plugins only. | "Outlines your character" |
 
 - **Basic** permissions load for any plugin once the player enables it.

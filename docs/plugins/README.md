@@ -155,7 +155,7 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `version` | yes | A semantic version, like `1.0.0`. |
 | `author` | no | Shown on the hub card. |
 | `api` | yes | Must be `1`. Any other number lists the plugin as "needs a newer axidps" and it doesn't load. |
-| `permissions` | no | A list from `fight` (basic) and `world`, `position`, `squad`, `enemies`, `textures` (deeper), and `outline` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
+| `permissions` | no | A list from `fight` (basic) and `world`, `position`, `squad`, `enemies`, `textures` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
 | `network` | no | Host names your plugin may reach over HTTPS on port 443, like `api.example.com`, or `*.example.com` for any subdomain (not the bare domain). No scheme, port or path. Public names only: no IP addresses, no single-label names like `localhost`, no `*.com`, and nothing under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. |
 | `windows` | yes | 1 to 4 windows. |
 

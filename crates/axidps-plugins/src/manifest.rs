@@ -77,13 +77,13 @@ pub enum Level {
     Privileged,
 }
 
-/// The permission table: `fight` is basic; most of the rest need verification; `outline` is
-/// privileged (built-in plugins only).
+/// The permission table: `fight` is basic; most of the rest need verification; `outline` and
+/// `cursors` are privileged (built-in plugins only).
 pub fn level(name: &str) -> Option<Level> {
     match name {
         "fight" => Some(Level::Basic),
         "world" | "position" | "squad" | "enemies" | "textures" => Some(Level::Deeper),
-        "outline" => Some(Level::Privileged),
+        "outline" | "cursors" => Some(Level::Privileged),
         _ => None,
     }
 }
@@ -621,6 +621,18 @@ mod tests {
         assert_eq!(m.deeper(), vec!["textures".to_string()]);
         m.permissions = vec!["outline".into()];
         assert!(m.deeper().is_empty());
+    }
+
+    #[test]
+    fn cursors_is_privileged() {
+        assert_eq!(level("cursors"), Some(Level::Privileged));
+        let m = problems(
+            br#"{"id":"a.b","name":"n","version":"1.0.0","api":1,"permissions":["cursors","textures"],"windows":[{"id":"w","title":"t","entry":"a.html"}]}"#,
+            Path::new("/nonexistent"),
+        )
+        .unwrap();
+        assert_eq!(m.privileged(), vec!["cursors".to_string()]);
+        assert_eq!(m.deeper(), vec!["textures".to_string()]);
     }
 
     #[test]

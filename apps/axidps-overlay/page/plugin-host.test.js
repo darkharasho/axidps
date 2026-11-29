@@ -1347,3 +1347,10 @@ test("a toggle the window cap refuses changes nothing", () => {
   assert.strictEqual(bd.posted.filter(m => m.type === "opened").length, 0);
   assert.ok(state.closed.has(bd.w));
 });
+
+test("cursors permission text and gate", () => {
+  assert.deepStrictEqual(ph.permissionLines({ permissions: ["cursors"] }), ["Changes your mouse cursor"]);
+  assert.strictEqual(ph.host.hasCursors({ plugin: plugin("axidps.cursors", { bundled: true, permissions: ["cursors"] }) }), true);
+  assert.strictEqual(ph.host.hasCursors({ plugin: plugin("x.cursors", { bundled: false, permissions: ["cursors"] }) }), false);
+  assert.strictEqual(ph.host.hasCursors({ plugin: plugin("axidps.perf", { bundled: true, permissions: ["fight"] }) }), false);
+});

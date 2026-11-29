@@ -552,6 +552,12 @@ mod tests {
     }
 
     #[test]
+    fn player_plugin_naming_cursors_does_not_load() {
+        assert!(!loadable(&plugin("x.cursors", false, &["cursors"], &[])));
+        assert!(loadable(&plugin("axidps.cursors", true, &["cursors"], &[])));
+    }
+
+    #[test]
     fn enabled_follows_the_page_rule() {
         let b = plugin("axidps.fight", true, &["fight"], &[]);
         assert!(enabled(&b, &Value::Null), "bundled: on by default");
