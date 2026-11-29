@@ -122,13 +122,23 @@
     border-top: 1px solid var(--line); font-size: calc(11px * var(--ts, 1)); align-items: center; }
   /* Compact (Settings): spacing only, tighter padding; the text keeps the text size. Row, bar,
      header and footer heights come from ui.js (--m-*), and it narrows the columns. */
-  body.compact .bar { padding: 0 4px 0 8px; gap: 6px; }
-  body.compact th { padding: 0 4px; }
-  body.compact td { padding: 0 4px; }
-  body.compact td.name { padding-left: 5px; border-left-width: 2px; }
-  body.compact td.name img { width: calc(11px * var(--ts, 1)); height: calc(11px * var(--ts, 1)); vertical-align: -2px; margin-right: 3px; }
-  body.compact .foot { padding: 0 8px; }
-  body.compact .empty { padding: 10px 8px; }
+  /* Each window per part (Windows tab; default Settings' Compact windows): .c-head its title bar,
+     .c-foot its footer, .c-rows its rows, header and columns. */
+  .win.c-head { --bh: var(--mc-bh, 22px); --tbh: var(--mc-tbh, 22px); }
+  .win.c-rows { --rh: var(--mc-rh, 16px); --hh: var(--mc-hh, 16px); }
+  .win.c-foot { --fh: var(--mc-fh, 16px); }
+  .win.c-head > .bar { padding: 0 4px 0 8px; gap: 6px; }
+  .win.c-rows th { padding: 0 4px; }
+  .win.c-rows td { padding: 0 4px; }
+  .win.c-rows td.name { padding-left: 5px; border-left-width: 2px; }
+  .win.c-rows td.name img { width: calc(11px * var(--ts, 1)); height: calc(11px * var(--ts, 1)); vertical-align: -2px; margin-right: 3px; }
+  .win.c-foot .foot { padding: 0 8px; }
+  .win.c-rows .empty { padding: 10px 8px; }
+  /* Keep every row (Windows tab): blank rows up to the row count; the first says why it's empty. */
+  tr.blank td { color: var(--dim); text-align: center; }
+  .bl.blank { color: var(--dim); justify-content: center; border-left-color: transparent; }
+  .bl .rk { color: var(--faint); font-size: calc(11px * var(--ts, 1)); margin-right: 6px; font-variant-numeric: tabular-nums; }
+  .win.nofoot > .body > .foot { display: none; }
   .good { color: var(--good); } .bad { color: var(--bad); }
 
   /* ---- edit mode (Arrange): every window shows its outline and name ---- */
@@ -249,6 +259,8 @@
   .w.hid .ic { border-style: dashed; }
   .w .show { padding: 4px 10px; font-size: 12px; color: var(--accent); background: transparent; border-color: var(--accent-line); }
   .w .show:disabled { pointer-events: auto; cursor: not-allowed; }
+  .w .show.hide { color: var(--dim); border-color: var(--line-hi); }
+  .w .show.hide:hover { color: var(--title); }
   .w.joined { margin-left: 22px; border-left: 2px solid var(--line-hi); padding-left: 8px; border-radius: 0 var(--rs) var(--rs) 0; }
   .wl .foot { flex: none; height: auto; padding: 12px; justify-content: flex-start; align-items: stretch; font-size: inherit; color: inherit; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
   body.compact .wl .foot { height: auto; padding: 12px; font-size: inherit; }
@@ -504,6 +516,16 @@
   .field { display: inline-block; min-width: 180px; padding: 3px 8px; border: 1px solid var(--line-hi);
     border-radius: var(--rs); background: var(--bg); color: var(--title); font-size: 12px; cursor: text; }
   .field.focus { border-color: var(--accent); white-space: pre; }
+  .prow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--rs); margin-bottom: 6px; }
+  .prow.on { border-color: var(--accent-line); background: var(--accent-soft); }
+  .prow .field { min-width: 140px; }
+  .prow small { color: var(--faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+  .prow .pact { color: var(--accent); font-size: 12px; padding: 0 6px; }
+  .pbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 8px; }
+  .chipset { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 60%; }
+  .chip { padding: 2px 9px; font-size: 11.5px; border: 1px solid var(--line-hi); background: transparent; color: var(--dim); }
+  .chip.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+  .step .field.num { min-width: 0; width: 46px; padding: 2px 4px; text-align: center; font-size: 13px; cursor: text; }
   .field .caret { display: inline-block; width: 1px; height: 1.1em; margin: 0 -0.5px; vertical-align: text-bottom;
     background: var(--title); animation: caret 1s steps(1) infinite; }
   @keyframes caret { 50% { opacity: 0; } }
@@ -519,13 +541,13 @@
   .bl .v { white-space: nowrap; }
   .bl .v.part { color: var(--faint); }
   .bl.me .n { color: var(--title); }
-  body.compact .bl { padding: 0 5px; border-left-width: 2px; }
-  body.compact .bl .n img { width: calc(11px * var(--ts, 1)); height: calc(11px * var(--ts, 1)); vertical-align: -2px; margin-right: 3px; }
+  .win.c-rows .bl { padding: 0 5px; border-left-width: 2px; }
+  .win.c-rows .bl .n img { width: calc(11px * var(--ts, 1)); height: calc(11px * var(--ts, 1)); vertical-align: -2px; margin-right: 3px; }
   .big { padding: 12px 14px 14px; text-align: center; }
   .big b { display: block; font-size: calc(30px * var(--ts, 1)); line-height: 1.15; color: var(--title); font-variant-numeric: tabular-nums;
     white-space: nowrap; }
   .big small { display: block; color: var(--dim); font-size: calc(11px * var(--ts, 1)); margin-top: 2px; white-space: nowrap; overflow: hidden; }
-  body.compact .big { padding: 6px 8px 8px; }
+  .win.c-rows .big { padding: 6px 8px 8px; }
   canvas.chart { display: block; }
   /* The Fight card: at least its usual width, wider when its labels need it (the padding and gaps
      don't scale with the text, and some fonts run wide), so a label never wraps. */
@@ -534,7 +556,7 @@
   .fcard span, .fcard b { white-space: nowrap; }
   .fcard span { color: var(--dim); }
   .fcard b { text-align: right; font-variant-numeric: tabular-nums; }
-  body.compact .fcard { gap: 2px 12px; padding: 6px 8px; min-width: calc(180px * var(--ts, 1)); }
+  .win.c-rows .fcard { gap: 2px 12px; padding: 6px 8px; min-width: calc(180px * var(--ts, 1)); }
   .foot .good { color: var(--good); } .foot .bad { color: var(--bad); }
   /* The Healing window's "who's sharing" line, under its footer. */
   .foot.share { border-top: 0; margin-top: -4px; justify-content: flex-start; }
@@ -598,6 +620,7 @@
 <script src="atlas.js"></script>
 <script src="hub-model.js"></script>
 <script src="sharing.js"></script>
+<script src="profiles.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

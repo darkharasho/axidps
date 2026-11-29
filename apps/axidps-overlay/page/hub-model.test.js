@@ -200,10 +200,10 @@ test("rows under a standing approval aren't unchecked", () => {
 
 test("optionNav lists built-ins then plugin pages", () => {
   const n = H.optionNav([{ fullId: "a/s", title: "Tag Colours", icon: "grid", on: true }], "look");
-  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "windows", "counted", "updates", "p:a/s"]);
-  assert.deepStrictEqual(n.items.slice(0, 4).map(i => i.label), ["Look", "Windows", "What gets counted", "Updates"]);
-  assert.strictEqual(n.items[4].label, "Tag Colours");
-  assert.strictEqual(n.items[4].group, "Plugins");
+  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "windows", "profiles", "counted", "updates", "p:a/s"]);
+  assert.deepStrictEqual(n.items.slice(0, 5).map(i => i.label), ["Look", "Windows", "Profiles", "What gets counted", "Updates"]);
+  assert.strictEqual(n.items[5].label, "Tag Colours");
+  assert.strictEqual(n.items[5].group, "Plugins");
   assert.strictEqual(n.items[0].group, undefined);
   assert.strictEqual(n.sel, "look");
 });

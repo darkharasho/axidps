@@ -52,8 +52,10 @@
   // The page and the SDK share these (the page as `axidpsText`).
   const TEXT_SIZES = [[80, "Smallest"], [90, "Small"], [100, "Normal"], [115, "Large"], [130, "Larger"],
     [150, "Largest"]];
-  // A stored text size, or 100 for anything that isn't a step.
-  const textSize = v => typeof v === "number" && TEXT_SIZES.some(([p]) => p === v) ? v : 100;
+  // A stored text size: any whole percent from 80 to 150 (Settings' slider; the named sizes above
+  // are marks on it), else 100.
+  const TEXT_MIN = 80, TEXT_MAX = 150;
+  const textSize = v => typeof v === "number" && Number.isInteger(v) && v >= TEXT_MIN && v <= TEXT_MAX ? v : 100;
   const LH = 1.3; // the page's line-height
   const lineOf = (f, s) => Math.ceil(f * s * LH - 1e-6);
   // Row, title bar, table header, footer and title bar button heights (px) for a theme's style
@@ -75,7 +77,7 @@
   // A box sized for its text (a name column, a window's body, a chart): scales with the text, and
   // compact takes 80% of it.
   const boxWidth = (n, s, compact) => Math.round(n * s * (compact ? 0.8 : 1));
-  const text = {SIZES: TEXT_SIZES, size: textSize, metrics: textMetrics, col: colWidth, box: boxWidth};
+  const text = {SIZES: TEXT_SIZES, MIN: TEXT_MIN, MAX: TEXT_MAX, size: textSize, metrics: textMetrics, col: colWidth, box: boxWidth};
 
   // Where a tooltip goes inside a frame of W x H for an element at rect r: centred under it, above
   // it when there is no room below, and always kept inside the frame (an autosized frame is only

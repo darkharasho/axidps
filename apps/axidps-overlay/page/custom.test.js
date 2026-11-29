@@ -4,8 +4,8 @@ const C = require("./custom.js");
 const { filterWho, computeRows, statValue, normalizeSpec, normalizeAll, migrateTables, specFromBuiltin, blankSpec } = C;
 
 test("catalog shape", () => {
-  // 22 fight stats, 13 boons x 4 measures, and the boons windows' 4 measures.
-  assert.strictEqual(Object.keys(C.STATS).length, 22 + 52 + 4);
+  // 22 fight stats, 2 pairs, 13 boons x 4 measures, and the boons windows' 4 measures.
+  assert.strictEqual(Object.keys(C.STATS).length, 22 + 2 + 52 + 4);
   assert.strictEqual(C.BASE_KEYS.length, 20 + 52);
   assert.strictEqual(C.FIGHT_KEYS.length, 20);
   assert.strictEqual(C.STATS.strips_npc.head, "PStr");
@@ -15,6 +15,19 @@ test("catalog shape", () => {
   assert.deepStrictEqual(C.STATS.dps.rate, ["damage"]);
   assert.strictEqual(C.STATS.cleanses.count, true);
   assert.strictEqual(C.MAX_CUSTOM, 16);
+});
+
+test("pair stats sort by their total and stay totals", () => {
+  const p = { damage: 1000, dps: 50, healing: 300, barrier: 100, hps: 20 };
+  assert.strictEqual(statValue(p, "dmg_dps", 20, true), 1000);
+  assert.strictEqual(statValue(p, "heal_hps", 20, true), 400);
+  assert.strictEqual(statValue(p, "hps", 20, false), 20, "rate from the totals over the span");
+  assert.ok(!C.BASE_KEYS.includes("dmg_dps") && !C.FIGHT_KEYS.includes("heal_hps"));
+  assert.strictEqual(normalizeSpec({ stats: [{ key: "dmg_dps", as: "share" }] }, "c1").stats[0].as, "total");
+  const spec = normalizeSpec({ stats: [{ key: "dmg_dps" }], sort: { key: "dmg_dps" } }, "c1");
+  const r = computeRows(spec, { players: [{ name: "a", damage: 5 }, { name: "b", damage: 9 }], seconds: 1, live: true }, String, 10);
+  assert.deepStrictEqual(r.rows.map(x => x.p.name), ["b", "a"]);
+  assert.ok(r.footer.endsWith("14 dmg"), r.footer);
 });
 
 test("normalizeSpec drops unknown stats and keeps order", () => {

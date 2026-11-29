@@ -308,11 +308,11 @@ test("text size steps: labels and values, Normal the default", () => {
 });
 
 test("a stored text size round-trips; unknown or missing falls back to 100", () => {
-  for (const [v] of text.SIZES) {
+  for (const v of [...text.SIZES.map(([p]) => p), 80, 85, 95, 123, 150]) {
     // saved to ui.json and read back
     assert.strictEqual(text.size(JSON.parse(JSON.stringify({textSize: v})).textSize), v);
   }
-  for (const bad of [undefined, null, 0, 1, 1.15, 95, 200, "big", "", "115", true, {}, [], NaN, -80]) {
+  for (const bad of [undefined, null, 0, 1, 1.15, 79, 151, 97.5, 200, "big", "", "115", true, {}, [], NaN, -80]) {
     assert.strictEqual(text.size(bad), 100, String(bad));
   }
 });

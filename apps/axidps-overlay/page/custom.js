@@ -28,6 +28,12 @@ const axidpsCustom = (() => {
     hps: {label: "HPS", tip: "healing and barrier given per second (others: only to you)", w: 50, heal: true, rate: ["healing", "barrier"]},
     healing_in: {label: "Heal in", tip: "healing received (others: only what you gave them)", w: 58, heal: true},
     barrier_in: {label: "Barr in", tip: "barrier received (others: only what you gave them)", w: 58, heal: true},
+    // Two numbers in one cell, as arcdps shows them: the total, and its rate in brackets. Sorted by
+    // the total (pair.total, summed); pair.rate is the bracketed stat. Only ever "total".
+    dmg_dps: {label: "Dmg (DPS)", tip: "damage dealt, and per second in brackets", w: 98, condi: true, noAs: true,
+      rate: ["damage"], pair: {total: ["damage"], rate: "dps"}},
+    heal_hps: {label: "Heal (HPS)", tip: "healing and barrier given, and per second in brackets (others: only to you)", w: 98,
+      heal: true, noAs: true, rate: ["healing", "barrier"], pair: {total: ["healing", "barrier"], rate: "hps"}},
   };
   // What the settings call each fight stat (the window's header is its short label).
   const NAMES = {damage: "Damage", dps: "Damage per second", power: "Strike damage", condi: "Condition damage",
@@ -36,7 +42,7 @@ const axidpsCustom = (() => {
     cleanses_npc: "Pet and minion cleanses", strips: "Boon strips", strips_npc: "Pet and minion strips",
     cc: "Crowd control", breakbar: "Breakbar damage",
     healing: "Healing", barrier: "Barrier", hps: "Healing per second", healing_in: "Healing received",
-    barrier_in: "Barrier received"};
+    barrier_in: "Barrier received", dmg_dps: "Damage (DPS)", heal_hps: "Healing and barrier (HPS)"};
   // Column headers: short codes where the label is wider than the numbers under it.
   const HEADS = {power: "Pwr", condi: "Cnd", taken: "Tkn", cleanses: "Cln", cleanses_self: "SCln",
     cleanses_npc: "PCln", strips: "Strp", strips_npc: "PStr", healing_in: "Hl in", barrier_in: "Br in", downed: "Dnd", breakbar: "Brk"};
@@ -253,6 +259,7 @@ const axidpsCustom = (() => {
     const st = STATS[key];
     if (!st) return 0;
     if (st.kind === "boon") return boonRate(key, boonMs(p, key), seconds * 1000);
+    if (st.pair) return st.pair.total.reduce((a, k) => a + statValue(p, k, seconds, live), 0);
     if (!st.rate) return Number(p[key]) || 0;
     if (live) return Number(p[key]) || 0;
     if (!(seconds > 0)) return 0;
@@ -336,10 +343,13 @@ const axidpsCustom = (() => {
     }
     const parts = [`${matched.length} players`];
     let shown = 0;
+    const totalled = new Set(); // a stat shown twice (total and %) is totalled once
     spec.stats.forEach((s, i) => {
-      if (shown >= 2 || STATS[s.key].count || isBoon(s.key)) return;
+      if (shown >= 2 || STATS[s.key].count || isBoon(s.key) || totalled.has(s.key)) return;
+      totalled.add(s.key);
       shown++;
-      parts.push(`${fmt(sums[i])} ${STATS[s.key].label.toLowerCase()}`);
+      const pr = STATS[s.key].pair;
+      parts.push(`${fmt(sums[i])} ${STATS[pr ? pr.total[0] : s.key].label.toLowerCase()}`);
     });
     return {rows, footer: parts.join(" \u00b7 ")};
   }
