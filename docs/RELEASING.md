@@ -4,8 +4,12 @@ A `v*` tag builds the signed Windows installer and the Linux AppImage, waits for
 Linux checksums (`tools/sign-release`), then publishes them on this repo (`darkharasho/axidps`)
 with the workflow's own token. A version with a pre-release part (`v1.1.0-rc.1`) is published as
 a GitHub prerelease, and only launchers on a pre-release or with **Test builds** on take it; a
-plain version (`v1.0.0`) goes to everyone and becomes the repo's Latest release. The release
-notes say "Not yet checked in game on Windows." until you edit them.
+plain version (`v1.0.0`) goes to everyone and becomes the repo's Latest release.
+
+The release notes come from the tag's section of `RELEASE_NOTES.md` (`Version v1.0.0 — <date>`
+up to the next `Version v` line). A stable tag fails at once without one. A pre-release without
+one gets "Not yet checked in game on Windows." Once a stable release is published, the
+`discord` job posts its notes to the Axi apps' Discord channel; pre-releases aren't posted.
 
 ## One-time setup
 
@@ -27,6 +31,10 @@ notes say "Not yet checked in game on Windows." until you edit them.
    goes to CI or a GitHub secret.
 5. Set `PUBLIC_CHECK_PATTERNS` (one regex per line: names and addresses that must never appear
    in this repo) as a secret, for `tools/public-check`.
+6. For the `discord` job: the Axi apps' Discord webhook as the secret `DISCORD_WEBHOOK_URL`
+   (copied from AxiOM's `DISCORD_WEBHOOK_URL` variable without printing it). It's a secret here,
+   not a variable as in the other Axi repos, because a variable's value shows in the public
+   run log. Without it, `discord` warns and posts nothing.
 
 ## The private crates
 
@@ -64,7 +72,8 @@ After changing the private crates: push `private/`, then run `tools/bump-private
    commit alongside the builds; if they fail, the draft stays unpublished. Fix the tests, bump
    the version and tag again, or rerun `tests` (then `publish`) if the failure was flaky. Edit the notes
    once you've checked the build in game, on both repos while `mirror` runs (it copies the notes
-   as they are at publish time).
+   as they are at publish time). For a stable release, edit `RELEASE_NOTES.md` before tagging
+   instead: `discord` posts the notes as they are at publish time.
 
 5. Sign it: `tools/sign-release v<x.y.z>` (needs `gh`, `op` signed in, `openssl`, `jq`). It
    downloads `SHA256SUMS` and the files it lists from the draft, checks them with
