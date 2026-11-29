@@ -95,8 +95,9 @@ In the table windows:
 - A dimmed number is incomplete: condition damage estimated for a player whose exact ticks
   nobody shares, or healing the game didn't report to you (see [Healing](healing.md)).
 
-Built-in windows can't be changed. To change one, select it in the Windows tab and click **Make
-a copy**: you get a custom window with the same columns.
+You can give a built-in window your own name: select it in the Windows tab and click its
+**Name**. Clear the name to go back to the usual one. Its columns can't be changed; to change
+them, click **Make a copy**: you get a custom window with the same columns.
 
 ### Details
 

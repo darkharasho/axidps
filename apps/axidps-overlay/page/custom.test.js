@@ -840,3 +840,12 @@ test("normalizeAll keeps up to 16 windows, ids c1 to c16", () => {
   assert.strictEqual(out[15].id, "c16");
   assert.strictEqual(C.normalizeAll([{ id: "c17", name: "x", stats: [{ key: "damage" }] }]).length, 0);
 });
+
+test("normalizeNames: built-in windows' own names, trimmed and cut to the name limit", () => {
+  const ok = k => ["meter", "support", "fight"].includes(k);
+  const long = "x".repeat(C.NAME_MAX + 5);
+  assert.deepStrictEqual(C.normalizeNames({meter: "  Morgueman ", support: long, fight: "", c1: "Mine", hub: 7}, ok),
+    {meter: "Morgueman", support: "x".repeat(C.NAME_MAX)});
+  assert.deepStrictEqual(C.normalizeNames(null, ok), {});
+  assert.deepStrictEqual(C.normalizeNames(["meter"], ok), {});
+});

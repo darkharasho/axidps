@@ -651,8 +651,21 @@ const axidpsCustom = (() => {
     return out(value.slice(0, caret) + key + value.slice(caret), caret + 1);
   }
 
+  // saved.names: a built-in window's own name, by window key (`ok(k)`: a built-in that takes one).
+  // Trimmed and cut to NAME_MAX; empty means its usual name, so it isn't kept.
+  function normalizeNames(names, ok) {
+    const out = {};
+    if (!names || typeof names !== "object" || Array.isArray(names)) return out;
+    for (const [k, v] of Object.entries(names)) {
+      if (!ok(k) || typeof v !== "string") continue;
+      const n = v.trim().slice(0, NAME_MAX);
+      if (n) out[k] = n;
+    }
+    return out;
+  }
+
   return {STATS, BASE_KEYS, FIGHT_KEYS, BOON_MEASURE_KEYS, CHART_KEYS, MAX_CUSTOM, MAX_STATS, NAME_MAX, SPANS, LOOKS, SQUAD_BOONS,
-    filterWho, statValue, computeRows, pageRows, normalizeSpec, normalizeAll, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
+    filterWho, statValue, computeRows, pageRows, normalizeSpec, normalizeAll, normalizeNames, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
     boonRate, formatBoon, headText, headWidth, colWidth};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsCustom;

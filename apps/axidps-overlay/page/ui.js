@@ -266,7 +266,7 @@ const ui = {
 // start); pwin: {<plugin window full id>: {bar, clear}}, the host's own options for that window.
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
-  merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", width: {}, noFight: {}};
+  merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", width: {}, noFight: {}, names: {}};
 // The gap the DLL keeps between snapped windows (Options), in px.
 const MAX_GAP = 32;
 const snapGap = () => Math.max(0, Math.min(MAX_GAP, Math.round(Number(saved.snapGap ?? 6)) || 0));
@@ -540,6 +540,7 @@ function requestEdit(on) {
 function renderAll() {
   syncPopout();
   if (ui.text && !isOpen(hub)) endText(true); // the hub closed: keep what was typed
+  syncNames();
   layoutGroups();
   applyCap();
   document.body.classList.toggle("editing", ui.editing);
@@ -2150,6 +2151,25 @@ function syncCustom() {
   }
   for (const w of wins.filter(x => x.def.custom && !list.some(s => s.id === x.id))) removeWindow(w);
 }
+// Built-in windows with a title bar can take a name of their own (saved.names, by key): players
+// who name their windows no longer have to remake each built-in as a custom one to do it.
+const renamable = w => !!w && !w.def.custom && !w.def.plugin && !w.def.group && !w.def.bare &&
+  !w.def.session && !w.def.editOnly;
+const nameOf = w => w.def.blurb ? w.def.blurb[0] : w.def.title;
+// Its titles to match saved.names (its usual ones kept to go back to).
+function syncNames() {
+  for (const w of wins) {
+    if (!renamable(w)) continue;
+    if (!w.def.usual) w.def.usual = [w.def.title, nameOf(w)];
+    const own = saved.names && saved.names[w.key];
+    const title = own || w.def.usual[0], name = own || w.def.usual[1];
+    if (w.def.title !== title) { w.def.title = title; w.el.querySelector(".bar b").textContent = title; }
+    if (nameOf(w) !== name) {
+      if (w.def.blurb) w.def.blurb[0] = name;
+      w.el.querySelector(".edit b").textContent = name;
+    }
+  }
+}
 // A new custom window: blank (from null), a copy of a built-in table, or a copy of a custom one.
 function addCustom(from) {
   const list = saved.custom, C = axidpsCustom;
@@ -2199,7 +2219,7 @@ function startText(id) {
     renderAll();
     return;
   }
-  const spec = saved.custom.find(s => s.id === id);
+  const b = winById(id), spec = renamable(b) ? {name: nameOf(b)} : saved.custom.find(s => s.id === id);
   if (!spec || (ui.text && ui.text.id === id)) return;
   if (ui.text) endText(true);
   ui.text = {id, value: spec.name, caret: spec.name.length, orig: spec.name};
@@ -2212,6 +2232,15 @@ function endText(commit) {
   if (SEARCH_QUERY[t.id]) {
     if (!commit) hub[SEARCH_QUERY[t.id]] = t.orig;
     renderAll();
+    return;
+  }
+  const b = winById(t.id);
+  if (renamable(b)) {
+    // Empty, or its usual name: back to that.
+    const n = commit ? t.value.trim() : t.orig;
+    saved.names = Object.assign({}, saved.names);
+    if (!n || n === b.def.usual[1]) delete saved.names[b.key]; else saved.names[b.key] = n;
+    save(); renderAll();
     return;
   }
   if (commit && t.value !== t.orig) updateSpec(t.id, {name: t.value}); // empty: the default name
@@ -2644,7 +2673,9 @@ function renderWindows(w) {
       (canCopy ? `<button data-cact="copy"${full ? ` disabled data-tip="You can have ${C.MAX_CUSTOM} of your own windows. Remove one first."` : ""}>Make a copy</button>` : "") +
       (it.kind === "custom" ? `<button data-cact="del">Remove</button>` : "") +
       `<button data-act="toggle"${!open && why ? ` disabled data-tip="${esc(why)}"` : ""}>${open ? "Hide" : "Show"}</button>`);
-    const show = toggleHtml('data-tog="show"', "Show on screen", "", open, !open && why ? why : "") + widthHtml(x) +
+    const nm = renamable(x) ? `<div class="opt nm"><div>Name<small>Empty: its usual name, ${esc(x.def.usual[1])}.</small></div>` +
+      nameField({id: x.id, name: nameOf(x)}) + `</div>` : "";
+    const show = nm + toggleHtml('data-tog="show"', "Show on screen", "", open, !open && why ? why : "") + widthHtml(x) +
       toggleHtml('data-tog="fight"', "Show fight state", "The footer light and fight time, or the title-bar text. " +
         "A merged window shows it once.", fightOn(x.key));
     let body;
@@ -2658,7 +2689,7 @@ function renderWindows(w) {
     } else if (x.def.table) {
       body = show + `<h3>Columns</h3>` + x.def.cols.filter(k => STATS[k]).map(k =>
         `<div class="col"><span>${esc(STATS[k].label)}</span></div>`).join("") +
-        `<p class="note">Built-in windows can't be changed. Make a copy to change it.</p>` +
+        `<p class="note">A built-in window's columns can't be changed. Make a copy to change them.</p>` +
         (builtinChanged(x) ? `<div class="acts"><button data-cact="defaults" data-tip="its default columns, for the whole squad">Use the defaults</button></div>` : "");
     } else body = show;
     put(grid, body);
@@ -2680,6 +2711,7 @@ function builderAct(hw, b) {
   if (!t) return;
   hw.cardNote = null;
   if (act === "copy") { addCustom(t); return; }
+  if (act === "name" && renamable(t)) return startText(t.id);
   if (act === "defaults" && t.def.table) {
     const c = t.cfg;
     delete c.cols; delete c.groupOnly;
@@ -3401,6 +3433,7 @@ window.axidps = {
         titleAlign: TITLE_ALIGN.some(([k]) => k === s.titleAlign) ? s.titleAlign : "left",
         width: s.width && typeof s.width === "object" && !Array.isArray(s.width) ? s.width : {},
         noFight: s.noFight && typeof s.noFight === "object" && !Array.isArray(s.noFight) ? s.noFight : {},
+        names: axidpsCustom.normalizeNames(s.names, k => renamable(wins.find(x => x.key === k))),
         rows: s.rows ?? Math.max(15, ...Object.values(s.cfg || {}).map(c => (c && c.maxRows) || 0))};
     }
     // Details was a window of its own, saved open and placed: now it opens only from a click.
