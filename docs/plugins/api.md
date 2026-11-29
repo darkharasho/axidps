@@ -18,6 +18,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [`on("combat")`](#the-combat-feed) | event | `combat` (verified) |
 | | [`on("logs")`, `logs.fetch(name)`](#saved-logs) | event, call | `logs` (verified) |
 | | [`on("position")`](#the-position-feed) | event | `position` (verified); squad mates also need `squad` |
+| | [`on("build")`](#the-build-feed) | event | `build` (verified) |
 | | [`on("look")`](#theming) | event | |
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
@@ -65,6 +66,7 @@ don't stop other handlers.
 | `"combat"` | A batch of new combat events (see [The combat feed](#the-combat-feed)). Only sent if the manifest names `combat`. Unlike the other events it is a stream: each batch holds only events not sent before, and a handler added later gets nothing until the next batch. Check `(axidps.events || []).includes("combat")`. |
 | `"logs"` | The logs axidps saved this session, newest first (see [Saved logs](#saved-logs)). Only sent if the manifest names `logs`, and only when the list changes; a closed window hears it too. Check `(axidps.events || []).includes("logs")`. |
 | `"position"` | Your position and camera, up to 20 times a second while they change (see [The position feed](#the-position-feed)). Only sent if the manifest names `position`. Check `(axidps.events || []).includes("position")`. |
+| `"build"` | Your own gear, specializations and traits, and skill bar (see [The build feed](#the-build-feed)), or `null` while you have no character in the world. Sent when it changes and once when your window loads. Only sent if the manifest names `build`. Check `(axidps.events || []).includes("build")`. |
 | `"look"` | `{theme, tokens, style, opacity, compact, rows, textScale}` (see [Theming](#theming)). |
 | `"edit"` | `true` while the player is arranging windows. Your frame gets no mouse input then. |
 | `"settings"` | This window's saved settings (`{}` if none). |
@@ -428,6 +430,63 @@ MumbleLink gives other addons. For a top-down map, plot `x` against `z`.
 No position of anyone outside your squad or party is ever in this feed, or anywhere else in the
 plugin API.
 
+## The build feed
+
+The `build` event's value: your own character's build as it is right now, the profession,
+specializations and traits, the skill bar and the equipped gear. It comes when any of it
+changes (a weapon swap, a trait or skill change, new gear, going underwater) and once when your
+window loads. On a loading screen or the character select it is `null`, and so it is before the
+game has shown a character at all. Only yours: no other player's build is in the plugin API.
+
+The ids are the game's, the same ones the [GW2 API v2](https://wiki.guildwars2.com/wiki/API:Main)
+uses, and the names follow it too. Look them up on `api.guildwars2.com` without an API key:
+`/v2/specializations`, `/v2/traits`, `/v2/skills`, `/v2/items` and `/v2/itemstats` (name
+`api.guildwars2.com` in your manifest's `network`).
+
+```json
+{
+  "profession": "Guardian",
+  "specializations": [
+    {"id": 42, "traits": [566, 1683, 1686]},
+    {"id": 16, "traits": [565, 1640, 1652]},
+    {"id": 62, "traits": [2075, 2103, 2179]}
+  ],
+  "skills": {
+    "heal": 41714, "utilities": [9153, null, 40915], "elite": 43357,
+    "weapon": [40624, 40074, 41968, 9112, 9089],
+    "profession": [41927, 40624, 9094, null, null]
+  },
+  "weaponSet": "A",
+  "underwater": false,
+  "equipment": [
+    {"slot": "Helm", "id": 48079, "stats": 1130, "upgrades": [24836], "infusions": [49432]},
+    {"slot": "WeaponA1", "id": 30699, "stats": null, "upgrades": [24615, 24868], "infusions": []}
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `profession` | `"Guardian"`, `"Warrior"`, `"Engineer"`, `"Ranger"`, `"Thief"`, `"Elementalist"`, `"Mesmer"`, `"Necromancer"` or `"Revenant"`; `null` if not known. |
+| `specializations` | Always three lines, in the build's order (the third is where an elite specialization goes): `{id, traits}`, `traits` the adept, master and grandmaster trait picked. An empty line or trait is `null`. |
+| `skills` | Skill ids: `heal`, `utilities` (three), `elite`, `weapon` (skills 1–5 of the weapon set in hand) and `profession` (F1–F5). An empty slot is `null`; the lists keep their places. |
+| `weaponSet` | The weapon set in hand: `"A"`, `"B"`, `"AquaticA"`, `"AquaticB"`, or `null` if not known. |
+| `underwater` | `true` while you are underwater. |
+| `equipment` | One row per equipped item: `slot` (the API's names: `Helm`, `Shoulders`, `Coat`, `Gloves`, `Leggings`, `Boots`, `WeaponA1`, `WeaponA2`, `WeaponB1`, `WeaponB2`, `Backpack`, `Accessory1`, `Accessory2`, `Amulet`, `Ring1`, `Ring2`, `HelmAquatic`, `WeaponAquaticA`, `WeaponAquaticB`, `Relic`), `id` (the item), `stats` (the itemstat id chosen for the item, or `null` when the item's stats are its own), `upgrades` (runes or sigils) and `infusions`, both listing only what is slotted. An empty slot has no row. |
+
+Unlike `/v2/characters/:id/equipment`, `stats` is the itemstat id alone; fetch
+`/v2/itemstats/<id>` for its name and attributes.
+
+```js
+axidps.on("build", b => {
+  if (!b) return show("No character");
+  const elite = b.specializations[2].id;
+  show(`${b.profession}, weapon set ${b.weaponSet || "?"}, ${b.equipment.length} items`);
+  if (elite) fetch(`https://api.guildwars2.com/v2/specializations/${elite}`)
+    .then(r => r.json()).then(s => setTitle(s.name));
+});
+```
+
 ## Saved logs
 
 With the `logs` permission, `on("logs")` gets the logs axidps core wrote this session, newest
@@ -594,9 +653,10 @@ Page to frame:
 | `combat` | `batch` | New combat events (only with the `combat` permission). |
 | `logs` | `logs` | The saved logs (only with the `logs` permission). |
 | `position` | `position` | Your position and camera, and your squad's with `squad` (only with the `position` permission). |
+| `build` | `build` | Your build, or `null` (only with the `build` permission). |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
 
-After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players` and `squad` (each only with its permission). The page drops
+After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players`, `squad`, `position` and `build` (each only with its permission). The page drops
 any message that isn't one of these with fields of the right types.
 
 ## Versioning

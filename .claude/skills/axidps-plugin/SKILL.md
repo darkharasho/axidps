@@ -44,6 +44,7 @@ From the request, decide before writing files:
 | `combat` | deeper | Raw event stream (strikes, condi ticks, heals, buffs, casts, downs) involving the squad. |
 | `logs` | deeper | The `.zevtc` logs saved this session, and their bytes (e.g. uploading to a log site). |
 | `position` | deeper | Your position, facing, camera, map, whether the map is open; with `squad`, squad mates and squad markers. |
+| `build` | deeper | Your own profession, specializations and traits, skill bar, weapon set and equipped gear, as GW2 API ids. |
 | `world` | deeper | Draw markers over the game world (over you, a point, the commander or a squad mate with `squad`). |
 | `enemies` | deeper | Anonymous team and spec of everyone around you. |
 | `textures` | deeper | Restyle the game's commander tags, markers and target icons. |
@@ -111,6 +112,11 @@ Read the feed's section in `api.md` before using its fields; this is only a map:
   commander}`.
 - `position`: `{map, avatar: {pos, front}, camera: {pos, front, fov}, map_open}`, plus
   `squad: [{account, me, pos}]` and `markers` with `squad`. Fov is in radians.
+- `build`: `{profession, specializations: [{id, traits}], skills: {heal, utilities, elite,
+  weapon, profession}, weaponSet, underwater, equipment: [{slot, id, stats, upgrades,
+  infusions}]}`, or `null` without a character. GW2 API v2 ids and names; look them up on
+  `api.guildwars2.com` (`/v2/skills`, `/v2/traits`, `/v2/items`, ...; needs that host in
+  `network`). Empty skill and trait places are `null`. Only your own build.
 - `combat`: batches of raw events; `logs`: the saved logs and a way to read their bytes.
 
 Feeds join on `account`: position rows carry no names, so look each one up in the latest
@@ -127,7 +133,7 @@ The things that trip plugins up, and why:
   once (except `combat`, which is a stream of new batches). Feeds are `null` until core sends
   one, and `fight` has `cleared: true` with no players after Clear fight, so handle both.
 - **Check newer features before using them**, so the plugin still loads on an older axidps:
-  `(axidps.events || []).includes("squad" | "combat" | "logs" | "position")` for events,
+  `(axidps.events || []).includes("squad" | "combat" | "logs" | "position" | "build")` for events,
   `typeof axidps.world === "object"`, `typeof axidps.window.toggle === "function"`. Show a
   short "needs a newer axidps" message instead of failing.
 - **Style with the theme's CSS variables** (`--text`, `--title`, `--dim`, `--faint`, `--accent`,

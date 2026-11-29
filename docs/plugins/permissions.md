@@ -31,6 +31,7 @@ flowchart LR
 | `logs` | deeper | The [logs](api.md#saved-logs) axidps saved this session: the list as they are written, and each file's bytes through `axidps.logs.fetch`. | "Reads the fight logs axidps saves" |
 | `world` | deeper | [`axidps.world`](api.md#axidpsworld): markers drawn over the game world, at a point, over you, over a squad mate or the commander (those two with `squad` too). The plugin says where; axidps draws, and the plugin never learns where a squad mate is from it. | "Draws over the game world" |
 | `position` | deeper | The [position feed](api.md#the-position-feed): your position, facing and camera, the map, and whether the map is open. With `squad` too, where your squad mates and the squad markers are. Never anyone outside your squad. | "Reads your position and camera" (with `squad`, also "Sees where your squad mates are") |
+| `build` | deeper | The [build feed](api.md#the-build-feed): your own character's profession, specializations and traits, skill bar, weapon set and equipped gear (items, stats, upgrades, infusions), as game ids. Never anyone else's. | "Sees your gear and build" |
 | `cursors` | privileged | Replaces the game's mouse cursors with the player's images. Built-in plugins only. | "Changes your mouse cursor" |
 | `outline` | privileged | The character outline. Built-in plugins only. | "Outlines your character" |
 

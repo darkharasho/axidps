@@ -3449,6 +3449,8 @@ window.axidps = {
   combat(d) { pluginHost.combat(d); },
   // The player's pose (the DLL's MumbleLink copy), for `position` plugins only.
   pose(p) { pluginHost.pose(p); },
+  // The player's build (the DLL's copy; null without a character), for `build` plugins only.
+  build(b) { pluginHost.build(b); },
   update(d) {
     if (d && d.state === "fight" && !(ui.live && ui.live.state === "fight")) chartGen++;
     spanHistory.push(d);

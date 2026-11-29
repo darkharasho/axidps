@@ -113,7 +113,7 @@ b, strong { font-weight: 600; }
   border: 1px solid var(--line-hi); border-radius: var(--rs); white-space: nowrap; pointer-events: none;
   font-size: calc(11px * var(--text-scale)); z-index: 2147483647; }`;
 
-  const TYPES = ["fight", "players", "squad", "combat", "logs", "position", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
+  const TYPES = ["fight", "players", "squad", "combat", "logs", "position", "build", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
   const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
   function str(v) {
     if (typeof v === "string") return v;
@@ -143,7 +143,7 @@ b, strong { font-weight: 600; }
       try { parent.postMessage(Object.assign({axidps: 1, type}, body || {}), "*"); } catch (e) { /* page gone */ }
     };
     const log = (level, msg) => post("log", {level, msg: String(msg).slice(0, 1000)});
-    const handlers = {fight: [], players: [], squad: [], combat: [], logs: [], position: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
+    const handlers = {fight: [], players: [], squad: [], combat: [], logs: [], position: [], build: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
     const last = {};
     let info = null;
     const readyQ = [];
@@ -205,6 +205,7 @@ b, strong { font-weight: 600; }
         case "combat": emit("combat", m.batch); break;
         case "logs": emit("logs", m.logs); break;
         case "position": emit("position", m.position); break;
+        case "build": emit("build", m.build === undefined ? null : m.build); break;
         case "look": {
           // textScale: the text size as a factor (1 = Normal; a page without the setting sends none).
           const ts = typeof m.textScale === "number" ? textSize(Math.round(m.textScale * 100)) / 100 : 1;
@@ -307,7 +308,9 @@ b, strong { font-weight: 600; }
       // on(type, fn): "fight" (the live feed), "players" (the players around you; needs `enemies`),
       // "squad" (your squad or party; needs `squad`), "combat" (new combat events, a batch at a
       // time; needs `combat`), "logs" (the logs axidps saved, newest first; needs `logs`),
-      // "position" (your position and camera, your squad's with `squad` too; needs `position`), "look" (theme and display), "edit" (bool),
+      // "position" (your position and camera, your squad's with `squad` too; needs `position`),
+      // "build" (your gear, traits and skill bar in GW2 API ids, null without a character; needs
+      // `build`), "look" (theme and display), "edit" (bool),
       // "settings" (this window's settings), "perf" ({fps, ping, tick_rate}, once a second;
       // 0 = unknown), "frame" ({clear, page}: a see-through window or a page in the hub's Options;
       // the body gets the classes axidps-clear and axidps-page too). A handler added late gets

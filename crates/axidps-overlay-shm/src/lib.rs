@@ -23,12 +23,16 @@
 //!       front (3 each, Mumble's metres and axes), f32 vertical fov (radians). Older DLLs leave
 //!       it zero.
 //! 14656 DLL -> host: u32 capabilities (`CAP_*`; 0 from older DLLs)
+//! 14720 DLL -> host: the player's build (see `build`): u32 seq (seqlock, odd while writing,
+//!       0 = never written), then gear, specializations and traits and the skill bar as game
+//!       ids, `build::BUILD_LEN` bytes in all. Older DLLs leave it zero.
 //! 16384 frame buffers 0 and 1: max_w x max_h RGBA8 premultiplied, row stride max_w*4
 //! ```
 //!
 //! Every multi-byte value is little-endian. Only the window rects of a buffer are meaningful;
 //! the rest of the atlas is undefined.
 
+pub mod build;
 pub mod cursors;
 pub mod outline;
 pub mod texstyle;
@@ -60,6 +64,8 @@ pub const TABLE_OFF: [usize; 2] = [12416, 13504];
 pub const POSE_OFF: usize = 14592;
 pub const POSE_WORDS: usize = 15;
 pub const DLL_CAPS_OFF: usize = 14656;
+/// The player's build block (`build`).
+pub const BUILD_OFF: usize = 14720;
 /// DLL capability: it draws world markers from a `FLAG_WORLD` sprite sheet. A host only reports
 /// that sheet to a DLL with this set; an older one would draw the sheet as a window.
 pub const CAP_WORLD: u32 = 1;

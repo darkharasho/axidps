@@ -82,7 +82,9 @@ pub enum Level {
 pub fn level(name: &str) -> Option<Level> {
     match name {
         "fight" | "squad" => Some(Level::Basic),
-        "world" | "position" | "enemies" | "textures" | "combat" | "logs" => Some(Level::Deeper),
+        "world" | "position" | "enemies" | "textures" | "combat" | "logs" | "build" => {
+            Some(Level::Deeper)
+        }
         "outline" | "cursors" => Some(Level::Privileged),
         _ => None,
     }
@@ -621,6 +623,17 @@ mod tests {
         assert_eq!(m.deeper(), vec!["textures".to_string()]);
         m.permissions = vec!["outline".into()];
         assert!(m.deeper().is_empty());
+    }
+
+    #[test]
+    fn build_is_deeper() {
+        assert_eq!(level("build"), Some(Level::Deeper));
+        let m = problems(
+            br#"{"id":"a.b","name":"n","version":"1.0.0","api":1,"permissions":["fight","build"],"windows":[{"id":"w","title":"t","entry":"a.html"}]}"#,
+            Path::new("/nonexistent"),
+        )
+        .unwrap();
+        assert_eq!(m.deeper(), vec!["build".to_string()]);
     }
 
     #[test]

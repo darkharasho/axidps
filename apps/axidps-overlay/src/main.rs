@@ -292,6 +292,48 @@ fn pose_call(p: &fmt::Pose, map_open: bool) -> String {
     format!("window.axidps && window.axidps.pose && window.axidps.pose({j})")
 }
 
+/// The player's build for the page, in GW2 API v2 names, or null without a character.
+/// Positional lists (traits, skill slots) keep null for an empty place; upgrades and infusions
+/// list only what is slotted.
+fn build_json(b: Option<&fmt::build::Build>) -> serde_json::Value {
+    use fmt::build::*;
+    use serde_json::{Value, json};
+    let Some(b) = b else { return Value::Null };
+    let id = |v: u32| if v == 0 { Value::Null } else { json!(v) };
+    let ids = |vs: &[u32]| Value::Array(vs.iter().map(|&v| id(v)).collect());
+    let some = |vs: &[u32]| vs.iter().filter(|&&v| v != 0).copied().collect::<Vec<_>>();
+    let specs: Vec<Value> = b.specializations.iter()
+        .map(|s| json!({"id": id(s.id.into()), "traits": ids(&s.traits.map(u32::from))}))
+        .collect();
+    let k = &b.skills;
+    let equipment: Vec<Value> = b.equipment().iter()
+        .filter(|e| e.item != 0)
+        .filter_map(|e| Some(json!({"slot": slot::name(e.slot)?, "id": e.item, "stats": id(e.stats),
+            "upgrades": some(&e.upgrades), "infusions": some(&e.infusions)})))
+        .collect();
+    let weapon_set = match b.weapon_set {
+        WEAPON_SET_A => json!("A"),
+        WEAPON_SET_B => json!("B"),
+        WEAPON_SET_AQUATIC_A => json!("AquaticA"),
+        WEAPON_SET_AQUATIC_B => json!("AquaticB"),
+        _ => Value::Null,
+    };
+    json!({
+        "profession": profession_name(b.profession),
+        "specializations": specs,
+        "skills": {"heal": id(k.heal), "utilities": ids(&k.utilities), "elite": id(k.elite),
+            "weapon": ids(&k.weapon), "profession": ids(&k.profession)},
+        "weaponSet": weapon_set,
+        "underwater": b.underwater,
+        "equipment": equipment,
+    })
+}
+
+/// The page call with the player's build (`axidps.build(build | null)`), for plugins with `build`.
+fn build_call(b: Option<&fmt::build::Build>) -> String {
+    format!("window.axidps && window.axidps.build && window.axidps.build({})", build_json(b))
+}
+
 /// The pose in the shared file, if two reads in a row agree (the DLL writes it at any time).
 fn read_pose(map: &[u8]) -> Option<fmt::Pose> {
     let a = fmt::Pose::read(map)?;
@@ -780,6 +822,8 @@ struct App {
     told_perf: Option<fmt::Perf>,
     /// The pose seq last given to the page, and when (at most 20 a second).
     told_pose: Option<(u32, Instant)>,
+    /// The build seq last given to the page, and when (at most 10 a second).
+    told_build: Option<(u32, Instant)>,
 }
 
 impl App {
@@ -1027,6 +1071,7 @@ impl App {
                 self.told_ui = None;
                 self.told_perf = None;
                 self.told_pose = None;
+                self.told_build = None;
                 self.update.seen = None;
                 self.update.last_check = None;
             }
@@ -1075,6 +1120,17 @@ impl App {
             {
                 self.told_pose = Some((p.seq, Instant::now()));
                 Self::js(st, pose_call(&p, ui.known && ui.ui_state & 1 != 0));
+            }
+            // The build: on each new write (the DLL writes only changes), at most 10 a second.
+            let due = self
+                .told_build
+                .is_none_or(|(_, at)| at.elapsed() >= Duration::from_millis(100));
+            if due
+                && let Some((seq, b)) = fmt::build::read(&shm.borrow().map)
+                && self.told_build.map(|(s, _)| s) != Some(seq)
+            {
+                self.told_build = Some((seq, Instant::now()));
+                Self::js(st, build_call(b.as_ref()));
             }
             self.live.poll();
             if let Some(json) = self.live.pending.take() {
@@ -1480,6 +1536,7 @@ fn main() -> anyhow::Result<()> {
         told_ui: None,
         told_perf: None,
         told_pose: None,
+        told_build: None,
     };
     println!(
         "axidps overlay host: {} -> {} ({})",
@@ -1515,6 +1572,51 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn build_json_uses_api_names_and_drops_empties() {
+        use fmt::build::*;
+        assert_eq!(build_call(None), "window.axidps && window.axidps.build && window.axidps.build(null)");
+        let mut b = Build {
+            profession: 1,
+            specializations: [
+                Spec { id: 42, traits: [1, 0, 3] },
+                Spec::default(),
+                Spec { id: 27, traits: [4, 5, 6] },
+            ],
+            skills: Skills {
+                weapon: [1, 2, 3, 4, 5],
+                heal: 9083,
+                utilities: [9153, 0, 9093],
+                elite: 0,
+                profession: [9112, 9115, 9118, 0, 0],
+            },
+            weapon_set: WEAPON_SET_AQUATIC_B,
+            ..Build::default()
+        };
+        b.push_equipment(Equip { slot: slot::HELM, item: 48079, stats: 1130, upgrades: [24836, 0], infusions: [0, 49432, 0] });
+        b.push_equipment(Equip { slot: slot::RELIC, item: 100, stats: 0, upgrades: [0; 2], infusions: [0; 3] });
+        b.push_equipment(Equip { slot: 0, item: 7, ..Equip::default() });
+        b.push_equipment(Equip { slot: slot::BOOTS, item: 0, ..Equip::default() });
+        assert_eq!(build_json(Some(&b)), serde_json::json!({
+            "profession": "Guardian",
+            "specializations": [{"id": 42, "traits": [1, null, 3]}, {"id": null, "traits": [null, null, null]},
+                {"id": 27, "traits": [4, 5, 6]}],
+            "skills": {"heal": 9083, "utilities": [9153, null, 9093], "elite": null, "weapon": [1, 2, 3, 4, 5],
+                "profession": [9112, 9115, 9118, null, null]},
+            "weaponSet": "AquaticB",
+            "underwater": false,
+            "equipment": [
+                {"slot": "Helm", "id": 48079, "stats": 1130, "upgrades": [24836], "infusions": [49432]},
+                {"slot": "Relic", "id": 100, "stats": null, "upgrades": [], "infusions": []},
+            ],
+        }));
+        b.profession = 0;
+        b.weapon_set = WEAPON_SET_UNKNOWN;
+        let j = build_json(Some(&b));
+        assert_eq!(j["profession"], serde_json::Value::Null);
+        assert_eq!(j["weaponSet"], serde_json::Value::Null);
+    }
 
     fn table(wins: &[(&str, i32, i32, i32, i32)]) -> Table {
         Table {

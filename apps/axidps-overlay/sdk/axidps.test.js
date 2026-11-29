@@ -98,6 +98,20 @@ test("squad reaches handlers, and late handlers get the latest", () => {
   assert.ok(sdk.events.includes("squad") && sdk.events.includes("fight"));
 });
 
+test("build reaches handlers, null included, and late handlers get the latest", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const got = [];
+  sdk.on("build", b => got.push(b));
+  w.fromPage({ axidps: 1, type: "build", build: { profession: "Guardian", equipment: [] } });
+  w.fromPage({ axidps: 1, type: "build", build: null });
+  assert.deepStrictEqual(got, [{ profession: "Guardian", equipment: [] }, null]);
+  let late = "unset";
+  sdk.on("build", b => { late = b; });
+  assert.strictEqual(late, null, "a late handler hears the latest, even null");
+  assert.ok(sdk.events.includes("build"));
+});
+
 test("combat batches reach handlers, and a late handler gets no old batch", () => {
   const w = fakeWin();
   const sdk = makeSdk(w);

@@ -594,6 +594,68 @@ test("usesOf adds a line for squad with position", () => {
     ["Reads your squad and party.", "Reads your position and camera.", "Sees where your squad mates are."]);
 });
 
+test("build: only to build frames, on change only, null without a character", () => {
+  const { h, ent } = feedHost();
+  const b = ent("a.build", ["build"]), other = ent("a.pos", ["position", "fight"]);
+  const gear = { profession: "Guardian", specializations: [], skills: { heal: 9083 }, weaponSet: "A",
+    underwater: false, equipment: [{ slot: "Helm", id: 48079, stats: 1130, upgrades: [], infusions: [] }] };
+  h.build(gear);
+  const builds = e => e.posted.filter(m => m.type === "build");
+  assert.deepStrictEqual(builds(b).map(m => m.build), [gear]);
+  assert.ok(!kinds(other).includes("build"), "no build permission, no build");
+  // The same build again (a new object): nothing new.
+  h.build(JSON.parse(JSON.stringify(gear)));
+  assert.strictEqual(builds(b).length, 1);
+  // A loading screen: null, once; junk counts as null too.
+  h.build(null);
+  h.build("junk");
+  h.build([1]);
+  assert.deepStrictEqual(builds(b).map(m => m.build), [gear, null]);
+  // A weapon swap.
+  h.build(Object.assign({}, gear, { weaponSet: "B" }));
+  assert.strictEqual(builds(b).pop().build.weaponSet, "B");
+});
+
+test("build: a frame that loads gets the current build, or null before any", () => {
+  const { h, ent } = feedHost();
+  const first = ent("a.first", ["build"]);
+  first.hello = false;
+  h.handle(first, { axidps: 1, type: "hello" });
+  assert.deepStrictEqual(first.posted.filter(m => m.type === "build").map(m => m.build), [null]);
+  h.build({ profession: "Mesmer", equipment: [] });
+  const late = ent("a.late", ["build"]);
+  late.hello = false;
+  h.build({ profession: "Mesmer", equipment: [] });
+  assert.strictEqual(late.posted.length, 0, "before hello, nothing");
+  h.handle(late, { axidps: 1, type: "hello" });
+  assert.deepStrictEqual(late.posted.filter(m => m.type === "build").map(m => m.build), [{ profession: "Mesmer", equipment: [] }]);
+  const plain = ent("a.plain", ["fight"]);
+  plain.hello = false;
+  h.handle(plain, { axidps: 1, type: "hello" });
+  assert.ok(!kinds(plain).includes("build"));
+});
+
+test("build: a closed frame catches up on the latest build when it opens", () => {
+  const { h, state, ent } = feedHost();
+  const b = ent("a.build", ["build"]);
+  state.closed.add(b.w);
+  h.build({ profession: "Thief" });
+  h.build({ profession: "Ranger" });
+  assert.strictEqual(b.posted.length, 0);
+  state.closed.delete(b.w);
+  h.sync();
+  assert.deepStrictEqual(b.posted.filter(m => m.type === "build").map(m => m.build), [{ profession: "Ranger" }]);
+  h.sync();
+  assert.strictEqual(b.posted.length, 1, "caught up once");
+});
+
+test("build is a deeper permission with its own card line", () => {
+  assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["fight", "build"] })),
+    ["Reads your fight data", "Sees your gear and build"]);
+  const s = storePayload([listing("s.gear", { permissions: ["build"] })]);
+  assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses, [{ text: "Sees your gear and build.", deep: true }]);
+});
+
 test("worldMarker checks and clamps a plugin's marker", () => {
   const m = ph.worldMarker({ at: [1, 2, 3], shape: "ring", color: "#FF0000", size: 500, label: "x".repeat(40), maxDistance: -5 });
   assert.deepStrictEqual(m.at, [1, 2, 3]);
