@@ -196,6 +196,34 @@ pub fn read_seen(shm: &[u8]) -> Vec<Seen> {
     out
 }
 
+/// A monochrome cursor as BGRA, from its mask bitmap read at 32 bpp: `and` is the top half, `xor`
+/// the bottom (each the same size). AND white + XOR black is transparent; AND white + XOR white
+/// (the screen inverted) shows white; AND black shows the XOR colour.
+pub fn mono_to_bgra(and: &[u8], xor: &[u8]) -> Vec<u8> {
+    and.chunks_exact(4)
+        .zip(xor.chunks_exact(4))
+        .flat_map(|(a, x)| {
+            let lit = |p: &[u8]| p[0] | p[1] | p[2] != 0;
+            match (lit(a), lit(x)) {
+                (true, false) => [0, 0, 0, 0],
+                (true, true) => [255, 255, 255, 255],
+                (false, _) => [x[0], x[1], x[2], 255],
+            }
+        })
+        .collect()
+}
+
+/// A colour cursor with no alpha at all (every alpha byte 0) takes its transparency from the AND
+/// mask (read at 32 bpp, white = transparent). Pixels with alpha are left alone.
+pub fn mask_alpha(bgra: &mut [u8], and: &[u8]) {
+    if bgra.chunks_exact(4).any(|p| p[3] != 0) {
+        return;
+    }
+    for (p, a) in bgra.chunks_exact_mut(4).zip(and.chunks_exact(4)) {
+        p[3] = if a[0] | a[1] | a[2] != 0 { 0 } else { 255 };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,5 +288,28 @@ mod tests {
     #[test]
     fn cc_bits_hash_like_dll() {
         assert_eq!(cc_pixels(&[0xFF11_2233]), vec![0x33, 0x22, 0x11, 0xFF]);
+    }
+
+    #[test]
+    fn mask_only_cursor_expands() {
+        const W: [u8; 4] = [255, 255, 255, 0];
+        const B: [u8; 4] = [0, 0, 0, 0];
+        let and = [W, W, B, B].concat();
+        let xor = [B, W, B, W].concat();
+        assert_eq!(
+            mono_to_bgra(&and, &xor),
+            [[0, 0, 0, 0], [255, 255, 255, 255], [0, 0, 0, 255], [255, 255, 255, 255]].concat()
+        );
+    }
+
+    #[test]
+    fn mask_gives_alpha_only_without_any() {
+        let and = [[255, 255, 255, 0], [0, 0, 0, 0]].concat();
+        let mut px = vec![9, 9, 9, 0, 8, 8, 8, 0];
+        mask_alpha(&mut px, &and);
+        assert_eq!(px, [9, 9, 9, 0, 8, 8, 8, 255]);
+        let mut with = vec![9, 9, 9, 10, 8, 8, 8, 0];
+        mask_alpha(&mut with, &and);
+        assert_eq!(with, [9, 9, 9, 10, 8, 8, 8, 0], "has alpha: untouched");
     }
 }
