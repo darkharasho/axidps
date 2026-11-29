@@ -24,7 +24,10 @@
 //!       it zero.
 //! 14656 DLL -> host: u32 capabilities (`CAP_*`; 0 from older DLLs)
 //! 14660 DLL -> host: u32 addon clashes (`CLASH_*`): another addon is loaded that stops one of
-//!       ours, and the player has ours turned on (0 from older DLLs)
+//!       ours, and the player has ours turned on (0 from older DLLs); the same bits shifted by
+//!       `CLASH_OFF_SHIFT` are the addons the DLL turns off at the next game start
+//! 14664 host -> DLL: u32 the addons to turn off at the next game start: `CLASH_OFF_ASK` | the
+//!       `CLASH_*` bits, written when the player asks (0 = nothing asked)
 //! 14720 DLL -> host: the player's build (see `build`): u32 seq (seqlock, odd while writing,
 //!       0 = never written), then gear, specializations and traits and the skill bar as game
 //!       ids, `build::BUILD_LEN` bytes in all. Older DLLs leave it zero.
@@ -73,10 +76,18 @@ pub const BUILD_OFF: usize = 14720;
 /// DLL capability: it draws world markers from a `FLAG_WORLD` sprite sheet. A host only reports
 /// that sheet to a DLL with this set; an older one would draw the sheet as a window.
 pub const CAP_WORLD: u32 = 1;
+/// DLL capability: it turns clashing addons off at the next start when `HOST_CLASH_OFF` asks.
+pub const CAP_ADDON_OFF: u32 = 2;
 /// Clash: Commander Tag Accessibility is loaded, so a plugin's texture styling stays off.
 pub const CLASH_CTA: u32 = 1;
 /// Clash: arcdps Player Outline is loaded, so our outline and markers stay off.
 pub const CLASH_PLAYER_OUTLINE: u32 = 2;
+/// The clashing addons the DLL turns off at the next start sit this far up `DLL_CLASH_OFF`.
+pub const CLASH_OFF_SHIFT: u32 = 16;
+/// What the player asked to turn off at the next start (`CLASH_OFF_ASK` | `CLASH_*` bits).
+pub const HOST_CLASH_OFF: usize = 14664;
+/// Set in `HOST_CLASH_OFF` with every ask, so an ask to turn nothing off is not "no ask".
+pub const CLASH_OFF_ASK: u32 = 1 << 31;
 pub const MAX_WINDOWS: usize = 16;
 pub const WIN_LEN: usize = 64;
 pub const FRAME_OFF: usize = 16384;
@@ -1019,7 +1030,8 @@ mod tests {
         assert!(TABLE_OFF[1] + 16 + MAX_WINDOWS * WIN_LEN <= POSE_OFF);
         assert!(POSE_OFF + 4 * POSE_WORDS <= DLL_CAPS_OFF);
         assert!(DLL_CAPS_OFF + 4 <= DLL_CLASH_OFF);
-        assert!(DLL_CLASH_OFF + 4 <= BUILD_OFF);
+        assert!(DLL_CLASH_OFF + 4 <= HOST_CLASH_OFF);
+        assert!(HOST_CLASH_OFF + 4 <= BUILD_OFF);
         assert!(DLL_CAPS_OFF + 4 <= FRAME_OFF);
         let mut shm = vec![0u8; FRAME_OFF];
         assert_eq!(Pose::read(&shm), None, "an older DLL writes nothing");

@@ -105,18 +105,31 @@ const axidpsHub = (() => {
     return "";
   }
 
-  // Another addon stopping one of ours (the DLL's clash bits): the hub's notes, one per clash the
-  // player hasn't dismissed (ok: the dismissed keys). The DLL reports a clash only while the player
-  // has our feature turned on.
+  // Another addon stopping one of ours: the hub's notes, one per clash the player hasn't
+  // dismissed (ok: the dismissed keys). st is the host's {on, off, can}: the addons stopping ours
+  // (the DLL reports one only while the player has our feature on), those the DLL turns off at the
+  // next game start, and whether it can. A note whose addon is turning off says so, dismissed or not.
   const CLASHES = [
-    [1, "cta", "Commander Tag Accessibility is loaded, so axidps isn't restyling icons. " +
+    [1, "cta", "Commander Tag Accessibility",
+      "Commander Tag Accessibility is loaded, so axidps isn't restyling icons. " +
       "Turn one of them off in Nexus to use the other."],
-    [2, "outline", "arcdps Player Outline is loaded, so the axidps outline and markers are off. " +
+    [2, "outline", "arcdps Player Outline",
+      "arcdps Player Outline is loaded, so the axidps outline and markers are off. " +
       "Remove one of them to use the other."],
   ];
-  function clashNotes(bits, ok) {
+  function clashNotes(st, ok) {
+    const s = typeof st === "number" ? {on: st} : (st || {});
+    const on = Number(s.on) >>> 0, off = Number(s.off) >>> 0, can = s.can === true;
     const done = Array.isArray(ok) ? ok : [];
-    return CLASHES.filter(([bit, key]) => (bits & bit) && !done.includes(key)).map(([, key, text]) => ({key, text}));
+    return CLASHES.filter(([bit, key]) => (on & bit) && ((off & bit) || !done.includes(key)))
+      .map(([bit, key, name, text]) => (off & bit)
+        ? {key, bit, off: true, can, text: `${name} turns off at the next game start, so the axidps one works.`}
+        : {key, bit, off: false, can, text});
+  }
+  // The bits to ask the DLL to turn off once the player flips `bit` (st as above).
+  function clashOffAsk(st, bit) {
+    const off = Number(st && st.off) >>> 0;
+    return (off ^ bit) & CLASHES.reduce((a, [b]) => a | b, 0);
   }
 
   // A merged window's head: its cell in the lowest row, then the lowest column.
@@ -215,7 +228,7 @@ const axidpsHub = (() => {
     return {items, sel: items.some(i => i.id === sel) ? sel : "look"};
   }
 
-  return {TABS, tabFor, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, groupHead, scrollThumb, scrollForThumb,
+  return {TABS, tabFor, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;
