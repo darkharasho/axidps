@@ -22,6 +22,7 @@ pub mod registry;
 pub mod relay;
 pub mod replay;
 pub mod rules;
+pub mod saved_logs;
 pub mod server;
 pub mod skill_names;
 pub mod squad;

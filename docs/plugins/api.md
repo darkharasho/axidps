@@ -16,6 +16,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [`on("squad")`](#the-squad-feed) | event | `squad` |
 | | [`on("players")`](#the-players-feed) | event | `enemies` (verified) |
 | | [`on("combat")`](#the-combat-feed) | event | `combat` (verified) |
+| | [`on("logs")`, `logs.fetch(name)`](#saved-logs) | event, call | `logs` (verified) |
 | | [`on("look")`](#theming) | event | |
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
@@ -60,6 +61,7 @@ don't stop other handlers.
 | `"squad"` | The squad feed (see [The squad feed](#the-squad-feed)), or `null` until core sends one. Only sent if the manifest names `squad`. Needs an axidps with the squad feed; check `(axidps.events || []).includes("squad")`. |
 | `"players"` | The players feed (see [The players feed](#the-players-feed)), or `null` until core sends one. Only sent if the manifest names `enemies`. |
 | `"combat"` | A batch of new combat events (see [The combat feed](#the-combat-feed)). Only sent if the manifest names `combat`. Unlike the other events it is a stream: each batch holds only events not sent before, and a handler added later gets nothing until the next batch. Check `(axidps.events || []).includes("combat")`. |
+| `"logs"` | The logs axidps saved this session, newest first (see [Saved logs](#saved-logs)). Only sent if the manifest names `logs`, and only when the list changes; a closed window hears it too. Check `(axidps.events || []).includes("logs")`. |
 | `"look"` | `{theme, tokens, style, opacity, compact, rows, textScale}` (see [Theming](#theming)). |
 | `"edit"` | `true` while the player is arranging windows. Your frame gets no mouse input then. |
 | `"settings"` | This window's saved settings (`{}` if none). |
@@ -356,6 +358,43 @@ What the feed carries:
   casts and states come for everyone near you.
 - No positions, ever.
 
+## Saved logs
+
+With the `logs` permission, `on("logs")` gets the logs axidps core wrote this session, newest
+first (at most 20), each time a new one is written:
+
+```json
+[{"name": "20261128-213045.zevtc", "size": 482113, "end": 1795901445, "duration_ms": 94000,
+  "map": 38}]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | The file name (the log's folder isn't given). |
+| `size` | Its size in bytes. |
+| `end` | When the fight ended (Unix time, s). |
+| `duration_ms` | How long the fight was. |
+| `map` | The map id (`0` if not known). |
+
+`axidps.logs.fetch(name)` resolves to the file's bytes as an `ArrayBuffer` (a zipped EVTC
+log), for example to upload it to a log site named in your `network`:
+
+```js
+axidps.on("logs", async logs => {
+  const newest = logs[0];
+  if (!newest || newest.name === lastUploaded) return;
+  const bytes = await axidps.logs.fetch(newest.name);
+  const body = new FormData();
+  body.append("file", new Blob([bytes]), newest.name);
+  await fetch("https://dps.report/uploadContent?json=1", {method: "POST", body});
+  lastUploaded = newest.name;
+});
+```
+
+Only logs in the current list can be fetched: nothing else on disk is reachable, and a log
+written before axidps started isn't listed. The first list comes with the plugin's first
+`logs` event, so a plugin that loads mid-session sees the logs already written.
+
 ## The players feed
 
 The `players` event's value: who is around you, by team and specialization, and who fought this
@@ -481,6 +520,7 @@ Page to frame:
 | `players` | `players` | The players feed (only with the `enemies` permission). |
 | `squad` | `squad` | The squad feed (only with the `squad` permission). |
 | `combat` | `batch` | New combat events (only with the `combat` permission). |
+| `logs` | `logs` | The saved logs (only with the `logs` permission). |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
 
 After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players` and `squad` (each only with its permission). The page drops

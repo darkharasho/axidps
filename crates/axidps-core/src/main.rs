@@ -23,6 +23,7 @@ use axidps_core::relay::{DEFAULT_RELAY_URL, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
 use axidps_core::rules::{Trigger, WvwRules};
 use axidps_core::squad::Squad;
+use axidps_core::saved_logs::{Saved, SavedLogs};
 use axidps_core::combat_feed::{self, CombatFeed};
 use axidps_protocol::v2::{Event, RingHost};
 use axidps_ringbuf::v2::{EventReader, STUCK_TIMEOUT_MS};
@@ -479,6 +480,8 @@ struct App {
     /// Writes finished fights' logs off the reading thread; one for every game client's ring, so
     /// logs are written one at a time and never pick the same name.
     writer: Rc<RefCell<LogWriter>>,
+    /// The logs written this session (all clients'), for the live feed's `logs`.
+    saved: SavedLogs,
     /// `--record`: where the steps go. Dropped (with one message) after a write error.
     rec: Option<RecFile>,
     /// The last header status applied, so an unchanged one is not recorded every read.
@@ -498,6 +501,7 @@ impl App {
             dir: self.dir.clone(),
             clock: None,
             writer: Rc::clone(&self.writer),
+            saved: self.saved.clone(),
             rec: None,
             header: None,
             live: None,
@@ -699,6 +703,7 @@ impl App {
             &mut l.stats,
             &l.around,
             &l.squad,
+            &self.saved,
             &self.processor,
             now,
             now_unix_ms(),
@@ -742,11 +747,24 @@ impl App {
                     None => now_unix_s(),
                 };
                 let dir = self.dir.clone();
+                let saved = self.saved.clone();
+                let map = match fight.map {
+                    Some(Event::Map { map_id, .. }) => map_id,
+                    _ => 0,
+                };
+                let duration_ms = fight.end_ms.saturating_sub(fight.start_ms);
                 self.writer.borrow_mut().submit(Box::new(move || {
                     let (log, condi) = build_log_report(&fight, &registry);
                     match write_fight(&dir, &log, end_unix_s, to_local) {
                         Ok(p) => {
                             out(format_args!("wrote {}", p.display()));
+                            saved.add(Saved {
+                                size: std::fs::metadata(&p).map_or(0, |m| m.len()),
+                                path: p.clone(),
+                                end: end_unix_s,
+                                duration_ms,
+                                map,
+                            });
                             out(format_args!("{}", condi_line(&condi)));
                             true
                         }
@@ -936,6 +954,7 @@ fn main() -> ExitCode {
         dir,
         clock: None,
         writer: Rc::new(RefCell::new(LogWriter::start())),
+        saved: SavedLogs::new(),
         rec: None,
         header: None,
         live: None,

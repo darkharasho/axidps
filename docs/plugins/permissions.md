@@ -28,6 +28,7 @@ flowchart LR
 | `enemies` | deeper | The [players feed](api.md#the-players-feed): anonymous team and spec of everyone around you, enemies included. | "Reads players around you, enemies included" |
 | `textures` | deeper | [`axidps.textures`](api.md#axidpstextures): restyle the game's commander tags, markers and target icons. | "Changes how the game's icons look (commander tags, markers, targets)" |
 | `combat` | deeper | The [combat feed](api.md#the-combat-feed): hits, condition damage, heals, boons, casts and downs as they happen, where your squad is involved. Never events between players outside your squad, never positions. | "Reads combat events involving your squad (hits, heals, boons, casts)" |
+| `logs` | deeper | The [logs](api.md#saved-logs) axidps saved this session: the list as they are written, and each file's bytes through `axidps.logs.fetch`. | "Reads the fight logs axidps saves" |
 | `world` | deeper | Reserved, no API yet; the registry can't grant it until one ships. | "Draws over the game world" |
 | `position` | deeper | Reserved, no API yet; the registry can't grant it until one ships. | "Reads your position and camera" |
 | `cursors` | privileged | Replaces the game's mouse cursors with the player's images. Built-in plugins only. | "Changes your mouse cursor" |

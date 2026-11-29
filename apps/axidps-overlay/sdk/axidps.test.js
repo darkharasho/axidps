@@ -111,6 +111,18 @@ test("combat batches reach handlers, and a late handler gets no old batch", () =
   assert.ok(sdk.events.includes("combat"));
 });
 
+test("logs.fetch reads a log from the plugin's own _logs/", async () => {
+  const w = fakeWin();
+  const asked = [];
+  w.fetch = url => { asked.push(url); return Promise.resolve({ ok: url.endsWith(".zevtc"), status: 404, arrayBuffer: () => Promise.resolve(new ArrayBuffer(3)) }); };
+  const sdk = makeSdk(w);
+  const buf = await sdk.logs.fetch("20261128-1200 (1).zevtc");
+  assert.strictEqual(buf.byteLength, 3);
+  assert.deepStrictEqual(asked, ["/_logs/20261128-1200%20(1).zevtc"]);
+  await assert.rejects(sdk.logs.fetch("x.txt"), /404/);
+  await assert.rejects(sdk.logs.fetch(""), /needs a log name/);
+});
+
 test("sdk specIcon", () => {
   const sdk = makeSdk(fakeWin());
   assert.strictEqual(sdk.specIcon("Firebrand"), "/_sdk/icons/Firebrand.png");

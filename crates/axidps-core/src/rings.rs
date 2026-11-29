@@ -357,6 +357,7 @@ mod tests {
             dir: dir.to_path_buf(),
             clock: None,
             writer: Rc::new(RefCell::new(LogWriter::start())),
+            saved: crate::SavedLogs::new(),
             rec: None,
             header: None,
             live: None,

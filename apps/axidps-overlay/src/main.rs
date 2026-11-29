@@ -1027,6 +1027,9 @@ impl App {
             }
             self.live.poll();
             if let Some(json) = self.live.pending.take() {
+                // The logs core saved, for `_logs/` (plugins with `logs`).
+                let feed = serde_json::from_str(&json).unwrap_or(serde_json::Value::Null);
+                self.plugins.state.set_logs(&feed);
                 Self::js(st, format!("window.axidps && window.axidps.update({json})"));
             }
             self.combat.poll();

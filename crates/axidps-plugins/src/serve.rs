@@ -48,10 +48,15 @@ pub fn csp(m: &Manifest) -> String {
     } else {
         format!("img-src {own} data: {}", https.join(" "))
     };
-    let connect = if https.is_empty() {
+    // A `logs` plugin fetches finished logs from its own origin (`_logs/<name>`).
+    let mut connect_to = https.clone();
+    if m.permissions.iter().any(|p| p == "logs") {
+        connect_to.insert(0, own.clone());
+    }
+    let connect = if connect_to.is_empty() {
         "connect-src 'none'".to_owned()
     } else {
-        format!("connect-src {}", https.join(" "))
+        format!("connect-src {}", connect_to.join(" "))
     };
     format!(
         "default-src 'none'; script-src {own} 'unsafe-inline'; style-src {own} 'unsafe-inline'; \
@@ -200,6 +205,22 @@ mod tests {
         assert!(!host_matches("*.example.com", "example.com"));
         assert!(!host_matches("*.example.com", "badexample.com"));
         assert!(!host_matches("*.example.com", "example.com.evil.org"));
+    }
+
+    #[test]
+    fn csp_lets_a_logs_plugin_fetch_its_own_origin() {
+        let mut man = m(&["dps.report"]);
+        assert!(!csp(&man).contains("connect-src axidps-plugin://"));
+        man.permissions.push("logs".into());
+        assert!(
+            csp(&man).contains(
+                "connect-src axidps-plugin://example.dps-card https://dps.report;"
+            ),
+            "{}",
+            csp(&man)
+        );
+        man.network.clear();
+        assert!(csp(&man).contains("connect-src axidps-plugin://example.dps-card;"));
     }
 
     #[test]

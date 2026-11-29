@@ -57,6 +57,10 @@ pub struct PluginState {
     /// The folders `file:` loads may come from (the overlay's page and SDK), each as a directory
     /// URL to match lexically and as a canonical path.
     files: RwLock<Vec<(url::Url, PathBuf)>>,
+    /// The logs core saved this session (the live feed's `logs`), by file name: what
+    /// `_logs/<name>` serves to plugins with the `logs` permission. Nothing else on disk is
+    /// reachable that way.
+    logs: RwLock<HashMap<String, PathBuf>>,
     blocked: Mutex<Blocked>,
 }
 
@@ -90,6 +94,29 @@ impl PluginState {
     pub fn set_saved(&self, saved: serde_json::Value) {
         *self.saved.write().unwrap() = saved;
         self.recompute();
+    }
+
+    /// Core's live feed was read again: take its `logs` list. Only `.zevtc`/`.evtc` files whose
+    /// listed name is their file name are kept.
+    pub fn set_logs(&self, feed: &serde_json::Value) {
+        let mut out = HashMap::new();
+        for l in feed.get("logs").and_then(|v| v.as_array()).into_iter().flatten() {
+            let (Some(name), Some(path)) = (
+                l.get("name").and_then(|v| v.as_str()),
+                l.get("path").and_then(|v| v.as_str()),
+            ) else {
+                continue;
+            };
+            let path = PathBuf::from(path);
+            let ext_ok = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("zevtc") || e.eq_ignore_ascii_case("evtc"));
+            if ext_ok && path.file_name().and_then(|n| n.to_str()) == Some(name) {
+                out.insert(name.to_owned(), path);
+            }
+        }
+        *self.logs.write().unwrap() = out;
     }
 
     /// The folders `file:` loads may come from. A folder that doesn't exist is left out.
@@ -298,6 +325,25 @@ fn builtin_allowed(url: &url::Url, dest: Destination) -> bool {
             .any(|&(h, d)| d == dest && url.host_str() == Some(h))
 }
 
+/// `%XX` escapes decoded (a log's name has spaces and parentheses); `None` for a broken escape
+/// or a name that isn't UTF-8.
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 pub struct PluginScheme {
     state: Arc<PluginState>,
     /// `<overlay>/sdk`.
@@ -314,6 +360,15 @@ impl PluginScheme {
         let rel = path.strip_prefix('/')?;
         let map = self.state.map.read().unwrap();
         let (dir, manifest) = map.get(id)?;
+        if let Some(name) = rel.strip_prefix("_logs/") {
+            // A log core listed, to a plugin that asked for `logs` (enabled: so granted).
+            if !manifest.permissions.iter().any(|p| p == "logs") {
+                return None;
+            }
+            let name = percent_decode(name)?;
+            let file = self.state.logs.read().unwrap().get(&name)?.clone();
+            return file.is_file().then(|| (file, serve::csp(manifest)));
+        }
         let file = match rel.strip_prefix("_sdk/") {
             Some(p) => serve::resolve(&self.sdk, p)?,
             None => serve::resolve(dir, rel)?,
@@ -513,6 +568,40 @@ mod tests {
             .set_saved(json!({"p.on": {"enabled": false, "granted": []}, "axidps.b": {"enabled": false}}));
         assert!(s.find("p.on", "/index.html").is_none());
         assert!(s.find("axidps.b", "/index.html").is_none());
+    }
+
+    #[test]
+    fn logs_are_served_to_logs_plugins_only_and_only_listed_ones() {
+        let (t, s) = setup();
+        s.state.set_saved(on());
+        let dir = t.path().join("logs").join("WvW (1)");
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("20261128-120000.zevtc");
+        fs::write(&log, b"PK").unwrap();
+        let other = dir.join("secret.txt");
+        fs::write(&other, b"x").unwrap();
+        s.state.set_logs(&json!({"logs": [
+            {"name": "20261128-120000.zevtc", "path": log.to_string_lossy()},
+            {"name": "secret.txt", "path": other.to_string_lossy()},
+            {"name": "renamed.zevtc", "path": log.to_string_lossy()},
+        ]}));
+        // p.on doesn't ask for `logs`.
+        assert!(s.find("p.on", "/_logs/20261128-120000.zevtc").is_none());
+        // A trusted plugin with `logs` (bundled here; a player plugin needs it granted).
+        let d = t.path().join("bundled").join("axidps.b");
+        let m = fs::read_to_string(d.join(axidps_plugins::MANIFEST_FILE)).unwrap();
+        fs::write(d.join(axidps_plugins::MANIFEST_FILE), m.replace(r#"["fight"]"#, r#"["fight","logs"]"#)).unwrap();
+        s.state.set(&axidps_plugins::scan::scan(&t.path().join("bundled"), &t.path().join("player")));
+        let (file, _) = s.find("axidps.b", "/_logs/20261128-120000.zevtc").unwrap();
+        assert_eq!(file, log);
+        assert!(s.find("axidps.b", "/_logs/20261128%2D120000.zevtc").is_some(), "escapes decoded");
+        assert!(s.find("axidps.b", "/_logs/secret.txt").is_none(), "not a log");
+        assert!(s.find("axidps.b", "/_logs/renamed.zevtc").is_none(), "name must be the file's");
+        assert!(s.find("axidps.b", "/_logs/other.zevtc").is_none(), "not listed");
+        assert!(s.find("axidps.b", "/_logs/%zz").is_none());
+        // Gone from the list: gone.
+        s.state.set_logs(&json!({"logs": []}));
+        assert!(s.find("axidps.b", "/_logs/20261128-120000.zevtc").is_none());
     }
 
     #[test]

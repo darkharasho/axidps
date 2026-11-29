@@ -21,6 +21,7 @@
   const PERMISSION_TEXT = {fight: "Reads your fight data", world: "Draws over the game world",
     position: "Reads your position and camera", squad: "Reads your squad and party",
     combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
+    logs: "Reads the fight logs axidps saves",
     enemies: "Reads players around you, enemies included",
     textures: "Changes how the game's icons look (commander tags, markers, targets)",
     outline: "Outlines your character", cursors: "Changes your mouse cursor"};
@@ -236,7 +237,7 @@
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
   // Permissions that need verification (`fight` and `squad` are basic): marked in the Store.
-  const DEEPER = ["world", "position", "enemies", "textures", "combat"];
+  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
   // The same, while a search is on: the filter isn't empty, the search just has no hits in it.
@@ -977,13 +978,19 @@
     },
     // Whether a plugin may read your squad or party (the feed's `squad`).
     hasSquad(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("squad"); },
-    // A feed as three messages' payloads: `fight` is the feed without `around` and `squad` (what
-    // a `fight` plugin may see), `players` is the `around` object and `squad` the `squad` one.
-    // Each is null when there is none.
+    // Whether a plugin may read the logs core saved (the feed's `logs`, and `_logs/` files).
+    hasLogs(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("logs"); },
+    // A feed as four messages' payloads: `fight` is the feed without `around`, `squad` and
+    // `logs` (what a `fight` plugin may see), `players` is the `around` object, `squad` the
+    // `squad` one and `logs` the saved logs without their paths on disk. Each is null when
+    // there is none.
     split(feed) {
-      if (!feed || typeof feed !== "object") return {fight: null, players: null, squad: null};
-      const {around, squad, ...fight} = feed;
-      return {fight, players: around === undefined ? null : around, squad: squad === undefined ? null : squad};
+      if (!feed || typeof feed !== "object") return {fight: null, players: null, squad: null, logs: null};
+      const {around, squad, logs, ...fight} = feed;
+      const list = Array.isArray(logs) ? logs.filter(l => l && typeof l === "object")
+        .map(({path, ...l}) => l) : null;
+      return {fight, players: around === undefined ? null : around, squad: squad === undefined ? null : squad,
+        logs: list};
     },
     hasFight(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("fight"); },
     // A window in trouble (not responding, or developer mode's error count) shows its title bar
@@ -1071,6 +1078,7 @@
           if (this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
           if (this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
           if (this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
+          if (this.hasLogs(ent)) { ent.logsSent = JSON.stringify(sp.logs); this.post(ent, "logs", {logs: sp.logs}); }
           if (this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
           if (ent.beside) this.post(ent, "opened", {from: ent.beside.from, data: ent.beside.data});
           if (this.lastCursors && this.hasCursors(ent)) this.post(ent, "cursors", {state: this.lastCursors});
@@ -1239,6 +1247,11 @@
         }
         if (this.hasSquad(ent)) {
           if (this.fed(ent)) this.post(ent, "squad", {squad: sp.squad}); else ent.squadStale = true;
+        }
+        // Only when the list changed, and to closed windows too: an uploader works unseen.
+        if (this.hasLogs(ent) && !ent.stalled) {
+          const key = JSON.stringify(sp.logs);
+          if (key !== ent.logsSent) { ent.logsSent = key; this.post(ent, "logs", {logs: sp.logs}); }
         }
       }
     },
