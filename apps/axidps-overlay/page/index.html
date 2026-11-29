@@ -118,7 +118,7 @@
   td.name { padding-left: 8px; border-left: 3px solid #888; }
   td.name img { width: calc(14px * var(--ts, 1)); height: calc(14px * var(--ts, 1)); vertical-align: -3px; margin-right: 5px; }
   .empty { padding: 22px 12px; color: var(--dim); text-align: center; }
-  .foot { height: var(--fh, 22px); padding: 0 12px; color: var(--faint); display: flex; justify-content: space-between;
+  .foot { height: var(--fh, 22px); padding: 0 12px; color: var(--faint); display: flex; justify-content: space-between; gap: 10px;
     border-top: 1px solid var(--line); font-size: calc(11px * var(--ts, 1)); align-items: center; }
   /* Compact (Settings): spacing only, tighter padding; the text keeps the text size. Row, bar,
      header and footer heights come from ui.js (--m-*), and it narrows the columns. */
@@ -391,6 +391,11 @@
   .step button.wide { width: auto; padding: 2px 8px; margin-left: 4px; }
   .step button:disabled { opacity: .45; }
   .foot span { white-space: nowrap; overflow: hidden; }
+  /* A footer's parts keep their gap at every text size: the first (the summary) gives way and
+     ends in an ellipsis, the rest (row range, fight state) keep their width; an empty part takes no gap. */
+  .foot > span { min-width: 0; text-overflow: ellipsis; }
+  .foot > span:not(:first-child) { flex: none; }
+  .foot > span:empty { display: none; }
   /* Heal columns for anyone but you: only what passed between them and you. */
   td.part { color: var(--faint); }
   .lay .grow { flex: 1; }
@@ -522,10 +527,14 @@
   .big small { display: block; color: var(--dim); font-size: calc(11px * var(--ts, 1)); margin-top: 2px; white-space: nowrap; overflow: hidden; }
   body.compact .big { padding: 6px 8px 8px; }
   canvas.chart { display: block; }
-  .fcard { display: grid; grid-template-columns: auto auto; gap: 4px 16px; padding: 10px 12px; width: calc(220px * var(--ts, 1)); }
+  /* The Fight card: at least its usual width, wider when its labels need it (the padding and gaps
+     don't scale with the text, and some fonts run wide), so a label never wraps. */
+  .fcard { display: grid; grid-template-columns: auto auto; gap: 4px 16px; padding: 10px 12px;
+    width: max-content; min-width: calc(220px * var(--ts, 1)); }
+  .fcard span, .fcard b { white-space: nowrap; }
   .fcard span { color: var(--dim); }
   .fcard b { text-align: right; font-variant-numeric: tabular-nums; }
-  body.compact .fcard { gap: 2px 12px; padding: 6px 8px; width: calc(180px * var(--ts, 1)); }
+  body.compact .fcard { gap: 2px 12px; padding: 6px 8px; min-width: calc(180px * var(--ts, 1)); }
   .foot .good { color: var(--good); } .foot .bad { color: var(--bad); }
   /* The Healing window's "who's sharing" line, under its footer. */
   .foot.share { border-top: 0; margin-top: -4px; justify-content: flex-start; }
