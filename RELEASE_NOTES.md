@@ -3,7 +3,7 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
-Version v1.0.0 — TBD
+Version v1.0.0 — November 29, 2026
 
 AxiDPS 1.0 is out, and open to everyone: a live combat meter, log recorder and plugin overlay for Guild Wars 2, built for WvW squads.
 
