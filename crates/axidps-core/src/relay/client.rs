@@ -946,21 +946,28 @@ mod tests {
         assert_eq!(s.next(), Ev::Closed);
     }
 
+    // Wide margins: the client's loop is paced by its 50 ms read timeout, and timers on CI's
+    // Windows runners are coarse.
     #[test]
     fn pings_slowly_between_fights() {
         let s = Server::start();
-        let r = Relay::start_with(s.base(), fast());
+        let timing = Timing {
+            ping_idle: Duration::from_secs(2),
+            ..fast()
+        };
+        let r = Relay::start_with(s.base(), timing);
         join(&r, ROOM_A);
         assert!(matches!(s.next(), Ev::Open(_)));
-        thread::sleep(Duration::from_millis(300));
-        assert!(s.pings.load(Ordering::Relaxed) >= 4, "fast pings in a fight");
+        thread::sleep(Duration::from_millis(1000));
+        let fast_pings = s.pings.load(Ordering::Relaxed);
+        assert!(fast_pings >= 3, "{fast_pings} pings in 1 s of fight");
         r.send(Cmd::Active(false));
-        // Idle after `fast().idle` (200 ms); then one ping per 500 ms at most.
-        thread::sleep(Duration::from_millis(300));
+        // Idle after `fast().idle` (200 ms); then one ping per 2 s.
+        thread::sleep(Duration::from_millis(400));
         let before = s.pings.load(Ordering::Relaxed);
-        thread::sleep(Duration::from_millis(600));
+        thread::sleep(Duration::from_millis(1000));
         let slow = s.pings.load(Ordering::Relaxed) - before;
-        assert!(slow <= 2, "{slow} pings in 600 ms while idle");
+        assert!(slow <= 1, "{slow} pings in 1 s while idle");
     }
 
     #[test]
