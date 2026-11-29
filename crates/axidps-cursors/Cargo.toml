@@ -1,0 +1,15 @@
+[package]
+name = "axidps-cursors"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+description = "Player cursor images: .cur/.png decoding, the cursors folder, saved choices and the Custom Cursors import"
+
+[dependencies]
+axidps-overlay-shm = { path = "../axidps-overlay-shm" }
+base64 = "0.22"
+png = "0.18"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

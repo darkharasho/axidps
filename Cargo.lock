@@ -347,6 +347,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "axidps-cursors"
+version = "0.1.0"
+dependencies = [
+ "axidps-overlay-shm",
+ "base64 0.22.1",
+ "png 0.18.1",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "axidps-evtc"
 version = "0.1.0"
 dependencies = [

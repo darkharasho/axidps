@@ -9,6 +9,7 @@ members = [
     "crates/axidps-app",
     "crates/axidps-mock-producer",
     "crates/axidps-plugins",
+    "crates/axidps-cursors",
 ]
 # The game-facing crates live in a separate private repo checked out here (see private/Cargo.toml).
 exclude = ["private"]
