@@ -158,6 +158,9 @@
   .mgrid { display: grid; align-items: stretch; justify-items: stretch; }
   .mgrid > .win.cell { border: 0; border-radius: 0; box-shadow: inset 1px 1px 0 var(--line); }
   .mgrid > .win.cell .bar { background: transparent; }
+  /* A member as wide as its column: its table (the name column takes the extra) and footer reach
+     the edge, so the numbers of stacked tables line up on the right instead of stopping short. */
+  .mgrid > .win.cell > .body { min-width: 100%; box-sizing: border-box; }
   .mgrid > .ghost { border: 1px dashed var(--accent-line); background: var(--accent-soft); box-sizing: border-box; }
   .mgrid > .ghost.e-l { border-left: 2px solid var(--accent); }
   .mgrid > .ghost.e-r { border-right: 2px solid var(--accent); }
@@ -643,6 +646,7 @@
 <script src="sharing.js"></script>
 <script src="profiles.js"></script>
 <script src="fights.js"></script>
+<script src="hold.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

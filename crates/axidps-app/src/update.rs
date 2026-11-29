@@ -148,13 +148,23 @@ fn parse_tag(tag: &str) -> Option<Version> {
 }
 
 /// The newest non-draft release with an asset for `os` and a version above `current`.
-/// Tags that are not semver are skipped.
-pub fn pick_latest<'a>(rs: &'a [Release], current: &str, os: Os) -> Option<&'a Release> {
+/// Tags that are not semver are skipped. Pre-release versions (`1.1.0-rc.1`) are offered only
+/// when `beta` is set or `current` is itself a pre-release, so a stable install stays stable.
+/// On Linux a release without `SHA256SUMS.sig` is skipped: it could never be installed, and an
+/// older signed one is better than retrying an unsigned one forever.
+pub fn pick_latest<'a>(
+    rs: &'a [Release],
+    current: &str,
+    os: Os,
+    beta: bool,
+) -> Option<&'a Release> {
     let current = Version::parse(current).ok()?;
+    let beta = beta || !current.pre.is_empty();
     rs.iter()
         .filter(|r| !r.draft && asset_for(r, os).is_some())
+        .filter(|r| os != Os::Linux || r.assets.iter().any(|a| a.name == SUMS_SIG))
         .filter_map(|r| Some((parse_tag(&r.tag)?, r)))
-        .filter(|(v, _)| *v > current)
+        .filter(|(v, _)| *v > current && (beta || v.pre.is_empty()))
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, r)| r)
 }
@@ -194,13 +204,18 @@ pub fn auto_update_enabled(ui: &serde_json::Value) -> bool {
     ui.pointer("/app/autoUpdate") != Some(&serde_json::Value::Bool(false))
 }
 
+/// Whether the player opted into test builds (`app.betaUpdates` in ui.json, off unless true).
+pub fn beta_updates_enabled(ui: &serde_json::Value) -> bool {
+    ui.pointer("/app/betaUpdates") == Some(&serde_json::Value::Bool(true))
+}
+
 /// Whether Gear Lever (which keeps AppImages in `~/AppImages`) manages `appimage`.
 pub fn gear_lever_managed(appimage: &Path, home: &Path) -> bool {
     appimage.starts_with(home.join("AppImages"))
 }
 
 /// One check: the status, and the release to install when there is one.
-pub fn check(current: &str, os: Os, fetch: Fetch) -> (Status, Option<Release>) {
+pub fn check(current: &str, os: Os, beta: bool, fetch: Fetch) -> (Status, Option<Release>) {
     let status = |latest, state| Status {
         current: current.to_owned(),
         latest,
@@ -214,7 +229,7 @@ pub fn check(current: &str, os: Os, fetch: Fetch) -> (Status, Option<Release>) {
             eprintln!("axidps: update check failed: {e}");
             (status(None, State::CheckFailed), None)
         }
-        Ok(rs) => match pick_latest(&rs, current, os) {
+        Ok(rs) => match pick_latest(&rs, current, os, beta) {
             None => (status(None, State::UpToDate), None),
             Some(r) => {
                 let latest = r.tag.strip_prefix('v').unwrap_or(&r.tag).to_owned();
@@ -633,11 +648,15 @@ fn read_ui(dir: &Path) -> serde_json::Value {
 /// `--check-update`: one check, printed and written; nothing is downloaded or applied.
 pub fn check_once() -> std::process::ExitCode {
     let current = axidps_protocol::ident::build_version();
-    let (status, _) = check(current, Os::current(), &http_fetch);
+    let config = axidps_protocol::paths::config_dir();
+    let beta = config
+        .as_deref()
+        .is_some_and(|d| beta_updates_enabled(&read_ui(d)));
+    let (status, _) = check(current, Os::current(), beta, &http_fetch);
     if let Ok(text) = serde_json::to_string_pretty(&status) {
         println!("{text}");
     }
-    if let Some(dir) = axidps_protocol::paths::config_dir()
+    if let Some(dir) = config
         && let Err(e) = write_status(&dir, &status)
     {
         eprintln!("axidps: cannot write {STATUS_FILE}: {e}");
@@ -668,6 +687,8 @@ struct Plan {
     can_apply: bool,
     current: String,
     auto: bool,
+    /// Pre-releases are offered too (see [`pick_latest`]).
+    beta: bool,
     managed: bool,
     /// The tag already downloaded and waiting.
     have: Option<String>,
@@ -677,7 +698,7 @@ struct Plan {
 
 /// One background cycle: check, then (when allowed) download and verify.
 fn cycle(plan: &Plan, fetch: Fetch, download: Download) -> Msg {
-    let (mut status, release) = check(&plan.current, plan.os, fetch);
+    let (mut status, release) = check(&plan.current, plan.os, plan.beta, fetch);
     let Some(release) = release else {
         return Msg::Status(status);
     };
@@ -838,11 +859,13 @@ impl Updater {
         };
         self.in_flight = true;
         let os = Os::current();
+        let ui = read_ui(&config);
         let plan = Plan {
             os,
             can_apply: os != Os::Linux || self.appimage.is_some(),
             current: self.current.clone(),
-            auto: auto_update_enabled(&read_ui(&config)),
+            auto: auto_update_enabled(&ui),
+            beta: beta_updates_enabled(&ui),
             managed: self
                 .appimage
                 .as_deref()
@@ -1115,7 +1138,12 @@ mod tests {
     }
 
     fn releases() -> Vec<Release> {
-        let both = ["axidps-Setup.exe", "axidps-x86_64.AppImage", "SHA256SUMS"];
+        let both = [
+            "axidps-Setup.exe",
+            "axidps-x86_64.AppImage",
+            "SHA256SUMS",
+            "SHA256SUMS.sig",
+        ];
         let json = format!(
             "[{},{},{},{}]",
             rel("v0.1.9", false, &both),
@@ -1129,24 +1157,80 @@ mod tests {
     #[test]
     fn pick_latest_orders_semver_and_skips_missing_asset() {
         let rs = releases();
+        // Windows: only the rc has an installer, and a stable install takes rcs only when asked.
+        assert!(pick_latest(&rs, "0.1.9", Os::Windows, false).is_none());
         assert_eq!(
-            pick_latest(&rs, "0.1.9", Os::Windows).unwrap().tag,
+            pick_latest(&rs, "0.1.9", Os::Windows, true).unwrap().tag,
             "v0.2.0-rc.1"
         );
-        assert_eq!(pick_latest(&rs, "0.1.9", Os::Linux).unwrap().tag, "v0.2.0");
+        assert_eq!(
+            pick_latest(&rs, "0.1.9", Os::Linux, false).unwrap().tag,
+            "v0.2.0"
+        );
+    }
+
+    #[test]
+    fn pick_latest_channels_and_signatures() {
+        let all = [
+            "axidps-Setup.exe",
+            "axidps.AppImage",
+            "SHA256SUMS",
+            "SHA256SUMS.sig",
+        ];
+        let unsigned = &all[..3];
+        let rs: Vec<Release> = serde_json::from_str(&format!(
+            "[{},{},{}]",
+            rel("v1.0.0", false, &all),
+            rel("v1.1.0-rc.1", false, &all),
+            rel("v1.0.1", false, unsigned),
+        ))
+        .unwrap();
+        // Stable stays stable; Linux skips the unsigned 1.0.1, Windows takes it.
+        assert!(pick_latest(&rs, "1.0.0", Os::Linux, false).is_none());
+        assert_eq!(
+            pick_latest(&rs, "1.0.0", Os::Windows, false).unwrap().tag,
+            "v1.0.1"
+        );
+        // Opted in, or already on a pre-release: test builds too.
+        assert_eq!(
+            pick_latest(&rs, "1.0.0", Os::Linux, true).unwrap().tag,
+            "v1.1.0-rc.1"
+        );
+        assert_eq!(
+            pick_latest(&rs, "0.2.0-rc.51", Os::Linux, false)
+                .unwrap()
+                .tag,
+            "v1.1.0-rc.1"
+        );
+        // An rc tester reaches the stable release that follows.
+        assert_eq!(
+            pick_latest(&rs[..1], "0.2.0-rc.51", Os::Linux, false)
+                .unwrap()
+                .tag,
+            "v1.0.0"
+        );
+    }
+
+    #[test]
+    fn beta_updates_setting() {
+        assert!(!beta_updates_enabled(&serde_json::json!({})));
+        assert!(!beta_updates_enabled(&serde_json::Value::Null));
+        assert!(beta_updates_enabled(
+            &serde_json::json!({"app":{"betaUpdates":true}})
+        ));
     }
 
     #[test]
     fn nothing_newer_is_none() {
         let rs = releases();
-        assert!(pick_latest(&rs, "0.2.0", Os::Linux).is_none());
-        assert!(pick_latest(&[], "0.1.0", Os::Linux).is_none());
+        assert!(pick_latest(&rs, "0.2.0", Os::Linux, false).is_none());
+        assert!(pick_latest(&[], "0.1.0", Os::Linux, false).is_none());
         let junk: Vec<Release> = serde_json::from_str(&format!(
             "[{}]",
             rel("nightly", false, &["axidps.AppImage"])
         ))
         .unwrap();
-        assert!(pick_latest(&junk, "0.1.0", Os::Linux).is_none());
+        assert!(pick_latest(&junk, "0.1.0", Os::Linux, false).is_none());
     }
 
     #[test]
@@ -1223,28 +1307,32 @@ mod tests {
     #[test]
     fn check_failure_is_status_not_panic() {
         let fetch = |_: &str| Err(UpdateError::Http(403));
-        let (status, release) = check("0.1.9", Os::Linux, &fetch);
+        let (status, release) = check("0.1.9", Os::Linux, false, &fetch);
         assert_eq!(status.state, State::CheckFailed);
         assert_eq!(status.current, "0.1.9");
         assert!(release.is_none());
         let garbage = |_: &str| Ok(b"not json".to_vec());
         assert_eq!(
-            check("0.1.9", Os::Linux, &garbage).0.state,
+            check("0.1.9", Os::Linux, false, &garbage).0.state,
             State::CheckFailed
         );
     }
 
     #[test]
     fn check_reports_available_and_up_to_date() {
-        let body = format!("[{}]", rel("v0.2.0", false, &["axidps.AppImage"])).into_bytes();
+        let body = format!(
+            "[{}]",
+            rel("v0.2.0", false, &["axidps.AppImage", "SHA256SUMS.sig"])
+        )
+        .into_bytes();
         let fetch = |_: &str| Ok(body.clone());
-        let (s, r) = check("0.1.9", Os::Linux, &fetch);
+        let (s, r) = check("0.1.9", Os::Linux, false, &fetch);
         assert_eq!(
             (s.state, s.latest.as_deref()),
             (State::Available, Some("0.2.0"))
         );
         assert_eq!(r.unwrap().tag, "v0.2.0");
-        let (s, r) = check("0.2.0", Os::Linux, &fetch);
+        let (s, r) = check("0.2.0", Os::Linux, false, &fetch);
         assert_eq!(s.state, State::UpToDate);
         assert!(r.is_none());
     }
@@ -1310,6 +1398,7 @@ mod tests {
             can_apply: true,
             current: "0.1.9".into(),
             auto,
+            beta: false,
             managed,
             have: None,
             dir: dir.into(),
@@ -1422,8 +1511,9 @@ mod tests {
             Msg::Status(s) => s.state,
             _ => panic!("expected a status"),
         };
+        // An unsigned release is not offered at all (see pick_latest_channels_and_signatures).
         let missing = signed_fetch(None);
-        assert_eq!(state(cycle(&p, &missing, &never)), State::VerifyFailed);
+        assert_eq!(state(cycle(&p, &missing, &never)), State::UpToDate);
         let wrong = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
         let sums = format!("{}  axidps.AppImage\n", sha_hex(b"bits"));
         let forged = signed_fetch(Some(sign_sums(&wrong, sums.as_bytes())));
@@ -1440,9 +1530,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let with_sums = format!(
             "[{}]",
-            rel("v0.2.0", false, &["axidps.AppImage", "SHA256SUMS"])
+            rel(
+                "v0.2.0",
+                false,
+                &["axidps.AppImage", "SHA256SUMS", "SHA256SUMS.sig"]
+            )
         );
-        let no_sums = format!("[{}]", rel("v0.2.0", false, &["axidps.AppImage"]));
+        let no_sums = format!(
+            "[{}]",
+            rel("v0.2.0", false, &["axidps.AppImage", "SHA256SUMS.sig"])
+        );
         let f1 = |_: &str| Ok(with_sums.clone().into_bytes());
         let f2 = |_: &str| Ok(no_sums.clone().into_bytes());
         let state = |m: Msg| match m {
@@ -1485,7 +1582,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let list = format!(
             "[{}]",
-            rel("v0.2.0", false, &["axidps.AppImage", "SHA256SUMS"])
+            rel(
+                "v0.2.0",
+                false,
+                &["axidps.AppImage", "SHA256SUMS", "SHA256SUMS.sig"]
+            )
         );
         let fetch = |_: &str| Ok(list.clone().into_bytes());
         let mut p = plan(tmp.path(), true, false);

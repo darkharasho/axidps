@@ -1,6 +1,6 @@
 //! `axidps-plugin.json`: parsing and validation. `problems` reports every problem at once.
 
-use crate::SUPPORTED_API;
+use crate::{MAX_API, NEEDS_NEWER};
 use serde_json::Value;
 use std::path::Path;
 
@@ -250,8 +250,12 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
     let mut newer_api = false;
     let api = match o.get("api") {
         Some(Value::Number(n)) => match n.as_u64().and_then(|n| u32::try_from(n).ok()) {
+            Some(0) => {
+                out.push("api: starts at 1".into());
+                0
+            }
             Some(n) => {
-                newer_api = n != SUPPORTED_API;
+                newer_api = n > MAX_API;
                 n
             }
             None => {
@@ -315,7 +319,7 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
 
     // A manifest for another api may use fields this build doesn't know: say so first.
     if newer_api && !out.is_empty() {
-        out.insert(0, "needs a newer axidps".into());
+        out.insert(0, NEEDS_NEWER.into());
     }
 
     match (out.is_empty(), id, name, version) {
@@ -818,6 +822,12 @@ mod tests {
             "needs a newer axidps"
         );
         assert!(!loadable(&p));
+    }
+
+    #[test]
+    fn api_zero_is_a_manifest_error() {
+        let e = problems(&with(|v| v["api"] = 0.into()), &tmp()).unwrap_err();
+        assert_eq!(e, vec!["api: starts at 1".to_owned()]);
     }
 
     #[test]

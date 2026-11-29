@@ -1,8 +1,9 @@
 name: Release
 
-# A v* tag builds the signed Windows installer and the Linux AppImage into a draft prerelease on
-# this repo and publishes it once every build is green and verified and the tagged commit passes
-# ci.yml's tests (called from here as the `tests` job). `mirror` then copies it to the old
+# A v* tag builds the signed Windows installer and the Linux AppImage into a draft release on
+# this repo (a prerelease when the version has a pre-release part) and publishes it once every
+# build is green and verified, the tagged commit passes ci.yml's tests (called from here as the
+# `tests` job) and tools/sign-release has signed its SHA256SUMS. `mirror` then copies it to the old
 # darkharasho/axidps-releases, which builds up to rc.22 and AxiOM up to v0.7.8 still update from.
 # workflow_dispatch (input `version`) builds everything into a draft named test-<run id> that is
 # never published; delete it after checking.
@@ -52,7 +53,9 @@ jobs:
       - uses: actions/checkout@v4
         if: env.IS_TAG == 'true'
         with:
-          sparse-checkout: crates/axidps-app/src/update.rs
+          sparse-checkout: |
+            crates/axidps-app/src/update.rs
+            RELEASE_NOTES.md
           sparse-checkout-cone-mode: false
 
       - name: Check the Linux update key is set
@@ -63,7 +66,7 @@ jobs:
             exit 1
           fi
 
-      - name: Create the draft prerelease (or reuse it on a rerun)
+      - name: Create the draft release (or reuse it on a rerun)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -73,11 +76,27 @@ jobs:
             exit 0
           fi
           if [ "$IS_TAG" = true ]; then
-            notes="Not yet checked in game on Windows."
+            # This tag's section of RELEASE_NOTES.md ("Version v1.0.0 — <date>" up to the next
+            # "Version v"). A stable release needs one: its notes are posted to Discord.
+            notes="$(awk -v ver="$RELEASE_TAG" '
+              /^Version v[0-9]/ { capture = ($2 == ver); next }
+              capture { print }
+            ' RELEASE_NOTES.md)"
+            if [ -z "$(tr -d '[:space:]' <<<"$notes")" ]; then
+              case "${RELEASE_TAG#v}" in
+                *-*) notes="Not yet checked in game on Windows." ;;
+                *) echo "::error::RELEASE_NOTES.md has no 'Version $RELEASE_TAG — <date>' section; a stable release needs one"; exit 1 ;;
+              esac
+            fi
           else
             notes="Test build of $GITHUB_REF_NAME at $GITHUB_SHA. Never published; delete it after checking."
           fi
-          gh release create "$RELEASE_TAG" -R "$RELEASES_REPO" --draft --prerelease \
+          # A version with a pre-release part (1.1.0-rc.1) is a GitHub prerelease; 1.0.0 is not.
+          # Launchers decide by the version itself (update.rs pick_latest), this keeps GitHub's
+          # "Latest" badge and releases/latest on the stable one.
+          pre=--prerelease
+          case "${RELEASE_TAG#v}" in *-*) ;; *) pre= ;; esac
+          gh release create "$RELEASE_TAG" -R "$RELEASES_REPO" --draft $pre \
             --target "$GITHUB_SHA" --title "$RELEASE_TAG" --notes "$notes"
 
   # Builds the DLL from the private crates. The build output quotes private source, so it goes
@@ -546,24 +565,85 @@ jobs:
           for want in "axidps-$version-Setup.exe" "axidps-$version.AppImage" SHA256SUMS; do
             grep -qxF "$want" <<<"$assets" || { echo "::error::$RELEASE_TAG has no $want"; exit 1; }
           done
-          # SHA256SUMS.sig is only there on a rerun after tools/sign-release.
           if grep -v -x -F -e "axidps-$version-Setup.exe" -e "axidps-$version.AppImage" -e SHA256SUMS -e SHA256SUMS.sig <<<"$assets"; then
             echo "::error::$RELEASE_TAG has assets of another version (listed above)"
             exit 1
           fi
+
+      # The signing key never reaches CI, so this job stops here until the maintainer runs
+      # tools/sign-release on the draft; that uploads SHA256SUMS.sig and reruns this job. A
+      # release published unsigned would leave every Linux client on the last signed one.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: crates/axidps-app/src/update.rs
+          sparse-checkout-cone-mode: false
+
+      - name: Check SHA256SUMS is signed with the release key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir sums && cd sums
+          if ! gh release download "$RELEASE_TAG" -R "$RELEASES_REPO" -p SHA256SUMS -p SHA256SUMS.sig 2>/dev/null \
+             || [ ! -s SHA256SUMS.sig ]; then
+            msg="$RELEASE_TAG is built and waiting for its signature. Run: tools/sign-release $RELEASE_TAG (it reruns this job)"
+            echo "::error::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          pub="$(grep -A1 'pub const SUMS_PUBLIC_KEY' ../crates/axidps-app/src/update.rs \
+            | grep -o '"[0-9a-f]\{64\}"' | tr -d '"')"
+          [ ${#pub} -eq 64 ] || { echo "::error::can't read SUMS_PUBLIC_KEY from update.rs"; exit 1; }
+          # DER SubjectPublicKeyInfo header for a raw Ed25519 key (RFC 8410), as sign-release uses.
+          printf %s "302a300506032b6570032100$pub" | xxd -r -p > pub.der
+          base64 -d SHA256SUMS.sig > sig.bin
+          if ! openssl pkeyutl -verify -rawin -pubin -inkey pub.der -keyform DER \
+               -in SHA256SUMS -sigfile sig.bin >/dev/null; then
+            echo "::error::SHA256SUMS.sig does not verify under SUMS_PUBLIC_KEY (SHA256SUMS changed after signing?). Run tools/sign-release $RELEASE_TAG again."
+            exit 1
+          fi
+          echo "SHA256SUMS.sig verifies under SUMS_PUBLIC_KEY"
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$RELEASE_TAG" -R "$RELEASES_REPO" --draft=false
 
-      # The signing key never reaches CI: Windows clients update now (Authenticode), Linux
-      # clients once SHA256SUMS.sig is uploaded from the maintainer's machine.
-      - name: Remind to sign SHA256SUMS
+  # Posts a stable release's notes to the Axi apps' Discord channel, as the other Axi apps'
+  # release workflows do. Pre-releases stay quiet. The webhook is a secret, not a variable as
+  # in the other repos: a variable's value is printed in the public run log.
+  discord:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post to Discord
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          msg="Linux clients won't install $RELEASE_TAG until you run: tools/sign-release $RELEASE_TAG"
-          echo "::warning::$msg"
-          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "::warning::No DISCORD_WEBHOOK_URL secret; not posting $RELEASE_TAG"
+            exit 0
+          fi
+          NOTES="$(gh release view "$RELEASE_TAG" -R "$RELEASES_REPO" --json body -q .body)"
+          URL="https://github.com/$RELEASES_REPO/releases/tag/$RELEASE_TAG"
+          export NOTES URL
+          payload="$(python3 -c '
+          import json, os
+          notes = os.environ["NOTES"]
+          if len(notes) > 3800:
+              notes = notes[:3800] + "\n\n*... see the full notes on GitHub*"
+          print(json.dumps({"embeds": [{
+              "title": "AxiDPS " + os.environ["RELEASE_TAG"],
+              "url": os.environ["URL"],
+              "description": notes or "A new version of AxiDPS is out.",
+              "color": 0x4C8BF5,
+              "thumbnail": {"url": "https://raw.githubusercontent.com/darkharasho/axidps/main/packaging/icon.png"},
+              "footer": {"text": "AxiDPS Release"},
+          }]}))
+          ')"
+          curl -sSf -H "Content-Type: application/json" -d "$payload" "$DISCORD_WEBHOOK_URL" >/dev/null
+          echo "Posted $RELEASE_TAG to Discord"
 
   # Copies the published release to MIRROR_REPO with the notes it has now (edit both when you
   # change them). Its own job, so an expired RELEASES_TOKEN fails only this; rerun it once the
@@ -588,7 +668,9 @@ jobs:
           else
             # gh uploads the assets to a draft and publishes it after, so the updaters never see
             # the release without them.
-            gh release create "$RELEASE_TAG" ./* -R "$MIRROR_REPO" --prerelease \
+            pre=--prerelease
+            case "${RELEASE_TAG#v}" in *-*) ;; *) pre= ;; esac
+            gh release create "$RELEASE_TAG" ./* -R "$MIRROR_REPO" $pre \
               --title "$RELEASE_TAG" --notes "$notes"
           fi
           gh release view "$RELEASE_TAG" -R "$MIRROR_REPO" --json assets -q '.assets[].name'

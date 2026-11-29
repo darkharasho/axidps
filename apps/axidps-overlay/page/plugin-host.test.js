@@ -819,6 +819,8 @@ test("storeModel rows: trust, uses sentence, action and note", () => {
   // Needs a newer axidps: nothing to press.
   const n = ph.storeModel(storePayload([listing("n.new", { error: "needs a newer axidps" })]), "");
   assert.strictEqual(n.cards[0].action, null);
+  const o = ph.storeModel(storePayload([listing("o.old", { error: "made for an older axidps" })]), "");
+  assert.strictEqual(o.cards[0].action, null);
 });
 
 test("storeModel uses sentence: deeper permissions are marked, network hosts named", () => {

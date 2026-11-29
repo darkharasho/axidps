@@ -1,8 +1,15 @@
 # Releasing
 
-A `v*` tag builds the signed Windows installer and the Linux AppImage, then publishes them as a
-prerelease on this repo (`darkharasho/axidps`), with the workflow's own token. The release notes say "Not yet checked in game on
-Windows." until you edit them.
+A `v*` tag builds the signed Windows installer and the Linux AppImage, waits for you to sign the
+Linux checksums (`tools/sign-release`), then publishes them on this repo (`darkharasho/axidps`)
+with the workflow's own token. A version with a pre-release part (`v1.1.0-rc.1`) is published as
+a GitHub prerelease, and only launchers on a pre-release or with **Test builds** on take it; a
+plain version (`v1.0.0`) goes to everyone and becomes the repo's Latest release.
+
+The release notes come from the tag's section of `RELEASE_NOTES.md` (`Version v1.0.0 — <date>`
+up to the next `Version v` line). A stable tag fails at once without one. A pre-release without
+one gets "Not yet checked in game on Windows." Once a stable release is published, the
+`discord` job posts its notes to the Axi apps' Discord channel; pre-releases aren't posted.
 
 ## One-time setup
 
@@ -24,6 +31,10 @@ Windows." until you edit them.
    goes to CI or a GitHub secret.
 5. Set `PUBLIC_CHECK_PATTERNS` (one regex per line: names and addresses that must never appear
    in this repo) as a secret, for `tools/public-check`.
+6. For the `discord` job: the Axi apps' Discord webhook as the secret `DISCORD_WEBHOOK_URL`
+   (copied from AxiOM's `DISCORD_WEBHOOK_URL` variable without printing it). It's a secret here,
+   not a variable as in the other Axi repos, because a variable's value shows in the public
+   run log. Without it, `discord` warns and posts nothing.
 
 ## The private crates
 
@@ -41,7 +52,7 @@ After changing the private crates: push `private/`, then run `tools/bump-private
 1. Bump the version. If the private crates changed, run `tools/bump-private`. Commit and push.
 2. `git tag v<x.y.z> && git push origin v<x.y.z>`. The version is the tag without `v` and must be
    valid semver.
-3. The `Release` workflow first creates a draft prerelease, then builds the DLL and signs it
+3. The `Release` workflow first creates a draft release, then builds the DLL and signs it
    (`sign-dll`), then builds the signed Windows installer (every `.exe` and the DLL must verify
    as `Valid`, including `uninstall.exe`, which NSIS signs as it builds the installer and the job
    checks by installing silently into a temp folder) and the AppImage side by side. `appimage-check`
@@ -53,28 +64,31 @@ After changing the private crates: push `private/`, then run `tools/bump-private
    rather than workflow artifacts, so the account's shared artifact quota can't block a release.
    If any job fails, the draft stays unpublished (rerunning the failed jobs reuses it).
 4. When all are green, `finalize` adds `SHA256SUMS` and removes the hand-off DLLs, leaving the
-   installer, the AppImage and `SHA256SUMS`, and `publish` takes it out of draft. `mirror` then
+   installer, the AppImage and `SHA256SUMS`. `publish` then stops with "waiting for its
+   signature" until step 5; once `SHA256SUMS.sig` is there and verifies under
+   `SUMS_PUBLIC_KEY`, it takes the release out of draft. `mirror` then
    copies it to the old `darkharasho/axidps-releases` (see below). `publish` also
    waits for the `tests` job, which runs `ci.yml`'s tests (Linux and Windows) on the tagged
    commit alongside the builds; if they fail, the draft stays unpublished. Fix the tests, bump
    the version and tag again, or rerun `tests` (then `publish`) if the failure was flaky. Edit the notes
    once you've checked the build in game, on both repos while `mirror` runs (it copies the notes
-   as they are at publish time).
+   as they are at publish time). For a stable release, edit `RELEASE_NOTES.md` before tagging
+   instead: `discord` posts the notes as they are at publish time.
 
 5. Sign it: `tools/sign-release v<x.y.z>` (needs `gh`, `op` signed in, `openssl`, `jq`). It
-   downloads `SHA256SUMS` and the files it lists, checks them with `sha256sum -c`, signs
-   `SHA256SUMS` with the key read by `op read` (piped to openssl, never written to disk),
-   checks the signature against `SUMS_PUBLIC_KEY` and uploads `SHA256SUMS.sig` (the 64-byte
-   Ed25519 signature, base64, one line). The `publish` job's summary reminds you. Set
-   `AXIDPS_SUMS_KEY_REF` or pass `--key-ref` if the key lives elsewhere in 1Password.
+   downloads `SHA256SUMS` and the files it lists from the draft, checks them with
+   `sha256sum -c`, signs `SHA256SUMS` with the key read by `op read` (piped to openssl, never
+   written to disk), checks the signature against `SUMS_PUBLIC_KEY`, uploads `SHA256SUMS.sig`
+   (the 64-byte Ed25519 signature, base64, one line) and reruns the Release run's failed jobs,
+   so `publish` goes ahead. You can sign as soon as `finalize` is done; a run still going finds
+   the signature when it reaches `publish`. Set `AXIDPS_SUMS_KEY_REF` or pass `--key-ref` if
+   the key lives elsewhere in 1Password.
 
-   Until it's signed, Linux clients log `update v<x.y.z> not installed: SHA256SUMS is not
-   signed (...)`, show "Download failed its check; will retry" and check again in 6 hours;
-   nothing is downloaded or installed, and the running version is untouched. Windows clients
-   don't wait: they trust the installer's Authenticode signature. Builds before signed sums
-   existed ignore `SHA256SUMS.sig`, so the first signed release reaches them as an ordinary
-   update. The `mirror` job copies the release before it is signed; only those old builds
-   read the mirror, and they don't need the signature.
+   Nothing is published unsigned, for Windows either, because Linux clients skip a release
+   without `SHA256SUMS.sig` and stay on the newest signed one (releases rc.32 to rc.51 went
+   out unsigned, so Linux clients on rc.31 saw none of them). Builds up to rc.51 instead
+   retried an unsigned newest release every 6 hours ("Download failed its check; will
+   retry"); the next signed release reaches them as an ordinary update.
 
 A tag build takes about 7 to 10 minutes when the overlay host (Servo) hasn't changed. GitHub only
 lets a tag's run restore caches saved on `main` or on the tag itself, so `cache-warm.yml` builds

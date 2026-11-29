@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Signs a release's SHA256SUMS with the offline Ed25519 key, so Linux clients install it.
+# A tag's release waits as a draft for this; signing reruns its publish job.
 #
 #   tools/sign-release <tag>            sign SHA256SUMS of release <tag>, upload SHA256SUMS.sig
 #   tools/sign-release --keygen         make the keypair once (see below)
@@ -39,7 +40,7 @@ while [ $# -gt 0 ]; do
     --key-ref) ref="$2"; shift ;;
     --repo) repo="$2"; shift ;;
     --vault) vault="$2"; ref="${AXIDPS_SUMS_KEY_REF:-op://$vault/$title/password}"; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) tag="$1" ;;
   esac
@@ -134,4 +135,24 @@ openssl pkeyutl -verify -rawin -pubin -inkey "$work/pub.der" -keyform DER \
 base64 -w0 "$work/sig.bin" > "$work/SHA256SUMS.sig"
 echo >> "$work/SHA256SUMS.sig"
 gh release upload "$tag" "$work/SHA256SUMS.sig" -R "$repo" --clobber
-echo "Uploaded SHA256SUMS.sig to $repo $tag; Linux clients install it at their next check."
+echo "Uploaded SHA256SUMS.sig to $repo $tag."
+
+# A tag's release stays a draft until it is signed: the Release run's publish job stops there.
+# Rerun it now (with whatever else failed); a run still going reaches publish and finds the .sig.
+if [ "$(gh release view "$tag" -R "$repo" --json isDraft -q .isDraft)" = true ]; then
+  run="$(gh run list -R "$repo" -w release.yml -b "$tag" -e push -L 1 \
+    --json databaseId,status,conclusion -q '.[0] | "\(.databaseId) \(.status) \(.conclusion)"')"
+  read -r id status conclusion <<<"$run"
+  if [ -z "$id" ]; then
+    echo "No Release run found for $tag; publish it by rerunning that run's publish job." >&2
+  elif [ "$status" != completed ]; then
+    echo "Release run $id is still going; its publish job will find the signature."
+  elif [ "$conclusion" = failure ]; then
+    gh run rerun "$id" --failed -R "$repo"
+    echo "Reran the failed jobs of Release run $id; $tag publishes when they pass."
+  else
+    echo "Release run $id ended $conclusion; rerun its publish job to publish $tag." >&2
+  fi
+else
+  echo "$tag is already published; Linux clients install it at their next check."
+fi

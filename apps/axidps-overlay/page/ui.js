@@ -257,6 +257,8 @@ function plugSettingClick(e) {
   renderAll();
   return true;
 }
+// Holds the last fight up until a new one has numbers (hold.js).
+const hold = axidpsHold.create();
 const ui = {
   live: null,          // core's live feed
   cleared: false,      // Clear fight (hub): blank until the next fight starts
@@ -1363,6 +1365,7 @@ function blankRows(w, n, page, cells) {
 }
 function clearFight() {
   ui.cleared = true;
+  hold.drop();
   spanHistory.clear(); chartGen++;
   for (const x of wins) x.offset = 0;
   renderAll();
@@ -2760,6 +2763,9 @@ function coreOpt(k) {
 
 // Install updates automatically (saved.app.autoUpdate, read by the launcher): on unless set false.
 function autoUpdate() { return !(saved.app && saved.app.autoUpdate === false); }
+// Also take test builds (saved.app.betaUpdates, read by the launcher): off unless set true.
+// A pre-release install gets them either way until it reaches a stable version.
+function betaUpdates() { return !!(saved.app && saved.app.betaUpdates === true); }
 
 // A theme's preview card: its own colours, font, title bar and row bars.
 function themeCard(t) {
@@ -3559,6 +3565,9 @@ const hub = defineWindow({
       `<div class="opt" data-autoupdate><div>Install updates automatically` +
       `<small>New versions install when you close the game.</small></div>` +
       `<span class="tog"><i></i></span></div>` +
+      `<div class="opt" data-betaupdates><div>Test builds<small>Also update to pre-release ` +
+      `versions before they are released to everyone. They can have more bugs.</small></div>` +
+      `<span class="tog"><i></i></span></div>` +
       `<div class="opt" data-dev><div>Developer mode<small>Reload plugins when their files ` +
       `change, count their errors and add Reload to their cards. The overlay restarts to switch developer ` +
       `mode.</small></div><span class="tog"><i></i></span></div>` +
@@ -3782,6 +3791,10 @@ const hub = defineWindow({
         saved.app = Object.assign({}, saved.app, {autoUpdate: !autoUpdate()});
         save(); renderAll(); return;
       }
+      if (e.target.closest("[data-betaupdates]")) {
+        saved.app = Object.assign({}, saved.app, {betaUpdates: !betaUpdates()});
+        save(); renderAll(); return;
+      }
       const st = e.target.closest("[data-rows]");
       if (st) { saved.rows = Math.max(1, Math.min(MAX_ROWS, maxRows() + Number(st.dataset.rows))); save(); renderAll(); return; }
       if (e.target.closest("[data-compact]")) {
@@ -3889,6 +3902,7 @@ const hub = defineWindow({
     w.body.querySelector("[data-dev] .tog").classList.toggle("on", saved.dev === true);
     w.body.querySelector(".dev-note").style.display = saved.dev === true ? "" : "none";
     w.body.querySelector("[data-autoupdate] .tog").classList.toggle("on", autoUpdate());
+    w.body.querySelector("[data-betaupdates] .tog").classList.toggle("on", betaUpdates());
     const ut = updateText(ui.update);
     w.body.querySelector(".upd-text").textContent = ut;
     w.body.querySelector(".upd-label").style.display = w.body.querySelector(".upd-text").style.display = ut ? "" : "none";
@@ -3908,7 +3922,9 @@ window.axidps = {
   pose(p) { pluginHost.pose(p); },
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
-  update(d) {
+  update(feed) {
+    // The last fight stays up until a new one has numbers of its own (hold.js).
+    const d = hold.view(feed);
     // A past fight (the fight picker) is shown in every window but is not part of the history.
     const past = !!(d && d.past != null), was = ui.live && ui.live.past != null ? ui.live.past : null;
     const fightStart = !past && d && d.state === "fight" && !(ui.live && was == null && ui.live.state === "fight");

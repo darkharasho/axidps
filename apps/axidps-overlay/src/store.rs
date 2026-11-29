@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axidps_plugins::SUPPORTED_API;
+use axidps_plugins::{API_TOO_OLD, MAX_API, NEEDS_NEWER, api_supported};
 use axidps_plugins::index::{self, Index, Listing, Version};
 use axidps_plugins::install::{self, Record};
 use axidps_plugins::keys::Keys;
@@ -31,7 +31,6 @@ const SIG_CAP: usize = 4 * 1024;
 const ZIP_CAP: usize = install::MAX_UNPACKED as usize + 1024 * 1024;
 const FETCH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const STALE_MS: u64 = 10 * 60 * 1000;
-const NEEDS_NEWER: &str = "needs a newer axidps";
 
 /// Downloads `url`, at most `cap` bytes.
 pub trait Fetch: Send {
@@ -472,7 +471,7 @@ impl Core {
     fn offered(&self, id: &str) -> Result<(Listing, Version), String> {
         let l = supported(self.listing(id).ok_or_else(|| format!("{id} isn't in the store"))?);
         if l.versions.is_empty() {
-            return Err(NEEDS_NEWER.into());
+            return Err(unsupported_reason(self.listing(id).unwrap_or(&l)).into());
         }
         let v = l.offer(&self.signed).ok_or("it was withdrawn from the store")?.clone();
         Ok((l, v))
@@ -572,7 +571,7 @@ impl Core {
                 "installed": installed, "handInstalled": hand, "update": update, "busy": false,
             });
             let error = self.errors.get(id).cloned().or_else(|| {
-                if l.versions.is_empty() { Some(NEEDS_NEWER.to_owned()) } else { None }
+                if l.versions.is_empty() { Some(unsupported_reason(raw).to_owned()) } else { None }
             });
             if let Some(e) = error {
                 v["error"] = e.into();
@@ -590,8 +589,14 @@ impl Core {
 /// `l` with only the versions this build can load.
 fn supported(l: &Listing) -> Listing {
     let mut l = l.clone();
-    l.versions.retain(|v| v.api == SUPPORTED_API);
+    l.versions.retain(|v| api_supported(v.api));
     l
+}
+
+/// Why none of `l`'s versions load here: a newer axidps if any version is past [`MAX_API`],
+/// else they are all for an api this build no longer loads.
+fn unsupported_reason(l: &Listing) -> &'static str {
+    if l.versions.iter().any(|v| v.api > MAX_API) { NEEDS_NEWER } else { API_TOO_OLD }
 }
 
 /// `a` is a newer semantic version than `b`.
@@ -1194,7 +1199,7 @@ mod tests {
     fn unsupported_api_and_foreign_urls_are_refused() {
         let t = t();
         let mut v = t.publish("1.0.0", &[]);
-        v["api"] = (SUPPORTED_API + 1).into();
+        v["api"] = (MAX_API + 1).into();
         t.serve(vec![v.clone()], json!({}));
         let mut s = t.store();
         let p = page(&ask(&mut s, json!("refresh")));
