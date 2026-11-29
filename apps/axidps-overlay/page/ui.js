@@ -171,6 +171,10 @@ const GLYPHS = {
   download: ["M12 2.5 L12 15.5", "M6.5 10 L12 15.5 L17.5 10", "M3.5 20.5 L20.5 20.5"],
   columns: ["M3.5 3.5 L20.5 3.5 L20.5 20.5 L3.5 20.5 Z", "M9.5 3.5 L9.5 20.5", "M14.5 3.5 L14.5 20.5"],
   plus: ["M12 3.5 L12 20.5", "M3.5 12 L20.5 12"],
+  history: ["M12 2.5 L21.5 12 L12 21.5 L2.5 12 Z", "M12 7.5 L12 12 L15 15"],
+  "chev-l": ["M15 4.5 L7.5 12 L15 19.5"],
+  "chev-r": ["M9 4.5 L16.5 12 L9 19.5"],
+  list: ["M3.5 6.5 L20.5 6.5", "M3.5 12 L20.5 12", "M3.5 17.5 L20.5 17.5"],
 };
 // Glyphs are drawn on canvases, not inline SVG: Servo rasterises new SVG asynchronously, so the
 // first frame after one is inserted paints its window white. A canvas draws synchronously.
@@ -1305,7 +1309,7 @@ function fightState(w) {
     }
     const live = statusView(), time = live && !live.cleared && live.state !== "idle"
       ? axidpsKit.clock(live.fight && live.fight.duration_ms) : "";
-    const cls = "fst " + (s.live ? "live" : live && !live.cleared ? "idle" : "none");
+    const cls = "fst " + (s.live ? "live" : s.past ? "past" : live && !live.cleared ? "idle" : "none");
     if (fst.className !== cls) fst.className = cls;
     if (fst.dataset.tip !== s.text) fst.dataset.tip = s.text;
     const em = fst.firstChild;
@@ -1852,6 +1856,80 @@ function detailView(view, by, d, p) {
     sum: "generation per player of the subgroup and squad", empty: "No boons this fight"};
 }
 
+// ---- past fights ------------------------------------------------------------------------------
+// Core keeps the last few ended fights (fights.js). Picking one (the hub's Windows tab, or the
+// Fights window) shows it in every window until Live is picked again or a new fight starts.
+const viewingPast = () => !!(ui.live && ui.live.past != null);
+function showFight(id) {
+  id = id == null ? null : id;
+  if ((saved.past == null ? null : saved.past) === id) return;
+  saved.past = id;
+  ui.pastSeen = false;
+  // Clear fight hid the last fight; picking one shows what was picked.
+  ui.cleared = false;
+  saveNow();
+  renderAll();
+}
+// The stop shown now: the past fight core shows, else the one asked for (core reads it within a
+// second), else live.
+const fightNow = () => viewingPast() ? ui.live.past : saved.past == null ? null : saved.past;
+// The live numbers' line: their fight's name and state ("EBG: Garrison · in combat 1:23").
+function liveLine() {
+  const d = ui.live;
+  if (!d) return "waiting for core";
+  if (d.past != null) {
+    const st = d.live === "fight" ? "in combat" : d.live === "last" ? "last fight" : "out of combat";
+    return st;
+  }
+  const s = axidpsKit.fightStatus(statusView()).text;
+  return d.fight && d.fight.name ? d.fight.name + " · " + s : s;
+}
+const stopTitle = id => id == null ? "Live" : axidpsFights.title(axidpsFights.find(ui.live, id));
+const stopSub = id => id == null ? liveLine() : axidpsFights.sub(axidpsFights.find(ui.live, id));
+// ◀ the shown fight ▶ (and, with `list`, its list button).
+function fightNavHtml(list) {
+  const cur = fightNow(), stops = axidpsFights.stops(ui.live), i = Math.max(0, stops.indexOf(cur));
+  const btn = (dir, g, tip, off) => `<button class="fstep" data-fstep="${dir}"${off ? " disabled" : ""} data-tip="${tip}">${icon(g, 12)}</button>`;
+  return `<div class="fnav${cur != null ? " past" : ""}">` + btn(-1, "chev-l", "Older fight", i >= stops.length - 1) +
+    `<span class="nm"><b>${esc(stopTitle(cur))}</b><small>${esc(stopSub(cur))}</small></span>` +
+    btn(1, "chev-r", "Newer fight", i <= 0) +
+    (list ? `<button class="fstep" data-flist data-tip="Pick a fight">${icon("list", 12)}</button>` : "") + `</div>`;
+}
+function fightListHtml() {
+  const cur = fightNow();
+  return axidpsFights.stops(ui.live).map(id => `<button class="frow${id === cur ? " on" : ""}" data-fpick="${id == null ? "live" : id}">` +
+    `<b>${esc(stopTitle(id))}</b><small>${esc(stopSub(id))}</small></button>`).join("");
+}
+// A click on a fight picker's parts; true if it was one.
+function fightClick(e, w) {
+  const t = e.target;
+  const st = t.closest("[data-fstep]");
+  if (st) { if (!st.disabled) showFight(axidpsFights.step(ui.live, fightNow(), Number(st.dataset.fstep))); return true; }
+  const pk = t.closest("[data-fpick]");
+  if (pk) { showFight(pk.dataset.fpick === "live" ? null : Number(pk.dataset.fpick)); if (w) w.listOpen = false; renderAll(); return true; }
+  if (t.closest("[data-flist]")) { if (w) { w.listOpen = !w.listOpen; renderAll(); } return true; }
+  return false;
+}
+
+// Fights: step back and forth through the past fights, or pick one from its list.
+defineWindow({
+  id: "fights", blurb: ["Fights", "look back at past fights", "history"], title: "Fights",
+  at: ([sw]) => [Math.max(0, Math.round(sw / 2 - 160)), 60],
+  mount(w) {
+    w.body.innerHTML = `<div class="fwin" style="width:${boxW(300, w)}px"><div class="fnavs"></div><div class="flist"></div></div>`;
+    w.body.onclick = e => fightClick(e, w);
+    w.sizeKey = sizeKey(w);
+  },
+  render(w) {
+    if (w.sizeKey !== sizeKey(w)) w.def.mount(w);
+    const nav = fightNavHtml(true), list = w.listOpen ? fightListHtml() : "";
+    const a = w.body.querySelector(".fnavs"), b = w.body.querySelector(".flist");
+    if (a._html !== nav) { a._html = nav; a.innerHTML = nav; paintIcons(a); }
+    if (b._html !== list) { b._html = list; b.innerHTML = list; }
+    b.style.display = list ? "" : "none";
+  },
+});
+
 const DETAIL_ROWS = 12;
 defineWindow({
   id: "details", title: "Details", session: true, fixed: true,
@@ -2145,7 +2223,7 @@ const statTip = s => STATS[s.key].tip + (s.as === "share" ? " (% of everyone sho
   s.as === "per_s" && !STATS[s.key].rate ? " per second" : "");
 // The numbers a spec's span covers: the live feed (fight), else the history; nothing after Clear fight.
 function customView(spec) {
-  if (spec.span === "fight") {
+  if (spec.span === "fight" || viewingPast()) {
     const f = ui.live && ui.live.fight;
     return {players: players(), seconds: f ? (Number(f.duration_ms) || 0) / 1000 : 0, live: true};
   }
@@ -2187,10 +2265,11 @@ function chartData(w, spec) {
 // The chart look, drawn like the Timeline plugin: three grid lines with values, the start and end
 // times, one 1.5 px line per stat.
 function drawChart(w, spec) {
-  const data = ui.cleared ? null : chartData(w, spec);
+  // A past fight keeps no per-second history of its own: no lines.
+  const data = ui.cleared || viewingPast() ? null : chartData(w, spec);
   // A stat past the history's chart stat cap has no line.
   const capped = spec.stats.some(s => baseOf(s.key).some(k => !spanHistory.isTracked(k)));
-  const drawKey = `${w.chartKey}|${ui.cleared}|${theme.id}|${theme.s.font}|${capped}`;
+  const drawKey = `${w.chartKey}|${ui.cleared}|${viewingPast()}|${theme.id}|${theme.s.font}|${capped}`;
   if (w.drawn === drawKey) return;
   w.drawn = drawKey;
   const cv = w.body.querySelector("canvas"), g = cv.getContext("2d");
@@ -2965,7 +3044,11 @@ function renderWindows(w) {
   };
   const profs = saved.profiles || [];
   const pbar = profs.length > 1 ? `<div class="pbar">${profs.map(p => chip(`data-pfquick="${esc(p.id)}"`, p.name, p.id === saved.profile)).join("")}</div>` : "";
-  put(q(".wl .lst"), pbar + `<h3>On screen</h3>${rows.onScreen.map(row).join("")}` +
+  const fpick = axidpsFights.stops(ui.live).length > 1 || viewingPast()
+    ? `<div class="fpick">${fightNavHtml(false)}<div class="pbar">${axidpsFights.stops(ui.live).map(id =>
+      chip(`data-fpick="${id == null ? "live" : id}"`, id == null ? "Live" : axidpsFights.at(axidpsFights.find(ui.live, id).end) + " " + stopTitle(id),
+        id === fightNow(), stopSub(id))).join("")}</div></div>` : "";
+  put(q(".wl .lst"), fpick + pbar + `<h3>On screen</h3>${rows.onScreen.map(row).join("")}` +
     `<h3 class="gap">Hidden</h3>${rows.hidden.map(row).join("")}` +
     `<p class="note win-note"${ui.notice ? "" : ' style="display:none"'}>${esc(ui.notice)}</p>`);
   const add = q('[data-act="addtable"]');
@@ -3595,6 +3678,7 @@ const hub = defineWindow({
     q('section[data-tab="windows"]').onclick = e => {
       if (plugSettingClick(e)) return;
       if (plugActClick(e)) return;
+      if (fightClick(e)) return;
       const t = e.target;
       const pq = t.closest("[data-pfquick]");
       if (pq) { switchProfile(pq.dataset.pfquick); return; }
@@ -3823,10 +3907,17 @@ window.axidps = {
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
   update(d) {
-    if (d && d.state === "fight" && !(ui.live && ui.live.state === "fight")) chartGen++;
-    spanHistory.push(d);
-    if (ui.cleared && d && d.state === "fight" && !(ui.live && ui.live.state === "fight")) ui.cleared = false;
+    // A past fight (the fight picker) is shown in every window but is not part of the history.
+    const past = !!(d && d.past != null), was = ui.live && ui.live.past != null ? ui.live.past : null;
+    const fightStart = !past && d && d.state === "fight" && !(ui.live && was == null && ui.live.state === "fight");
+    if (fightStart || (past ? d.past : null) !== was) chartGen++;
+    if (!past) spanHistory.push(d);
+    if (ui.cleared && fightStart) ui.cleared = false;
     ui.live = d;
+    if (past && d.past === saved.past) ui.pastSeen = true;
+    if (axidpsFights.stale(d, saved.past == null ? null : saved.past, ui.pastSeen)) {
+      saved.past = null; ui.pastSeen = false; saveNow();
+    }
     profileForChar();
     renderAll();
   },
@@ -4142,13 +4233,29 @@ if (DEMO.includes("demo")) {
           ? Math.round(1000 * (12 + 10 * Math.sin(i / 7))) : (i % 40) < 28 ? 1000 : (i % 40) < 31 ? 500 : 0)} : null,
       strip_series: tl.out.map((_, i) => (i * 7) % 5 === 0 ? 3 : i % 4 === 0 ? 1 : 0),
       cleanse_series: tl.out.map((_, i) => (i * 3) % 7 === 0 ? 4 : i % 5 === 0 ? 2 : 0)};
-    axidps.update({v: 1, t: Date.now(), state: "fight", fight: {duration_ms: ms, map: 38}, players: ps,
+    const relay = {state: "connected", peers: ps.filter(p => !p.me).slice(0, 3)
+      .map((p, i) => ({account: p.account, fresh: i !== 2 || ms % 20000 < 12000}))};
+    // Past fights to look back at; a picked one is the live numbers scaled down.
+    const pf = DEMO_FIGHTS.find(f => f.id === saved.past);
+    if (pf) {
+      const k = pf.duration_ms / Math.max(1, ms);
+      const scale = p => Object.assign({}, p, {damage: Math.round(p.damage * k * 0.7), dps: Math.round(p.dps * 0.7),
+        healing: Math.round((p.healing || 0) * k), downs: Math.round((p.downs || 0) * k)});
+      axidps.update({v: 1, t: Date.now(), state: "last", past: pf.id, live: "fight", live_fight: null, fights: DEMO_FIGHTS,
+        fight: {duration_ms: pf.duration_ms, map: pf.map, name: pf.name}, players: ps.map(scale).sort((a, b) => b.damage - a.damage),
+        timeline: {bucket_ms: 1000, out: tl.out.slice(0, pf.duration_ms / 1000).map(v => Math.round((v || 0) * 0.7)),
+          in: tl.in.slice(0, pf.duration_ms / 1000).map(v => v || 0)}, healing: heal, detail: detail || null, relay});
+      return;
+    }
+    axidps.update({v: 1, t: Date.now(), state: "fight", fight: {duration_ms: ms, map: 38, name: "EBG: Stonemist Castle"}, players: ps,
       timeline: {bucket_ms: 1000, out: tl.out.map(v => v || 0), in: tl.in.map(v => v || 0)}, healing: heal,
-      detail: detail || null,
+      detail: detail || null, past: null, live: "fight", live_fight: null, fights: DEMO_FIGHTS,
       // Three squadmates sharing over the relay, one of them quiet now and then.
-      relay: {state: "connected", peers: ps.filter(p => !p.me).slice(0, 3)
-        .map((p, i) => ({account: p.account, fresh: i !== 2 || ms % 20000 < 12000}))}});
+      relay});
   };
+  const DEMO_FIGHTS = [["Blue BL: Garrison", 6, 272000, 96], ["Blue BL: Bauer's Estate", 14, 95000, 96],
+    ["EBG: Stonemist Castle", 31, 418000, 38], [null, 52, 41000, 1206]]
+    .map(([name, ago, duration_ms, map], i) => ({id: 1795900000000 - i * 1000, name, end: Date.now() - ago * 60000, duration_ms, map}));
   // ?demo&details: the Details window open on the fourth player.
   if (DEMO.includes("details")) { saved.detail = ps[3].account; ui.session.details = true; }
   for (let i = 0; i < 240; i++) step();

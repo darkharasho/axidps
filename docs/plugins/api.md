@@ -269,7 +269,11 @@ changes, and the page passes it on.
 | `t` | When it was written (Unix time, ms). |
 | `state` | `"idle"` (no fight yet), `"fight"` (in combat) or `"last"` (the last fight, ended). |
 | `cleared` | `true` after the player used Clear fight in the hub; `players` is then empty until the next fight. |
-| `fight` | `{duration_ms, map}`: the fight's length so far and the map id (`0` when idle). |
+| `fight` | `{duration_ms, map, name}`: the fight's length so far, the map id (`0` when idle) and, on a WvW map, a name from where it happened (`"EBG: Stonemist Castle"`, the objective nearest the player), else `null`. Idle has no `name`. |
+| `past` | `null` for the live fight. When the player looks back at an ended fight (the hub's fight picker), the id of that fight; `state`, `fight`, `players`, `timeline`, `healing` and `detail` are then that fight's, as it ended. |
+| `fights` | The ended fights kept to look back at, newest first (up to 10): `{id, name, end, duration_ms, map}`, `end` in Unix ms. |
+| `live` | The live state (`"idle"`, `"fight"` or `"last"`), also while `past` shows an older fight. |
+| `live_fight` | When the live state is `"last"` and that fight is in `fights`, its id, else `null`. |
 | `players` | Your squad's rows, highest damage first (below). |
 | `timeline` | `{bucket_ms, out, in}`: the squad's damage dealt (`out`) and taken (`in`) per second (`bucket_ms` is `1000`), or `null` when idle. |
 | `healing` | `{out, in}`: your healing given by target and received by source, largest first. Each entry is `{name, prof, elite, me, healing, barrier}`. `null` when idle. |

@@ -5,6 +5,7 @@ const { kit, makeSdk, text } = require("./axidps.js");
 test("fightStatus texts", () => {
   assert.deepStrictEqual(kit.fightStatus(null), { text: "waiting for core", live: false });
   assert.deepStrictEqual(kit.fightStatus({ state: "fight", cleared: true }), { text: "cleared", live: false });
+  assert.deepStrictEqual(kit.fightStatus({ state: "last", past: 7, fight: { duration_ms: 65000 } }), { text: "past fight 1:05", live: false, past: true });
   assert.deepStrictEqual(kit.fightStatus({ state: "fight", fight: { duration_ms: 83000 } }),
     { text: "in combat 1:23", live: true });
   assert.deepStrictEqual(kit.fightStatus({ state: "last", fight: { duration_ms: 5000 } }),

@@ -649,10 +649,11 @@ impl App {
             return;
         };
         let now = Instant::now();
-        // Follow the hub's counting settings: re-read ui.json when it changed (checked every 2 s).
+        // Follow the hub's settings: re-read ui.json when it changed (checked twice a second, so
+        // stepping through past fights answers quickly).
         if let Some(path) = &l.settings
             && l.settings_checked
-                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(2))
+                .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(500))
         {
             l.settings_checked = Some(now);
             let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
@@ -674,6 +675,8 @@ impl App {
                             .and_then(|k| u32::try_from(k).ok())
                             .filter(|&k| k != 0),
                     );
+                    // The past fight the overlay shows (none: the live one).
+                    l.stats.set_view(v.get("past").and_then(serde_json::Value::as_u64));
                     // A plugin reading squad positions is running in the overlay.
                     l.positions.set_on(
                         v.get("position_feed").and_then(serde_json::Value::as_bool) == Some(true),

@@ -34,6 +34,7 @@
     if (!feed) return {text: "waiting for core", live: false};
     if (feed.cleared) return {text: "cleared", live: false};
     const dur = clock(feed.fight && feed.fight.duration_ms);
+    if (feed.past != null) return {text: "past fight " + dur, live: false, past: true};
     if (feed.state === "fight") return {text: "in combat " + dur, live: true};
     if (feed.state === "last") return {text: "last fight " + dur, live: false};
     return {text: "out of combat", live: false};

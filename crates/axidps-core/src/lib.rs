@@ -11,6 +11,7 @@ pub mod condi;
 pub mod content;
 pub mod effects;
 pub mod extension;
+pub mod fight_name;
 pub mod live;
 pub mod live_condi;
 mod masters;

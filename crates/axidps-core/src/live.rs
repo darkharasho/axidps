@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use axidps_protocol::v2::{AgentKind, AgentState, Event};
+use axidps_protocol::v2::{AgentKind, AgentState, Event, MotionKind};
 use serde_json::{Value, json};
 
 use crate::boons::{self, BoonTracker, SQUAD_BOONS};
@@ -20,6 +20,20 @@ use crate::live_condi::Estimator;
 use crate::processor::{FightOutcome, Processor};
 use crate::registry::Registry;
 use crate::replay::Step;
+
+/// How many ended fights are kept to look back at (the overlay's past fights).
+pub const PAST_FIGHTS: usize = 10;
+/// Most position samples a fight keeps for its name (the POV's, then the squad's).
+const TRACK_MAX: usize = 20_000;
+
+/// An ended fight kept to look back at: its numbers frozen as they were at its end.
+struct Past {
+    id: u64,
+    name: Option<String>,
+    /// Wall time of its end (unix ms), as the feed's next write after it saw it.
+    end_unix_ms: u64,
+    stats: Box<LiveStats>,
+}
 
 /// Minimum time between two writes of the feed.
 pub const MIN_INTERVAL: Duration = Duration::from_millis(500);
@@ -607,6 +621,18 @@ pub struct LiveStats {
     condi_skills: BTreeSet<u32>,
     /// The feed's `relay`: who is sharing (see `relay::sharing`), or null without a relay.
     relay: Value,
+    /// Ended fights, newest first, and the next one's id.
+    past: VecDeque<Past>,
+    past_next: u64,
+    /// The past fight the feed shows instead of the live one (the overlay's choice).
+    view: Option<u64>,
+    /// Where the POV and the squad were this fight (game x, y), for its name.
+    track: Vec<[f32; 2]>,
+    squad_track: Vec<[f32; 2]>,
+    /// The last name worked out from them, by their lengths then.
+    name_cache: Option<((usize, usize), Option<String>)>,
+    /// Wall time of the latest snapshot (unix ms).
+    unix_ms: u64,
 }
 
 impl Default for LiveStats {
@@ -675,6 +701,13 @@ impl LiveStats {
             removed: BTreeMap::new(),
             condi_skills: BTreeSet::new(),
             relay: Value::Null,
+            past: VecDeque::new(),
+            past_next: 1,
+            view: None,
+            track: Vec::new(),
+            squad_track: Vec::new(),
+            name_cache: None,
+            unix_ms: 0,
         }
     }
 
@@ -857,6 +890,11 @@ impl LiveStats {
         self.exact_condi.clear();
         self.quiet = Quiet::default();
         self.removed.clear();
+        self.track.clear();
+        self.squad_track.clear();
+        self.name_cache = None;
+        // Back to the live numbers for a new fight.
+        self.view = None;
         // The stacks held at the start are the fight's first rows.
         let initial = self.buff_stacks.initial(start_ms);
         self.feed_boons(start_ms, initial);
@@ -886,11 +924,14 @@ impl LiveStats {
         let (generation, counting) = (self.generation + 1, self.counting);
         let detail = self.detail.take();
         let relay = std::mem::take(&mut self.relay);
+        // Ended fights stand on their own: they stay to look back at.
+        let (past, past_next, view) = (std::mem::take(&mut self.past), self.past_next, self.view);
         *self = Self::new();
         self.generation = generation;
         self.counting = counting;
         self.detail = detail;
         self.relay = relay;
+        (self.past, self.past_next, self.view) = (past, past_next, view);
     }
 
     /// The fight ended at `end_ms`; `reg` is the registry as of the end. Its rows are kept.
@@ -1672,7 +1713,10 @@ impl LiveStats {
         // One push can end a fight (inactivity) and start the next one.
         if self.state == LiveState::Fight && (outcome.is_some() || current != Some(self.start_ms)) {
             match outcome {
-                Some(FightOutcome::Ended { fight, registry }) => self.end(fight.end_ms, registry),
+                Some(FightOutcome::Ended { fight, registry }) => {
+                    self.end(fight.end_ms, registry);
+                    self.keep_past();
+                }
                 Some(FightOutcome::Discarded { duration_ms, .. }) => {
                     self.end(self.start_ms.saturating_add(*duration_ms), p.registry())
                 }
@@ -1734,6 +1778,19 @@ impl LiveStats {
         if let Some(id) = p.registry().pov() {
             self.pov = Some(id);
             self.leave_last_on_swap(p.registry(), id);
+        }
+        if self.state == LiveState::Fight
+            && let Some(Event::Motion { id, kind: MotionKind::Position, xyz }) = ev
+        {
+            let reg = p.registry();
+            let at = [f32::from_bits(xyz[0]), f32::from_bits(xyz[1])];
+            if reg.pov() == Some(id) {
+                if self.track.len() < TRACK_MAX {
+                    self.track.push(at);
+                }
+            } else if self.squad_track.len() < TRACK_MAX && reg.is_squad(id) {
+                self.squad_track.push(at);
+            }
         }
         if let Some(Event::AgentAdd { id, .. }) = ev {
             // A new life of the id (the registry has forgotten the old account, if any).
@@ -2374,7 +2431,136 @@ impl LiveStats {
 
     /// The schema v1 value at wall time `unix_ms`. `reg` is the registry now (used while a
     /// fight is recording; an ended fight shows its players as of its end).
+    ///
+    /// It also lists the ended fights kept (`fights`, newest first) and the live state (`live`).
+    /// While a past fight is chosen ([`LiveStats::set_view`]) the rest is that fight's, as it
+    /// ended, with `past` its id.
     pub fn snapshot(&mut self, reg: &Registry, unix_ms: u64) -> Value {
+        self.unix_ms = unix_ms;
+        for p in &mut self.past {
+            if p.end_unix_ms == 0 {
+                p.end_unix_ms = unix_ms;
+            }
+        }
+        let fights: Vec<Value> = self
+            .past
+            .iter()
+            .map(|p| {
+                json!({"id": p.id, "name": p.name, "end": p.end_unix_ms,
+                    "duration_ms": p.stats.duration_ms(), "map": p.stats.map})
+            })
+            .collect();
+        let live = self.state_name();
+        let shown = self.view.and_then(|id| self.past.iter().position(|p| p.id == id));
+        let mut v = match shown {
+            Some(i) => {
+                let (detail, skill, relay) = (self.detail.clone(), self.detail_skill, self.relay.clone());
+                let p = &mut self.past[i];
+                p.stats.detail = detail;
+                p.stats.detail_skill = skill;
+                p.stats.relay = relay;
+                let mut v = p.stats.own_snapshot(reg, unix_ms);
+                v["fight"]["name"] = json!(p.name);
+                v["past"] = json!(p.id);
+                v
+            }
+            None => {
+                let mut v = self.own_snapshot(reg, unix_ms);
+                if self.state != LiveState::Idle {
+                    v["fight"]["name"] = json!(self.live_name());
+                }
+                v["past"] = Value::Null;
+                v
+            }
+        };
+        // The live numbers are an ended fight that was kept: which one (the picker lists it once).
+        let live_fight = self
+            .past
+            .front()
+            .filter(|p| self.state == LiveState::Last && p.stats.start_ms == self.start_ms)
+            .map(|p| p.id);
+        v["fights"] = json!(fights);
+        v["live"] = json!(live);
+        v["live_fight"] = json!(live_fight);
+        v
+    }
+
+    fn state_name(&self) -> &'static str {
+        match self.state {
+            LiveState::Idle => "idle",
+            LiveState::Fight => "fight",
+            LiveState::Last => "last",
+        }
+    }
+
+    /// The fight's name from where the POV (else the squad) was during it.
+    fn live_name(&mut self) -> Option<String> {
+        let key = (self.track.len(), self.squad_track.len());
+        if let Some((k, n)) = &self.name_cache
+            && *k == key
+        {
+            return n.clone();
+        }
+        let mut pts = if self.track.is_empty() { self.squad_track.clone() } else { self.track.clone() };
+        let n = crate::fight_name::name(self.map, crate::fight_name::median(&mut pts));
+        self.name_cache = Some((key, n.clone()));
+        n
+    }
+
+    /// Show past fight `id` in the feed instead of the live one (`None`, or one no longer kept:
+    /// the live one).
+    pub fn set_view(&mut self, id: Option<u64>) {
+        let id = id.filter(|v| self.past.iter().any(|p| p.id == *v));
+        if self.view != id {
+            self.view = id;
+            self.generation += 1;
+        }
+    }
+
+    /// Keep the fight that just ended to look back at.
+    fn keep_past(&mut self) {
+        let mut s = LiveStats::new();
+        s.state = LiveState::Last;
+        s.start_ms = self.start_ms;
+        s.now_ms = self.now_ms;
+        s.map = self.map;
+        s.idents = self.idents.clone();
+        s.series = self.series.clone();
+        s.skills_out = self.skills_out.clone();
+        s.skills_in = self.skills_in.clone();
+        s.skill_series = self.skill_series.clone();
+        s.est_skill_series = self.est_skill_series.clone();
+        s.state_log = self.state_log.clone();
+        s.casts = self.casts.clone();
+        s.last_rows = self.last_rows.clone();
+        s.last_timeline = self.last_timeline.clone();
+        s.last_healing = self.last_healing.clone();
+        s.boon_hist = self.boon_hist.clone();
+        s.removed = self.removed.clone();
+        s.condi_skills = self.condi_skills.clone();
+        s.est_series = self.est_series.clone();
+        s.est_skills = self.est_skills.clone();
+        s.exact_condi = self.exact_condi.clone();
+        s.quiet.condi = self.quiet.condi.clone();
+        s.quiet.series = self.quiet.series.clone();
+        s.quiet.skills = self.quiet.skills.clone();
+        s.quiet.skill_series = self.quiet.skill_series.clone();
+        s.pov = self.pov;
+        s.by_account = self.by_account.clone();
+        s.canon_of = self.canon_of.clone();
+        s.live_of = self.live_of.clone();
+        s.counting = self.counting;
+        s.wvw = self.wvw;
+        let name = self.live_name();
+        // Unique across restarts of the core (ui.json may still name an older one).
+        let id = self.past_next.max(self.unix_ms);
+        self.past_next = id + 1;
+        self.past.push_front(Past { id, name, end_unix_ms: 0, stats: Box::new(s) });
+        self.past.truncate(PAST_FIGHTS);
+        self.generation += 1;
+    }
+
+    fn own_snapshot(&mut self, reg: &Registry, unix_ms: u64) -> Value {
         let (state, players, timeline, healing) = match self.state {
             // Before the first fight: the squad (or party) as it is, every number zero.
             LiveState::Idle => ("idle", self.rows(reg), Value::Null, Value::Null),
@@ -3138,6 +3324,55 @@ mod tests {
     }
 
     #[test]
+    fn ended_fights_are_kept_to_look_back_at() {
+        let r = world();
+        let mut l = LiveStats::new();
+        l.begin(1000, 38);
+        // Where the player was: the middle of EBG.
+        l.track.push([(-35914.0 + 37814.0) / 2.0, (-34614.0 + 39114.0) / 2.0]);
+        feed(&mut l, &r, &[(1100, strike(1, NPC, 500, 0))]);
+        l.end(3000, &r);
+        l.keep_past();
+        let v = l.snapshot(&r, 5_000);
+        let first = v["fights"][0]["id"].as_u64().unwrap();
+        assert_eq!(v["fights"][0]["name"], "EBG: Stonemist Castle");
+        assert_eq!(v["fights"][0]["end"], 5_000);
+        assert_eq!(v["fights"][0]["duration_ms"], 2000);
+        assert_eq!(v["fight"]["name"], "EBG: Stonemist Castle");
+        assert_eq!(v["live_fight"], first);
+        // The next fight, still going.
+        l.begin(9000, 38);
+        feed(&mut l, &r, &[(9100, strike(1, NPC, 70, 0))]);
+        l.advance(10_000);
+        l.set_view(Some(first));
+        let v = l.snapshot(&r, 10_500);
+        assert_eq!(v["past"], first);
+        assert_eq!(v["state"], "last");
+        assert_eq!(v["live"], "fight");
+        assert_eq!(v["live_fight"], Value::Null);
+        assert_eq!(v["timeline"]["out"], json!([500, 0]));
+        assert_eq!(v["fight"]["duration_ms"], 2000);
+        // An unknown id shows the live fight; so does the next fight's start.
+        l.set_view(Some(first + 99));
+        assert_eq!(l.snapshot(&r, 11_000)["past"], Value::Null);
+        l.set_view(Some(first));
+        l.end(12_000, &r);
+        l.keep_past();
+        l.begin(20_000, 38);
+        let v = l.snapshot(&r, 20_100);
+        assert_eq!(v["past"], Value::Null);
+        assert_eq!(v["fights"].as_array().unwrap().len(), 2);
+        assert!(v["fights"][0]["id"].as_u64().unwrap() > first, "newest first");
+        // Only so many are kept.
+        for i in 0..PAST_FIGHTS as u64 {
+            l.end(21_000 + i * 10, &r);
+            l.keep_past();
+            l.begin(21_005 + i * 10, 38);
+        }
+        assert_eq!(l.snapshot(&r, 30_000)["fights"].as_array().unwrap().len(), PAST_FIGHTS);
+    }
+
+    #[test]
     fn timeline_sums_squad_damage_per_second() {
         let r = world();
         let mut l = LiveStats::new();
@@ -3750,12 +3985,13 @@ mod tests {
         assert_eq!(
             keys(&v),
             [
-                "detail", "fight", "healing", "players", "relay", "state", "t", "timeline", "v"
+                "detail", "fight", "fights", "healing", "live", "live_fight", "past", "players", "relay",
+                "state", "t", "timeline", "v"
             ]
         );
         assert_eq!(v["v"], 1);
         assert_eq!(v["t"], 1_700_000_000_123u64);
-        assert_eq!(keys(&v["fight"]), ["duration_ms", "map"]);
+        assert_eq!(keys(&v["fight"]), ["duration_ms", "map", "name"]);
         let mut want = vec![
             "name",
             "account",
