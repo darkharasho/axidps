@@ -472,6 +472,10 @@ jobs:
       - name: Check its programs find their libraries on a plain system
         run: |
           docker run --rm -v "$PWD/appimage/squashfs-root:/app:ro" ubuntu:24.04 sh -euc '
+            # The Azure mirror the runners themselves use: archive.ubuntu.com has timed out from
+            # the runners for whole releases (rc.43, rc.44).
+            sed -i "s#http://\(archive\|security\).ubuntu.com#http://azure.archive.ubuntu.com#" \
+              /etc/apt/sources.list.d/ubuntu.sources
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
               libegl1 libgl1 libx11-6 libx11-xcb1 libxcb1 libxkbcommon0 libwayland-client0 \
