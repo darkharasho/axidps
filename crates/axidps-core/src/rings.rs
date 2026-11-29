@@ -363,6 +363,7 @@ mod tests {
             header: None,
             live: None,
             relay: None,
+            fights: None,
         }
     }
 

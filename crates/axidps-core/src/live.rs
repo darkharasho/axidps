@@ -2,7 +2,7 @@
 //! (or the last one), as schema v1 JSON, plus `timeline`: the squad's damage dealt (`out`) and
 //! taken (`in`) per `bucket_ms` of the fight, for the overlay's chart.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -21,19 +21,8 @@ use crate::processor::{FightOutcome, Processor};
 use crate::registry::Registry;
 use crate::replay::Step;
 
-/// How many ended fights are kept to look back at (the overlay's past fights).
-pub const PAST_FIGHTS: usize = 10;
 /// Most position samples a fight keeps for its name (the POV's, then the squad's).
 const TRACK_MAX: usize = 20_000;
-
-/// An ended fight kept to look back at: its numbers frozen as they were at its end.
-struct Past {
-    id: u64,
-    name: Option<String>,
-    /// Wall time of its end (unix ms), as the feed's next write after it saw it.
-    end_unix_ms: u64,
-    stats: Box<LiveStats>,
-}
 
 /// Minimum time between two writes of the feed.
 pub const MIN_INTERVAL: Duration = Duration::from_millis(500);
@@ -621,18 +610,13 @@ pub struct LiveStats {
     condi_skills: BTreeSet<u32>,
     /// The feed's `relay`: who is sharing (see `relay::sharing`), or null without a relay.
     relay: Value,
-    /// Ended fights, newest first, and the next one's id.
-    past: VecDeque<Past>,
-    past_next: u64,
-    /// The past fight the feed shows instead of the live one (the overlay's choice).
-    view: Option<u64>,
     /// Where the POV and the squad were this fight (game x, y), for its name.
     track: Vec<[f32; 2]>,
     squad_track: Vec<[f32; 2]>,
     /// The last name worked out from them, by their lengths then.
     name_cache: Option<((usize, usize), Option<String>)>,
-    /// Wall time of the latest snapshot (unix ms).
-    unix_ms: u64,
+    /// The fight that just ended, frozen as our own record of it (saved as its `.axilog`).
+    frozen: Option<crate::log_view::LogView>,
 }
 
 impl Default for LiveStats {
@@ -701,13 +685,10 @@ impl LiveStats {
             removed: BTreeMap::new(),
             condi_skills: BTreeSet::new(),
             relay: Value::Null,
-            past: VecDeque::new(),
-            past_next: 1,
-            view: None,
             track: Vec::new(),
             squad_track: Vec::new(),
             name_cache: None,
-            unix_ms: 0,
+            frozen: None,
         }
     }
 
@@ -893,8 +874,6 @@ impl LiveStats {
         self.track.clear();
         self.squad_track.clear();
         self.name_cache = None;
-        // Back to the live numbers for a new fight.
-        self.view = None;
         // The stacks held at the start are the fight's first rows.
         let initial = self.buff_stacks.initial(start_ms);
         self.feed_boons(start_ms, initial);
@@ -924,14 +903,11 @@ impl LiveStats {
         let (generation, counting) = (self.generation + 1, self.counting);
         let detail = self.detail.take();
         let relay = std::mem::take(&mut self.relay);
-        // Ended fights stand on their own: they stay to look back at.
-        let (past, past_next, view) = (std::mem::take(&mut self.past), self.past_next, self.view);
         *self = Self::new();
         self.generation = generation;
         self.counting = counting;
         self.detail = detail;
         self.relay = relay;
-        (self.past, self.past_next, self.view) = (past, past_next, view);
     }
 
     /// The fight ended at `end_ms`; `reg` is the registry as of the end. Its rows are kept.
@@ -952,6 +928,7 @@ impl LiveStats {
         self.boons.clear();
         self.last_timeline = self.timeline();
         self.last_healing = self.healing(reg);
+        self.frozen = Some(self.freeze(reg));
         self.heal_out.clear();
         self.heal_in.clear();
         self.given.clear();
@@ -1713,14 +1690,15 @@ impl LiveStats {
         // One push can end a fight (inactivity) and start the next one.
         if self.state == LiveState::Fight && (outcome.is_some() || current != Some(self.start_ms)) {
             match outcome {
-                Some(FightOutcome::Ended { fight, registry }) => {
-                    self.end(fight.end_ms, registry);
-                    self.keep_past();
-                }
+                Some(FightOutcome::Ended { fight, registry }) => self.end(fight.end_ms, registry),
                 Some(FightOutcome::Discarded { duration_ms, .. }) => {
-                    self.end(self.start_ms.saturating_add(*duration_ms), p.registry())
+                    self.end(self.start_ms.saturating_add(*duration_ms), p.registry());
+                    self.frozen = None;
                 }
-                None => self.end(self.now_ms, p.registry()),
+                None => {
+                    self.end(self.now_ms, p.registry());
+                    self.frozen = None;
+                }
             }
         }
         if let Some(start) = current {
@@ -2218,6 +2196,113 @@ impl LiveStats {
         if self.state == LiveState::Idle {
             return Value::Null;
         }
+        self.detail_for(reg, account, self.detail_skill)
+    }
+
+    /// The fight that just ended, as our own record of it; taken once.
+    pub fn take_frozen(&mut self) -> Option<crate::log_view::LogView> {
+        self.frozen.take()
+    }
+
+    /// Every number the feed can show for this fight, as it ends: its rows, timeline and
+    /// healing, and each squad account's Details with every skill's and boon's chart line.
+    fn freeze(&mut self, reg: &Registry) -> crate::log_view::LogView {
+        use crate::log_view::{Detail, LogView, Summary};
+        let n = (self.duration_ms().div_ceil(BUCKET_MS) as usize).min(MAX_BUCKETS);
+        let mut accounts: Vec<String> = self.idents.values().map(|w| w.account.clone()).collect();
+        accounts.sort();
+        accounts.dedup();
+        let sparse = |m: BTreeMap<u32, Vec<u64>>| -> HashMap<u32, Vec<(u32, u64)>> {
+            m.into_iter()
+                .map(|(k, v)| {
+                    let v: Vec<(u32, u64)> = v
+                        .into_iter()
+                        .enumerate()
+                        .filter(|&(_, x)| x > 0)
+                        .map(|(i, x)| (i as u32, x))
+                        .collect();
+                    (k, v)
+                })
+                .filter(|(_, v)| !v.is_empty())
+                .collect()
+        };
+        let add = |m: &mut BTreeMap<u32, Vec<u64>>, from: &SkillSeries| {
+            for (&k, v) in from {
+                let to = m.entry(k).or_insert_with(|| vec![0; n]);
+                for (o, x) in to.iter_mut().zip(v) {
+                    *o += x;
+                }
+            }
+        };
+        let mut details = HashMap::new();
+        for account in accounts.into_iter().filter(|a| !a.is_empty()) {
+            let ids: Vec<u32> = self
+                .idents
+                .iter()
+                .filter(|(_, w)| w.account == account)
+                .map(|(&id, _)| id)
+                .collect();
+            let (mut out, mut heal) = (BTreeMap::new(), BTreeMap::new());
+            for id in &ids {
+                if let Some(m) = self.skill_series.get(id) {
+                    add(&mut out, m);
+                }
+                if let Some(m) = self.est_view(*id).skill_series {
+                    add(&mut out, m);
+                }
+                if let Some(c) = self.given.get(id).and_then(CopySums::shown_copy) {
+                    add(&mut heal, &c.skill_series);
+                }
+            }
+            let c = self.boon_id(ids[0], &account);
+            // Every boon has a line, empty when it never showed (as live shows it).
+            let mut boon_up: BTreeMap<u32, Vec<u64>> =
+                SQUAD_BOONS.iter().map(|&b| (b, Vec::new())).collect();
+            boon_up.extend(self
+                .boon_hist
+                .get(&c)
+                .into_iter()
+                .flatten()
+                .map(|(&b, cum)| {
+                    let up: Vec<u64> = cum
+                        .iter()
+                        .scan(0u64, |prev, &v| {
+                            let d = v.saturating_sub(*prev);
+                            *prev = v;
+                            Some(d)
+                        })
+                        .collect();
+                    (b, up)
+                }));
+            let base = self.detail_for(reg, &account, None);
+            details.insert(
+                account,
+                Detail {
+                    base,
+                    buckets: n,
+                    skill_out: sparse(out),
+                    skill_heal: sparse(heal),
+                    boons: BTreeMap::new(),
+                    boon_up,
+                },
+            );
+        }
+        LogView {
+            summary: Summary {
+                end_unix_ms: 0,
+                duration_ms: self.duration_ms(),
+                map: self.map,
+                name: self.live_name(),
+            },
+            rows: self.last_rows.clone(),
+            timeline: self.last_timeline.clone(),
+            healing: self.last_healing.clone(),
+            details,
+        }
+    }
+
+    /// `account`'s Details this fight, with `detail_skill`'s chart line (or a boon's uptime).
+    fn detail_for(&self, reg: &Registry, account: &str, detail_skill: Option<u32>) -> Value {
         let ids: Vec<u32> = self
             .idents
             .iter()
@@ -2268,7 +2353,7 @@ impl LiveStats {
                 }
                 sum_into(series, &c.series);
                 if given
-                    && let Some(v) = self.detail_skill.and_then(|k| c.skill_series.get(&k))
+                    && let Some(v) = detail_skill.and_then(|k| c.skill_series.get(&k))
                 {
                     sum_into(&mut sel_heal, v);
                 }
@@ -2289,7 +2374,7 @@ impl LiveStats {
                 }
             }
             let est = self.est_view(*id);
-            if let Some(k) = self.detail_skill {
+            if let Some(k) = detail_skill {
                 if let Some(v) = self.skill_series.get(id).and_then(|m| m.get(&k)) {
                     sum_into(&mut sel_out, v);
                 }
@@ -2402,9 +2487,9 @@ impl LiveStats {
             "skills_in": list(by_in),
             "states": states,
             "casts": casts,
-            "skill": self.detail_skill.map_or(Value::Null, |id| json!({"id": id, "out": sel_out, "heal": sel_heal})),
+            "skill": detail_skill.map_or(Value::Null, |id| json!({"id": id, "out": sel_out, "heal": sel_heal})),
             // A selected boon: its uptime per bucket (ms; stack-ms for Might and Stability).
-            "boon": self.detail_skill.filter(|b| SQUAD_BOONS.contains(b)).map_or(Value::Null, |b| {
+            "boon": detail_skill.filter(|b| SQUAD_BOONS.contains(b)).map_or(Value::Null, |b| {
                 let c = self.boon_id(ids[0], account);
                 let cum = self.boon_hist.get(&c).and_then(|h| h.get(&b)).map_or(&[][..], Vec::as_slice);
                 let up: Vec<u64> = cum.iter().scan(0u64, |prev, &v| {
@@ -2431,66 +2516,23 @@ impl LiveStats {
 
     /// The schema v1 value at wall time `unix_ms`. `reg` is the registry now (used while a
     /// fight is recording; an ended fight shows its players as of its end).
-    ///
-    /// It also lists the ended fights kept (`fights`, newest first) and the live state (`live`).
-    /// While a past fight is chosen ([`LiveStats::set_view`]) the rest is that fight's, as it
-    /// ended, with `past` its id.
     pub fn snapshot(&mut self, reg: &Registry, unix_ms: u64) -> Value {
-        self.unix_ms = unix_ms;
-        for p in &mut self.past {
-            if p.end_unix_ms == 0 {
-                p.end_unix_ms = unix_ms;
-            }
-        }
-        let fights: Vec<Value> = self
-            .past
-            .iter()
-            .map(|p| {
-                json!({"id": p.id, "name": p.name, "end": p.end_unix_ms,
-                    "duration_ms": p.stats.duration_ms(), "map": p.stats.map})
-            })
-            .collect();
-        let live = self.state_name();
-        let shown = self.view.and_then(|id| self.past.iter().position(|p| p.id == id));
-        let mut v = match shown {
-            Some(i) => {
-                let (detail, skill, relay) = (self.detail.clone(), self.detail_skill, self.relay.clone());
-                let p = &mut self.past[i];
-                p.stats.detail = detail;
-                p.stats.detail_skill = skill;
-                p.stats.relay = relay;
-                let mut v = p.stats.own_snapshot(reg, unix_ms);
-                v["fight"]["name"] = json!(p.name);
-                v["past"] = json!(p.id);
-                v
-            }
-            None => {
-                let mut v = self.own_snapshot(reg, unix_ms);
-                if self.state != LiveState::Idle {
-                    v["fight"]["name"] = json!(self.live_name());
-                }
-                v["past"] = Value::Null;
-                v
-            }
+        let mut v = self.own_snapshot(reg, unix_ms);
+        v["fight"]["name"] = match self.state {
+            LiveState::Idle => Value::Null,
+            _ => json!(self.live_name()),
         };
-        // The live numbers are an ended fight that was kept: which one (the picker lists it once).
-        let live_fight = self
-            .past
-            .front()
-            .filter(|p| self.state == LiveState::Last && p.stats.start_ms == self.start_ms)
-            .map(|p| p.id);
-        v["fights"] = json!(fights);
-        v["live"] = json!(live);
-        v["live_fight"] = json!(live_fight);
         v
     }
 
-    fn state_name(&self) -> &'static str {
-        match self.state {
-            LiveState::Idle => "idle",
-            LiveState::Fight => "fight",
-            LiveState::Last => "last",
-        }
+    /// The account whose breakdown the feed carries, and the skill picked in it.
+    pub fn detail(&self) -> (Option<&str>, Option<u32>) {
+        (self.detail.as_deref(), self.detail_skill)
+    }
+
+    /// When the fight shown started (game ms; the ended one's while it shows).
+    pub fn start_ms(&self) -> u64 {
+        self.start_ms
     }
 
     /// The fight's name from where the POV (else the squad) was during it.
@@ -2505,59 +2547,6 @@ impl LiveStats {
         let n = crate::fight_name::name(self.map, crate::fight_name::median(&mut pts));
         self.name_cache = Some((key, n.clone()));
         n
-    }
-
-    /// Show past fight `id` in the feed instead of the live one (`None`, or one no longer kept:
-    /// the live one).
-    pub fn set_view(&mut self, id: Option<u64>) {
-        let id = id.filter(|v| self.past.iter().any(|p| p.id == *v));
-        if self.view != id {
-            self.view = id;
-            self.generation += 1;
-        }
-    }
-
-    /// Keep the fight that just ended to look back at.
-    fn keep_past(&mut self) {
-        let mut s = LiveStats::new();
-        s.state = LiveState::Last;
-        s.start_ms = self.start_ms;
-        s.now_ms = self.now_ms;
-        s.map = self.map;
-        s.idents = self.idents.clone();
-        s.series = self.series.clone();
-        s.skills_out = self.skills_out.clone();
-        s.skills_in = self.skills_in.clone();
-        s.skill_series = self.skill_series.clone();
-        s.est_skill_series = self.est_skill_series.clone();
-        s.state_log = self.state_log.clone();
-        s.casts = self.casts.clone();
-        s.last_rows = self.last_rows.clone();
-        s.last_timeline = self.last_timeline.clone();
-        s.last_healing = self.last_healing.clone();
-        s.boon_hist = self.boon_hist.clone();
-        s.removed = self.removed.clone();
-        s.condi_skills = self.condi_skills.clone();
-        s.est_series = self.est_series.clone();
-        s.est_skills = self.est_skills.clone();
-        s.exact_condi = self.exact_condi.clone();
-        s.quiet.condi = self.quiet.condi.clone();
-        s.quiet.series = self.quiet.series.clone();
-        s.quiet.skills = self.quiet.skills.clone();
-        s.quiet.skill_series = self.quiet.skill_series.clone();
-        s.pov = self.pov;
-        s.by_account = self.by_account.clone();
-        s.canon_of = self.canon_of.clone();
-        s.live_of = self.live_of.clone();
-        s.counting = self.counting;
-        s.wvw = self.wvw;
-        let name = self.live_name();
-        // Unique across restarts of the core (ui.json may still name an older one).
-        let id = self.past_next.max(self.unix_ms);
-        self.past_next = id + 1;
-        self.past.push_front(Past { id, name, end_unix_ms: 0, stats: Box::new(s) });
-        self.past.truncate(PAST_FIGHTS);
-        self.generation += 1;
     }
 
     fn own_snapshot(&mut self, reg: &Registry, unix_ms: u64) -> Value {
@@ -2650,19 +2639,25 @@ impl Extras<'_> {
     }
 }
 
-/// Write the live feed: the stats snapshot plus `around`, `squad`, `logs` and `positions`, when
+/// Write the live feed: the stats snapshot (with `past`'s fight list, and its fight in place of
+/// the live numbers while one is picked) plus `around`, `squad`, `logs` and `positions`, when
 /// any changed and a write is due (`last` ignores the interval, for a final write on exit).
 /// `Ok(true)` if it wrote.
+#[allow(clippy::too_many_arguments)]
 pub fn write_feed(
     writer: &mut LiveWriter,
     stats: &mut LiveStats,
     extras: &Extras,
+    past: Option<&mut crate::past_fights::PastFights>,
     p: &Processor,
     now: Instant,
     unix_ms: u64,
     last: bool,
 ) -> io::Result<bool> {
-    let generation = stats.generation().wrapping_add(extras.generation());
+    let generation = stats
+        .generation()
+        .wrapping_add(extras.generation())
+        .wrapping_add(past.as_ref().map_or(0, |f| f.generation()));
     let due = if last {
         writer.changed(generation)
     } else {
@@ -2672,6 +2667,10 @@ pub fn write_feed(
         return Ok(false);
     }
     let mut json = stats.snapshot(p.registry(), unix_ms);
+    if let Some(f) = past {
+        let (detail, skill) = stats.detail();
+        f.apply(&mut json, stats.start_ms(), detail, skill);
+    }
     if let Some(o) = json.as_object_mut() {
         o.insert("around".to_owned(), extras.around.value(p));
         o.insert("squad".to_owned(), extras.squad.value(p));
@@ -3324,52 +3323,17 @@ mod tests {
     }
 
     #[test]
-    fn ended_fights_are_kept_to_look_back_at() {
+    fn a_fight_is_named_by_where_it_happened() {
         let r = world();
         let mut l = LiveStats::new();
+        assert_eq!(l.snapshot(&r, 1)["fight"]["name"], Value::Null);
         l.begin(1000, 38);
         // Where the player was: the middle of EBG.
         l.track.push([(-35914.0 + 37814.0) / 2.0, (-34614.0 + 39114.0) / 2.0]);
         feed(&mut l, &r, &[(1100, strike(1, NPC, 500, 0))]);
+        assert_eq!(l.snapshot(&r, 2)["fight"]["name"], "EBG: Stonemist Castle");
         l.end(3000, &r);
-        l.keep_past();
-        let v = l.snapshot(&r, 5_000);
-        let first = v["fights"][0]["id"].as_u64().unwrap();
-        assert_eq!(v["fights"][0]["name"], "EBG: Stonemist Castle");
-        assert_eq!(v["fights"][0]["end"], 5_000);
-        assert_eq!(v["fights"][0]["duration_ms"], 2000);
-        assert_eq!(v["fight"]["name"], "EBG: Stonemist Castle");
-        assert_eq!(v["live_fight"], first);
-        // The next fight, still going.
-        l.begin(9000, 38);
-        feed(&mut l, &r, &[(9100, strike(1, NPC, 70, 0))]);
-        l.advance(10_000);
-        l.set_view(Some(first));
-        let v = l.snapshot(&r, 10_500);
-        assert_eq!(v["past"], first);
-        assert_eq!(v["state"], "last");
-        assert_eq!(v["live"], "fight");
-        assert_eq!(v["live_fight"], Value::Null);
-        assert_eq!(v["timeline"]["out"], json!([500, 0]));
-        assert_eq!(v["fight"]["duration_ms"], 2000);
-        // An unknown id shows the live fight; so does the next fight's start.
-        l.set_view(Some(first + 99));
-        assert_eq!(l.snapshot(&r, 11_000)["past"], Value::Null);
-        l.set_view(Some(first));
-        l.end(12_000, &r);
-        l.keep_past();
-        l.begin(20_000, 38);
-        let v = l.snapshot(&r, 20_100);
-        assert_eq!(v["past"], Value::Null);
-        assert_eq!(v["fights"].as_array().unwrap().len(), 2);
-        assert!(v["fights"][0]["id"].as_u64().unwrap() > first, "newest first");
-        // Only so many are kept.
-        for i in 0..PAST_FIGHTS as u64 {
-            l.end(21_000 + i * 10, &r);
-            l.keep_past();
-            l.begin(21_005 + i * 10, 38);
-        }
-        assert_eq!(l.snapshot(&r, 30_000)["fights"].as_array().unwrap().len(), PAST_FIGHTS);
+        assert_eq!(l.snapshot(&r, 3)["fight"]["name"], "EBG: Stonemist Castle");
     }
 
     #[test]
@@ -3985,8 +3949,7 @@ mod tests {
         assert_eq!(
             keys(&v),
             [
-                "detail", "fight", "fights", "healing", "live", "live_fight", "past", "players", "relay",
-                "state", "t", "timeline", "v"
+                "detail", "fight", "healing", "players", "relay", "state", "t", "timeline", "v"
             ]
         );
         assert_eq!(v["v"], 1);
@@ -5284,6 +5247,27 @@ mod tests {
         if !cfg!(debug_assertions) {
             assert!(p99 < 5.0, "p99 {p99:.3} ms");
         }
+        // Its end freezes our own record of it (on the reading thread), then the writer saves it.
+        let at = Instant::now();
+        l.end(l.now_ms, &r);
+        let frozen = l.take_frozen().expect("frozen");
+        let freeze_ms = at.elapsed().as_secs_f64() * 1000.0;
+        let path = std::env::temp_dir().join(format!("axidps-budget-{}.axilog", std::process::id()));
+        let at = Instant::now();
+        crate::log_view::write_axilog(&path, &frozen).unwrap();
+        let write_ms = at.elapsed().as_secs_f64() * 1000.0;
+        let size = std::fs::metadata(&path).unwrap().len();
+        let at = Instant::now();
+        crate::log_view::read_axilog(&path).unwrap();
+        let read_ms = at.elapsed().as_secs_f64() * 1000.0;
+        std::fs::remove_file(&path).unwrap();
+        println!(
+            "  freeze {freeze_ms:.1} ms, axilog {} KB written in {write_ms:.1} ms, read in {read_ms:.1} ms",
+            size / 1024
+        );
+        if !cfg!(debug_assertions) {
+            assert!(freeze_ms < 250.0, "freeze {freeze_ms:.1} ms");
+        }
     }
 
     #[test]
@@ -5331,7 +5315,7 @@ mod tests {
         let mut w = LiveWriter::new(path.clone());
         let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
         feed_step(&mut p, &mut l, &mut a, add_player(5));
-        assert!(write_feed(&mut w, &mut l, &extras(&a), &p, Instant::now(), 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, Instant::now(), 0, false).unwrap());
         let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert!(v["around"]["players"].is_array());
@@ -5346,16 +5330,16 @@ mod tests {
         let mut w = LiveWriter::new(path.clone());
         let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
         let t0 = Instant::now();
-        assert!(write_feed(&mut w, &mut l, &extras(&a), &p, t0, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, t0, 0, false).unwrap());
         let later = t0 + Duration::from_millis(600);
-        assert!(!write_feed(&mut w, &mut l, &extras(&a), &p, later, 0, false).unwrap());
+        assert!(!write_feed(&mut w, &mut l, &extras(&a), None, &p, later, 0, false).unwrap());
         let before = l.generation();
         // Only Around sees this: LiveStats is not fed.
         let s = Step::Push(0, add_player(5));
         crate::replay::apply(&mut p, &s);
         a.after_step(&p, &s);
         assert_eq!(l.generation(), before);
-        assert!(write_feed(&mut w, &mut l, &extras(&a), &p, later, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, later, 0, false).unwrap());
         std::fs::remove_file(&path).unwrap();
     }
 
@@ -5368,7 +5352,7 @@ mod tests {
             feed_step(&mut p, &mut l, &mut a, add_player(id));
         }
         feed_step(&mut p, &mut l, &mut a, Event::Pov { id: 1 });
-        assert!(write_feed(&mut w, &mut l, &extras(&a), &p, Instant::now(), 7, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, Instant::now(), 7, false).unwrap());
         let mut v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert!(v.as_object_mut().unwrap().remove("around").is_some());
@@ -5384,13 +5368,13 @@ mod tests {
         let mut w = LiveWriter::new(path.clone());
         let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
         let t0 = Instant::now();
-        assert!(write_feed(&mut w, &mut l, &extras(&a), &p, t0, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, t0, 0, false).unwrap());
         let s = Step::Push(0, add_player(5));
         crate::replay::apply(&mut p, &s);
         a.after_step(&p, &s);
         let soon = t0 + Duration::from_millis(100);
-        assert!(!write_feed(&mut w, &mut l, &extras(&a), &p, soon, 0, false).unwrap());
-        assert!(write_feed(&mut w, &mut l, &extras(&a), &p, soon, 0, true).unwrap());
+        assert!(!write_feed(&mut w, &mut l, &extras(&a), None, &p, soon, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, soon, 0, true).unwrap());
         std::fs::remove_file(&path).unwrap();
     }
 }

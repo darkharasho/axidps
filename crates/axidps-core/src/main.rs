@@ -12,9 +12,12 @@ use std::time::{Duration, Instant};
 
 use axidps_core::around::Around;
 use axidps_core::assemble::{CondiReport, build_log_report};
+use axidps_core::combat_feed::{self, CombatFeed};
 use axidps_core::condi::Verdict;
 use axidps_core::live::{self, LiveStats, LiveWriter};
 use axidps_core::output::{resolve_log_dir, write_fight};
+use axidps_core::past_fights::{self, PastFights};
+use axidps_core::position::Positions;
 use axidps_core::processor::{FightOutcome, Processor};
 use axidps_core::relay::client::{Cmd, Relay};
 use axidps_core::relay::sharing::{Link, Sharing};
@@ -22,10 +25,8 @@ use axidps_core::relay::wire::{WireCombat, room_id};
 use axidps_core::relay::{DEFAULT_RELAY_URL, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
 use axidps_core::rules::{Trigger, WvwRules};
-use axidps_core::squad::Squad;
-use axidps_core::position::Positions;
 use axidps_core::saved_logs::{Saved, SavedLogs};
-use axidps_core::combat_feed::{self, CombatFeed};
+use axidps_core::squad::Squad;
 use axidps_protocol::v2::{Event, RingHost};
 use axidps_ringbuf::v2::{EventReader, STUCK_TIMEOUT_MS};
 use chrono::TimeZone;
@@ -223,6 +224,8 @@ struct Live {
     settings: Option<PathBuf>,
     settings_checked: Option<Instant>,
     settings_mtime: Option<std::time::SystemTime>,
+    /// Past fights from our saved logs, and the one the overlay shows.
+    past: PastFights,
 }
 
 /// The heal relay thread and what core last told it.
@@ -485,6 +488,8 @@ struct App {
     writer: Rc<RefCell<LogWriter>>,
     /// The logs written this session (all clients'), for the live feed's `logs`.
     saved: SavedLogs,
+    /// Our saved logs listed as past fights (filled while live).
+    fights: Option<past_fights::Index>,
     /// `--record`: where the steps go. Dropped (with one message) after a write error.
     rec: Option<RecFile>,
     /// The last header status applied, so an unchanged one is not recorded every read.
@@ -509,6 +514,8 @@ impl App {
             header: None,
             live: None,
             relay: None,
+            // Its logs land in the same folder, so the startup scan lists them anyway.
+            fights: self.fights.clone(),
         }
     }
 
@@ -528,8 +535,10 @@ impl App {
             self.rec = None;
         }
         let outcome = apply(&mut self.processor, &s);
+        let mut frozen = None;
         if let Some(l) = self.live.as_mut() {
             l.stats.after_step(&self.processor, &s, outcome.as_ref());
+            frozen = l.stats.take_frozen();
             l.around.after_step(&self.processor, &s);
             l.squad.after_step(&self.processor, &s);
             l.positions.after_step(&self.processor, &s);
@@ -537,7 +546,7 @@ impl App {
         }
         self.relay_after_step(&s);
         if let Some(o) = outcome {
-            self.report(o);
+            self.report(o, frozen);
         }
     }
 
@@ -676,14 +685,16 @@ impl App {
                             .filter(|&k| k != 0),
                     );
                     // The past fight the overlay shows (none: the live one).
-                    l.stats.set_view(v.get("past").and_then(serde_json::Value::as_u64));
+                    l.past
+                        .set_asked(v.get("past").and_then(serde_json::Value::as_u64));
                     // A plugin reading squad positions is running in the overlay.
                     l.positions.set_on(
                         v.get("position_feed").and_then(serde_json::Value::as_bool) == Some(true),
                     );
                     // A `combat` plugin is running in the overlay.
-                    l.combat
-                        .set_on(v.get("combat_feed").and_then(serde_json::Value::as_bool) == Some(true));
+                    l.combat.set_on(
+                        v.get("combat_feed").and_then(serde_json::Value::as_bool) == Some(true),
+                    );
                     if let Some(link) = self.relay.as_mut() {
                         link.set_enabled(relay_enabled(&v));
                     }
@@ -709,6 +720,7 @@ impl App {
                 l.stats.set_relay(link.sharing.value());
             }
         }
+        l.past.poll(l.stats.state() == live::LiveState::Fight);
         let wrote = live::write_feed(
             &mut l.writer,
             &mut l.stats,
@@ -718,6 +730,7 @@ impl App {
                 logs: &self.saved,
                 positions: &l.positions,
             },
+            Some(&mut l.past),
             &self.processor,
             now,
             now_unix_ms(),
@@ -729,9 +742,7 @@ impl App {
                 l.writer.path().display()
             ));
         }
-        let wrote = l
-            .combat
-            .write(&self.processor, now, now_unix_ms(), last);
+        let wrote = l.combat.write(&self.processor, now, now_unix_ms(), last);
         if let Some(e) = note_write(&mut l.combat_failing, wrote) {
             err(format_args!(
                 "cannot write the combat feed {}: {e}",
@@ -750,7 +761,8 @@ impl App {
         }
     }
 
-    fn report(&mut self, outcome: FightOutcome) {
+    /// `frozen` is the live meter's record of an ended fight, saved as its `.axilog`.
+    fn report(&mut self, outcome: FightOutcome, frozen: Option<axidps_core::log_view::LogView>) {
         match outcome {
             FightOutcome::Ended { fight, registry } => {
                 let end_unix_s = match fight.unix_at {
@@ -767,11 +779,19 @@ impl App {
                     _ => 0,
                 };
                 let duration_ms = fight.end_ms.saturating_sub(fight.start_ms);
+                let (fights, start_ms) = (self.fights.clone(), fight.start_ms);
                 self.writer.borrow_mut().submit(Box::new(move || {
                     let (log, condi) = build_log_report(&fight, &registry);
                     match write_fight(&dir, &log, end_unix_s, to_local) {
                         Ok(p) => {
                             out(format_args!("wrote {}", p.display()));
+                            if let Some(mut v) = frozen {
+                                v.set_end_unix_ms(end_unix_s.max(0) as u64 * 1000);
+                                let a = axidps_core::log_view::axilog_path(&p);
+                                if let Err(e) = axidps_core::log_view::write_axilog(&a, &v) {
+                                    err(format_args!("cannot write {}: {e}", a.display()));
+                                }
+                            }
                             saved.add(Saved {
                                 size: std::fs::metadata(&p).map_or(0, |m| m.len()),
                                 path: p.clone(),
@@ -780,6 +800,9 @@ impl App {
                                 map,
                             });
                             out(format_args!("{}", condi_line(&condi)));
+                            if let Some(f) = &fights {
+                                f.add_written(&p, start_ms);
+                            }
                             true
                         }
                         Err(e) => {
@@ -969,6 +992,7 @@ fn main() -> ExitCode {
         clock: None,
         writer: Rc::new(RefCell::new(LogWriter::start())),
         saved: SavedLogs::new(),
+        fights: None,
         rec: None,
         header: None,
         live: None,
@@ -979,6 +1003,16 @@ fn main() -> ExitCode {
         return replay(&mut app, path);
     }
     if let Some(live_out) = live_out_of(&args.live_out) {
+        let index = past_fights::Index::new(
+            axidps_protocol::paths::config_dir().map(|d| d.join("fights.json")),
+        );
+        {
+            let (index, dir) = (index.clone(), app.dir.clone());
+            let _ = std::thread::Builder::new()
+                .name("past-fights".into())
+                .spawn(move || index.scan(&dir));
+        }
+        app.fights = Some(index.clone());
         app.live = Some(Live {
             stats: LiveStats::new(),
             around: Around::new(),
@@ -991,6 +1025,7 @@ fn main() -> ExitCode {
             settings: ui_json_path(),
             settings_checked: None,
             settings_mtime: None,
+            past: PastFights::new(index),
         });
     }
     // The relay shares heals only in live mode: reading the ring with the live feed on (its

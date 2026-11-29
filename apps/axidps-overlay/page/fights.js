@@ -1,11 +1,12 @@
-// Past fights (the hub's fight picker and the Fights window): core keeps the last few ended
-// fights (the feed's `fights`, newest first) and shows one in place of the live numbers while the
-// page asks for it (ui.json `past`). Every window then shows that fight, the way it ended.
+// Past fights (the hub's fight picker and the Fights window): core lists the fights in the logs it
+// saved (the feed's `fights`, newest first) and, while the page asks for one (ui.json `past`),
+// reads its log and shows it in place of the live numbers (`loading` while it reads). Every window
+// then shows that fight.
 const axidpsFights = (() => {
   const list = feed => feed && Array.isArray(feed.fights) ? feed.fights : [];
 
-  // The picker's stops, newest first: null (the live numbers), then each kept fight but the one
-  // the live numbers already are (an ended fight that was kept: `live_fight`).
+  // The picker's stops, newest first: null (the live numbers), then each listed fight but the one
+  // the live numbers already are (the ended fight whose log was just saved: `live_fight`).
   function stops(feed) {
     const live = feed ? feed.live_fight : null;
     return [null].concat(list(feed).filter(f => f.id !== live).map(f => f.id));
@@ -31,7 +32,7 @@ const axidpsFights = (() => {
   const sub = f => f ? at(f.end) + " · " + clock(f.duration_ms) : "";
   const find = (feed, id) => list(feed).find(f => f.id === id) || null;
 
-  // The page's ask is stale: core no longer keeps the fight, or went back to the live numbers by
+  // The page's ask is stale: core no longer lists the fight, or went back to the live numbers by
   // itself (a new fight started) after it had shown it (`seen`; before that it just hasn't read
   // the ask yet).
   function stale(feed, asked, seen) {

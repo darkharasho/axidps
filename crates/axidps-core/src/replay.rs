@@ -290,4 +290,93 @@ mod tests {
         bytes.push(99);
         assert!(Player::new(&bytes[..]).unwrap().next_step().is_err());
     }
+
+    /// What keeping each fight's raw inputs would cost, from a real recording
+    /// (`AXIDPS_REC=<file.axrec>`): per fight, its steps, their size raw and gzipped, the
+    /// `.zevtc` and `.axilog` beside them, and how long replaying them through the meter takes.
+    #[test]
+    #[ignore]
+    fn raw_event_cost() {
+        use std::io::Write;
+        use std::time::{Duration, Instant};
+        let path = std::env::var("AXIDPS_REC").expect("AXIDPS_REC");
+        let f = std::fs::File::open(&path).unwrap();
+        let mut player = Player::new(io::BufReader::with_capacity(1 << 20, f)).unwrap();
+        let mut p = Processor::new(WvwRules::default());
+        let mut l = crate::live::LiveStats::new();
+        let mut cur: Option<(Recorder<Vec<u8>>, u64, Duration)> = None;
+        println!("fight_s players steps raw_MB gz_MB zevtc_MB axilog_KB gzip_ms replay_ms");
+        let mut tot = [0f64; 6];
+        while let Some(step) = player.next_step().unwrap() {
+            let at = Instant::now();
+            let o = apply(&mut p, &step);
+            l.after_step(&p, &step, o.as_ref());
+            let dt = at.elapsed();
+            if p.recording() || o.is_some() {
+                let c = cur.get_or_insert_with(|| {
+                    (Recorder::new(Vec::new()).unwrap(), 0, Duration::ZERO)
+                });
+                c.0.write(&step).unwrap();
+                c.1 += 1;
+                c.2 += dt;
+            }
+            match &o {
+                Some(FightOutcome::Ended { fight, registry }) => {
+                    let (mut rec, steps, replay) = cur.take().unwrap();
+                    rec.flush().unwrap();
+                    let raw = rec.w;
+                    let at = Instant::now();
+                    let mut gz = flate2::write::GzEncoder::new(
+                        Vec::new(),
+                        flate2::Compression::default(),
+                    );
+                    gz.write_all(&raw).unwrap();
+                    let gz = gz.finish().unwrap();
+                    let gzip_ms = at.elapsed().as_secs_f64() * 1000.0;
+                    let zevtc = axidps_evtc::zevtc("x", &encode(&build_log(fight, registry)));
+                    let frozen = l.take_frozen();
+                    let axilog = frozen.as_ref().map_or(0, |v| {
+                        let t = std::env::temp_dir()
+                            .join(format!("axidps-cost-{}.axilog", std::process::id()));
+                        crate::log_view::write_axilog(&t, v).unwrap();
+                        let n = std::fs::metadata(&t).unwrap().len();
+                        std::fs::remove_file(&t).unwrap();
+                        n
+                    });
+                    let players = frozen.as_ref().map_or(0, |v| v.rows.len());
+                    let secs = fight.end_ms.saturating_sub(fight.start_ms) as f64 / 1000.0;
+                    let mb = |n: usize| n as f64 / 1e6;
+                    let replay_ms = replay.as_secs_f64() * 1000.0;
+                    println!(
+                        "{secs:7.0} {players:7} {steps:8} {:7.1} {:6.2} {:8.2} {:9} {gzip_ms:7.0} {replay_ms:9.0}",
+                        mb(raw.len()),
+                        mb(gz.len()),
+                        mb(zevtc.len()),
+                        axilog / 1024
+                    );
+                    for (t, v) in tot.iter_mut().zip([
+                        secs,
+                        mb(raw.len()),
+                        mb(gz.len()),
+                        mb(zevtc.len()),
+                        axilog as f64 / 1e6,
+                        replay_ms,
+                    ]) {
+                        *t += v;
+                    }
+                }
+                Some(FightOutcome::Discarded { .. }) => cur = None,
+                None => {}
+            }
+        }
+        println!(
+            "total: {:.0} min of fights, raw {:.0} MB, gz {:.1} MB, zevtc {:.1} MB, axilog {:.1} MB, replay {:.1} s",
+            tot[0] / 60.0,
+            tot[1],
+            tot[2],
+            tot[3],
+            tot[4],
+            tot[5] / 1000.0
+        );
+    }
 }

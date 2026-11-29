@@ -341,6 +341,7 @@ dependencies = [
  "dirs",
  "flate2",
  "rustls",
+ "serde",
  "serde_json",
  "sha2",
  "tungstenite",

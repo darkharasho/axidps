@@ -1857,7 +1857,7 @@ function detailView(view, by, d, p) {
 }
 
 // ---- past fights ------------------------------------------------------------------------------
-// Core keeps the last few ended fights (fights.js). Picking one (the hub's Windows tab, or the
+// Core lists the fights in its saved logs (fights.js). Picking one (the hub's Windows tab, or the
 // Fights window) shows it in every window until Live is picked again or a new fight starts.
 const viewingPast = () => !!(ui.live && ui.live.past != null);
 function showFight(id) {
@@ -1885,7 +1885,9 @@ function liveLine() {
   return d.fight && d.fight.name ? d.fight.name + " · " + s : s;
 }
 const stopTitle = id => id == null ? "Live" : axidpsFights.title(axidpsFights.find(ui.live, id));
-const stopSub = id => id == null ? liveLine() : axidpsFights.sub(axidpsFights.find(ui.live, id));
+// A picked fight core is still reading from its log says so.
+const stopSub = id => id == null ? liveLine()
+  : axidpsFights.sub(axidpsFights.find(ui.live, id)) + (ui.live && ui.live.loading === id ? " · loading" : "");
 // ◀ the shown fight ▶ (and, with `list`, its list button).
 function fightNavHtml(list) {
   const cur = fightNow(), stops = axidpsFights.stops(ui.live), i = Math.max(0, stops.indexOf(cur));
@@ -4255,7 +4257,7 @@ if (DEMO.includes("demo")) {
   };
   const DEMO_FIGHTS = [["Blue BL: Garrison", 6, 272000, 96], ["Blue BL: Bauer's Estate", 14, 95000, 96],
     ["EBG: Stonemist Castle", 31, 418000, 38], [null, 52, 41000, 1206]]
-    .map(([name, ago, duration_ms, map], i) => ({id: 1795900000000 - i * 1000, name, end: Date.now() - ago * 60000, duration_ms, map}));
+    .map(([name, ago, duration_ms, map], i) => ({id: 20261129120000 - i * 100, name, end: Date.now() - ago * 60000, duration_ms, map}));
   // ?demo&details: the Details window open on the fourth player.
   if (DEMO.includes("details")) { saved.detail = ps[3].account; ui.session.details = true; }
   for (let i = 0; i < 240; i++) step();
