@@ -9,4 +9,6 @@ dist/
 graphify-out/
 .wrangler/
 /private/
+# Extra private worktrees (private-icons, private-pose, ...).
+/private-*/
 __pycache__/
