@@ -321,3 +321,18 @@ test("clashNotes lists each clash the player hasn't dismissed", () => {
   assert.match(H.clashNotes(1, [])[0].text, /Commander Tag Accessibility/);
   assert.match(H.clashNotes(2, [])[0].text, /Player Outline/);
 });
+
+test("clashNotes says which addon turns off at the next start, and clashOffAsk flips it", () => {
+  const st = {on: 3, off: 1, can: true};
+  const n = H.clashNotes(st, ["cta", "outline"]);
+  // The one turning off shows even dismissed; the other stays dismissed.
+  assert.deepStrictEqual(n.map(x => [x.key, x.off]), [["cta", true]]);
+  assert.match(n[0].text, /next game start/);
+  assert.deepStrictEqual(H.clashNotes({on: 2, off: 0, can: false}, []).map(x => [x.key, x.off, x.can]), [["outline", false, false]]);
+  // Gone (it is off now): no note, whatever was asked.
+  assert.deepStrictEqual(H.clashNotes({on: 0, off: 1, can: true}, []), []);
+  assert.strictEqual(H.clashOffAsk(st, 2), 3);
+  assert.strictEqual(H.clashOffAsk(st, 1), 0);
+  assert.strictEqual(H.clashOffAsk({}, 1), 1);
+  assert.strictEqual(H.clashOffAsk({off: 4}, 1), 1);
+});

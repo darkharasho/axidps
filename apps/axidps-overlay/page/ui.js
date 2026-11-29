@@ -275,7 +275,7 @@ const ui = {
   update: null,        // the launcher's self-update status (host, from update-status.json)
   zones: [],           // the game's own UI (host, from MumbleLink): [{id, label, x, y, w, h}]
   notice: "",          // the hub's Windows tab note (a window that could not open)
-  clash: 0,            // another addon stopping one of ours (host, the DLL's CLASH_* bits)
+  clash: {on: 0, off: 0, can: false}, // addons stopping ours, and those turning off (host)
   capRefused: false,   // a Show was turned down at the cap (the note stays until there is room)
   text: null,          // the hub's focused name field: {id, value, caret, orig}; keys come from the DLL
 };
@@ -3622,6 +3622,12 @@ const hub = defineWindow({
     q('[data-act="unpop"]').onclick = popIn;
     q('[data-act="recentre"]').onclick = () => { ui.hubMoved = null; renderAll(); };
     q(".clash").onclick = e => {
+      const off = e.target.closest("[data-clashoff]");
+      if (off) {
+        // The DLL keeps the ask and reports it back; the note follows its report.
+        send({clashOff: axidpsHub.clashOffAsk(ui.clash, Number(off.dataset.clashoff))});
+        return;
+      }
       const b = e.target.closest("[data-clashok]");
       if (!b) return;
       saved.clashOk = (saved.clashOk || []).filter(k => k !== b.dataset.clashok).concat(b.dataset.clashok);
@@ -3864,7 +3870,11 @@ const hub = defineWindow({
     w.body.querySelector(".ptitle").textContent = pg ? pg.title : "";
     const notes = axidpsHub.clashNotes(ui.clash, saved.clashOk);
     putHtml(w.body.querySelector(".clash"), notes.map(n => `<div class="cl">${icon("alert", 14, "accent")}` +
-      `<span>${esc(n.text)}</span><button class="quiet" data-clashok="${esc(n.key)}" data-tip="don't show this again">Got it</button></div>`).join(""));
+      `<span>${esc(n.text)}</span>` +
+      (n.off ? `<button class="quiet" data-clashoff="${n.bit}" data-tip="keep it on">Undo</button>`
+        : (n.can ? `<button class="quiet" data-clashoff="${n.bit}" data-tip="turn it off when the game next starts, so the axidps one works">Turn it off</button>` : "") +
+          `<button class="quiet" data-clashok="${esc(n.key)}" data-tip="don't show this again">Got it</button>`) +
+      `</div>`).join(""));
     w.body.querySelector('[data-act="close"]').dataset.tip = pg ? "close" : "close (Esc)";
     w.body.querySelectorAll(".tabb").forEach(n => n.classList.toggle("on", n.dataset.tab === w.tab));
     w.body.querySelectorAll("section").forEach(sc => sc.classList.toggle("on", sc.dataset.tab === w.tab));
@@ -4022,11 +4032,12 @@ window.axidps = {
     ui.update = u && typeof u === "object" ? u : null;
     renderAll();
   },
-  // Another addon stopping one of ours (host, the DLL's CLASH_* bits; 0 from older DLLs).
-  clash(bits) {
-    const b = Number(bits) >>> 0;
-    if (b === ui.clash) return;
-    ui.clash = b;
+  // Addons stopping ours and those the DLL turns off at the next start (host; {on, off, can}).
+  clash(st) {
+    const s = typeof st === "number" ? {on: st} : (st || {});
+    const c = {on: Number(s.on) >>> 0, off: Number(s.off) >>> 0, can: s.can === true};
+    if (c.on === ui.clash.on && c.off === ui.clash.off && c.can === ui.clash.can) return;
+    ui.clash = c;
     renderAll();
   },
   gameui(z) {

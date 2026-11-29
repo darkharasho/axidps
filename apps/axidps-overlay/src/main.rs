@@ -279,6 +279,19 @@ fn perf_call(p: &fmt::Perf) -> String {
     )
 }
 
+/// The page call with the addon clashes (`axidps.clash({on, off, can})`): `on` the addons
+/// stopping one of ours, `off` those the DLL turns off at the next start, `can` whether this DLL
+/// can (`CAP_ADDON_OFF`).
+fn clash_call(word: u32, caps: u32) -> String {
+    let all = fmt::CLASH_CTA | fmt::CLASH_PLAYER_OUTLINE;
+    format!(
+        "window.axidps && window.axidps.clash && window.axidps.clash({{\"on\":{},\"off\":{},\"can\":{}}})",
+        word & all,
+        (word >> fmt::CLASH_OFF_SHIFT) & all,
+        caps & fmt::CAP_ADDON_OFF != 0
+    )
+}
+
 /// The page call with the player's pose (`axidps.pose({map, avatar, camera, map_open})`), for
 /// plugins with `position`. Mumble's metres and axes.
 fn pose_call(p: &fmt::Pose, map_open: bool) -> String {
@@ -530,6 +543,8 @@ struct Delegate {
     outline: RefCell<Option<axidps_overlay_shm::outline::Settings>>,
     /// Messages from the Cursors plugin (`{"cursors": {...}}`), for `axidps_cursors::host`.
     cursors: RefCell<Vec<serde_json::Value>>,
+    /// The clashing addons the player wants off at the next start (`{"clashOff": bits}`).
+    clash_off: Cell<Option<u32>>,
 }
 
 impl WebViewDelegate for Delegate {
@@ -617,6 +632,10 @@ impl WebViewDelegate for Delegate {
         }
         if let Some(c) = v.get("cursors") {
             self.cursors.borrow_mut().push(c.clone());
+        }
+        if let Some(b) = v.get("clashOff").and_then(|x| x.as_u64()) {
+            let bits = b as u32 & (fmt::CLASH_CTA | fmt::CLASH_PLAYER_OUTLINE);
+            self.clash_off.set(Some(fmt::CLASH_OFF_ASK | bits));
         }
         // `?test` pages only (tools/overlay-fake-dll.py): the plugin windows' status and error
         // counts, as one log line.
@@ -821,7 +840,7 @@ struct App {
     /// The last frame rate, ping and tick rate given to the page.
     told_perf: Option<fmt::Perf>,
     /// The addon clashes (`fmt::CLASH_*`) last given to the page.
-    told_clash: Option<u32>,
+    told_clash: Option<String>,
     /// The pose seq last given to the page, and when (at most 20 a second).
     told_pose: Option<(u32, Instant)>,
     /// The build seq last given to the page, and when (at most 10 a second).
@@ -1114,11 +1133,18 @@ impl App {
                 self.told_perf = Some(perf);
                 Self::js(st, perf_call(&perf));
             }
-            // Another addon stopping one of ours, for the hub's note (0 from older DLLs).
-            let clash = shm.borrow().u32_at(fmt::DLL_CLASH_OFF) & (fmt::CLASH_CTA | fmt::CLASH_PLAYER_OUTLINE);
-            if self.told_clash != Some(clash) {
+            // Another addon stopping one of ours, for the hub's note (0 from older DLLs), and the
+            // ones the DLL turns off at the next start.
+            if let Some(ask) = st.delegate.clash_off.take() {
+                shm.borrow_mut().put_u32(fmt::HOST_CLASH_OFF, ask);
+            }
+            let clash = clash_call(
+                shm.borrow().u32_at(fmt::DLL_CLASH_OFF),
+                shm.borrow().u32_at(fmt::DLL_CAPS_OFF),
+            );
+            if self.told_clash.as_ref() != Some(&clash) {
+                Self::js(st, clash.clone());
                 self.told_clash = Some(clash);
-                Self::js(st, format!("window.axidps && window.axidps.clash && window.axidps.clash({clash})"));
             }
             let due = self
                 .told_pose
@@ -1560,6 +1586,15 @@ fn main() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn clash_call_splits_the_word() {
+        let c = clash_call(1 | (2 << fmt::CLASH_OFF_SHIFT) | 0x80, fmt::CAP_ADDON_OFF);
+        assert!(c.contains(r#"{"on":1,"off":2,"can":true}"#), "{c}");
+        assert!(clash_call(3, 0).contains(r#"{"on":3,"off":0,"can":false}"#));
+    }
+
     #[test]
     fn input_js_forwards_page_calls() {
         let named = |k, n: &str, x, y, b| {
@@ -1580,8 +1615,6 @@ mod tests {
         assert_eq!(named(fmt::kind::LEGACY_POS, "", 7.0, 8.0, 0).as_deref(), Some("axidps.legacy(7, 8)"));
         assert_eq!(named(fmt::kind::MOVE, "", 1.0, 1.0, 0), None);
     }
-
-    use super::*;
 
     #[test]
     fn build_json_uses_api_names_and_drops_empties() {
