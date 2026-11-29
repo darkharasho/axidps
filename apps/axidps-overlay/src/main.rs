@@ -820,6 +820,8 @@ struct App {
     told_ui: Option<((u32, u32), fmt::GameUi)>,
     /// The last frame rate, ping and tick rate given to the page.
     told_perf: Option<fmt::Perf>,
+    /// The addon clashes (`fmt::CLASH_*`) last given to the page.
+    told_clash: Option<u32>,
     /// The pose seq last given to the page, and when (at most 20 a second).
     told_pose: Option<(u32, Instant)>,
     /// The build seq last given to the page, and when (at most 10 a second).
@@ -1070,6 +1072,7 @@ impl App {
                 self.told = None;
                 self.told_ui = None;
                 self.told_perf = None;
+                self.told_clash = None;
                 self.told_pose = None;
                 self.told_build = None;
                 self.update.seen = None;
@@ -1110,6 +1113,12 @@ impl App {
             if self.told_perf != Some(perf) {
                 self.told_perf = Some(perf);
                 Self::js(st, perf_call(&perf));
+            }
+            // Another addon stopping one of ours, for the hub's note (0 from older DLLs).
+            let clash = shm.borrow().u32_at(fmt::DLL_CLASH_OFF) & (fmt::CLASH_CTA | fmt::CLASH_PLAYER_OUTLINE);
+            if self.told_clash != Some(clash) {
+                self.told_clash = Some(clash);
+                Self::js(st, format!("window.axidps && window.axidps.clash && window.axidps.clash({clash})"));
             }
             let due = self
                 .told_pose
@@ -1535,6 +1544,7 @@ fn main() -> anyhow::Result<()> {
         told: None,
         told_ui: None,
         told_perf: None,
+        told_clash: None,
         told_pose: None,
         told_build: None,
     };

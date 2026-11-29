@@ -23,6 +23,8 @@
 //!       front (3 each, Mumble's metres and axes), f32 vertical fov (radians). Older DLLs leave
 //!       it zero.
 //! 14656 DLL -> host: u32 capabilities (`CAP_*`; 0 from older DLLs)
+//! 14660 DLL -> host: u32 addon clashes (`CLASH_*`): another addon is loaded that stops one of
+//!       ours, and the player has ours turned on (0 from older DLLs)
 //! 14720 DLL -> host: the player's build (see `build`): u32 seq (seqlock, odd while writing,
 //!       0 = never written), then gear, specializations and traits and the skill bar as game
 //!       ids, `build::BUILD_LEN` bytes in all. Older DLLs leave it zero.
@@ -64,11 +66,17 @@ pub const TABLE_OFF: [usize; 2] = [12416, 13504];
 pub const POSE_OFF: usize = 14592;
 pub const POSE_WORDS: usize = 15;
 pub const DLL_CAPS_OFF: usize = 14656;
+/// The addons that stop one of ours (`CLASH_*` bits).
+pub const DLL_CLASH_OFF: usize = 14660;
 /// The player's build block (`build`).
 pub const BUILD_OFF: usize = 14720;
 /// DLL capability: it draws world markers from a `FLAG_WORLD` sprite sheet. A host only reports
 /// that sheet to a DLL with this set; an older one would draw the sheet as a window.
 pub const CAP_WORLD: u32 = 1;
+/// Clash: Commander Tag Accessibility is loaded, so a plugin's texture styling stays off.
+pub const CLASH_CTA: u32 = 1;
+/// Clash: arcdps Player Outline is loaded, so our outline and markers stay off.
+pub const CLASH_PLAYER_OUTLINE: u32 = 2;
 pub const MAX_WINDOWS: usize = 16;
 pub const WIN_LEN: usize = 64;
 pub const FRAME_OFF: usize = 16384;
@@ -1010,6 +1018,8 @@ mod tests {
     fn pose_round_trips_and_fits() {
         assert!(TABLE_OFF[1] + 16 + MAX_WINDOWS * WIN_LEN <= POSE_OFF);
         assert!(POSE_OFF + 4 * POSE_WORDS <= DLL_CAPS_OFF);
+        assert!(DLL_CAPS_OFF + 4 <= DLL_CLASH_OFF);
+        assert!(DLL_CLASH_OFF + 4 <= BUILD_OFF);
         assert!(DLL_CAPS_OFF + 4 <= FRAME_OFF);
         let mut shm = vec![0u8; FRAME_OFF];
         assert_eq!(Pose::read(&shm), None, "an older DLL writes nothing");
