@@ -479,10 +479,10 @@
   }
 
   // When a frame's new size may be applied: at most once per `span` ms. gate(now) -> ms to wait
-  // (0: now). A size changes where every later window sits in the atlas, and the DLL aims clicks
-  // with the window table it last read, so a frame resizing non-stop would make clicks into the
-  // windows after it land off target; held to a few changes a second, the table stays true
-  // nearly all the time.
+  // (0: now). A window that outgrows its spot in the atlas moves there (atlas.js), and the DLL
+  // aims clicks with the window table it last read, so a frame resizing non-stop could make clicks
+  // into it land off target; held to a few changes a second, the table stays true nearly all the
+  // time.
   function resizeGate(span = 250) {
     let last = -Infinity;
     return (now = Date.now()) => {

@@ -5,8 +5,8 @@
 //! comes back through a ring in the same file. Live numbers come from core's
 //! `axidps-live.json` beside it, pushed into the page as `axidps.update(json)`.
 //!
-//! Shared layout v3: `crates/axidps-overlay-shm` (shared with the DLL). The page lays its
-//! windows out side by side in a 2048x2048 atlas and reports them with
+//! Shared layout v3: `crates/axidps-overlay-shm` (shared with the DLL). The page gives each
+//! window its own spot in a 2048x2048 atlas and reports them with
 //! `console.log("axidps:<token>:" + JSON)`; only those rects are read back and published, with a window
 //! table the DLL draws from. Layout and page settings persist in `~/.config/axidps/ui.json`.
 //! While the DLL heartbeat is stale (no game) nothing is painted.

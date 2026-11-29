@@ -349,6 +349,26 @@ function defineWindow(def) {
 function toAtlas(el) {
   const atlas = document.getElementById("atlas");
   atlas.insertBefore(el, [...atlas.children].find(c => c !== el && c.classList.contains("modal")) || null);
+  atlasSizes.observe(el);
+}
+// Each window keeps its own spot in the atlas while it fits there (atlas.js), so one window
+// changing size moves no other. A size change reports at once, before the frame with it is
+// painted: the host cuts each window out where the page last said it is.
+const atlasSlots = new Map();
+const atlasSizes = new ResizeObserver(() => report());
+function packAtlas() {
+  const els = [...document.getElementById("atlas").children].filter(el => !el.classList.contains("closed"));
+  const items = els.map(el => {
+    const r = el.getBoundingClientRect();
+    return {id: el, w: Math.ceil(r.width), h: Math.ceil(r.height), hub: el === hub.el};
+  });
+  const slots = axidpsAtlas.pack(items, atlasSlots, ATLAS, ATLAS, 4);
+  atlasSlots.clear();
+  for (const [el, s] of slots) {
+    atlasSlots.set(el, s);
+    if (el.style.left !== s.x + "px") el.style.left = s.x + "px";
+    if (el.style.top !== s.y + "px") el.style.top = s.y + "px";
+  }
 }
 function removeWindow(w) {
   w.el.remove();
@@ -572,7 +592,8 @@ function scheduleReport() {
 }
 // Tell the host which windows exist, where they are in the atlas and on screen.
 function report() {
-  reportTimer = 0;
+  if (reportTimer) { clearTimeout(reportTimer); reportTimer = 0; }
+  packAtlas();
   if (isOpen(hub)) {
     // Popped, the hub may grow to most of the screen (popSize), not just the full hub's height.
     const size = ui.popout ? axidpsHub.popSize(ui.screen) : axidpsHub.hubSize(ui.screen);
