@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <script src="/_sdk/axidps.js"></script>
 <style>
+  [hidden] { display: none !important; }
   body { margin: 0; padding: 0 0 8px; color: var(--text); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0; }
   .row label { color: var(--text); }
@@ -20,20 +21,44 @@
 </style>
 </head>
 <body>
-<div class="row"><label for="pve">Show in PvE</label><input type="checkbox" id="pve"></div>
-<div class="row"><label for="wvw">Show in WvW</label><input type="checkbox" id="wvw"></div>
-<div class="row"><label for="thickness">Thickness</label><input type="range" id="thickness" min="1" max="8" step="1"><output id="thickness-v"></output></div>
-<div class="row"><label for="fill">Fill</label><input type="range" id="fill" min="0" max="0.6" step="0.05"><output id="fill-v"></output></div>
-<h4>Colour</h4>
-<div class="swatches" id="color-sw"></div>
-<div class="row"><label for="color-h">Hue</label><input type="range" id="color-h" min="0" max="360" step="1"></div>
-<div class="row"><label for="color-l">Lightness</label><input type="range" id="color-l" min="0" max="1" step="0.01"></div>
-<div class="preview" id="color-p"></div>
-<h4>Fill colour</h4>
-<div class="swatches" id="fillColor-sw"></div>
-<div class="row"><label for="fillColor-h">Hue</label><input type="range" id="fillColor-h" min="0" max="360" step="1"></div>
-<div class="row"><label for="fillColor-l">Lightness</label><input type="range" id="fillColor-l" min="0" max="1" step="0.01"></div>
-<div class="preview" id="fillColor-p"></div>
+<div class="row"><label for="pve">Show in PvE</label><input type="checkbox" id="pve" data-k="pve"></div>
+<div class="row"><label for="wvw">Show in WvW</label><input type="checkbox" id="wvw" data-k="wvw"></div>
+<h4>Outline</h4>
+<div class="row"><label for="outline">Draw outline</label><input type="checkbox" id="outline" data-k="outline"></div>
+<div id="w-outline">
+<div class="row"><label for="thickness">Thickness</label><input type="range" id="thickness" data-k="thickness" min="1" max="8" step="1" data-fmt="0" data-unit=""><output></output></div>
+<div class="row"><label for="fill">Fill</label><input type="range" id="fill" data-k="fill" min="0" max="0.6" step="0.05" data-fmt="2" data-unit=""><output></output></div>
+<div class="colour" data-k="color" data-title="Colour"></div>
+<div class="colour" data-k="fillColor" data-title="Fill colour"></div>
+</div>
+<h4>Markers</h4>
+<div class="row"><label for="markers.ring">Ground ring</label><input type="checkbox" id="markers.ring" data-k="markers.ring"></div>
+<div class="row"><label for="markers.glow">Silhouette glow</label><input type="checkbox" id="markers.glow" data-k="markers.glow"></div>
+<div class="row"><label for="markers.chevron">Overhead chevron</label><input type="checkbox" id="markers.chevron" data-k="markers.chevron"></div>
+<div class="row"><label for="markers.beam">Beam</label><input type="checkbox" id="markers.beam" data-k="markers.beam"></div>
+<div class="row"><label for="markers.pip">Head pip</label><input type="checkbox" id="markers.pip" data-k="markers.pip"></div>
+<div class="colour" data-k="markers.color" data-title="Colour"></div>
+<div class="row"><label for="markers.opacity">Opacity</label><input type="range" id="markers.opacity" data-k="markers.opacity" min="0.05" max="1" step="0.01" data-fmt="2" data-unit=""><output></output></div>
+<div class="row"><label for="markers.border">Border</label><input type="checkbox" id="markers.border" data-k="markers.border"></div>
+<div id="w-border">
+<div class="colour" data-k="markers.borderColor" data-title="Border colour"></div>
+<div class="row"><label for="markers.borderWidth">Border width</label><input type="range" id="markers.borderWidth" data-k="markers.borderWidth" min="0.5" max="8" step="0.1" data-fmt="1" data-unit=" px"><output></output></div>
+</div>
+<div id="w-ring"><div class="row"><label for="markers.ringRadius">Ring size (m)</label><input type="range" id="markers.ringRadius" data-k="markers.ringRadius" min="0.2" max="2.5" step="0.01" data-fmt="2" data-unit=""><output></output></div></div>
+<div id="w-glow"><div class="row"><label for="markers.glowWidth">Glow width</label><input type="range" id="markers.glowWidth" data-k="markers.glowWidth" min="0.4" max="2" step="0.01" data-fmt="2" data-unit=""><output></output></div><div class="row"><label for="markers.glowAmount">Glow amount</label><input type="range" id="markers.glowAmount" data-k="markers.glowAmount" min="0" max="2" step="0.01" data-fmt="2" data-unit=""><output></output></div><div id="w-glowHeight"><div class="row"><label for="markers.glowHeight">Glow height (m)</label><input type="range" id="markers.glowHeight" data-k="markers.glowHeight" min="0.8" max="3.2" step="0.01" data-fmt="2" data-unit=""><output></output></div></div></div>
+<div id="w-chevron"><div class="row"><label for="markers.chevronSize">Chevron size</label><input type="range" id="markers.chevronSize" data-k="markers.chevronSize" min="8" max="80" step="1" data-fmt="0" data-unit=" px"><output></output></div></div>
+<div id="w-beam"><div class="row"><label for="markers.beamHeight">Beam height (m)</label><input type="range" id="markers.beamHeight" data-k="markers.beamHeight" min="0.5" max="6" step="0.01" data-fmt="2" data-unit=""><output></output></div><div class="row"><label for="markers.beamWidth">Beam width</label><input type="range" id="markers.beamWidth" data-k="markers.beamWidth" min="2" max="40" step="1" data-fmt="0" data-unit=" px"><output></output></div></div>
+<div class="row"><label for="markers.fitRace">Fit height to race</label><input type="checkbox" id="markers.fitRace" data-k="markers.fitRace"></div>
+<div id="w-fit"><h4>Head height per race (m)</h4><div id="races"></div></div>
+<div id="w-nofit"><div class="row"><label for="markers.pipBase">Pip base (m)</label><input type="range" id="markers.pipBase" data-k="markers.pipBase" min="0" max="3.5" step="0.01" data-fmt="2" data-unit=""><output></output></div><div class="row"><label for="markers.chevronBase">Chevron base (m)</label><input type="range" id="markers.chevronBase" data-k="markers.chevronBase" min="0" max="3.5" step="0.01" data-fmt="2" data-unit=""><output></output></div></div>
+<div id="w-pip"><div class="row"><label for="markers.pipNudge">Pip nudge (m)</label><input type="range" id="markers.pipNudge" data-k="markers.pipNudge" min="-0.5" max="1.5" step="0.01" data-fmt="+2" data-unit=""><output></output></div></div>
+<div id="w-chevNudge"><div class="row"><label for="markers.chevronNudge">Chevron nudge (m)</label><input type="range" id="markers.chevronNudge" data-k="markers.chevronNudge" min="-0.5" max="1.5" step="0.01" data-fmt="+2" data-unit=""><output></output></div></div>
+<div class="row"><label for="markers.fade">Fade when zoomed in</label><input type="checkbox" id="markers.fade" data-k="markers.fade"></div>
+<div id="w-fade"><div class="row"><label for="markers.fadeNear">Fade near (m)</label><input type="range" id="markers.fadeNear" data-k="markers.fadeNear" min="0.5" max="30" step="0.1" data-fmt="1" data-unit=""><output></output></div><div class="row"><label for="markers.fadeFar">Fade far (m)</label><input type="range" id="markers.fadeFar" data-k="markers.fadeFar" min="1" max="60" step="0.1" data-fmt="1" data-unit=""><output></output></div></div>
+<div class="row"><label for="markers.arrow">Off-screen arrow</label><input type="checkbox" id="markers.arrow" data-k="markers.arrow"></div>
+<div id="w-arrow"><div class="row"><label for="markers.arrowSize">Arrow size</label><input type="range" id="markers.arrowSize" data-k="markers.arrowSize" min="8" max="48" step="1" data-fmt="0" data-unit=" px"><output></output></div></div>
+<div class="row"><label for="markers.hideMap">Hide when map is open</label><input type="checkbox" id="markers.hideMap" data-k="markers.hideMap"></div>
+<div class="row"><label for="markers.hideUnfocused">Hide when game unfocused</label><input type="checkbox" id="markers.hideUnfocused" data-k="markers.hideUnfocused"></div>
 <script src="model.js"></script>
 <script src="settings.js"></script>
 </body>
