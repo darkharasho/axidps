@@ -3475,6 +3475,10 @@ window.axidps = {
   // A pull on a merged window: the pointer, window-local; pullEnd at the release.
   pull(name, x, y) { onPull(name, x, y); },
   pullEnd() { onPullEnd(); },
+  // Alt+Shift+M (DLL): the hub opens or closes, as the axidps button does (not while arranging).
+  hub() {
+    if (!ui.editing) setOpen(hub, !isOpen(hub));
+  },
   // A click outside the hub, or Esc (the DLL's modal handling). While the name field has focus Esc
   // arrives as a key instead; a click outside then only ends the typing.
   dismiss() {

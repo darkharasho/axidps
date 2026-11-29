@@ -174,6 +174,7 @@ fn input_js(i: &fmt::Input) -> Option<String> {
         fmt::kind::PULL => format!("axidps.pull({}, {}, {})", name(), i.x, i.y),
         fmt::kind::PULL_END => format!("axidps.pullEnd({}, {}, {})", name(), i.x, i.y),
         fmt::kind::DISMISS => "axidps.dismiss()".into(),
+        fmt::kind::HUB => "axidps.hub()".into(),
         fmt::kind::KEY => format!("axidps.key({})", name()),
         fmt::kind::LEGACY_POS => format!("axidps.legacy({}, {})", i.x, i.y),
         _ => return None,
@@ -1386,6 +1387,7 @@ mod tests {
         assert_eq!(named(fmt::kind::PULL, "g1", 3.0, 4.0, 0).as_deref(), Some(r#"axidps.pull("g1", 3, 4)"#));
         assert_eq!(named(fmt::kind::PULL_END, "g1", 3.0, 4.0, 0).as_deref(), Some(r#"axidps.pullEnd("g1", 3, 4)"#));
         assert_eq!(named(fmt::kind::DISMISS, "", 0.0, 0.0, 0).as_deref(), Some("axidps.dismiss()"));
+        assert_eq!(named(fmt::kind::HUB, "", 0.0, 0.0, 0).as_deref(), Some("axidps.hub()"));
         assert_eq!(named(fmt::kind::KEY, "a\"", 0.0, 0.0, 0).as_deref(), Some(r#"axidps.key("a\"")"#));
         assert_eq!(named(fmt::kind::LEGACY_POS, "", 7.0, 8.0, 0).as_deref(), Some("axidps.legacy(7, 8)"));
         assert_eq!(named(fmt::kind::MOVE, "", 1.0, 1.0, 0), None);

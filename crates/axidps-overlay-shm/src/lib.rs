@@ -129,6 +129,8 @@ pub mod kind {
     pub const PULL: u32 = 11;
     /// The pull ended with the button's release without a hand-off (x/y unused, 0).
     pub const PULL_END: u32 = 12;
+    /// The hub hotkey (Alt+Shift+M): open the hub, or close it.
+    pub const HUB: u32 = 13;
 }
 
 fn u32_at(b: &[u8], o: usize) -> u32 {
