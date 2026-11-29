@@ -277,64 +277,193 @@ for (const list of $$('[role="tablist"]')) {
   });
 }
 
-// ---------- hub: windows ----------
+// ---------- hub: windows (the list on the left drives the demo windows at the top) ----------
 {
-  const list = $("[data-hub-windows]");
-  const names = {meter: ["axidps", "Damage and DPS per player"], you: ["Your DPS", "Your own DPS, large"],
-    fight: ["Fight", "Squad totals for this fight"], timeline: ["Timeline", "Damage dealt and taken per second"]};
-  for (const [id, [label, what]] of Object.entries(names)) {
+  const list = $("[data-hub-windows]"), pane = $("[data-win-settings]");
+  const WINS = {
+    meter: ["Damage and DPS", ["state", "rank", "foot"]],
+    you: ["Your own DPS, large", ["state"]],
+    fight: ["Squad totals", ["state"]],
+    timeline: ["Damage over time", ["state", "foot"]],
+  };
+  const OPTS = {
+    state: ["Show fight state", "The fight time and the light in the title bar.", "no-state"],
+    rank: ["Rank numbers", "1, 2, 3 beside each name.", "no-rank"],
+    foot: ["Footer", "Squad totals and the fight light.", "no-foot"],
+  };
+  const win = id => $(`[data-win="${id}"]`);
+  const title = id => $(".win-bar b", win(id));
+  let pick = "meter";
+  const items = {};
+  for (const id of Object.keys(WINS)) {
     const li = document.createElement("li");
-    li.innerHTML = `<div><span>${label}</span><br><small>${what}</small></div><button type="button">Hide</button>`;
-    const btn = $("button", li), win = $(`[data-win="${id}"]`);
-    btn.addEventListener("click", () => {
-      const off = win.classList.toggle("off");
-      btn.textContent = off ? "Show" : "Hide"; li.classList.toggle("hidden", off);
-      btn.setAttribute("aria-label", `${off ? "Show" : "Hide"} ${label}`);
-    });
-    btn.setAttribute("aria-label", `Hide ${label}`);
-    list.append(li);
+    li.className = "w";
+    li.innerHTML = `<span class="ic" aria-hidden="true"><i></i><i></i><i></i></span>
+      <button type="button" class="nm"><b></b><small>${WINS[id][0]}</small></button>
+      <button type="button" class="show hide">Hide</button>`;
+    $(".nm", li).addEventListener("click", () => { pick = id; draw(); });
+    $(".show", li).addEventListener("click", () => { win(id).classList.toggle("off"); draw(); });
+    items[id] = li; list.append(li);
   }
+  function draw() {
+    for (const [id, li] of Object.entries(items)) {
+      const off = win(id).classList.contains("off"), name = title(id).textContent;
+      li.classList.toggle("on", id === pick); li.classList.toggle("hid", off);
+      $(".nm b", li).textContent = name;
+      $(".nm", li).setAttribute("aria-pressed", id === pick);
+      const sh = $(".show", li);
+      sh.textContent = off ? "Show" : "Hide"; sh.classList.toggle("hide", !off);
+      sh.setAttribute("aria-label", `${off ? "Show" : "Hide"} ${name}`);
+    }
+    const w = win(pick), off = w.classList.contains("off");
+    pane.innerHTML = `<div class="head"><div><h4></h4><p>${WINS[pick][0]}</p></div>
+      <button type="button" class="hbtn" data-hs>${off ? "Show" : "Hide"}</button></div>
+      <div class="grid"><div class="opt"><div>Name<small>Empty: its usual name.</small></div>
+        <input class="field" name="window-name" maxlength="24" aria-label="Window name"></div>
+      ${WINS[pick][1].map(k => `<div class="opt"><div>${OPTS[k][0]}<small>${OPTS[k][1]}</small></div>
+        <button type="button" class="tog${w.classList.contains(OPTS[k][2]) ? "" : " on"}" role="switch"
+          aria-checked="${!w.classList.contains(OPTS[k][2])}" aria-label="${OPTS[k][0]}" data-k="${k}"><i></i></button></div>`).join("")}</div>`;
+    $("h4", pane).textContent = title(pick).textContent;
+    const input = $("input", pane);
+    input.value = title(pick).textContent;
+    input.addEventListener("input", () => {
+      title(pick).textContent = input.value.trim() || title(pick).dataset.name;
+      $("h4", pane).textContent = $(".nm b", items[pick]).textContent = title(pick).textContent;
+    });
+    $("[data-hs]", pane).addEventListener("click", () => { w.classList.toggle("off"); draw(); });
+    $$(".tog", pane).forEach(t => t.addEventListener("click", () => {
+      const on = !w.classList.toggle(OPTS[t.dataset.k][2]);
+      t.classList.toggle("on", on); t.setAttribute("aria-checked", on);
+    }));
+  }
+  for (const id of Object.keys(WINS)) title(id).dataset.name = title(id).textContent;
+  draw();
 }
 
-// ---------- hub: plugins ----------
+// ---------- hub: plugins (the store list, with a trust bar on each row) ----------
 {
   const PLUGINS = [
-    {name: "Boon uptime", by: "community", desc: "Your subgroup's boons over the fight, as one compact table.",
-      asks: ["Reads your fight data", "Reads your squad and party"]},
-    {name: "Commander compass", by: "verified", desc: "An arrow at the edge of your screen pointing to your commander.",
-      asks: ["Reads your squad and party", "Reads your position and camera", "Sees where your squad mates are"]},
-    {name: "Fight recap", by: "verified", desc: "A short summary card of each saved fight, with your best skills.",
-      asks: ["Reads the fight logs axidps saves", "Talks to api.guildwars2.com"]},
+    {name: "Fight recap", by: "sable", v: true, ver: "1.1.0", have: "1.0.0", on: true,
+      desc: "A short summary card of each saved fight, with your best skills.",
+      uses: "Reads the fight logs axidps saves. Talks to api.guildwars2.com."},
+    {name: "Commander compass", by: "wren", v: true, ver: "2.0.1",
+      desc: "An arrow at the edge of your screen pointing to your commander.",
+      uses: "Reads your squad and party.", deep: "Reads your position and camera. Sees where your squad mates are."},
+    {name: "Boon uptime", by: "tali", v: false, ver: "0.4.0",
+      desc: "Your subgroup's boons over the fight, as one compact table.",
+      uses: "Reads your fight data. Reads your squad and party.",
+      note: "Not checked yet. It can only use the permissions above."},
   ];
-  const list = $("[data-plugins]");
-  for (const p of PLUGINS) {
-    const li = document.createElement("li");
-    li.className = "plug";
-    li.innerHTML = `<header><b>${p.name}</b>${p.by === "verified" ? '<span class="badge">Verified</span>' : ""}<button type="button">Enable</button></header>
-      <p>${p.desc}</p><ul>${p.asks.map(a => `<li>${a}</li>`).join("")}</ul>`;
-    const btn = $("button", li);
-    btn.setAttribute("aria-pressed", "false");
-    // Enable allows exactly the lines listed on the card, as in the real hub.
-    btn.addEventListener("click", () => {
-      const on = li.classList.toggle("on");
-      btn.textContent = on ? "On" : "Enable"; btn.setAttribute("aria-pressed", on);
-    });
-    list.append(li);
+  const list = $("[data-plugins]"), filters = $("[data-pfilters]"), pill = $("[data-plug-n]");
+  const FILTERS = [["all", "Everything", () => true], ["installed", "Installed", p => p.have],
+    ["update", "Has an update", p => p.have && p.have !== p.ver]];
+  let filter = "all";
+  function draw() {
+    list.innerHTML = "";
+    for (const p of PLUGINS) {
+      const li = document.createElement("li");
+      li.className = "srow" + (p.v ? " v" : "");
+      li.hidden = !FILTERS.find(f => f[0] === filter)[2](p);
+      const up = p.have && p.have !== p.ver;
+      const acts = !p.have ? `<button type="button" class="hbtn primary" data-a="install">Install</button>`
+        : (up ? `<button type="button" class="hbtn primary" data-a="update">Update</button>` : "") +
+          `<button type="button" class="quiet" data-a="toggle" aria-pressed="${!!p.on}">${p.on ? "Turn off" : "Turn on"}</button>` +
+          `<button type="button" class="quiet" data-a="remove">Remove</button>`;
+      li.innerHTML = `<div class="rtop"><span class="nm"><b>${p.name}</b><span class="trust">${p.v ? "verified" : "unverified"}</span><span class="au">${p.by}</span></span>
+        <span class="ver${up ? " up" : ""}">${p.ver}${p.have ? `<span class="have">${p.on ? "On" : "Installed"}</span>` : ""}</span>
+        <span class="sa">${acts}</span></div>
+        <div class="desc">${p.desc}</div>
+        <div class="uses">${p.uses}${p.deep ? ` <em>${p.deep}</em>` : ""}${up ? ` You have ${p.have}.` : ""}</div>
+        ${p.note ? `<div class="snote">${p.note}</div>` : ""}`;
+      $$("button", li).forEach(b => b.addEventListener("click", () => {
+        const a = b.dataset.a;
+        if (a === "install") { p.have = p.ver; p.on = false; }
+        if (a === "update") p.have = p.ver;
+        if (a === "toggle") p.on = !p.on;
+        if (a === "remove") { p.have = null; p.on = false; }
+        draw();
+        // Keep focus in the row: on the same action if it's still there, else the row's first button.
+        const row = list.children[PLUGINS.indexOf(p)];
+        ($(`[data-a="${a}"]`, row) || $("button", row)).focus();
+      }));
+      list.append(li);
+    }
+    filters.innerHTML = "";
+    for (const [id, label, test] of FILTERS) {
+      const li = document.createElement("li");
+      li.innerHTML = `<button type="button" class="pf${id === filter ? " on" : ""}" aria-pressed="${id === filter}">${label}<i>${PLUGINS.filter(test).length}</i></button>`;
+      $("button", li).addEventListener("click", () => { filter = id; draw(); $$(".pf", filters)[FILTERS.findIndex(f => f[0] === id)].focus(); });
+      filters.append(li);
+    }
+    const n = PLUGINS.filter(FILTERS[2][2]).length;
+    pill.textContent = n ? `${n} update` + (n > 1 ? "s" : "") : "";
   }
+  draw();
 }
 
-// ---------- hub: updates ----------
+// ---------- hub: options (Look: the overlay's themes, which also re-skin this page; Updates) ----------
+{
+  const nav = $("[data-onav]");
+  $$(".pf", nav).forEach(b => b.addEventListener("click", () => {
+    $$(".pf", nav).forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); });
+    $$("[data-opage]").forEach(pg => pg.hidden = pg.dataset.opage !== b.dataset.op);
+  }));
+
+  const {THEMES, apply, current} = window.axidpsThemes;
+  // How each theme draws its title bar and rows (ui.js THEMES[].s.bar / .rows).
+  const LOOK = {midnight: ["flat", "fill"], glass: ["flat", "line"], terminal: ["line", "line"], ember: ["fill", "fill"],
+    verdant: ["flat", "fill"], frost: ["flat", "line"], contrast: ["fill", "fill"]};
+  const KEYS = ["bg", "bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi", "text", "title", "dim", "faint",
+    "accent", "accent-hi", "accent-line", "accent-soft", "good", "bad", "tip"];
+  const cards = $("[data-theme-cards]");
+  for (const t of THEMES) {
+    const c = k => t.t[KEYS.indexOf(k)], [barS, rowS] = LOOK[t.id] || ["flat", "fill"], r = Math.min(t.r, 10);
+    const bar = (col, f) => rowS === "line"
+      ? `<i style="width:${f}%;height:3px;background:${col};border-radius:2px"></i>`
+      : `<i style="width:${f}%;background:${col}66;border-left:2px solid ${col};border-radius:${Math.min(r, 3)}px"></i>`;
+    const line = barS === "line";
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "th"; b.dataset.theme = t.id;
+    b.setAttribute("role", "radio"); b.setAttribute("aria-label", t.label);
+    b.style.cssText = `background:${c("bg")};border-radius:${r}px;font-family:${t.font}`;
+    b.innerHTML = `<span class="tb" style="color:${line ? c("accent") : c("title")};background:${barS === "fill" ? c("bar") : "transparent"};` +
+      `border-bottom:${line ? 2 : 1}px solid ${line ? c("accent-line") : c("line")};${t.caps ? "text-transform:uppercase;letter-spacing:.08em" : ""}">${t.label}</span>` +
+      `<span class="rows">${bar(c("accent"), 92)}${bar(c("good"), 70)}${bar(c("dim"), 48)}</span>`;
+    b.addEventListener("click", () => apply(t.id));
+    cards.append(b);
+  }
+  const sync = () => $$(".th", cards).forEach(b => {
+    const on = b.dataset.theme === current();
+    b.setAttribute("aria-checked", on); b.tabIndex = on ? 0 : -1;
+  });
+  cards.addEventListener("keydown", e => {
+    const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const i = THEMES.findIndex(t => t.id === current()), n = THEMES[(i + d + THEMES.length) % THEMES.length];
+    apply(n.id); $(`[data-theme="${n.id}"]`, cards).focus();
+  });
+  document.addEventListener("axidps-theme", sync);
+  sync();
+}
+
 {
   const line = $("[data-update-line]"), bar = $("[data-update-bar]"), checks = $("[data-update-checks]");
-  const go = $("[data-update-go]"), close = $("[data-update-close]"), auto = $("[data-update-auto]");
+  const go = $("[data-update-go]"), close = $("[data-update-close]"), auto = $("[data-update-auto]"), verEl = $("[data-update-ver]");
   let ver = [0, 2, 0], busy = false;
   const v = () => ver.join(".");
   const wait = ms => new Promise(r => setTimeout(r, reduced ? 0 : ms));
+  auto.addEventListener("click", () => {
+    const on = auto.classList.toggle("on"); auto.setAttribute("aria-checked", on);
+  });
   go.addEventListener("click", async () => {
     if (busy) return; busy = true; go.disabled = true;
     ver = [ver[0], ver[1], ver[2] + 1];
     checks.innerHTML = ""; bar.style.width = "0";
-    if (!auto.checked) { line.textContent = `Version ${v()} available`; busy = false; go.disabled = false; return; }
+    if (!auto.classList.contains("on")) {
+      line.textContent = `Version ${v()} is ready. Switch on automatic updates to install it.`;
+      ver[2]--; busy = false; go.disabled = false; return;
+    }
     line.textContent = `Downloading ${v()}…`;
     for (let i = 1; i <= 4; i++) { bar.style.width = i * 25 + "%"; await wait(350); }
     for (const c of ["Matches the release checksums", "Signature is valid", "Waiting for the game to close"]) {
@@ -349,7 +478,8 @@ for (const list of $$('[role="tablist"]')) {
     line.textContent = `Installing ${v()}…`;
     checks.lastElementChild.className = "ok"; checks.lastElementChild.textContent = "Game closed";
     await wait(900);
-    line.textContent = "Up to date"; bar.style.width = "0"; busy = false; go.disabled = false;
+    verEl.textContent = v();
+    line.textContent = `Up to date on ${v()}`; bar.style.width = "0"; busy = false; go.disabled = false;
   });
 }
 
