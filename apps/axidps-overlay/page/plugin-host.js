@@ -814,8 +814,7 @@
       if (!t || ent.hub || !ent.w) return;
       const key = JSON.stringify(data);
       if (env.isOpen(t.w) && t.beside && t.beside.from === ent.win.id && t.beside.key === key) {
-        t.beside = null;
-        if (t.hello) this.post(t, "opened", {from: null, data: null});
+        this.letGo(t);
         env.setOpen(t.w, false);
         return;
       }
@@ -833,6 +832,14 @@
       if (had !== undefined) env.save();
       if (t.hello) this.post(t, "opened", {from: ent.win.id, data});
       env.renderAll();
+    },
+    // A window opened beside another is let go (its asker's second click, window.close, or the
+    // player closing it by hand): it forgets its asker, so opened again by hand it goes to its
+    // own spot, and it hears {from: null, data: null}.
+    letGo(ent) {
+      if (!ent || !ent.beside) return;
+      ent.beside = null;
+      if (ent.hello) this.post(ent, "opened", {from: null, data: null});
     },
     srcOf(w) {
       const path = w.win.entry.split("/").map(encodeURIComponent).join("/");
@@ -907,6 +914,7 @@
         blurb: [title, String(w.win.description || "").slice(0, MAX_TEXT), glyph],
         at: this.at(ent),
         beside: () => !!this.besideOf(ent),
+        closed: () => this.letGo(ent),
         mount: win => this.mount(ent, win),
       });
       this.applyOpts(ent);
@@ -1248,7 +1256,7 @@
           // A window closing itself (window.close): one opened beside is let go, as its asker's
           // second click would, so that click opens it again.
           if (ent.hub || !ent.w || !env.isOpen(ent.w)) break;
-          if (ent.beside) { ent.beside = null; this.post(ent, "opened", {from: null, data: null}); }
+          this.letGo(ent);
           env.setOpen(ent.w, false);
           break;
         case "toggle":

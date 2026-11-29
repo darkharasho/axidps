@@ -320,7 +320,7 @@ function setDev(on) {
 //       bare (no title bar), session (always starts closed), modal (dims the game, takes all
 //       input; a click outside or Esc closes it), fixed (always at its default spot),
 //       tools: [{id, tip, label}], cfg: defaults, at([sw, sh], el) -> default [x, y],
-//       mount(w), render(w), tool(w, id)}
+//       mount(w), render(w), tool(w, id), closed() (called as it is closed)}
 function defineWindow(def) {
   const el = document.createElement("div");
   el.className = "win" + (def.ed ? " ed" : "") + (def.bare ? " bare" : "") + (def.modal ? " modal" : "") + (def.group ? " group" : "");
@@ -441,6 +441,8 @@ function setOpen(w, on) {
   if (w === hub && !on) ui.popout = null;
   if (w.def.session) ui.session[w.id] = on;
   else { saved.open[w.key] = on; save(); }
+  // Closed (by hand too): a plugin window opened beside another lets go of it first.
+  if (!on && w.def.closed) w.def.closed();
   renderAll();
   if (on) clearOthers(w);
 }

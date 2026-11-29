@@ -1533,6 +1533,41 @@ test("close: a window closes itself, and one opened beside is let go", () => {
   assert.strictEqual(opened.length, n + 1);
 });
 
+test("closed by hand, a window opened beside lets go, and opened again goes to its own spot", () => {
+  const { h, state, sum, bd, opened } = toggleHost();
+  h.handle(sum, toggle("breakdown", { team: "enemy-a" }));
+  assert.deepStrictEqual(h.at(bd)([1920, 1080], {}), [500, 40], "first opened beside its asker");
+  // The player closes it (ui.js runs its window's closed() as it closes it), not the plugin.
+  state.closed.add(bd.w);
+  h.letGo(bd);
+  assert.strictEqual(bd.beside, null);
+  assert.deepStrictEqual(bd.posted.filter(m => m.type === "opened").pop(), { axidps: 1, type: "opened", from: null, data: null });
+  // Opened again by hand (the hub's Windows tab) while its asker is still open: its own spot.
+  state.closed.delete(bd.w);
+  assert.strictEqual(h.besideOf(bd), null);
+  assert.deepStrictEqual(h.at(bd)([1920, 1080], {}), [7, 7]);
+  // Let go twice: told once.
+  const n = bd.posted.length;
+  h.letGo(bd);
+  assert.strictEqual(bd.posted.length, n);
+  // The asker's next click opens it beside again, rather than "closing" it.
+  state.closed.add(bd.w);
+  h.handle(sum, toggle("breakdown", { team: "enemy-a" }));
+  assert.deepStrictEqual(opened.at(-1), ["bd", true]);
+  assert.deepStrictEqual(h.at(bd)([1920, 1080], {}), [500, 40]);
+});
+
+test("a plugin window's closed() lets go of its asker", () => withFrames(() => {
+  const p = plugin("x.y");
+  const { h, defined } = hubHost([p], { plugins: { "x.y": { enabled: true, granted: ["fight"] } }, pos: {}, open: {}, cfg: {} });
+  h.setList([p]);
+  const ent = h.entries.find(e => e.fullId === "x.y/w");
+  assert.strictEqual(typeof defined[0].closed, "function");
+  ent.beside = { from: "a", fullId: "x.y/a", data: null, key: "null" };
+  defined[0].closed();
+  assert.strictEqual(ent.beside, null);
+}));
+
 test("toggle never reaches itself, a missing window or a hub page", () => {
   const { h, sum, bd, opened } = toggleHost();
   h.handle(sum, toggle("summary", null));
