@@ -184,7 +184,7 @@ look like it came from the game or from axidps.
   ```
 
 The player can turn plugin notices and sounds off, and set the sound volume, in the hub's Plugins
-tab; then the calls do nothing. They need axidps 1.0.6 or later: check
+tab; then the calls do nothing. They need axidps 1.0.7 or later: check
 `typeof axidps.toast === "function"`.
 
 ### `axidps.textures`
@@ -359,7 +359,7 @@ feed, at most twice a second and only when it changes, between fights too.
 | `members` | One row per squad or party member axidps has seen on this map, you included, sorted by `group`, then `name`. |
 | `commander` | The account of the squad member wearing a commander tag, or `null`. |
 | `fight` | `{active}`: whether a fight is running. |
-| `ready_check` | `true` while the commander's ready check runs, `false` otherwise. `null` with an axidps DLL from before 1.0.6. |
+| `ready_check` | `true` while the commander's ready check runs, `false` otherwise. `null` with an axidps DLL from before 1.0.7. |
 | `truncated` | `true` when there were more than 100 rows and the rest were left out. Absent otherwise. |
 
 Each row:
@@ -373,7 +373,7 @@ Each row:
 | `commander` | `true` if the player wears a commander tag. |
 | `here` | `true` if the player is near you now. A member who went out of range keeps a row with `here: false` until they come back or you change maps. |
 | `state` | `"up"`, `"down"` or `"dead"`. |
-| `role` | `"commander"`, `"lieutenant"`, `"member"`, `"invited"` or `"applied"`, as the game's squad panel has it; `null` in a party, or before axidps 1.0.6. Invited players and applicants show only once you've been near them. |
+| `role` | `"commander"`, `"lieutenant"`, `"member"`, `"invited"` or `"applied"`, as the game's squad panel has it; `null` in a party, or before axidps 1.0.7. Invited players and applicants show only once you've been near them. |
 | `ready` | During a ready check, whether the player answered ready (`false` until they do); `null` when none runs. |
 
 Squad members you haven't been near on this map aren't listed yet. Rows never carry a position:
@@ -425,7 +425,7 @@ mate sent them over the relay):
 | `buff_end` | `skill` | Every stack of `skill` removed from `dst`; `src` is who removed it (`0` = it ran out). |
 | `cast` | `skill` | `src` started casting `skill` (at `dst`, or `0`). |
 | `state` | `state` | `src` is now `"up"`, `"down"` or `"dead"` (`dst` is `0`). |
-| `target` | | Your current target changed: `src` is you, `dst` what the game's target frame shows now (`0`: nothing). axidps 1.0.6 or later. |
+| `target` | | Your current target changed: `src` is you, `dst` what the game's target frame shows now (`0`: nothing). axidps 1.0.7 or later. |
 
 What the feed carries:
 
@@ -501,7 +501,7 @@ the world map, or to ignore your hotkeys while the player types.
 | `screen` | The game's screen size in pixels, `{w, h}`. `null` before the first frame. |
 
 `type`, `mode` and `mount` are `null` with an axidps DLL older than the overlay. The feed needs
-axidps 1.0.6 or later: check `(axidps.events || []).includes("game")`.
+axidps 1.0.7 or later: check `(axidps.events || []).includes("game")`.
 
 ## Hotkeys
 
@@ -531,7 +531,7 @@ axidps.on("hotkey", h => {
   ``- = [ ] \ ; ' , . / ` `` (a US keyboard's names). `Alt+Shift+M`, `H` and `L` are axidps's own.
 - The game doesn't see a key that is bound, and hotkeys don't fire while the player types in
   the game's chat. You get only your own hotkeys, never other keys.
-- Hotkeys need axidps 1.0.6 or later (`(axidps.events || []).includes("hotkey")`); an older one
+- Hotkeys need axidps 1.0.7 or later (`(axidps.events || []).includes("hotkey")`); an older one
   loads the plugin without them.
 
 ## Channels
@@ -561,7 +561,7 @@ axidps.on("channel", m => {
 - Anything you send can be read by any plugin that lists the channel, whatever it may otherwise
   read. Don't pass on data from a deeper permission (positions, combat events, builds) that the
   player wouldn't want another plugin to have.
-- Channels need axidps 1.0.6 or later; an older one ignores `channels` and has no `send`.
+- Channels need axidps 1.0.7 or later; an older one ignores `channels` and has no `send`.
 
 ## The GW2 API
 
@@ -590,7 +590,7 @@ const wallet = await fetch("https://api.guildwars2.com/v2/account/wallet?access_
 - `gw2api` is a deeper permission: the plugin loads once the registry has reviewed it. The
   player sees the GW2 API permissions on its card, and adding one in an update needs their OK
   again.
-- Needs axidps 1.0.6 or later: check `typeof axidps.gw2api === "object"`.
+- Needs axidps 1.0.7 or later: check `typeof axidps.gw2api === "object"`.
 
 ## The build feed
 
