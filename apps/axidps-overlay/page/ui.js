@@ -1916,16 +1916,9 @@ function fightClick(e, w) {
   const pk = t.closest("[data-fpick]");
   if (pk) { showFight(pk.dataset.fpick === "live" ? null : Number(pk.dataset.fpick)); if (w) w.listOpen = false; renderAll(); return true; }
   if (t.closest("[data-flist]")) { if (w) { w.listOpen = !w.listOpen; renderAll(); } return true; }
-  if (t.closest("[data-fall]")) {
-    const f = winById("fights");
-    if (f) { f.listOpen = true; if (isOpen(f)) renderAll(); else setOpen(f, true); }
-    return true;
-  }
   return false;
 }
 
-// How many chips the hub's fight picker shows (Live and the newest fights).
-const HUB_FIGHTS = 6;
 // The Fights window's own options (saved.win.fights): bar: false hides its title bar, clear: true
 // drops its background, as plugin windows can.
 function fightsLook(w) {
@@ -3071,13 +3064,9 @@ function renderWindows(w) {
   };
   const profs = saved.profiles || [];
   const pbar = profs.length > 1 ? `<div class="pbar">${profs.map(p => chip(`data-pfquick="${esc(p.id)}"`, p.name, p.id === saved.profile)).join("")}</div>` : "";
-  // Live and the newest few fights; the rest are a click away in the Fights window.
-  const fr = axidpsFights.recent(ui.live, fightNow(), HUB_FIGHTS);
+  // The Fights window's selector: ◀ the shown fight ▶.
   const fpick = axidpsFights.stops(ui.live).length > 1 || viewingPast()
-    ? `<div class="fpick">${fightNavHtml(false)}<div class="pbar">${fr.ids.map(id =>
-      chip(`data-fpick="${id == null ? "live" : id}"`, id == null ? "Live" : axidpsFights.at(axidpsFights.find(ui.live, id).end) + " " + stopTitle(id),
-        id === fightNow(), stopSub(id))).join("") +
-      (fr.more ? chip("data-fall", `All fights (${fr.more} more)`, false, "open the Fights window's list") : "")}</div></div>` : "";
+    ? `<div class="fpick">${fightNavHtml(false)}</div>` : "";
   put(q(".wl .lst"), fpick + pbar + `<h3>On screen</h3>${rows.onScreen.map(row).join("")}` +
     `<h3 class="gap">Hidden</h3>${rows.hidden.map(row).join("")}` +
     `<p class="note win-note"${ui.notice ? "" : ' style="display:none"'}>${esc(ui.notice)}</p>`);
