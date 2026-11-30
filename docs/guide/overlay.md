@@ -206,9 +206,11 @@ reviewed says "Not checked yet. Nobody has looked at what this plugin does." Its
 **Update plugins by themselves** (on by default) updates store plugins when the new version
 asks for nothing new. Anything else waits for you to press **Update**.
 
-Every plugin runs in a sandbox and gets only what you allowed. What each permission means is in
-[Permissions and trust](../plugins/permissions.md). To install a plugin by hand, see
-[Installing](../plugins/README.md#installing) in the plugin guide.
+Every plugin runs in a sandbox and gets only what you allowed. A few permissions are basic:
+your fight, your squad and which map you're on work for any plugin. Anything more, like your
+position or build, only loads once the plugin registry has reviewed the plugin. What each
+permission means is in [Permissions and trust](../plugins/permissions.md). To install a plugin
+by hand, see [Installing](../plugins/README.md#installing) in the plugin guide.
 
 ### Plugin windows and pages
 

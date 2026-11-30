@@ -28,6 +28,9 @@
 //!       `CLASH_OFF_SHIFT` are the addons the DLL turns off at the next game start
 //! 14664 host -> DLL: u32 the addons to turn off at the next game start: `CLASH_OFF_ASK` | the
 //!       `CLASH_*` bits, written when the player asks (0 = nothing asked)
+//! 14668 DLL -> host: what the game is doing (see `GameState`): u32 bit 31 known, bit 30 in the
+//!       world (not a loading screen or menu), bits 8..15 mount, bits 0..7 MumbleLink map type
+//!       (0 from older DLLs)
 //! 14720 DLL -> host: the player's build (see `build`): u32 seq (seqlock, odd while writing,
 //!       0 = never written), then gear, specializations and traits and the skill bar as game
 //!       ids, `build::BUILD_LEN` bytes in all. Older DLLs leave it zero.
@@ -91,6 +94,8 @@ pub const CLASH_OFF_SHIFT: u32 = 16;
 pub const HOST_CLASH_OFF: usize = 14664;
 /// Set in `HOST_CLASH_OFF` with every ask, so an ask to turn nothing off is not "no ask".
 pub const CLASH_OFF_ASK: u32 = 1 << 31;
+/// What the game is doing (`GameState`).
+pub const GAME_STATE_OFF: usize = 14668;
 pub const MAX_WINDOWS: usize = 16;
 pub const WIN_LEN: usize = 64;
 pub const FRAME_OFF: usize = 16384;
@@ -426,6 +431,51 @@ pub fn frame_torn(seq: u64, seq_after: u64, writing_after: u64) -> bool {
 /// Byte offset of ring slot `n` (a monotonically increasing counter).
 pub fn ring_slot(n: u64) -> usize {
     RING_OFF + (n % RING) as usize * INPUT_LEN
+}
+
+/// What the game is doing, beyond the UI bits in `GameUi`: the map type and mount from
+/// MumbleLink's context, and whether the player is in the world.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GameState {
+    /// MumbleLink's map type (2 PvP, 5 public PvE, 9..=15 WvW, ...), clamped to 255.
+    pub map_type: u8,
+    /// MumbleLink's mount index: 0 none.
+    pub mount: u8,
+    /// In the world: not on a loading screen, character select or a menu.
+    pub in_world: bool,
+}
+
+const GAME_KNOWN: u32 = 1 << 31;
+const GAME_IN_WORLD: u32 = 1 << 30;
+
+impl GameState {
+    /// The state in `b`, or `None` from an older DLL.
+    pub fn read(b: &[u8]) -> Option<Self> {
+        Self::decode(u32_at(b, GAME_STATE_OFF))
+    }
+    /// The state in the word `encode` gives, or `None` for 0.
+    pub fn decode(w: u32) -> Option<Self> {
+        (w & GAME_KNOWN != 0).then_some(GameState {
+            map_type: w as u8,
+            mount: (w >> 8) as u8,
+            in_world: w & GAME_IN_WORLD != 0,
+        })
+    }
+    pub fn encode(&self) -> u32 {
+        GAME_KNOWN
+            | if self.in_world { GAME_IN_WORLD } else { 0 }
+            | u32::from(self.mount) << 8
+            | u32::from(self.map_type)
+    }
+}
+
+/// The game mode of a MumbleLink map type: `"wvw"`, `"pvp"` or `"pve"` (everything else).
+pub fn game_mode(map_type: u32) -> &'static str {
+    match map_type {
+        9..=15 | 19 => "wvw",
+        2 | 6 | 8 => "pvp",
+        _ => "pve",
+    }
 }
 
 /// What MumbleLink tells about the game's own UI: enough to estimate where its parts are.
@@ -1047,12 +1097,39 @@ mod tests {
     }
 
     #[test]
+    fn game_state_round_trips() {
+        let mut shm = vec![0u8; FRAME_OFF];
+        assert_eq!(GameState::read(&shm), None, "an older DLL writes nothing");
+        for g in [
+            GameState::default(),
+            GameState {
+                map_type: 11,
+                mount: 5,
+                in_world: true,
+            },
+            GameState {
+                map_type: 255,
+                mount: 255,
+                in_world: false,
+            },
+        ] {
+            shm[GAME_STATE_OFF..GAME_STATE_OFF + 4].copy_from_slice(&g.encode().to_le_bytes());
+            assert_eq!(GameState::read(&shm), Some(g));
+        }
+        assert_eq!(game_mode(9), "wvw");
+        assert_eq!(game_mode(19), "wvw");
+        assert_eq!(game_mode(6), "pvp");
+        assert_eq!(game_mode(5), "pve");
+    }
+
+    #[test]
     fn pose_round_trips_and_fits() {
         assert!(TABLE_OFF[1] + 16 + MAX_WINDOWS * WIN_LEN <= POSE_OFF);
         assert!(POSE_OFF + 4 * POSE_WORDS <= DLL_CAPS_OFF);
         assert!(DLL_CAPS_OFF + 4 <= DLL_CLASH_OFF);
         assert!(DLL_CLASH_OFF + 4 <= HOST_CLASH_OFF);
-        assert!(HOST_CLASH_OFF + 4 <= BUILD_OFF);
+        assert!(HOST_CLASH_OFF + 4 <= GAME_STATE_OFF);
+        assert!(GAME_STATE_OFF + 4 <= BUILD_OFF);
         assert!(DLL_CAPS_OFF + 4 <= FRAME_OFF);
         let mut shm = vec![0u8; FRAME_OFF];
         assert_eq!(Pose::read(&shm), None, "an older DLL writes nothing");

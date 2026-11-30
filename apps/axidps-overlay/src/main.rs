@@ -306,6 +306,24 @@ fn pose_call(p: &fmt::Pose, map_open: bool) -> String {
     format!("window.axidps && window.axidps.pose && window.axidps.pose({j})")
 }
 
+/// The page call with what the game is doing (`axidps.game({map, type, mode, in_world,
+/// map_open, typing, combat, mount})`), for plugins with `game`. No positions. `type`, `mode`
+/// and `mount` are null from an older DLL, `map` before the first pose.
+fn game_call(g: Option<fmt::GameState>, map: Option<u32>, ui: &fmt::GameUi) -> String {
+    let bit = |b: u32| ui.known && ui.ui_state & b != 0;
+    let j = serde_json::json!({
+        "map": map,
+        "type": g.map(|g| g.map_type),
+        "mode": g.map(|g| fmt::game_mode(g.map_type.into())),
+        "in_world": g.map_or(ui.known, |g| g.in_world),
+        "map_open": bit(1),
+        "typing": bit(1 << 5),
+        "combat": bit(1 << 6),
+        "mount": g.map(|g| g.mount),
+    });
+    format!("window.axidps && window.axidps.game && window.axidps.game({j})")
+}
+
 /// The player's build for the page, in GW2 API v2 names, or null without a character.
 /// Positional lists (traits, skill slots) keep null for an empty place; upgrades and infusions
 /// list only what is slotted.
@@ -862,6 +880,8 @@ struct App {
     told_addons_can: Option<bool>,
     /// The pose seq last given to the page, and when (at most 20 a second).
     told_pose: Option<(u32, Instant)>,
+    /// The game state (`game_call`) last given to the page.
+    told_game: Option<String>,
     /// The build seq last given to the page, and when (at most 10 a second).
     told_build: Option<(u32, Instant)>,
 }
@@ -1113,6 +1133,7 @@ impl App {
                 self.told_clash = None;
                 self.told_addons_can = None;
                 self.told_pose = None;
+                self.told_game = None;
                 self.told_build = None;
                 self.update.seen = None;
                 self.update.last_check = None;
@@ -1184,6 +1205,16 @@ impl App {
             {
                 self.told_pose = Some((p.seq, Instant::now()));
                 Self::js(st, pose_call(&p, ui.known && ui.ui_state & 1 != 0));
+            }
+            // What the game is doing, for plugins with `game`: on each change.
+            let game = game_call(
+                fmt::GameState::read(&shm.borrow().map),
+                read_pose(&shm.borrow().map).map(|p| p.map_id),
+                &ui,
+            );
+            if self.told_game.as_ref() != Some(&game) {
+                Self::js(st, game.clone());
+                self.told_game = Some(game);
             }
             // The build: on each new write (the DLL writes only changes), at most 10 a second.
             let due = self
@@ -1608,6 +1639,7 @@ fn main() -> anyhow::Result<()> {
         told_clash: None,
         told_addons_can: None,
         told_pose: None,
+        told_game: None,
         told_build: None,
     };
     println!(
@@ -1623,6 +1655,33 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_call_reads_the_state_and_ui() {
+        let ui = fmt::GameUi {
+            known: true,
+            ui_state: 1 | 1 << 5,
+            ..Default::default()
+        };
+        let g = fmt::GameState {
+            map_type: 11,
+            mount: 0,
+            in_world: true,
+        };
+        let c = game_call(Some(g), Some(1099), &ui);
+        let j = c.split_once("game(").unwrap().1.trim_end_matches(')');
+        let j: serde_json::Value = serde_json::from_str(j).unwrap();
+        assert_eq!(
+            j,
+            serde_json::json!({"map": 1099, "type": 11, "mode": "wvw", "in_world": true,
+                "map_open": true, "typing": true, "combat": false, "mount": 0})
+        );
+        // An older DLL: no state word, so no type, mode or mount; in the world as the UI says.
+        let old = game_call(None, None, &fmt::GameUi::default());
+        assert!(old.contains(r#""mode":null"#), "{old}");
+        assert!(old.contains(r#""in_world":false"#), "{old}");
+        assert!(old.contains(r#""map_open":false"#) && old.contains(r#""map":null"#), "{old}");
+    }
 
     #[test]
     fn clash_call_splits_the_word() {

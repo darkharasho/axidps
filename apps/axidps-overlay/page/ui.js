@@ -3981,6 +3981,8 @@ window.axidps = {
   combat(d) { pluginHost.combat(d); },
   // The player's pose (the DLL's MumbleLink copy), for `position` plugins only.
   pose(p) { pluginHost.pose(p); },
+  // What the game is doing (map, mode, combat; no positions), for `game` plugins only.
+  game(g) { pluginHost.game(g); },
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
   update(feed) {

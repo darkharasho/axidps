@@ -20,6 +20,7 @@
     "download", "columns", "plus"];
   const PERMISSION_TEXT = {fight: "Reads your fight data", world: "Draws over the game world",
     position: "Reads your position and camera", squad: "Reads your squad and party",
+    game: "Knows your map and game mode",
     combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
     logs: "Reads the fight logs axidps saves",
     build: "Sees your gear and build",
@@ -304,7 +305,7 @@
     offline: "Can't reach the plugin store right now. This is the list from last time.",
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
-  // Permissions that need verification (`fight` and `squad` are basic): marked in the Store.
+  // Permissions that need verification (`fight`, `squad` and `game` are basic): marked in the Store.
   const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
@@ -1081,6 +1082,21 @@
       this.lastPose = p;
       this.postPositions();
     },
+    // Whether a plugin may know what the game is doing (map, mode, combat; no positions).
+    hasGame(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("game"); },
+    // What the game is doing, from the host (axidps.game): sent on each change.
+    game(g) {
+      if (!g || typeof g !== "object" || Array.isArray(g)) return;
+      const key = JSON.stringify(g);
+      if (key === this.lastGameKey) return;
+      this.lastGameKey = key;
+      this.lastGame = g;
+      for (const ent of this.entries) {
+        if (!ent.hello || !this.hasGame(ent)) continue;
+        if (this.fed(ent)) this.post(ent, "game", {game: g});
+        else ent.gameStale = true;
+      }
+    },
     // Whether a plugin may read your build (gear, traits, skills).
     hasBuild(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("build"); },
     // The player's build from the host (axidps.build): an object in GW2 API names, or null without
@@ -1220,12 +1236,13 @@
           if (this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
           if (this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
           if (this.hasBuild(ent)) this.post(ent, "build", {build: this.lastBuild || null});
+          if (this.hasGame(ent) && this.lastGame) this.post(ent, "game", {game: this.lastGame});
           if (this.hasLogs(ent)) { ent.logsSent = JSON.stringify(sp.logs); this.post(ent, "logs", {logs: sp.logs}); }
           if (this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
           if (ent.beside) this.post(ent, "opened", {from: ent.beside.from, data: ent.beside.data});
           if (this.lastCursors && this.hasCursors(ent)) this.post(ent, "cursors", {state: this.lastCursors});
           ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = ent.positionStale = false;
-          ent.buildStale = false;
+          ent.buildStale = ent.gameStale = false;
           break;
         }
         case "resize": {
@@ -1419,14 +1436,15 @@
       if (ent.perfStale && this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
       if (ent.positionStale && this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
       if (ent.buildStale && this.hasBuild(ent)) this.post(ent, "build", {build: this.lastBuild || null});
+      if (ent.gameStale && this.hasGame(ent) && this.lastGame) this.post(ent, "game", {game: this.lastGame});
       ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = ent.positionStale = false;
-      ent.buildStale = false;
+      ent.buildStale = ent.gameStale = false;
     },
     // A window opened or closed (ui.js, after each render): frames that are fed again catch up.
     sync() {
       for (const ent of this.entries) {
         if (ent.lookStale || ent.feedStale || ent.perfStale || ent.playersStale || ent.squadStale || ent.positionStale
-          || ent.buildStale) this.catchUp(ent);
+          || ent.buildStale || ent.gameStale) this.catchUp(ent);
       }
     },
     // Page state the frames follow (ui.js calls these when it changes).

@@ -577,6 +577,33 @@ test("position: the pose to position frames, squad mates only with squad too", (
   assert.strictEqual(last(me).position.map, 50);
 });
 
+test("game: the game state to game frames only, once per change, and on hello", () => {
+  const { h, state, ent } = feedHost();
+  const g = ent("a.g", ["game"]), other = ent("a.o", ["fight"]);
+  const st = { map: 1099, type: 11, mode: "wvw", in_world: true, map_open: false, typing: false, combat: true, mount: 0 };
+  h.game(st);
+  h.game(Object.assign({}, st));
+  const games = e => e.posted.filter(m => m.type === "game");
+  assert.strictEqual(games(g).length, 1, "an unchanged state is not sent again");
+  assert.deepStrictEqual(games(g)[0].game, st);
+  assert.ok(!kinds(other).includes("game"), "no game without the permission");
+  h.game(null);
+  h.game([1]);
+  assert.strictEqual(games(g).length, 1, "junk is ignored");
+  // A closed frame catches up on the latest.
+  state.closed.add(g.w);
+  h.game(Object.assign({}, st, { combat: false }));
+  h.game(Object.assign({}, st, { combat: false, map_open: true }));
+  state.closed.delete(g.w);
+  h.sync();
+  assert.strictEqual(games(g).length, 2);
+  assert.strictEqual(games(g)[1].game.map_open, true);
+});
+
+test("game is a basic permission", () => {
+  assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["game"] })), ["Knows your map and game mode"]);
+});
+
 test("position_feed is on while a plugin with position and squad runs", () => {
   const { h, ent } = feedHost();
   h.env.save = () => {};

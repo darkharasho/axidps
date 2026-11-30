@@ -19,6 +19,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [`on("logs")`, `logs.fetch(name)`](#saved-logs) | event, call | `logs` (verified) |
 | | [`on("position")`](#the-position-feed) | event | `position` (verified); squad mates also need `squad` |
 | | [`on("build")`](#the-build-feed) | event | `build` (verified) |
+| | [`on("game")`](#the-game-feed) | event | `game` |
 | | [`on("look")`](#theming) | event | |
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
@@ -435,6 +436,33 @@ MumbleLink gives other addons. For a top-down map, plot `x` against `z`.
 No position of anyone outside your squad or party is ever in this feed, or anywhere else in the
 plugin API.
 
+## The game feed
+
+The `game` event's value: what the game is doing, without any positions. It comes when any of
+it changes and once when your window loads. Use it to show a window only in WvW, to hide it on
+the world map, or to ignore your hotkeys while the player types.
+
+```json
+{
+  "map": 1099, "type": 11, "mode": "wvw", "in_world": true,
+  "map_open": false, "typing": false, "combat": true, "mount": 0
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `map` | The map id, as in the [GW2 API](https://wiki.guildwars2.com/wiki/API:2/maps). `null` before the game has shown a map. |
+| `type` | MumbleLink's map type (5 is open-world PvE, 9 to 15 are WvW maps). |
+| `mode` | `"wvw"`, `"pvp"` or `"pve"` (everything else: open world, instances, raids, fractals). |
+| `in_world` | `false` on a loading screen, the character select or a menu. |
+| `map_open` | `true` while the world map is open. |
+| `typing` | `true` while the chat box (or another text field of the game's) has focus. |
+| `combat` | `true` while your character is in combat. |
+| `mount` | The mount you're on, MumbleLink's index; `0` when on foot. |
+
+`type`, `mode` and `mount` are `null` with an axidps DLL older than the overlay. The feed needs
+axidps 1.0.2 or later: check `(axidps.events || []).includes("game")`.
+
 ## The build feed
 
 The `build` event's value: your own character's build as it is right now, the profession,
@@ -659,9 +687,10 @@ Page to frame:
 | `logs` | `logs` | The saved logs (only with the `logs` permission). |
 | `position` | `position` | Your position and camera, and your squad's with `squad` (only with the `position` permission). |
 | `build` | `build` | Your build, or `null` (only with the `build` permission). |
+| `game` | `game` | What the game is doing (only with the `game` permission). |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
 
-After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players`, `squad`, `position` and `build` (each only with its permission). The page drops
+After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players`, `squad`, `position`, `build` and `game` (each only with its permission). The page drops
 any message that isn't one of these with fields of the right types.
 
 ## Versioning

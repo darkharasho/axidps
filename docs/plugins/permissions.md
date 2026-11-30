@@ -25,6 +25,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | `fight` | basic | The [live feed](api.md#the-live-feed): your squad's damage, support, defense, healing and boons, the timeline and Details. | "Reads your fight data" |
 | `squad` | basic | The [squad feed](api.md#the-squad-feed): who is in your squad or party, between fights too, with groups, commander tag and up/down/dead. No positions. | "Reads your squad and party" |
+| `game` | basic | The [game feed](api.md#the-game-feed): your map and game mode, whether you're in the world or on a loading screen, whether the map or the chat box is open, whether you're in combat, and your mount. No positions. | "Knows your map and game mode" |
 | `enemies` | deeper | The [players feed](api.md#the-players-feed): anonymous team and spec of everyone around you, enemies included. | "Reads players around you, enemies included" |
 | `textures` | deeper | [`axidps.textures`](api.md#axidpstextures): restyle the game's commander tags, markers and target icons. | "Changes how the game's icons look (commander tags, markers, targets)" |
 | `combat` | deeper | The [combat feed](api.md#the-combat-feed): hits, condition damage, heals, boons, casts and downs as they happen, where your squad is involved. Never events between players outside your squad, never positions. | "Reads combat events involving your squad (hits, heals, boons, casts)" |
@@ -35,12 +36,14 @@ flowchart LR
 | `cursors` | privileged | Replaces the game's mouse cursors with the player's images. Built-in plugins only. | "Changes your mouse cursor" |
 | `outline` | privileged | The character outline. Built-in plugins only. | "Outlines your character" |
 
-- **Basic** permissions load for any plugin once the player enables it.
+- **Basic** permissions (`fight`, `squad` and `game`) load for any plugin once the player enables it.
 - **Deeper** permissions load only when the plugin's [trust](#trust) grants them. Until then the
   plugin is listed with "Needs verification" and none of it loads, not even its basic parts.
 - **Privileged** permissions are for plugins built into axidps. Any other plugin that names one
   doesn't load.
-- Any other name makes the manifest invalid.
+- Any other name makes the manifest invalid. That includes a permission newer than the
+  player's axidps: `game` needs axidps 1.0.2 or later, and an older one doesn't load a plugin
+  that names it.
 
 Everything else in the [API](api.md) (settings, the window, theming, the `perf` and `frame`
 events, the helpers) needs no permission.

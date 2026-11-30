@@ -487,8 +487,8 @@ for (const list of $$('[role="tablist"]')) {
 {
   const TEXT = {
     sandbox: ["The sandbox, for every plugin", "Each window runs in its own locked-down frame. It can't reach the overlay, other plugins or your files, and it can only talk to the web hosts its manifest names, over HTTPS."],
-    perm: ["Permissions you approve", "The plugin lists what it wants: your fight, your squad, your position, your build. You see each one in plain words before you click Enable. Ask for more in an update and it switches off until you agree again."],
-    trust: ["Trust, checked by signature", "Anything beyond the basics only loads once the plugin registry has reviewed it. axidps checks that approval with signatures built into the app."],
+    perm: ["Permissions you approve", "The plugin lists what it wants, like your fight, your squad, your position or your build. You see each one in plain words before you click Enable. Ask for more in an update and it switches off until you agree again."],
+    trust: ["Trust, checked by signature", "Your fight, your squad and which map you're on work for any plugin. Anything more, like your position, your build or combat events, only loads once the plugin registry has reviewed it. axidps checks that approval with signatures built into the app."],
   };
   const out = $("[data-layer-text]");
   const pick = k => {

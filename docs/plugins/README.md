@@ -200,9 +200,10 @@ Text the page shows (titles, names, statuses) is cut to 80 characters.
 
 ## Permissions
 
-A plugin names what it needs in `permissions` and `network`. `fight` (the live feed) and `squad`
-(your squad or party) are basic permissions; `enemies`, `textures`, `combat`, `logs`, `position`, `world` and `build` are deeper ones and need the plugin to be verified
-first. The player sees every permission on the plugin's card and allows them all when they
+A plugin names what it needs in `permissions` and `network`. `fight` (the live feed), `squad`
+(your squad or party) and `game` (your map, game mode and combat state) are basic permissions:
+they work for any plugin. `enemies`, `textures`, `combat`, `logs`, `position`, `world` and
+`build` are deeper ones and need the plugin to be verified first. The player sees every permission on the plugin's card and allows them all when they
 click Enable.
 
 The full model (each permission, network hosts, the sandbox, how plugins get verified and
