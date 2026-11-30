@@ -67,7 +67,7 @@ fn key_name(vk: u32) -> Option<String> {
 }
 
 /// The word for a key name: modifiers first, in any order, then one key (`"Ctrl+Shift+K"`,
-/// `"F7"`, `"Alt+Num4"`). None for anything else, and for the keys axidps keeps (`reserved`).
+/// `"F7"`, `"Alt+Num4"`). None for anything else.
 pub fn parse(name: &str) -> Option<u32> {
     let mut parts: Vec<&str> = name.split('+').collect();
     let key = parts.pop()?;
@@ -84,13 +84,13 @@ pub fn parse(name: &str) -> Option<u32> {
         }
         w |= bit;
     }
-    (!reserved(w)).then_some(w)
+    Some(w)
 }
 
 /// The name of a word, modifiers in the order Ctrl, Shift, Alt. None for a word `parse` never
 /// gives.
 pub fn name(w: u32) -> Option<String> {
-    if w & !(0xff | CTRL | SHIFT | ALT) != 0 || reserved(w) {
+    if w & !(0xff | CTRL | SHIFT | ALT) != 0 {
         return None;
     }
     let mut s = String::new();
@@ -103,7 +103,8 @@ pub fn name(w: u32) -> Option<String> {
     Some(s)
 }
 
-/// axidps's own keys: Alt+Shift+M (the hub), H (hide) and L (move windows).
+/// axidps's own keys as they start: Alt+Shift+M (the hub), H (hide) and L (move windows). The
+/// player can move them, but a plugin's default can't be one of them.
 pub fn reserved(w: u32) -> bool {
     w & (CTRL | SHIFT | ALT) == SHIFT | ALT && matches!(w & 0xff, 0x4D | 0x48 | 0x4C)
 }
@@ -130,13 +131,17 @@ mod tests {
     fn rejects_the_rest() {
         for n in [
             "", "k", "Ctrl", "Ctrl+", "Ctrl+Ctrl+K", "Win+K", "F0", "F25", "F07", "Num10", "Escape",
-            "Alt+Shift+M", "Shift+Alt+H", "Alt+Shift+L", "KK", "Ctrl+K+J",
+            "KK", "Ctrl+K+J",
         ] {
             assert_eq!(parse(n), None, "{n}");
         }
-        assert!(parse("Ctrl+Alt+Shift+M").is_some(), "only Alt+Shift+M itself is axidps's");
         assert_eq!(name(0), None);
-        assert_eq!(name(SHIFT | ALT | 0x4D), None);
+        // axidps's own keys are keys like any other; only a plugin's default can't be one.
+        for n in ["Alt+Shift+M", "Shift+Alt+H", "Alt+Shift+L"] {
+            assert!(reserved(parse(n).unwrap()), "{n}");
+        }
+        assert!(!reserved(parse("Ctrl+Alt+Shift+M").unwrap()), "only Alt+Shift+M itself is axidps's");
+        assert_eq!(name(SHIFT | ALT | 0x4D).as_deref(), Some("Shift+Alt+M"));
         assert_eq!(name(1 << 20 | 0x4B), None);
     }
 }

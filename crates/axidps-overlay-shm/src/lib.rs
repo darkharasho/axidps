@@ -36,6 +36,9 @@
 //!       ids, `build::BUILD_LEN` bytes in all. Older DLLs leave it zero.
 //! 15616 host -> DLL: the plugin hotkeys (see `Hotkeys`): u32 bits 0..7 count, bit 31 capture
 //!       the next key, then `MAX_HOTKEYS` u32 key words (virtual-key code | `HK_*` modifiers)
+//! 15880 host -> DLL: axidps's own keys (see `OwnKeys`): u32 bit 31 written, then the key words
+//!       of the hub, hide and move keys (0 = none). Older hosts leave it zero: the DLL keeps
+//!       Alt+Shift+M, H and L.
 //! 16384 frame buffers 0 and 1: max_w x max_h RGBA8 premultiplied, row stride max_w*4
 //! ```
 //!
@@ -108,6 +111,11 @@ pub const HK_CTRL: u32 = 1 << 8;
 pub const HK_SHIFT: u32 = 1 << 9;
 pub const HK_ALT: u32 = 1 << 10;
 const HK_CAPTURE: u32 = 1 << 31;
+/// DLL capability: it takes its own keys from `OWN_KEYS_OFF`.
+pub const CAP_OWN_KEYS: u32 = 16;
+/// axidps's own keys (`OwnKeys`).
+pub const OWN_KEYS_OFF: usize = 15880;
+const OWN_KEYS_SET: u32 = 1 << 31;
 pub const MAX_WINDOWS: usize = 16;
 pub const WIN_LEN: usize = 64;
 pub const FRAME_OFF: usize = 16384;
@@ -540,6 +548,38 @@ impl Hotkeys {
     pub fn matches(b: &[u8], word: u32) -> bool {
         let n = ((u32_at(b, HOTKEYS_OFF) & 0xff) as usize).min(MAX_HOTKEYS);
         (0..n).any(|i| u32_at(b, HOTKEYS_OFF + 4 + 4 * i) == word)
+    }
+}
+
+/// axidps's own keys, as hotkey words (`Hotkeys`; 0 = none): open or close the hub, hide or show
+/// the overlay, move windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnKeys {
+    pub hub: u32,
+    pub hide: u32,
+    pub edit: u32,
+}
+
+impl Default for OwnKeys {
+    /// Alt+Shift+M, Alt+Shift+H and Alt+Shift+L.
+    fn default() -> Self {
+        let a = HK_ALT | HK_SHIFT;
+        OwnKeys { hub: a | 0x4D, hide: a | 0x48, edit: a | 0x4C }
+    }
+}
+
+impl OwnKeys {
+    /// The keys the host wrote, or the defaults while it wrote none (an older host).
+    pub fn read(b: &[u8]) -> Self {
+        if u32_at(b, OWN_KEYS_OFF) & OWN_KEYS_SET == 0 {
+            return OwnKeys::default();
+        }
+        let k = |i: usize| u32_at(b, OWN_KEYS_OFF + 4 * i);
+        OwnKeys { hub: k(1), hide: k(2), edit: k(3) }
+    }
+    /// The words to write at `OWN_KEYS_OFF`: the keys first, the head last.
+    pub fn encode(&self) -> [u32; 4] {
+        [OWN_KEYS_SET, self.hub, self.hide, self.edit]
     }
 }
 
@@ -1195,6 +1235,22 @@ mod tests {
         assert!(!Hotkeys::matches(&shm, HK_SHIFT | 0x76));
         let many = Hotkeys { keys: (0..100).collect(), capture: false };
         assert_eq!(many.encode().len(), 1 + MAX_HOTKEYS);
+    }
+
+    #[test]
+    fn own_keys_round_trip() {
+        let mut shm = vec![0u8; FRAME_OFF];
+        let d = OwnKeys::read(&shm);
+        assert_eq!(d, OwnKeys::default(), "an older host writes nothing");
+        assert_eq!(d.hub, HK_ALT | HK_SHIFT | 0x4D);
+        let k = OwnKeys { hub: 0x76, hide: 0, edit: HK_CTRL | 0x4C };
+        let w = k.encode();
+        for (i, v) in w.iter().enumerate() {
+            shm[OWN_KEYS_OFF + 4 * i..OWN_KEYS_OFF + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        assert_eq!(OwnKeys::read(&shm), k);
+        assert!(HOTKEYS_OFF + 4 + 4 * MAX_HOTKEYS <= OWN_KEYS_OFF);
+        assert!(OWN_KEYS_OFF + 16 <= FRAME_OFF);
     }
 
     #[test]

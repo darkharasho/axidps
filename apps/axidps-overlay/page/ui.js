@@ -3824,7 +3824,7 @@ const hub = defineWindow({
       `<b class="ptitle" data-tip="drag to move · double-click to put it back"></b>` +
       `<nav>${TABS.map(([id, label]) => `<div class="tabb" data-tab="${id}">${esc(label)}` +
         `${id === "plugins" ? '<span class="n"></span>' : ""}</div>`).join("")}</nav>` +
-      `<span class="grow"></span><span class="kbd">Alt+Shift+M opens and closes this</span>` +
+      `<span class="grow"></span><span class="kbd hubkey">Alt+Shift+M opens and closes this</span>` +
       `<button class="quiet recentre" data-act="recentre" data-tip="put it back in the middle">Centre</button>` +
       `<button class="quiet unpop" data-act="unpop" data-tip="back to all the options">Options</button>` +
       `<button class="x" data-act="close" data-tip="close (Esc)">${icon("x", 12)}</button></div>` +
@@ -3909,9 +3909,10 @@ const hub = defineWindow({
       `<div class="opage" data-op="counted"><h3>What gets counted</h3>` +
       CORE_OPTS.map(([k, label, detail]) => `<div class="opt" data-opt="${k}"><div>${esc(label)}<small>${esc(detail)}</small></div>` +
         `<span class="tog"><i></i></span></div>`).join("") + `</div>` +
-      `<div class="opage" data-op="hotkeys"><h3>Hotkeys</h3><p class="odesc">Keys for your plugins: click Set, ` +
-      `then press the key, or Esc to keep the one it has. A key you give one hotkey is taken off any other. ` +
-      `They don't work while you type in the game's chat, and the game doesn't see them.</p>` +
+      `<div class="opage" data-op="hotkeys"><h3>Hotkeys</h3><p class="odesc">Keys for AxiDPS and your plugins: click Set, ` +
+      `then press the key, or Esc to keep the one it has. A key you give one hotkey is taken off any other, ` +
+      `but the hub's key always has one and stays its own. The game doesn't see these keys. Plugin keys, and ` +
+      `AxiDPS's keys without Ctrl or Alt, don't work while you type in the game's chat.</p>` +
       `<p class="note hk-msg"></p><div class="hks"></div></div>` +
       `<div class="opage" data-op="gw2api"><h3>GW2 API key</h3><p class="odesc">Plugins that read your account ` +
       `from the GW2 API (wallet, inventories, achievements, …) use this key. They never get the key itself: each gets ` +
@@ -4257,6 +4258,9 @@ const hub = defineWindow({
   render(w) {
     const [hw, hh] = hubSizeNow(ui.screen);
     const hubEl = w.body.querySelector(".hub");
+    const binds = pluginHost.bindings();
+    const hubRow = pluginHost.canOwnKeys === true && binds.rows.find(r => r.fullId === "axidps:hub");
+    w.body.querySelector(".hubkey").textContent = axidpsHub.hubKeyNote(hubRow ? hubRow.key : "");
     const pg = ui.popout && axidpsHub.popPage(pluginHost.hubPages(pluginHost.list, saved, {hosted: HOSTED}), ui.popout.fullId);
     if (pg) {
       // Popped: narrow, as tall as the page up to most of the screen (and the atlas room), scrolling past.
@@ -4325,16 +4329,16 @@ const hub = defineWindow({
     w.body.querySelector("[data-dragfree] .tog").classList.toggle("on", !!saved.dragFree);
     putHtml(w.body.querySelector(".profs"), profilesHtml());
     if (w.opt === "addons" && !ui.addonsAsked) { ui.addonsAsked = true; send({addons: "scan"}); }
-    const hm = axidpsHub.hotkeyRows(pluginHost.bindings(), pluginHost.binding, pluginHost.canHotkeys === true);
+    const hm = axidpsHub.hotkeyRows(binds, pluginHost.binding, pluginHost.canHotkeys === true, pluginHost.canOwnKeys === true);
     const hmsg = w.body.querySelector(".hk-msg");
     hmsg.textContent = hm.msg;
     hmsg.style.display = hm.msg ? "" : "none";
     putHtml(w.body.querySelector(".hks"), hm.groups.map((g, i) =>
       `<h3${i ? ` class="gap"` : ""}>${esc(g.name)}</h3>` + g.rows.map(r =>
         `<div class="opt hk${r.waiting ? " wait" : ""}"><div>${esc(r.name)}${r.waiting ? `<small>Press a key…</small>` : ""}</div>` +
-        `<div class="step"><b class="key${r.key ? "" : " none"}">${esc(r.key || "Not set")}</b>` +
+        `<div class="step"><b class="key${r.key ? "" : " none"}">${esc(axidpsHub.keyLabel(r.key) || "Not set")}</b>` +
         (r.fixed ? "" : `<button class="wide" data-hkset="${esc(r.fullId)}">${r.waiting ? "Cancel" : "Set"}</button>` +
-          (r.key ? `<button class="wide" data-hkclear="${esc(r.fullId)}">Clear</button>` : "")) +
+          (r.key && !r.keep ? `<button class="wide" data-hkclear="${esc(r.fullId)}">Clear</button>` : "")) +
         `</div></div>`).join("")).join(""));
     if (w.opt === "gw2api" && !ui.gw2asked) { ui.gw2asked = true; send({gw2api: "state"}); }
     const gk = ui.gw2key;
@@ -4561,6 +4565,8 @@ window.axidps = {
   hotkey(k) { pluginHost.hotkey(k); },
   hotkeySet(k) { pluginHost.hotkeySet(k); },
   hotkeysCan(can) { pluginHost.hotkeysCan(can); },
+  // Whether the DLL takes axidps's own keys (hub, hide, move) from the Hotkeys page.
+  ownKeysCan(can) { pluginHost.ownKeysCan(can); },
   // The GW2 API key's state (never the key), and the answer to a plugin's token ask.
   gw2key(st) { ui.gw2key = st && typeof st === "object" ? st : null; ui.gw2busy = false; renderAll(); },
   gw2token(n, token, error) { pluginHost.gw2token(n, token, error); },
@@ -4634,6 +4640,7 @@ if (DEMO.includes("demo")) {
       {id: "demo.tags", name: "Tag Notes", preview: true, permissions: [], windows: [],
         hotkeys: [{id: "note", name: "Add a note", default: "F7"}]}]);
     axidps.hotkeysCan(true);
+    axidps.ownKeysCan(true);
     if (DEMO.includes("wait")) pluginHost.bindStart("demo.timer/reset");
   }
   // opt=addons-nexus: Nexus loading arcdps, instead of arcdps on its own.

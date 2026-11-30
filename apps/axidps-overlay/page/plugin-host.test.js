@@ -1821,13 +1821,55 @@ test("hotkeyBindings: the player's keys, else free defaults, one hotkey per key"
   const a = plugin("a.a", {hotkeys: [{id: "go", name: "Go", default: "F7"}, {id: "stop", name: "Stop", default: "F8"}]});
   const b = plugin("b.b", {hotkeys: [{id: "x", name: "X", default: "F7"}, {id: "bad id", name: "n"}, {id: "y"}]});
   const none = ph.hotkeyBindings([a, b], {});
-  assert.deepStrictEqual(none.rows.map(r => [r.fullId, r.key]), [["a.a/go", "F7"], ["a.a/stop", "F8"], ["b.b/x", ""]],
+  const plugins = x => x.rows.filter(r => !r.own);
+  assert.deepStrictEqual(none.rows.filter(r => r.own).map(r => [r.fullId, r.key]),
+    [["axidps:hub", "Shift+Alt+M"], ["axidps:hide", "Shift+Alt+H"], ["axidps:edit", "Shift+Alt+L"]], "axidps's own keys first");
+  assert.deepStrictEqual(plugins(none).map(r => [r.fullId, r.key]), [["a.a/go", "F7"], ["a.a/stop", "F8"], ["b.b/x", ""]],
     "a taken default stays unbound; bad hotkeys are skipped");
   const mine = ph.hotkeyBindings([a, b], {hotkeys: {"a.a/go": "", "b.b/x": "F8"}});
-  assert.deepStrictEqual(mine.rows.map(r => [r.fullId, r.key]), [["a.a/go", ""], ["a.a/stop", ""], ["b.b/x", "F8"]],
+  assert.deepStrictEqual(plugins(mine).map(r => [r.fullId, r.key]), [["a.a/go", ""], ["a.a/stop", ""], ["b.b/x", "F8"]],
     "the player's choice beats a default");
   assert.strictEqual(mine.byKey.F8.fullId, "b.b/x");
-  assert.deepStrictEqual(ph.hotkeyBindings([a, b], {}, p => p.id === "b.b").rows.map(r => r.key), ["F7"], "only plugins that run");
+  assert.deepStrictEqual(plugins(ph.hotkeyBindings([a, b], {}, p => p.id === "b.b")).map(r => r.key), ["F7"], "only plugins that run");
+  // A plugin defaulting to the hub's key stays unbound while the hub has it; moved, the key is free.
+  const c = plugin("c.c", {hotkeys: [{id: "m", name: "M", default: "Shift+Alt+M"}]});
+  assert.strictEqual(plugins(ph.hotkeyBindings([c], {})).map(r => r.key)[0], "");
+  const moved = ph.hotkeyBindings([c], {hotkeys: {"axidps:hub": "F9"}});
+  assert.deepStrictEqual(moved.rows.map(r => r.key), ["F9", "Shift+Alt+H", "Shift+Alt+L", "Shift+Alt+M"]);
+});
+
+test("own keys: the host gets them apart from the plugins', and the hub's key is never left without one", () => {
+  const { h, ent } = feedHost();
+  const saved = h.env.saved();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  h.env.renderAll = () => {};
+  h.env.hosted = false;
+  h.list = [plugin("a.a", {preview: true, hotkeys: [{id: "go", name: "Go", default: "F7"}]})];
+  const a = ent("a.a", []);
+  h.sendHotkeys();
+  assert.deepStrictEqual(sent.splice(0), [{hotkeys: {keys: ["F7"], capture: false}}], "the defaults aren't sent");
+  // The move key onto F7: the plugin loses it, and the host hears both.
+  h.bindStart("axidps:edit");
+  sent.splice(0);
+  h.hotkeySet("F7");
+  assert.deepStrictEqual(saved.hotkeys, {"a.a/go": "", "axidps:edit": "F7"});
+  assert.deepStrictEqual(sent.splice(0), [{hotkeys: {keys: [], capture: true}},
+    {ownKeys: {hub: "Shift+Alt+M", hide: "Shift+Alt+H", edit: "F7"}}, {hotkeys: {keys: [], capture: false}}]);
+  h.hotkey("F7");
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "hotkey"), [], "an own key's press isn't a plugin's");
+  // Hide cleared; the hub can't be cleared, nor its key given away.
+  h.bind("axidps:hide", "");
+  h.bind("axidps:hub", "");
+  h.bind("a.a/go", "Shift+Alt+M");
+  assert.deepStrictEqual(saved.hotkeys, {"a.a/go": "", "axidps:edit": "F7", "axidps:hide": ""});
+  assert.deepStrictEqual(sent.pop(), {ownKeys: {hub: "Shift+Alt+M", hide: "", edit: "F7"}});
+  // The hub moves to F2; Alt+Shift+M is then free for a plugin.
+  h.bind("axidps:hub", "F2");
+  h.bind("a.a/go", "Shift+Alt+M");
+  assert.deepStrictEqual(sent.splice(0), [{ownKeys: {hub: "F2", hide: "", edit: "F7"}},
+    {hotkeys: {keys: ["Shift+Alt+M"], capture: false}}]);
+  clearTimeout(h.bindTimer);
 });
 
 test("hotkeys: the host gets the keys, a press reaches only its plugin, binding takes the key over", () => {

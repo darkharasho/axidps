@@ -567,7 +567,8 @@ axidps.on("hotkey", h => {
 - Keys are written like `Ctrl+Shift+K`: any of `Ctrl`, `Shift`, `Alt`, then `A`–`Z`, `0`–`9`,
   `F1`–`F24`, `Num0`–`Num9`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Up`,
   `Down`, `Left`, `Right`, `Space`, `Backspace`, `Tab`, `Enter`, `Pause` or one of
-  ``- = [ ] \ ; ' , . / ` `` (a US keyboard's names). `Alt+Shift+M`, `H` and `L` are axidps's own.
+  ``- = [ ] \ ; ' , . / ` `` (a US keyboard's names). A `default` can't be `Alt+Shift+M`, `H` or `L`, which axidps's own
+  keys start on (the player can move those, and then bind them to plugins).
 - The game doesn't see a key that is bound, and hotkeys don't fire while the player types in
   the game's chat. You get only your own hotkeys, never other keys.
 - Hotkeys need axidps 1.0.7 or later (`(axidps.events || []).includes("hotkey")`); an older one

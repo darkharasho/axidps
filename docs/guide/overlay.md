@@ -12,6 +12,9 @@ the **hub**.
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Start or stop moving windows (see [Moving windows](#moving-windows)). |
 | <kbd>Esc</kbd> | Close the hub, or stop moving windows. |
 
+These are the keys axidps starts with. If another addon uses one, move it in **Options →
+Hotkeys** (see [The Plugins tab](#the-plugins-tab)).
+
 The **axidps button** sits beside the game's own menu icons at the top left. Click it to open
 or close the hub. A green dot on it means you are in a fight. With Blish HUD or Nexus
 running, it sits right of the target bar at the top centre instead, where their icons don't
@@ -208,8 +211,10 @@ Some plugins read your account from the GW2 API. Save your API key once in **Opt
 key**: copy the key from the ArenaNet account page and press **Paste key**. Plugins never get the
 key itself, only a limited key that lasts an hour and can read just what their card says.
 
-Plugins can offer hotkeys. **Options → Hotkeys** lists them beside axidps's own: click **Set**
-and press the key, or **Clear** to unbind one. A bound key doesn't reach the game, and hotkeys
+**Options → Hotkeys** lists axidps's own keys and the hotkeys plugins offer: click **Set** and
+press the key, or **Clear** to unbind one. A key belongs to one hotkey at a time, so giving it to
+one takes it off another. The hub's key can move but can't be cleared. A bound key doesn't
+reach the game. Plugin hotkeys, and axidps keys without <kbd>Ctrl</kbd> or <kbd>Alt</kbd>,
 don't fire while you type in chat.
 
 Plugins can show a short notice at the top of the screen, with their name on it, and play a

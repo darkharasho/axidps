@@ -429,4 +429,22 @@ test("hotkeyRows: axidps's keys, then each plugin's, and why they may not work",
   assert.match(H.hotkeyRows(b, null, false).msg, /older one/);
   assert.strictEqual(H.hotkeyRows(null, null, true).msg, "None of your plugins has hotkeys.");
   assert.strictEqual(H.hotkeyRows(null, null, true).groups.length, 1);
+  // A DLL that takes axidps's keys from the hub: they can be set, and the hub's can't be cleared.
+  const own = [{fullId: "axidps:hub", own: true, name: "Open or close the hub", key: "F9"},
+    {fullId: "axidps:hide", own: true, name: "Hide or show the overlay", key: ""}];
+  const o = H.hotkeyRows({rows: own.concat(b.rows)}, "axidps:hide", true, true);
+  assert.deepStrictEqual(o.groups[0].rows.map(r => [r.key, r.fixed, !!r.keep, !!r.waiting]),
+    [["F9", false, true, false], ["", false, false, true]]);
+  assert.strictEqual(o.msg, "");
+  assert.ok(H.hotkeyRows({rows: own}, null, true, false).groups[0].rows.every(r => r.fixed), "an older DLL: fixed");
+  assert.strictEqual(H.hotkeyRows({rows: own}, null, true, true).msg, "None of your plugins has hotkeys.");
+});
+
+test("keyLabel and hubKeyNote: Alt before Shift, as the hub has always shown it", () => {
+  assert.strictEqual(H.keyLabel("Shift+Alt+M"), "Alt+Shift+M");
+  assert.strictEqual(H.keyLabel("Ctrl+Shift+Alt+K"), "Ctrl+Alt+Shift+K");
+  assert.strictEqual(H.keyLabel("F7"), "F7");
+  assert.strictEqual(H.keyLabel(null), "");
+  assert.strictEqual(H.hubKeyNote("F9"), "F9 opens and closes this");
+  assert.strictEqual(H.hubKeyNote(""), "Alt+Shift+M opens and closes this");
 });

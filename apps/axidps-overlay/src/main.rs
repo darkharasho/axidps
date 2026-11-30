@@ -218,6 +218,18 @@ fn hotkeys_of(v: &serde_json::Value) -> fmt::Hotkeys {
     }
 }
 
+/// axidps's own keys from the page (`{"hub": "Shift+Alt+M", "hide": "", "edit": "F7"}`): a key
+/// name each, "" (or one axidps doesn't know) for none.
+fn own_keys_of(v: &serde_json::Value) -> fmt::OwnKeys {
+    let k = |f: &str| {
+        v.get(f)
+            .and_then(|x| x.as_str())
+            .and_then(axidps_plugins::hotkey::parse)
+            .unwrap_or(0)
+    };
+    fmt::OwnKeys { hub: k("hub"), hide: k("hide"), edit: k("edit") }
+}
+
 /// The page's window report: `{"windows":[{name, ax, ay, w, h, sx, sy, drag:[x,y,w,h], flags,
 /// r (corner radius), blur (0-3)}],
 /// "edit_seq": n, "hide_zones": bool, "text_focus": bool, "snap_gap": px (optional)}`.
@@ -603,6 +615,8 @@ struct Delegate {
     addons: RefCell<Vec<addons::Ask>>,
     /// The plugin hotkeys to watch for (`{"hotkeys": {"keys": [names], "capture": bool}}`).
     hotkeys: RefCell<Option<fmt::Hotkeys>>,
+    /// axidps's own keys (`{"ownKeys": {"hub", "hide", "edit"}}`).
+    own_keys: Cell<Option<fmt::OwnKeys>>,
     /// Plugin sounds to play (`{"sound": {"plugin", "name", "volume"}}`): (plugin, name, volume).
     sounds: RefCell<Vec<(String, String, u32)>>,
     /// Plugin copies to the clipboard (`{"clipboard": {"n", "text"}}`): (n, text).
@@ -714,6 +728,9 @@ impl WebViewDelegate for Delegate {
         }
         if let Some(h) = v.get("hotkeys") {
             *self.hotkeys.borrow_mut() = Some(hotkeys_of(h));
+        }
+        if let Some(o) = v.get("ownKeys") {
+            self.own_keys.set(Some(own_keys_of(o)));
         }
         if let Some(o) = v.get("sound")
             && let (Some(id), Some(name)) = (
@@ -955,12 +972,16 @@ struct App {
     told_addons_can: Option<bool>,
     /// The plugin hotkeys the page asked for, kept written for the DLL (it may come back).
     hotkeys: fmt::Hotkeys,
+    /// axidps's own keys as the page set them, kept written for the DLL; None until it does.
+    own_keys: Option<fmt::OwnKeys>,
     /// The last mouse press on the overlay: a plugin's copy to the clipboard must follow one.
     last_click: Option<Instant>,
     /// The player's GW2 API key and plugins' subtokens (started with the first ask).
     gw2: Option<gw2api::Gw2Api>,
     /// Whether the DLL watches for plugin hotkeys, as last told to the page.
     told_hotkeys_can: Option<bool>,
+    /// Whether the DLL takes its own keys from the page, as last told to it.
+    told_own_keys_can: Option<bool>,
     /// The pose seq last given to the page, and when (at most 20 a second).
     told_pose: Option<(u32, Instant)>,
     /// The game state (`game_call`) last given to the page.
@@ -1215,6 +1236,7 @@ impl App {
                 self.told_clash = None;
                 self.told_addons_can = None;
                 self.told_hotkeys_can = None;
+                self.told_own_keys_can = None;
                 self.told_pose = None;
                 self.told_game = None;
                 self.told_build = None;
@@ -1347,6 +1369,25 @@ impl App {
             if self.told_hotkeys_can != Some(hk_can) {
                 Self::js(st, format!("window.axidps && window.axidps.hotkeysCan && window.axidps.hotkeysCan({hk_can})"));
                 self.told_hotkeys_can = Some(hk_can);
+            }
+            // axidps's own keys: the same, once the page has set them.
+            if let Some(k) = st.delegate.own_keys.take() {
+                self.own_keys = Some(k);
+            }
+            if let Some(k) = self.own_keys
+                && fmt::OwnKeys::read(&shm.borrow().map) != k
+            {
+                let words = k.encode();
+                let mut m = shm.borrow_mut();
+                for (i, w) in words.iter().enumerate().skip(1) {
+                    m.put_u32(fmt::OWN_KEYS_OFF + 4 * i, *w);
+                }
+                m.put_u32(fmt::OWN_KEYS_OFF, words[0]);
+            }
+            let own_can = shm.borrow().u32_at(fmt::DLL_CAPS_OFF) & fmt::CAP_OWN_KEYS != 0;
+            if self.told_own_keys_can != Some(own_can) {
+                Self::js(st, format!("window.axidps && window.axidps.ownKeysCan && window.axidps.ownKeysCan({own_can})"));
+                self.told_own_keys_can = Some(own_can);
             }
             let due = self
                 .told_pose
@@ -1792,9 +1833,11 @@ fn main() -> anyhow::Result<()> {
         told_clash: None,
         told_addons_can: None,
         hotkeys: fmt::Hotkeys::default(),
+        own_keys: None,
         last_click: None,
         gw2: None,
         told_hotkeys_can: None,
+        told_own_keys_can: None,
         told_pose: None,
         told_game: None,
         told_build: None,
@@ -1815,13 +1858,21 @@ mod tests {
 
     #[test]
     fn hotkeys_of_reads_the_page() {
-        let h = hotkeys_of(&serde_json::json!({"keys": ["F7", "Ctrl+K", "nope", "Alt+Shift+M", "F7", 3], "capture": true}));
+        let h = hotkeys_of(&serde_json::json!({"keys": ["F7", "Ctrl+K", "nope", "F7", 3], "capture": true}));
         assert_eq!(h.keys, vec![0x76, fmt::HK_CTRL | 0x4B]);
         assert!(h.capture);
         assert_eq!(hotkeys_of(&serde_json::json!(null)), fmt::Hotkeys::default());
         assert_eq!(axidps_plugins::hotkey::CTRL, fmt::HK_CTRL);
         assert_eq!(axidps_plugins::hotkey::SHIFT, fmt::HK_SHIFT);
         assert_eq!(axidps_plugins::hotkey::ALT, fmt::HK_ALT);
+    }
+
+    #[test]
+    fn own_keys_of_reads_the_page() {
+        let k = own_keys_of(&serde_json::json!({"hub": "F7", "hide": "", "edit": "Alt+Shift+L"}));
+        assert_eq!(k, fmt::OwnKeys { hub: 0x76, hide: 0, edit: fmt::HK_ALT | fmt::HK_SHIFT | 0x4C });
+        assert_eq!(own_keys_of(&serde_json::json!({"hub": "Shift+Alt+M", "hide": "Shift+Alt+H", "edit": "Shift+Alt+L"})), fmt::OwnKeys::default());
+        assert_eq!(own_keys_of(&serde_json::json!({"hub": "nope"})), fmt::OwnKeys { hub: 0, hide: 0, edit: 0 });
     }
 
     #[test]
