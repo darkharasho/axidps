@@ -2052,3 +2052,21 @@ test("popups take no place in the beside-meter chain", () => {
   h.defaultAt({ fullId: "a/last", win: {} })([1920, 1080]);
   assert.deepStrictEqual(after, ["support"]);
 });
+
+test("world plugins are fed while closed, so their markers follow the squad", () => {
+  const { h, state, ent } = feedHost();
+  const marks = ent("a.marks", ["world", "squad"]), plain = ent("b.plain", ["squad"]);
+  state.closed.add(marks.w); state.closed.add(plain.w);
+  assert.ok(h.fed(marks), "a world plugin's closed window is fed");
+  assert.ok(!h.fed(plain), "any other closed window waits");
+});
+
+test("a pop-up's window.close only hides it", () => {
+  const { h, card, shown, state } = popupHost();
+  let closed = 0;
+  h.env.setOpen = () => { closed++; };
+  h.handle(card, { axidps: 1, type: "show" });
+  h.handle(card, { axidps: 1, type: "close" });
+  assert.deepStrictEqual(shown.at(-1), ["card", false]);
+  assert.strictEqual(closed, 0, "not switched off");
+});

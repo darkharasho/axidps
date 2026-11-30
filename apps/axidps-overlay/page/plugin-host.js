@@ -1585,6 +1585,8 @@
         case "pong":
           break;
         case "close":
+          // A pop-up closing itself only hides: closing would switch it off in the Windows tab.
+          if (ent.win && ent.win.popup === true) { this.popupShown(ent, false); break; }
           // A window closing itself (window.close): one opened beside is let go, as its asker's
           // second click would, so that click opens it again.
           if (ent.hub || !ent.w || !env.isOpen(ent.w)) break;
@@ -1751,9 +1753,10 @@
     },
     fed(ent) {
       const isOpen = this.env && this.env.isOpen;
-      // A pop-up is fed while hidden too: it decides when to show from what it hears.
-      const popup = !!(ent.win && ent.win.popup === true);
-      return ent.hello && !ent.stalled && (popup || !isOpen || !ent.w || isOpen(ent.w));
+      // A pop-up is fed while hidden too: it decides when to show from what it hears. So is a
+      // plugin with world markers: they stay up with its window closed and must follow the squad.
+      const always = !!(ent.win && ent.win.popup === true) || this.hasWorld(ent);
+      return ent.hello && !ent.stalled && (always || !isOpen || !ent.w || isOpen(ent.w));
     },
     catchUp(ent) {
       if (!this.fed(ent)) return;

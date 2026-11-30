@@ -518,6 +518,8 @@ const capped = w => !w.def.session && !w.def.editOnly && !w.inGroup && !w.def.po
 const listedOpen = w => w.def.popup ? saved.open[w.key] !== false : isOpen(w);
 // A pop-up's plugin shows or hides it (window.show/hide).
 function setPopup(w, on) {
+  // Switched off in the Windows tab: a show does nothing (and isn't kept for later).
+  if (on && w && saved.open[w.key] === false) on = false;
   if (!w || !w.def.popup || !!ui.popShown[w.key] === !!on) return;
   ui.popShown[w.key] = !!on;
   // Gone, it frees its room in the atlas: a window it pushed out gets another try.
@@ -578,7 +580,10 @@ function setOpen(w, on) {
   else { saved.open[w.key] = on; save(); }
   // Closed (by hand too): a plugin window opened beside another lets go of it first.
   if (!on && w.def.closed) w.def.closed();
-  if (w.def.popup) pluginHost.popupChanged(w);
+  if (w.def.popup) {
+    if (!on) delete ui.popShown[w.key];
+    pluginHost.popupChanged(w);
+  }
   renderAll();
   if (on) clearOthers(w);
 }

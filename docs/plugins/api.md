@@ -180,6 +180,7 @@ moment, like a death recap. axidps places and draws it differently from other wi
   comes back when they close, without another `show`.
 - Its page runs, and gets every feed its permissions allow, while it is hidden, so it can decide
   when to show.
+- `axidps.window.close()` on a pop-up only hides it.
 - The player can switch it off in the hub's Windows tab; then `show` does nothing. The
   `popup` event says so (`{on, shown}`), so you can offer another way to see the same thing.
 - At most one `show` a second: a `show` sooner than that is applied once the second is up,
@@ -274,7 +275,9 @@ of icon textures matches the one that addon uses, with thanks.
 
 Markers drawn over the game world, like the game's own commander tag. Needs the `world`
 permission. `set(markers)` replaces all of this plugin's markers (at most 64), `clear()`
-removes them; they stay while the plugin is enabled, whether its window is open or not.
+removes them; they stay while the plugin is enabled, whether its window is open or not. So that
+they can follow what they mark, a plugin with `world` gets its feeds with its windows closed too
+(axidps 1.0.11 or later).
 
 ```js
 axidps.world.set([
