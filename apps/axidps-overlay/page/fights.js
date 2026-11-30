@@ -12,6 +12,14 @@ const axidpsFights = (() => {
     return [null].concat(list(feed).filter(f => f.id !== live).map(f => f.id));
   }
 
+  // The hub's chips: Live and the newest `n - 1` fights, and the one shown if it is older.
+  // `more`: how many stops are left out.
+  function recent(feed, cur, n) {
+    const s = stops(feed), out = s.slice(0, n);
+    if (cur != null && s.includes(cur) && !out.includes(cur)) out.push(cur);
+    return {ids: out, more: s.length - out.length};
+  }
+
   // What is shown now: a past fight's id, or null for live.
   const current = feed => feed && feed.past != null ? feed.past : null;
 
@@ -40,6 +48,6 @@ const axidpsFights = (() => {
     return seen || !list(feed).some(f => f.id === asked);
   }
 
-  return {stops, current, step, title, sub, find, stale, clock, at};
+  return {stops, recent, current, step, title, sub, find, stale, clock, at};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsFights;

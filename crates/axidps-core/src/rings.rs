@@ -215,7 +215,19 @@ impl Rings {
         let s = &mut self.list[i];
         put_extras(&mut s.app, extras);
         s.primary = true;
+        // The run started when its ring was made (a per-process ring is new with each run; the
+        // legacy ring is reused, so its run is taken to start now).
+        let made = s
+            .owned
+            .then(|| std::fs::metadata(s.reader.path()).and_then(|m| m.created()).ok())
+            .flatten();
+        let now = std::time::SystemTime::now();
+        let since = made.filter(|t| *t <= now).unwrap_or(now);
+        let since_ms = since
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
         if let Some(l) = s.app.live.as_mut() {
+            l.past.set_session_start(since_ms);
             l.stats.clear();
             l.around.clear();
             l.squad.clear();

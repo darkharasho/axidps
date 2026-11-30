@@ -34,3 +34,10 @@ test("an ask goes stale when core shows live by itself", () => {
   assert.strictEqual(F.stale({fights, past: null, live: "fight"}, 20, false), false, "core hasn't read it yet");
   assert.strictEqual(F.stale({fights}, null, true), false);
 });
+
+test("the hub's chips are the newest few, plus the one shown", () => {
+  const feed = {fights, live_fight: null};
+  assert.deepStrictEqual(F.recent(feed, null, 3), {ids: [null, 30, 20], more: 1});
+  assert.deepStrictEqual(F.recent(feed, 10, 3), {ids: [null, 30, 20, 10], more: 0});
+  assert.deepStrictEqual(F.recent(feed, null, 9), {ids: [null, 30, 20, 10], more: 0});
+});
