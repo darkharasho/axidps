@@ -400,6 +400,23 @@
   // The host's errors for a plugin written for an api this build doesn't load (axidps-plugins
   // NEEDS_NEWER, API_TOO_OLD): nothing to install.
   const UNSUPPORTED_API = ["needs a newer axidps", "made for an older axidps"];
+  // A listing's media keys (the host's `media`: what the page asks for with {"store": {"media", "key"}}),
+  // cleaned: {thumbnail: key | null, screenshots: [key] (at most 6), readme: key | null,
+  // readmeImages: {src as written: key} (at most 12)}.
+  const MEDIA_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
+  const mediaKey = v => typeof v === "string" && MEDIA_KEY.test(v) ? v : null;
+  function mediaOf(x) {
+    const m = x && x.media && typeof x.media === "object" ? x.media : {};
+    const imgs = {};
+    if (m.readmeImages && typeof m.readmeImages === "object" && !Array.isArray(m.readmeImages)) {
+      for (const [src, k] of Object.entries(m.readmeImages).slice(0, 12)) if (src && mediaKey(k)) imgs[src] = k;
+    }
+    return {thumbnail: mediaKey(m.thumbnail), readme: mediaKey(m.readme), readmeImages: imgs,
+      screenshots: Array.isArray(m.screenshots) ? m.screenshots.map(mediaKey).filter(Boolean).slice(0, 6) : []};
+  }
+  // A listing's tags: short strings, at most 6.
+  const tagsOf = x => Array.isArray(x && x.tags)
+    ? [...new Set(x.tags.filter(t => typeof t === "string" && t.trim()).map(t => t.trim().slice(0, 24)))].slice(0, 6) : [];
   function storeModel(store, query, list, filter) {
     const st = store && typeof store === "object" ? store : {};
     const state = typeof st.state === "string" ? st.state : "offline";
@@ -428,6 +445,11 @@
         have: str(x.installed), isUpdate: action === "update",
         description: str(x.description, 200), trust: revoked ? "revoked" : x.trust === "verified" || x.trust === "approved" ? x.trust : "unverified",
         uses, action, note, bad: !!(revoked || err), busy: x.busy === true,
+        // The plugin page's: its glyph, repo, tags and media keys; what it can do without the
+        // network line (`can`), and the hosts it talks to.
+        icon: ICONS.includes(x.icon) ? x.icon : "plug", repo: str(x.repo, 200), tags: tagsOf(x), media: mediaOf(x),
+        can: usesOf(Object.assign({}, x, {network: []})),
+        network: Array.isArray(x.network) ? x.network.filter(h => typeof h === "string").map(h => h.slice(0, MAX_TEXT)) : [],
       };
     });
     const inFilter = {
@@ -456,21 +478,55 @@
   function sampleStore() {
     const l = (id, name, author, description, extra) => Object.assign({id, name, author, description, icon: "", repo: "",
       version: "1.0.0", trust: "unverified", awaiting: false, permissions: ["fight"], network: [], installed: null,
-      handInstalled: false, update: null, busy: false}, extra);
+      handInstalled: false, update: null, busy: false, tags: [],
+      media: {thumbnail: null, screenshots: [], readme: null, readmeImages: {}}}, extra);
+    // Media keys answered by sampleMedia; "shot2" of Fight Log fails, so the page shows a failed image.
+    const media = (thumb, shots, readme, imgs) => ({media: {thumbnail: thumb ? "thumb" : null,
+      screenshots: Array.from({length: shots}, (_, i) => "shot" + i), readme: readme ? "readme" : null, readmeImages: imgs || {}}});
     return {state: "ok", fetched: Date.now(), plugins: [
       l("jo.dps-log", "Fight Log", "jo", "Uploads your fights to a log site when they end.",
-        {trust: "verified", network: ["dps.report"], installed: "1.0.0", update: "1.1.0", version: "1.1.0"}),
+        Object.assign({trust: "verified", network: ["dps.report"], installed: "1.0.0", update: "1.1.0", version: "1.1.0",
+          icon: "download", repo: "jo/dps-log", tags: ["logs", "upload"], permissions: ["fight", "logs"]},
+        media(true, 3, true, {"docs/upload.png": "img0", "./docs/settings.png": "img1"}))),
       l("mo.tag-colors", "Tag Colours", "mo", "Commander tags in colours you can tell apart.",
-        {trust: "approved", permissions: ["textures"], installed: "2.0.1", version: "2.0.1"}),
+        Object.assign({trust: "approved", permissions: ["textures"], installed: "2.0.1", version: "2.0.1", icon: "layers",
+          repo: "mo/tag-colors", tags: ["commander", "accessibility"]}, media(true, 1, true))),
       l("kat.boon-board", "Boon Board", "kat", "Your squad's boon uptime, one row per subgroup.",
-        {trust: "verified"}),
+        Object.assign({trust: "verified", icon: "shield", repo: "kat/boon-board", tags: ["boons"],
+          permissions: ["fight", "squad", "combat"]}, media(true, 2, false))),
       l("rin.squad-map", "Squad Map", "rin", "Where everyone in your squad is, on a small map.",
-        {permissions: ["squad", "position"], awaiting: true}),
+        {permissions: ["squad", "position"], awaiting: true, icon: "users", repo: "rin/squad-map", tags: ["map", "squad"]}),
       l("ash.timer", "Raid Timer", "ash", "Counts down to the next enrage and mechanic.",
-        {version: "0.3.0", handInstalled: true}),
+        Object.assign({version: "0.3.0", handInstalled: true, icon: "activity", repo: "ash/timer"}, media(false, 0, true))),
       l("zed.loot", "Loot Counter", "zed", "Counts what drops in a session.",
-        {installed: "0.9.0", version: "0.9.0"}),
+        {installed: "0.9.0", version: "0.9.0", repo: "zed/loot"}),
     ]};
+  }
+  // The browser demo's answers to sampleStore's media asks, as the host sends them
+  // (axidps.storeMedia), except that an image is {id, key, draw: {hue, label, w, h}} for the page to
+  // paint into a data: URL; null for a key it doesn't have.
+  const SAMPLE_README = {
+    "jo.dps-log": "# Fight Log\n\nUploads each fight to **dps.report** when it ends and keeps a list of the links." +
+      "\n\n![The upload list](docs/upload.png \"After a raid\")\n\n## Setup\n\n1. Install it and turn it on.\n" +
+      "2. Open *Fight Log* from the Windows tab.\n3. Pick which fights to upload:\n   - every fight\n   - only kills\n\n" +
+      "| Setting | Default | What it does |\n|:--|:-:|--:|\n| Upload | on | Sends the log |\n| Copy link | off | Puts it on the clipboard |" +
+      "\n\n> Logs go to [dps.report](https://dps.report \"The log site\") only. Nothing else leaves your computer.\n\n" +
+      "![Settings](./docs/settings.png)\n\n![A badge from elsewhere](https://img.shields.io/badge/x-y-blue)\n\n" +
+      "```json\n{\"upload\": true, \"copy\": false}\n```\n\n<script>alert('raw HTML is dropped')</script>\n" +
+      "- [x] Uploads\n- [ ] Raid summaries\n",
+    "mo.tag-colors": "# Tag Colours\n\nRecolours commander tags so each colour is easy to tell apart.\n\n" +
+      "Made with `textures`, so the game's own icons change; nothing is drawn over them.",
+    "ash.timer": "# Raid Timer\n\nA countdown for each boss's enrage.\n\n---\n\nNo screenshots yet.",
+  };
+  function sampleMedia(id, key) {
+    const hue = {"jo.dps-log": 215, "mo.tag-colors": 290, "kat.boon-board": 140}[id];
+    if (key === "readme") return own(SAMPLE_README, id) ? {id, key, text: SAMPLE_README[id]} : null;
+    if (id === "jo.dps-log" && key === "shot2") return {id, key, error: "The download didn't match the store's copy"};
+    if (hue === undefined) return null;
+    const labels = {thumb: "", shot0: "Main window", shot1: "Settings", img0: "Upload list", img1: "Settings page"};
+    if (!own(labels, key)) return null;
+    return {id, key, draw: {hue: hue + (key === "shot1" || key === "img1" ? 40 : 0), label: labels[key],
+      w: key === "thumb" ? 256 : 640, h: key === "thumb" ? 144 : 360}};
   }
   // The plugin list entries sampleStore's rows imply (Fight Log and Tag Colours installed, Loot
   // Counter installed and then revoked).
@@ -1746,7 +1802,7 @@
     },
   };
 
-  const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, migrateSaved, clampSize, accept,
+  const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
     panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, notifyGate, channelsOf, apiScopesOf};
   Object.assign(host, pure);

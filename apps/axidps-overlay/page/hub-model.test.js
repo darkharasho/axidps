@@ -102,6 +102,26 @@ test("counts match the rows under each filter", () => {
   assert.deepStrictEqual(H.pluginRows(cards, list, "updates", "").counts, r.counts);
 });
 
+test("pluginRows carries the thumbnail, media, tags and page details", () => {
+  const media = {thumbnail: "thumb", screenshots: ["shot0"], readme: "readme", readmeImages: {"a.png": "img0"}};
+  const can = [{text: "Reads fights.", deep: false}];
+  const {rows} = H.pluginRows([sc("a.b", "update", {media, tags: ["logs"], icon: "download", repo: "o/a", can,
+    network: ["dps.report"], have: "0.9.0"})], [inst("a.b")], "all", "");
+  assert.deepStrictEqual([rows[0].thumbnail, rows[0].media, rows[0].tags, rows[0].icon, rows[0].repo, rows[0].can,
+    rows[0].network, rows[0].have], ["thumb", media, ["logs"], "download", "o/a", can, ["dps.report"], "0.9.0"]);
+  // A card without media (an older host) and a local plugin: no thumbnail, the plug glyph.
+  const r2 = H.pluginRows([sc("c.d", "install")], [inst("mine")], "all", "").rows;
+  for (const r of r2) {
+    assert.strictEqual(r.thumbnail, null);
+    assert.deepStrictEqual(r.media, {thumbnail: null, screenshots: [], readme: null, readmeImages: {}});
+    assert.deepStrictEqual(r.tags, []);
+    assert.strictEqual(r.icon, "plug");
+  }
+  assert.deepStrictEqual(r2[0].can, r2[0].uses);
+  assert.deepStrictEqual(r2[1].can, [{text: "Reads fights.", deep: false}]);
+  assert.strictEqual(r2[1].have, "0.1.0");
+});
+
 test("query filters local rows by name", () => {
   const list = [inst("alpha", false, {title: "Alpha"}), inst("beta", false, {title: "Beta"})];
   assert.deepStrictEqual(H.pluginRows([], list, "all", "alp").rows.map(x => x.id), ["alpha"]);

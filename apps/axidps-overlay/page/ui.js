@@ -3374,6 +3374,116 @@ function plugActClick(e) {
   return true;
 }
 
+// ---- store media: thumbnails, screenshots and READMEs, fetched by the host --------------------
+//
+// The page never touches the network: it asks the host for one item at a time
+// ({"store": {"media": <plugin id>, "key": <media key>}}) and the host answers with
+// axidps.storeMedia({id, key, data | text | error}). Answers are kept here for the session, by
+// plugin and key; a listing's new version drops its plugin's (the keys stay the same names).
+// st: "wait" (asked), "ok" (data: a data:image URL, or text: the README) or "bad" (error).
+const storeMedia = new Map();
+const mediaVer = new Map();
+let mediaGen = 0, mediaPaint = 0;
+const mediaId = (id, key) => id + "\n" + key;
+const MAX_README = 256 * 1024;
+function mediaGet(id, key) { return key ? storeMedia.get(mediaId(id, key)) || null : null; }
+function mediaAsk(id, key) {
+  if (!key) return null;
+  const k = mediaId(id, key);
+  let m = storeMedia.get(k);
+  if (m) return m;
+  storeMedia.set(k, m = {st: "wait"});
+  if (HOSTED) send({store: {media: id, key}});
+  else demoMedia(id, key);
+  return m;
+}
+// Failed items of one plugin are asked again (the plugin page opening).
+function mediaRetry(id) {
+  for (const [k, m] of storeMedia) if (m.st === "bad" && k.startsWith(id + "\n")) storeMedia.delete(k);
+}
+function mediaAnswer(r) {
+  if (!r || typeof r !== "object" || typeof r.id !== "string" || typeof r.key !== "string") return;
+  const m = storeMedia.get(mediaId(r.id, r.key));
+  if (!m || m.st !== "wait") return; // only what was asked, once
+  if (typeof r.error === "string") Object.assign(m, {st: "bad", error: r.error.slice(0, 200) || "Didn't load"});
+  else if (typeof r.data === "string" && axidpsReadme.DATA_IMAGE.test(r.data)) Object.assign(m, {st: "ok", data: r.data});
+  else if (typeof r.text === "string") Object.assign(m, {st: "ok", text: r.text.slice(0, MAX_README)});
+  else Object.assign(m, {st: "bad", error: "Didn't load"});
+  mediaGen++;
+  // Answers come in bunches (a page's screenshots): one redraw for them.
+  if (!mediaPaint) mediaPaint = setTimeout(() => { mediaPaint = 0; renderAll(); }, 16);
+}
+// A new store payload: forget the media of listings whose version changed.
+function mediaSync(payload) {
+  const items = payload && Array.isArray(payload.plugins) ? payload.plugins : [];
+  for (const x of items) {
+    if (!x || typeof x.id !== "string") continue;
+    const v = String(x.version || "");
+    if (mediaVer.has(x.id) && mediaVer.get(x.id) !== v) {
+      for (const k of [...storeMedia.keys()]) if (k.startsWith(x.id + "\n")) storeMedia.delete(k);
+      mediaGen++;
+    }
+    mediaVer.set(x.id, v);
+  }
+}
+// The browser demo's host: pluginHost.sampleMedia, with images painted here, a little late.
+function demoMedia(id, key) {
+  setTimeout(() => {
+    const r = pluginHost.sampleMedia(id, key);
+    if (!r) { mediaAnswer({id, key, error: "Not in this listing"}); return; }
+    if (!r.draw) { mediaAnswer(r); return; }
+    const {w, h, hue, label} = r.draw, cv = document.createElement("canvas");
+    cv.width = w; cv.height = h;
+    const g = cv.getContext("2d"), gr = g.createLinearGradient(0, 0, w, h);
+    gr.addColorStop(0, `hsl(${hue} 45% 30%)`); gr.addColorStop(1, `hsl(${hue + 30} 50% 14%)`);
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = `hsla(${hue} 60% 75% / .18)`;
+    for (let i = 0; i < 5; i++) g.fillRect(w * .06, h * (.18 + i * .14), w * (.5 - i * .06), h * .07);
+    g.fillRect(w * .62, h * .18, w * .32, h * .62);
+    if (label) {
+      g.fillStyle = "rgba(255,255,255,.85)"; g.font = `600 ${Math.round(h / 12)}px sans-serif`;
+      g.fillText(label, w * .06, h * .9);
+    }
+    mediaAnswer({id, key, data: cv.toDataURL("image/png")});
+  }, 250 + Math.random() * 600);
+}
+
+// A row's 16:9 thumbnail: the listing's image once the host has sent it, else the plugin's glyph on a
+// tinted tile, so rows line up. A thumbnail not asked for yet carries data-thumb (askThumbs).
+function plugThumb(r, cls = "sthumb") {
+  const m = mediaGet(r.id, r.thumbnail);
+  if (m && m.st === "ok" && m.data) return `<span class="${cls} img"><img src="${esc(m.data)}" alt=""></span>`;
+  const ask = r.thumbnail && !m ? ` data-thumb="${esc(r.thumbnail)}"` : "";
+  return `<span class="${cls}${m && m.st === "wait" ? " wait" : ""}"${ask}>${icon(r.icon || "plug", cls === "sthumb" ? 26 : 22, "accent")}</span>`;
+}
+// Ask for the thumbnails of the rows in view (and a little past it), while the list shows.
+function askThumbs(w) {
+  if (w.tab !== "plugins" || w.storeOpen) return;
+  const main = w.body.querySelector(".pmain");
+  if (!main || !main.offsetParent) return;
+  const mb = main.getBoundingClientRect();
+  for (const el of main.querySelectorAll("[data-thumb]")) {
+    const b = el.getBoundingClientRect(), row = el.closest("[data-s]");
+    if (!row || b.bottom < mb.top - 200 || b.top > mb.bottom + 200) continue;
+    const key = el.dataset.thumb;
+    el.removeAttribute("data-thumb");
+    mediaAsk(row.dataset.s, key);
+  }
+}
+// A row's pills: trust (its tip says what it means), installed or update, and the listing's tags.
+const TRUST_PILL = {verified: "Verified", approved: "Permissions approved", unverified: "Unverified", revoked: "Revoked"};
+const TRUST_TIP = {verified: "Approved for this exact version and its files. Someone read this version's code.",
+  approved: APPROVED, unverified: UNCHECKED, revoked: "Revoked: it doesn't load. The plugin says why."};
+function plugPills(r) {
+  const out = [];
+  if (r.trust) out.push(`<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}" data-tip="${esc(TRUST_TIP[r.trust] || "")}">` +
+    `${esc(TRUST_PILL[r.trust] || r.trust)}</span>`);
+  if (r.store === "update") out.push(`<span class="pill up">Update</span>`);
+  else if (r.installed) out.push(`<span class="pill have">Installed</span>`);
+  for (const t of r.tags || []) out.push(`<span class="pill tag">${esc(t)}</span>`);
+  return out.join("");
+}
+
 // The Plugins tab: one list of everything, from the store and from this computer. A filter column on
 // the left (with counts), the search box and Refresh above the rows, and one row per plugin with a
 // trust bar at its left edge. Returns the number of updates over everything, for the tab's pill.
@@ -3399,8 +3509,8 @@ function renderPlugins(w) {
   w.body.querySelector("[data-plugsounds] .tog").classList.toggle("on", saved.pluginSounds !== false);
   w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
   w.body.querySelector(".vol-n").textContent = pluginVolume() + "%";
-  const key = JSON.stringify([pm, filter, empty, sm.message, sm.state, t, nUpdates]);
-  if (w.storeKey === key) return nUpdates;
+  const key = JSON.stringify([pm, filter, empty, sm.message, sm.state, t, nUpdates, mediaGen]);
+  if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
   w.body.querySelector(".pfilters").innerHTML = PLUGIN_FILTERS.map(([f, label]) =>
     `<div class="pf${filter === f ? " on" : ""}" data-sfilter="${f}">${esc(label)} <i>${pm.counts[f]}</i></div>`).join("");
@@ -3415,17 +3525,18 @@ function renderPlugins(w) {
   w.body.querySelector(".srows").innerHTML = pm.rows.map(r => {
     const uses = r.uses.map(u => u.deep ? `<em>${esc(u.text)}</em>` : esc(u.text)).join(" ");
     const who = r.local ? "Installed from your computer" : r.author;
-    return `<div class="srow ${PLUGIN_TRUST[r.trust] || "u"}" data-s="${esc(r.id)}" data-p="${esc(r.id)}"><div class="rtop">` +
-      `<span class="nm"><b>${esc(r.title)}</b>${r.trust ? `<span class="trust">${esc(TRUST_TEXT[r.trust] || r.trust)}</span>` : ""}` +
-      `${who ? `<span class="au">${esc(who)}</span>` : ""}</span>` +
-      `<span class="ver${r.store === "update" ? " up" : ""}">${r.version ? esc(r.version) : ""}${r.installed ? ` <span class="have">Installed</span>` : ""}</span>` +
-      `<span class="sa">${plugActs(r)}</span></div>` +
+    return `<div class="srow ${PLUGIN_TRUST[r.trust] || "u"}" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${plugThumb(r)}` +
+      `<div class="smid"><div class="nm"><b>${esc(r.title)}</b>${who ? `<span class="au">${esc(who)}</span>` : ""}</div>` +
       `${r.description ? `<div class="desc">${esc(r.description)}</div>` : ""}` +
       `${uses ? `<div class="uses">${uses}</div>` : ""}` +
+      `<div class="pills">${plugPills(r)}</div>` +
       `${r.unchecked ? `<div class="snote bad">${esc(UNCHECKED)}</div>` : ""}` +
-      `${r.trust === "approved" ? `<div class="snote">${esc(APPROVED)}</div>` : ""}` +
-      `${r.note && r.note !== r.reason ? `<div class="snote${r.bad ? " bad" : ""}">${esc(r.note)}</div>` : ""}</div>`;
+      `${r.note && r.note !== r.reason ? `<div class="snote${r.bad ? " bad" : ""}">${esc(r.note)}</div>` : ""}</div>` +
+      `<div class="sright"><span class="ver${r.store === "update" ? " up" : ""}">${r.version ? esc(r.version) : ""}</span>` +
+      `<span class="sa">${plugActs(r)}</span></div></div>`;
   }).join("");
+  paintIcons(w.body.querySelector(".srows"));
+  askThumbs(w);
   return nUpdates;
 }
 
@@ -4168,9 +4279,12 @@ window.axidps = {
   },
   // The Store tab's list and state (host: on start, after each fetch, install or uninstall).
   store(payload) {
+    mediaSync(payload);
     pluginHost.setStore(payload);
     renderAll();
   },
+  // One store media item the page asked for ({id, key, data | text | error}).
+  storeMedia(r) { mediaAnswer(r); },
   // The Cursors plugin's state (host: on start, when the folder or the game's cursors change,
   // and in answer to the plugin): only built-in frames with the `cursors` permission hear it.
   cursors(payload) {

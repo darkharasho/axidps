@@ -187,6 +187,10 @@ const axidpsHub = (() => {
   // plugins. Store rows come first, in store order, taking toggle/reason/reload from the installed
   // plugin with the same id; installed plugins with no store card follow, in `installed` order, as
   // local (or bundled) rows, filtered here by name and author. counts ignore `filter`.
+  // Each row also carries what the plugin page and the row's thumbnail need: icon (a glyph name),
+  // thumbnail (its media key or null), media, tags, repo, `can` (what it can do, without the
+  // network line), network (hosts) and have (the installed version, store rows).
+  const NO_MEDIA = {thumbnail: null, screenshots: [], readme: null, readmeImages: {}};
   function pluginRows(storeCards, installed, filter, query, storeReady) {
     const q = String(query || "").trim().toLowerCase();
     const have = new Map((installed || []).map(i => [i.id, i]));
@@ -199,14 +203,18 @@ const axidpsHub = (() => {
         remove: c.action === "update" || c.action === "installed" || c.action === "revoked",
         // Installed: on this computer, or installed from the store, whether or not it can be turned on.
         installed: !!i || c.action === "update" || c.action === "installed" || c.action === "revoked",
-        note: c.note, bad: c.bad, busy: c.busy, unchecked: c.trust === "unverified"}, base,
+        note: c.note, bad: c.bad, busy: c.busy, unchecked: c.trust === "unverified",
+        icon: c.icon || "plug", media: c.media || NO_MEDIA, thumbnail: (c.media && c.media.thumbnail) || null,
+        tags: c.tags || [], repo: c.repo || "", can: c.can || c.uses, network: c.network || [], have: c.have || ""}, base,
       k ? {toggle: k.action, reason: k.reason, reload: k.reload} : {});
     });
     const locals = (installed || []).filter(i => !inStore.has(i.id)).map(i => {
       const k = i.card, author = i.bundled ? "axidps" : k.author;
+      const uses = (k.lines || []).map(text => ({text, deep: false}));
       return Object.assign({id: i.id, title: k.title, author, local: !i.bundled && storeReady !== false, description: "",
-        version: k.version, trust: "", uses: (k.lines || []).map(text => ({text, deep: false})), store: null,
-        remove: false, note: "", bad: false, busy: false, unchecked: false, installed: true}, base,
+        version: k.version, trust: "", uses, store: null,
+        remove: false, note: "", bad: false, busy: false, unchecked: false, installed: true,
+        icon: "plug", media: NO_MEDIA, thumbnail: null, tags: [], repo: "", can: uses, network: [], have: k.version || ""}, base,
       {toggle: k.action, reason: k.reason, reload: k.reload});
     }).filter(r => !q || [r.title, r.author].some(v => String(v || "").toLowerCase().includes(q)));
     const all = fromStore.concat(locals);
