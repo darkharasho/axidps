@@ -828,6 +828,33 @@ def navigate_checks(r, label):
     check(crop(r.shm, "meter") != before, f"{label}: the overlay keeps updating after the navigations")
 
 
+def popup_check(a, d):
+    """--popup: a plugin pop-up (tools/plugin-tests/t.popup) shows itself centred, its top 15% down,
+    flagged FLAG_PASS, and hides itself; an ordinary window's show is refused."""
+    r = PluginRun(a, d, "popup", ["t.popup"])
+    try:
+        ok = r.run(30, lambda: r.window("t.popup/card") is not None and "plugin t.popup: shown" in r.log())
+        check(ok, "t.popup loaded and its pop-up asked to show")
+        alias = (r.window("t.popup/card") or {}).get("alias")
+        ok = r.run(5, lambda: alias and r.win(alias) is not None)
+        w = r.win(alias) if alias else None
+        check(ok and w is not None, f"the pop-up is in the window table ({alias}: {w})")
+        if w:
+            ww = w["atlas"][2]
+            check(w["flags"] & 32 != 0, f"the pop-up is flagged FLAG_PASS (flags {w['flags']})")
+            check(abs(w["sx"] - (SCREEN_W - ww) // 2) <= 1 and abs(w["sy"] - round(SCREEN_H * 0.15)) <= 1,
+                  f"the pop-up is centred, its top 15% down ({w['sx']},{w['sy']}, {ww} wide on {SCREEN_W}x{SCREEN_H})")
+            check(w["blur"] == 0 and w["radius"] == 0, f"the pop-up has no backdrop (blur {w['blur']}, radius {w['radius']})")
+        plain = (r.window("t.popup/plain") or {}).get("alias")
+        pw = r.win(plain) if plain else None
+        check(pw is not None and pw["flags"] & 32 == 0, f"an ordinary window isn't FLAG_PASS ({pw})")
+        ok = r.run(8, lambda: "plugin t.popup: hidden" in r.log() and r.win(alias) is None)
+        check(ok, "the pop-up hid itself and left the table")
+        check("window.show is only for a pop-up" in r.log(), "an ordinary window's show is refused with a warning")
+    finally:
+        r.stop()
+
+
 def plugins_check(a, d):
     """--plugins: the test plugins in tools/plugin-tests against the real host."""
     enable = ["t.escape", "t.hang", "t.flood", "t.input", "t.navigate", "t.deeper", "t.bad"]
@@ -1177,6 +1204,7 @@ def main():
                     help="no checks: wait for the page to settle and write shot.png (e.g. with a demo page)")
     ap.add_argument("--devtools", action="store_true", help="start the host with --devtools and check the server")
     ap.add_argument("--dev", action="store_true", help="only the developer mode check")
+    ap.add_argument("--popup", action="store_true", help="only the plugin pop-up check (tools/plugin-tests/t.popup)")
     ap.add_argument("--plugins", action="store_true",
                     help="only the plugin isolation and robustness checks (tools/plugin-tests)")
     ap.add_argument("--headless", action="store_true",
@@ -1189,6 +1217,10 @@ def main():
     os.makedirs(d, exist_ok=True)
     if a.parity_save or a.parity_check:
         parity(a, d, a.parity_save, a.parity_check)
+        print(f"output in {d}")
+        sys.exit(1 if FAILED else 0)
+    if a.popup:
+        popup_check(a, d)
         print(f"output in {d}")
         sys.exit(1 if FAILED else 0)
     if a.plugins:

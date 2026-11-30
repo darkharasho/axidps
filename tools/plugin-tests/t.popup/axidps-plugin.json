@@ -1,0 +1,4 @@
+{"id": "t.popup", "name": "Pop-up test", "version": "1.0.0", "author": "harness", "api": 1,
+ "permissions": [],
+ "windows": [{"id": "card", "title": "Pop-up", "entry": "card.html", "popup": true},
+             {"id": "plain", "title": "Plain", "entry": "plain.html", "open": true}]}
