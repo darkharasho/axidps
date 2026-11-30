@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.10 — November 30, 2026
+
+Healing sharing gets its own address, and shared heals now follow the sender's combat.
+
+## Changed
+
+- **A new home for healing sharing.** AxiDPS now shares healing through `relay.axi.link`. Older versions keep working and still see everyone; nothing to set up.
+
+## Fixed
+
+- **Shared heals count only while the sender is in combat.** Like the healing addon, AxiDPS now stops counting a squadmate's shared heals once they leave combat, and starts again when they re-enter. Heals topped up out of combat no longer pad the numbers.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.9 — November 30, 2026
 
 Tidier windows: a one-line Healing footer, a little room under every table, and a setting for corner rounding.
