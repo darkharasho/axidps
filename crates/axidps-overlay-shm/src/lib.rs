@@ -130,6 +130,9 @@ pub const FLAG_GRAB: u32 = 8;
 /// Window flag: the world markers' sprite sheet (`world::SHEET`). The DLL never draws it as a
 /// window or hands it input; it draws its sprites over the world where `world` markers say.
 pub const FLAG_WORLD: u32 = 16;
+/// Window flag: clicks pass through (a plugin pop-up). The DLL draws the window but never treats
+/// it as under the mouse, so input goes to the game or to whatever lies under it.
+pub const FLAG_PASS: u32 = 32;
 
 /// `kind::DRAG`'s `button`: the grab point inside the dragged window, each half clamped to 0-65535.
 pub fn pack_grab(gx: i32, gy: i32) -> u32 {
@@ -150,6 +153,18 @@ pub fn grab_target(
         .into_iter()
         .find(|&(k, f, _)| k != pulled && f & FLAG_GRAB != 0)
         .map(|(k, _, d)| (k, d.x, d.y))
+}
+
+/// The topmost window under (x, y) that takes the mouse, as its index. `windows` = (rect, flags),
+/// bottom to top. A `FLAG_PASS` window never does: clicks pass through it.
+pub fn hit_index(windows: impl IntoIterator<Item = (Rect, u32)>, x: i32, y: i32) -> Option<usize> {
+    let mut top = None;
+    for (i, (r, f)) in windows.into_iter().enumerate() {
+        if f & FLAG_PASS == 0 && r.contains(x, y) {
+            top = Some(i);
+        }
+    }
+    top
 }
 
 /// Table flag: don't draw the game's UI areas in edit mode (the Layout window's switch). Clear
@@ -891,6 +906,16 @@ mod tests {
         assert!(!nexus_qa_in_menu_row("{\"QALocation\":1}"));
         assert!(nexus_qa_in_menu_row("{}"));
         assert!(nexus_qa_in_menu_row("garbage"));
+    }
+
+    #[test]
+    fn hit_skips_pass_windows() {
+        let r = |x| Rect::new(x, 0, 100, 100);
+        // Bottom to top: the pass-through pop-up on top lets the window under it take the click.
+        let ws = [(r(0), 0), (r(50), FLAG_PASS)];
+        assert_eq!(hit_index(ws, 60, 10), Some(0));
+        assert_eq!(hit_index(ws, 120, 10), None, "nothing under the pop-up");
+        assert_eq!(hit_index([(r(0), 0), (r(50), 0)], 60, 10), Some(1), "topmost wins");
     }
 
     #[test]
