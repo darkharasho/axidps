@@ -442,12 +442,18 @@ pub struct GameUi {
     pub blish: bool,
     /// Nexus is loaded: its quick-access icons sit in the same row as Blish's.
     pub nexus: bool,
+    /// The game's own DPI scaling (its "Use DPI Scaling" option times the window's DPI), in
+    /// percent: 150 at 144 dpi with the option on. 0: not known or off (100%).
+    pub dpi: u16,
 }
 
 /// Bit of the first GameUi word (above `uiState`) set while Blish HUD runs.
 const BLISH_BIT: u32 = 1 << 16;
 /// Bit of the first GameUi word set while Nexus is loaded.
 const NEXUS_BIT: u32 = 1 << 17;
+/// Bits 18-30 of the first GameUi word: [`GameUi::dpi`]. Hosts from before it ignore them.
+const DPI_SHIFT: u32 = 18;
+const DPI_MASK: u32 = 0x1fff;
 
 pub const UI_MAP_OPEN: u32 = 1;
 pub const UI_COMPASS_TOP_RIGHT: u32 = 2;
@@ -461,6 +467,7 @@ impl GameUi {
             ui_state: f & 0xffff,
             blish: f & BLISH_BIT != 0,
             nexus: f & NEXUS_BIT != 0,
+            dpi: (f >> DPI_SHIFT & DPI_MASK) as u16,
             uisz: u32_at(b, GAMEUI_OFF + 4).min(3) as u8,
             compass_w: c as u16,
             compass_h: (c >> 16) as u16,
@@ -471,6 +478,7 @@ impl GameUi {
             if self.known { 1 << 31 } else { 0 }
                 | if self.blish { BLISH_BIT } else { 0 }
                 | if self.nexus { NEXUS_BIT } else { 0 }
+                | (u32::from(self.dpi) & DPI_MASK) << DPI_SHIFT
                 | (self.ui_state & 0xffff),
             u32::from(self.uisz.min(3)),
             u32::from(self.compass_w) | u32::from(self.compass_h) << 16,
@@ -626,7 +634,9 @@ pub fn zones(ui: &GameUi, screen: (i32, i32)) -> Vec<Zone> {
     if !ui.known || ui.ui_state & UI_MAP_OPEN != 0 || sw <= 0 || sh <= 0 {
         return Vec::new();
     }
-    let k = UI_SCALE[usize::from(ui.uisz.min(3))];
+    // With the game's DPI scaling on, every part of its UI is that much larger again.
+    let dpi = if ui.dpi >= 50 { f32::from(ui.dpi) / 100.0 } else { 1.0 };
+    let k = UI_SCALE[usize::from(ui.uisz.min(3))] * dpi;
     let px = |n: f32| (n * k).round() as i32;
     let top_right = ui.ui_state & UI_COMPASS_TOP_RIGHT != 0;
     let mut out = Vec::new();
@@ -894,6 +904,7 @@ mod tests {
             compass_h: 330,
             blish: true,
             nexus: false,
+            dpi: 150,
         };
         for (i, v) in ui.encode().iter().enumerate() {
             shm[GAMEUI_OFF + 4 * i..GAMEUI_OFF + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
@@ -921,6 +932,7 @@ mod tests {
             compass_h: 340,
             blish: false,
             nexus: false,
+            dpi: 0,
         };
         let z = zones(&ui, s);
         let get = |z: &[Zone], id: &str| z.iter().find(|z| z.id == id).unwrap().rect;
@@ -937,6 +949,11 @@ mod tests {
         assert!(get(&z, "tracker").y >= 376);
         ui.uisz = 3;
         assert_eq!(get(&zones(&ui, s), "skills").w, 976);
+        // The game's DPI scaling makes everything larger again: the menu bar at 150%.
+        ui.uisz = 1;
+        ui.dpi = 150;
+        assert_eq!(get(&zones(&ui, s), "menu").w, 480);
+        ui.dpi = 0;
         // Every zone lies on screen; none while the map is open or the link is unknown.
         assert!(
             zones(&ui, s).iter().all(|z| z.rect.x >= 0
@@ -959,6 +976,7 @@ mod tests {
             compass_h: 0,
             blish: false,
             nexus: false,
+            dpi: 0,
         };
         let z = zones(&ui, (3440, 1440));
         let get = |id: &str| z.iter().find(|z| z.id == id).unwrap().rect;
