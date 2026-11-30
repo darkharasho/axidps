@@ -1,7 +1,8 @@
 //! Past fights for the overlay (its fight picker and Fights window), read back from the logs
 //! core saved (`<time>_axidps.zevtc`; other loggers' logs are left out).
 //!
-//! The feed lists the newest [`MAX`] (`fights`, newest first). Each entry's name, length and map
+//! The feed lists the newest [`MAX`] (`fights`, newest first) that ended since the game run
+//! started (`PastFights::set_session_start`). Each entry's name, length and map
 //! come from a cheap read of its log, kept in `fights.json` in the config folder so a restart
 //! doesn't read them all again. When the overlay picks one (ui.json `past`), it is read on a
 //! background thread: from the `.axilog` core saved beside its log (the live meter's own numbers),
@@ -256,6 +257,9 @@ pub struct PastFights {
     /// The live state seen last (a new fight goes back to the live numbers).
     was_fighting: bool,
     generation: u64,
+    /// When this game run started (unix ms): only fights that ended since are listed. `None`
+    /// (no game yet): every listed fight.
+    since: Option<u64>,
 }
 
 impl PastFights {
@@ -268,6 +272,23 @@ impl PastFights {
 
     pub fn generation(&self) -> u64 {
         self.generation.wrapping_add(self.index.generation())
+    }
+
+    /// A new game run started at `unix_ms`: the fights of earlier runs are no longer listed.
+    pub fn set_session_start(&mut self, unix_ms: u64) {
+        if self.since != Some(unix_ms) {
+            self.since = Some(unix_ms);
+            self.generation += 1;
+        }
+    }
+
+    /// The listed fights: those of this game run.
+    fn listed(&self) -> Vec<Entry> {
+        let mut entries = self.index.entries();
+        if let Some(since) = self.since {
+            entries.retain(|e| e.end_unix_ms >= since);
+        }
+        entries
     }
 
     /// Show fight `id` (ui.json `past`; `None`: the live numbers).
@@ -340,7 +361,7 @@ impl PastFights {
         detail: Option<&str>,
         skill: Option<u32>,
     ) {
-        let entries = self.index.entries();
+        let entries = self.listed();
         let live = v.get("state").cloned().unwrap_or(Value::Null);
         let live_fight = entries
             .iter()
@@ -443,6 +464,25 @@ mod tests {
         p.poll(true);
         p.apply(&mut v, 700, None, None);
         assert_eq!(v["loading"], Value::Null);
+    }
+
+    #[test]
+    fn only_this_game_runs_fights_are_listed() {
+        let ix = Index::new(None);
+        for id in [3, 5, 9] {
+            ix.insert(entry(id));
+        }
+        let mut p = PastFights::new(ix);
+        let ids = |p: &mut PastFights| {
+            let mut v = json!({});
+            p.apply(&mut v, 0, None, None);
+            v["fights"].as_array().unwrap().iter().map(|f| f["id"].as_u64().unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&mut p), [9, 5, 3], "no game yet: all");
+        let g = p.generation();
+        p.set_session_start(5);
+        assert_ne!(p.generation(), g, "the feed is written again");
+        assert_eq!(ids(&mut p), [9, 5]);
     }
 
     #[test]

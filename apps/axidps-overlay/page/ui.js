@@ -1916,9 +1916,24 @@ function fightClick(e, w) {
   const pk = t.closest("[data-fpick]");
   if (pk) { showFight(pk.dataset.fpick === "live" ? null : Number(pk.dataset.fpick)); if (w) w.listOpen = false; renderAll(); return true; }
   if (t.closest("[data-flist]")) { if (w) { w.listOpen = !w.listOpen; renderAll(); } return true; }
+  if (t.closest("[data-fall]")) {
+    const f = winById("fights");
+    if (f) { f.listOpen = true; if (isOpen(f)) renderAll(); else setOpen(f, true); }
+    return true;
+  }
   return false;
 }
 
+// How many chips the hub's fight picker shows (Live and the newest fights).
+const HUB_FIGHTS = 6;
+// The Fights window's own options (saved.win.fights): bar: false hides its title bar, clear: true
+// drops its background, as plugin windows can.
+function fightsLook(w) {
+  const o = winSet(w), cl = w.el.classList;
+  cl.toggle("nobar", o.bar === false);
+  cl.toggle("clear", o.clear === true);
+  w.clear = o.clear === true;
+}
 // Fights: step back and forth through the past fights, or pick one from its list.
 defineWindow({
   id: "fights", blurb: ["Fights", "look back at past fights", "history"], title: "Fights",
@@ -1930,6 +1945,7 @@ defineWindow({
   },
   render(w) {
     if (w.sizeKey !== sizeKey(w)) w.def.mount(w);
+    fightsLook(w);
     const nav = fightNavHtml(true), list = w.listOpen ? fightListHtml() : "";
     const a = w.body.querySelector(".fnavs"), b = w.body.querySelector(".flist");
     if (a._html !== nav) { a._html = nav; a.innerHTML = nav; paintIcons(a); }
@@ -3055,10 +3071,13 @@ function renderWindows(w) {
   };
   const profs = saved.profiles || [];
   const pbar = profs.length > 1 ? `<div class="pbar">${profs.map(p => chip(`data-pfquick="${esc(p.id)}"`, p.name, p.id === saved.profile)).join("")}</div>` : "";
+  // Live and the newest few fights; the rest are a click away in the Fights window.
+  const fr = axidpsFights.recent(ui.live, fightNow(), HUB_FIGHTS);
   const fpick = axidpsFights.stops(ui.live).length > 1 || viewingPast()
-    ? `<div class="fpick">${fightNavHtml(false)}<div class="pbar">${axidpsFights.stops(ui.live).map(id =>
+    ? `<div class="fpick">${fightNavHtml(false)}<div class="pbar">${fr.ids.map(id =>
       chip(`data-fpick="${id == null ? "live" : id}"`, id == null ? "Live" : axidpsFights.at(axidpsFights.find(ui.live, id).end) + " " + stopTitle(id),
-        id === fightNow(), stopSub(id))).join("")}</div></div>` : "";
+        id === fightNow(), stopSub(id))).join("") +
+      (fr.more ? chip("data-fall", `All fights (${fr.more} more)`, false, "open the Fights window's list") : "")}</div></div>` : "";
   put(q(".wl .lst"), fpick + pbar + `<h3>On screen</h3>${rows.onScreen.map(row).join("")}` +
     `<h3 class="gap">Hidden</h3>${rows.hidden.map(row).join("")}` +
     `<p class="note win-note"${ui.notice ? "" : ' style="display:none"'}>${esc(ui.notice)}</p>`);
@@ -3103,6 +3122,10 @@ function renderWindows(w) {
         `<div class="col"><span>${esc(STATS[k].label)}</span></div>`).join("") +
         `<p class="note">A built-in window's tracked stats can't be changed. Make a copy to change them.</p>` +
         (builtinChanged(x) ? `<div class="acts"><button data-cact="defaults" data-tip="its default stats, for the whole squad">Use the defaults</button></div>` : "");
+    } else if (x.id === "fights") {
+      const o = winSet(x);
+      body = show + toggleHtml('data-ws="bar"', "Show title bar", "Hides the window's title. Move it in Arrange.", o.bar !== false) +
+        toggleHtml('data-ws="clear"', "See-through background", "No background or border behind the window.", o.clear === true);
     } else body = show;
     put(grid, body);
   }
@@ -3727,6 +3750,8 @@ const hub = defineWindow({
         if (k === "rank") setWin(x, {rank: rankOn(x) ? false : undefined});
         else if (k === "full") setWin(x, {full: fullOn(x) ? undefined : true});
         else if (k === "foot") setWin(x, {foot: footOn(x) ? false : undefined});
+        else if (k === "bar") setWin(x, {bar: winSet(x).bar === false ? undefined : false});
+        else if (k === "clear") setWin(x, {clear: winSet(x).clear === true ? undefined : true});
         return;
       }
       const fk = t.closest("[data-fk]");
