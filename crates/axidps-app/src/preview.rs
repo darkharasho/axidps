@@ -224,7 +224,10 @@ fn route(state: &State, path: &str, host: &str) -> Reply {
             };
             if let Some(f) = rest.strip_prefix("_sdk/fonts/") {
                 file(&state.page.join("fonts"), f, None)
-            } else if let Some(f) = rest.strip_prefix("_sdk/").or_else(|| rest.strip_prefix("sdk/")) {
+            } else if let Some(f) = rest
+                .strip_prefix("_sdk/")
+                .or_else(|| rest.strip_prefix("sdk/"))
+            {
                 // `/sdk/`: the demo page's own `../sdk/axidps.js` (sdk/ beside page/ when installed).
                 file(&state.sdk, f, None)
             } else if let Some(rest) = rest.strip_prefix("plugins/") {
@@ -409,7 +412,11 @@ mod tests {
         assert_eq!(s, 200);
         assert!(h.contains("content-type: text/javascript"), "{h}");
         assert_eq!(get(f.port, "/plugins/x.y/_sdk/axidps.js").0, 200);
-        assert_eq!(get(f.port, "/sdk/axidps.js").0, 200, "the demo page's ../sdk/axidps.js");
+        assert_eq!(
+            get(f.port, "/sdk/axidps.js").0,
+            200,
+            "the demo page's ../sdk/axidps.js"
+        );
         assert_eq!(get(f.port, "/_sdk/fonts/f.woff2").2, b"font");
         assert_eq!(get(f.port, "/nope.html").0, 404);
     }

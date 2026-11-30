@@ -113,6 +113,7 @@ SetCompressor /SOLID lzma
     Delete "$INSTDIR\axidps.exe"
     Delete "$INSTDIR\axidps-core.exe"
     Delete "$INSTDIR\uninstall.exe"
+    Delete "$INSTDIR\install-game.txt"
     ${If} ${FileExists} "$INSTDIR\overlay\axidps-overlay.exe"
       RMDir /r "$INSTDIR\overlay"
     ${EndIf}
@@ -154,6 +155,41 @@ Function .onInstFailed
   ${EndIf}
 FunctionEnd
 
+;  Says what `axidps.exe --install-game` did, from its exit code in $0 (InstallResult in
+; crates/axidps-app/src/run.rs) and the game folder it left in install-game.txt. Never fails the
+; install: whatever is not done here, the launcher finishes while it runs. Silent installs (the
+; self-update) only log it.
+Function ReportInstallGame
+  StrCpy $R6 ""
+  ${If} ${FileExists} "$INSTDIR\install-game.txt"
+    FileOpen $R5 "$INSTDIR\install-game.txt" r
+    FileReadUTF16LE $R5 $R6
+    FileClose $R5
+    Delete "$INSTDIR\install-game.txt"
+  ${EndIf}
+  ${If} $0 == 0
+    DetailPrint "AxiDPS is installed in Guild Wars 2 ($R6)."
+    Return
+  ${ElseIf} $0 == 1
+    DetailPrint "AxiDPS is installed in Guild Wars 2 ($R6), but its settings could not be saved."
+    Return
+  ${ElseIf} $0 == 10
+    StrCpy $R4 "Guild Wars 2 was not found. AxiDPS asks for its folder when it starts."
+  ${ElseIf} $0 == 11
+    StrCpy $R4 "Guild Wars 2 is running. AxiDPS installs into it when the game closes."
+  ${ElseIf} $0 == 12
+    StrCpy $R4 "The Guild Wars 2 folder ($R6) needs administrator access, and it was not given. AxiDPS asks again when it starts. Until then the overlay doesn't show in game."
+  ${ElseIf} $0 == 13
+    StrCpy $R4 "AxiDPS could not change the Guild Wars 2 folder ($R6). It tries again while it runs. If the overlay doesn't show in game, check that no other program has the folder's files open."
+  ${Else}
+    StrCpy $R4 "AxiDPS could not set up Guild Wars 2 ($0). It tries again when it starts."
+  ${EndIf}
+  DetailPrint "$R4"
+  ${IfNot} ${Silent}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$R4"
+  ${EndIf}
+FunctionEnd
+
 Section "Install"
   Call GameGuard
   !insertmacro StopApp
@@ -184,7 +220,12 @@ Section "Install"
   ${If} ${Silent}
     System::Call 'Kernel32::SetEnvironmentVariable(t "AXIDPS_SILENT", t "1")'
   ${EndIf}
+  ClearErrors
   ExecWait '"$INSTDIR\axidps.exe" --install-game' $0
+  ${If} ${Errors}
+    StrCpy $0 "error"
+  ${EndIf}
+  Call ReportInstallGame
 
   ${GetParameters} $1
   ${GetOptions} $1 "/LAUNCH=" $2

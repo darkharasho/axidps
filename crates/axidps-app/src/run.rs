@@ -94,6 +94,55 @@ fn resolve_game(store: &Store) -> Option<PathBuf> {
     Some(found)
 }
 
+/// Switches to the folder the running game runs from, when that is a game folder other than
+/// `game` (a second install, a moved one, a stale saved path), and saves it. The old folder is
+/// put back as it was (our DLL out, a chain-loaded one back), since the saved state describes
+/// one folder. The DLL goes into the new folder once the game closes, so the next start has the
+/// overlay. Stays put while any running game runs from `game` (two games, two folders). Returns
+/// whether `game` changed.
+fn follow_running_game(
+    store: &Store,
+    game: &mut Option<PathBuf>,
+    running_dirs: &[PathBuf],
+) -> bool {
+    let Some(found) = gw2path::running_game(running_dirs) else {
+        return false;
+    };
+    if let Some(old) = game.as_deref()
+        && running_dirs
+            .iter()
+            .filter_map(|d| gw2path::running_game(std::slice::from_ref(d)))
+            .any(|d| gw2path::same_dir(old, &d))
+    {
+        return false;
+    }
+    match game.as_deref() {
+        Some(old) => {
+            eprintln!(
+                "axidps: Guild Wars 2 runs from {}, not {}; using that folder from now on",
+                found.display(),
+                old.display()
+            );
+            if old.exists()
+                && let Err(e) = uninstall_in(old, store, false)
+            {
+                eprintln!("axidps: {e}");
+            }
+        }
+        None => eprintln!(
+            "axidps: Guild Wars 2 runs from {}; using that folder",
+            found.display()
+        ),
+    }
+    let mut cfg = store.load_config();
+    cfg.gw2_path = Some(found.clone());
+    if let Err(e) = store.save_config(&cfg) {
+        eprintln!("axidps: cannot save the game folder: {e}");
+    }
+    *game = Some(found);
+    true
+}
+
 /// Asks the user for the game folder, unless prompts are off, and saves an accepted pick.
 fn ask_user(store: &Store) -> Option<PathBuf> {
     if firstrun::silent() {
@@ -448,7 +497,9 @@ pub fn run(
     ]);
     let mut updater = Updater::new(Instant::now());
     #[cfg(windows)]
-    let tray = crate::tray::Tray::new();
+    let mut tray = crate::tray::Tray::new();
+    let mut health = crate::health::Health::default();
+    let health_paths = crate::health::Paths::find();
     let mut next_check = Instant::now();
     let mut next_tick = Instant::now();
     // The dialog is shown at most once per process.
@@ -481,9 +532,11 @@ pub fn run(
         #[cfg(windows)]
         {
             pump_messages();
+            tray.tick();
             match tray.poll() {
                 Some(crate::tray::TrayCmd::CheckUpdate) => updater.request_check(),
                 Some(crate::tray::TrayCmd::OpenLogs) => crate::tray::open_logs(),
+                Some(crate::tray::TrayCmd::OpenAppLog) => crate::tray::open_app_log(store.dir()),
                 Some(crate::tray::TrayCmd::Quit) => stop.store(true, Ordering::SeqCst),
                 None => {}
             }
@@ -502,8 +555,21 @@ pub fn run(
             // change found while the game runs is applied once it closes (or when core next
             // restarts on its own).
             let running = gw2_running();
+            if running {
+                follow_running_game(store, &mut game, &crate::game::running_gw2_dirs());
+            }
             let args = core_args(&core_stop, core_log_dir(game.as_deref()).as_deref());
             supervisor.set_args(CORE, args, !running);
+            let seen = health_paths.look(running);
+            if let Some(problem) =
+                health.observe(now, seen, || crate::health::Cause::of(game.as_deref()))
+            {
+                eprintln!("axidps: {}", problem.log_line());
+                #[cfg(windows)]
+                tray.notify(problem.title(), problem.text());
+            }
+            #[cfg(windows)]
+            tray.set_problem(health.current());
             if let Some(dir) = &game
                 && !running
                 && keeper.ensure_once(dir) == Some(Outcome::NeedsElevation)
@@ -594,44 +660,110 @@ fn finish_after_game(
     true
 }
 
-/// `--install-game`: one `ensure`, then done.
-pub fn install_game(layout: &Layout, store: &Store) -> ExitCode {
-    let Some(game) = resolve_game(store).or_else(|| ask_user(store)) else {
-        println!("Guild Wars 2 was not found; the launcher asks for its folder at its next start.");
-        return ExitCode::SUCCESS;
+/// What `--install-game` did, as its exit code, so the installer can say so. Every code but
+/// [`InstallResult::Ready`] leaves the launcher to finish the job while it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallResult {
+    /// axidps's DLL is in the game folder.
+    Ready = 0,
+    /// The state could not be saved (the DLL may be in place).
+    SaveFailed = 1,
+    /// No folder with `Gw2-64.exe` was found or picked.
+    NotFound = 10,
+    /// The game runs, so its folder was left alone.
+    GameRunning = 11,
+    /// The folder needs administrator access, and it was not given.
+    NeedsAdmin = 12,
+    /// The folder could not be changed (a locked file, a missing DLL in the app folder).
+    NotChanged = 13,
+}
+
+impl InstallResult {
+    fn from_outcome(outcome: Option<Outcome>) -> InstallResult {
+        match outcome {
+            Some(Outcome::NeedsElevation) => InstallResult::NeedsAdmin,
+            Some(_) => InstallResult::Ready,
+            None => InstallResult::NotChanged,
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            InstallResult::Ready | InstallResult::SaveFailed => "",
+            InstallResult::NotFound => {
+                "Guild Wars 2 was not found; the launcher asks for its folder at its next start."
+            }
+            InstallResult::GameRunning => {
+                "Guild Wars 2 is running; the launcher installs when it closes."
+            }
+            InstallResult::NeedsAdmin => {
+                "The game folder needs administrator access; the launcher asks again while it runs."
+            }
+            InstallResult::NotChanged => {
+                "The game folder was not changed; the launcher retries while it runs."
+            }
+        }
+    }
+}
+
+/// The file beside the app where `--install-game` leaves the game folder it used, for the
+/// installer to show. UTF-16LE with a BOM, one line, so NSIS reads any path.
+pub const INSTALL_RESULT_FILE: &str = "install-game.txt";
+
+fn write_install_result(exe_dir: &Path, game: Option<&Path>) {
+    let path = exe_dir.join(INSTALL_RESULT_FILE);
+    let text = game.map(|g| g.display().to_string()).unwrap_or_default();
+    let mut bytes = vec![0xff, 0xfe];
+    for u in text.encode_utf16() {
+        bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    if let Err(e) = std::fs::write(&path, bytes) {
+        eprintln!("axidps: cannot write {}: {e}", path.display());
+    }
+}
+
+/// `--install-game`: one `ensure`, then done. The exit code is an [`InstallResult`].
+pub fn install_game(layout: &Layout, store: &Store, exe_dir: &Path) -> ExitCode {
+    let game = resolve_game(store).or_else(|| ask_user(store));
+    write_install_result(exe_dir, game.as_deref());
+    let running = gw2_running();
+    let result = install_game_in(layout, store, game.as_deref(), running);
+    // So the game can start the launcher even before the launcher's first run, if the DLL now
+    // in the game folder can.
+    if game.is_some() && !running {
+        Starter::new().keep(DllCaps::default().starts_launcher(game.as_deref()));
+    }
+    let text = result.message();
+    if !text.is_empty() {
+        println!("{text}");
+    }
+    ExitCode::from(result as u8)
+}
+
+fn install_game_in(
+    layout: &Layout,
+    store: &Store,
+    game: Option<&Path>,
+    running: bool,
+) -> InstallResult {
+    let Some(game) = game else {
+        return InstallResult::NotFound;
     };
-    if gw2_running() {
-        println!("Guild Wars 2 is running; the launcher installs when it closes.");
-        return ExitCode::SUCCESS;
+    if running {
+        return InstallResult::GameRunning;
     }
     let version = axidps_protocol::ident::build_version();
     let mut keeper = Keeper::new(store, layout, version);
-    match keeper.ensure_once(&game) {
-        // Waited for, so the launcher the installer starts next finds the grant recorded and
-        // the folder writable, and does not prompt a second time.
-        Some(Outcome::NeedsElevation) => {
-            if keeper.request_elevation(&game, true) {
-                if keeper.ensure_once(&game) == Some(Outcome::NeedsElevation) {
-                    println!(
-                        "The game folder is still not writable; the launcher retries while it runs."
-                    );
-                }
-            } else {
-                println!(
-                    "The game folder needs administrator access; the launcher finishes the install."
-                );
-            }
-        }
-        Some(_) => {}
-        None => println!("The game folder was not changed; the launcher retries while it runs."),
+    let mut outcome = keeper.ensure_once(game);
+    // Waited for, so the launcher the installer starts next finds the grant recorded and the
+    // folder writable, and does not prompt a second time.
+    if outcome == Some(Outcome::NeedsElevation) && keeper.request_elevation(game, true) {
+        outcome = keeper.ensure_once(game);
     }
-    // So the game can start the launcher even before the launcher's first run, if the DLL now
-    // in the game folder can.
-    Starter::new().keep(DllCaps::default().starts_launcher(Some(&game)));
-    if keeper.save_failed {
-        return ExitCode::FAILURE;
+    match InstallResult::from_outcome(outcome) {
+        InstallResult::Ready if keeper.save_failed => InstallResult::SaveFailed,
+        r => r,
     }
-    ExitCode::SUCCESS
 }
 
 /// Puts `game` back as it was, unless the game runs.
@@ -1112,6 +1244,135 @@ mod tests {
         let mut keeper = Keeper::new(&e.store, &e.layout, "0.2.0");
         keeper.ensure_once(&e.game);
         uninstall_in(&e.game, &e.store, false).unwrap();
+        assert_eq!(fs::read(e.game.join("d3d11.dll")).unwrap(), b"arcdps");
+        assert!(!e.store.load_state().moved_foreign);
+    }
+    #[test]
+    fn install_game_says_what_it_did() {
+        let e = env();
+        let ours = format!(
+            "MZ ours axidps-dll-version={}\0 tail",
+            axidps_protocol::ident::build_version()
+        );
+        fs::write(&e.layout.dll, ours).unwrap();
+        assert_eq!(
+            install_game_in(&e.layout, &e.store, None, false),
+            InstallResult::NotFound
+        );
+        assert_eq!(
+            install_game_in(&e.layout, &e.store, Some(&e.game), true),
+            InstallResult::GameRunning
+        );
+        assert!(
+            !e.game.join("d3d11.dll").exists(),
+            "a running game's folder is left alone"
+        );
+        assert_eq!(
+            install_game_in(&e.layout, &e.store, Some(&e.game), false),
+            InstallResult::Ready
+        );
+        assert!(e.game.join("d3d11.dll").exists());
+    }
+
+    #[test]
+    fn install_game_codes_are_what_the_installer_reads() {
+        // packaging/windows/axidps.nsi ReportInstallGame matches on these numbers.
+        let codes = [
+            (InstallResult::Ready, 0),
+            (InstallResult::SaveFailed, 1),
+            (InstallResult::NotFound, 10),
+            (InstallResult::GameRunning, 11),
+            (InstallResult::NeedsAdmin, 12),
+            (InstallResult::NotChanged, 13),
+        ];
+        for (r, n) in codes {
+            assert_eq!(r as u8, n);
+        }
+        assert_eq!(InstallResult::from_outcome(None), InstallResult::NotChanged);
+        assert_eq!(
+            InstallResult::from_outcome(Some(Outcome::NeedsElevation)),
+            InstallResult::NeedsAdmin
+        );
+        assert_eq!(
+            InstallResult::from_outcome(Some(Outcome::Healed)),
+            InstallResult::Ready
+        );
+    }
+
+    #[test]
+    fn install_result_file_is_utf16_with_a_bom() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_install_result(tmp.path(), Some(Path::new("D:\\Guild Wars 2 ü")));
+        let b = fs::read(tmp.path().join(INSTALL_RESULT_FILE)).unwrap();
+        assert_eq!(&b[..2], &[0xff, 0xfe]);
+        let u: Vec<u16> = b[2..]
+            .chunks(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        assert_eq!(String::from_utf16(&u).unwrap(), "D:\\Guild Wars 2 ü");
+        write_install_result(tmp.path(), None);
+        assert_eq!(
+            fs::read(tmp.path().join(INSTALL_RESULT_FILE)).unwrap(),
+            [0xff, 0xfe]
+        );
+    }
+
+    #[test]
+    fn the_launcher_follows_the_running_games_folder() {
+        let e = env();
+        fs::write(e.game.join("Gw2-64.exe"), b"exe").unwrap();
+        let second = e.game.parent().unwrap().join("gw2-copy");
+        fs::create_dir_all(&second).unwrap();
+        fs::write(second.join("Gw2-64.exe"), b"exe").unwrap();
+        let mut game = Some(e.game.clone());
+        assert!(!follow_running_game(
+            &e.store,
+            &mut game,
+            std::slice::from_ref(&e.game)
+        ));
+        assert!(!follow_running_game(&e.store, &mut game, &[]));
+        assert!(follow_running_game(
+            &e.store,
+            &mut game,
+            std::slice::from_ref(&second)
+        ));
+        assert_eq!(game.as_deref(), Some(second.as_path()));
+        assert_eq!(
+            e.store.load_config().gw2_path.as_deref(),
+            Some(second.as_path())
+        );
+        let mut none = None;
+        assert!(follow_running_game(
+            &e.store,
+            &mut none,
+            std::slice::from_ref(&e.game)
+        ));
+        assert_eq!(none, Some(e.game.clone()));
+    }
+
+    #[test]
+    fn following_keeps_its_folder_while_that_game_runs_and_restores_the_old_one() {
+        let e = env();
+        fs::write(e.game.join("Gw2-64.exe"), b"exe").unwrap();
+        let second = e.game.parent().unwrap().join("gw2-copy");
+        fs::create_dir_all(&second).unwrap();
+        fs::write(second.join("Gw2-64.exe"), b"exe").unwrap();
+        let mut game = Some(e.game.clone());
+        // Two games, one from each folder: stays.
+        let both = [second.clone(), e.game.clone()];
+        assert!(!follow_running_game(&e.store, &mut game, &both));
+        assert_eq!(game.as_deref(), Some(e.game.as_path()));
+        // Ours in the old folder, arcdps moved aside: put back on switching.
+        fs::write(e.game.join("d3d11.dll"), OURS).unwrap();
+        fs::write(e.game.join("axidps_chain_d3d11.dll"), b"arcdps").unwrap();
+        let mut state = e.store.load_state();
+        state.moved_foreign = true;
+        e.store.save_state(&state).unwrap();
+        assert!(follow_running_game(
+            &e.store,
+            &mut game,
+            std::slice::from_ref(&second)
+        ));
         assert_eq!(fs::read(e.game.join("d3d11.dll")).unwrap(), b"arcdps");
         assert!(!e.store.load_state().moved_foreign);
     }

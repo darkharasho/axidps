@@ -15,7 +15,7 @@ uploaders already look.
 On Linux, axidps never writes logs to your own `~/Documents`. If it finds no prefix, it writes
 no logs and waits for one (see [Troubleshooting](troubleshooting.md#no-logs-on-linux)).
 
-On Windows, the tray icon's **Open logs folder** opens this folder.
+On Windows, the tray icon's **Open fight logs folder** opens this folder.
 
 Each log is named after the local time the fight ended, with `_axidps` at the end:
 `20261128-203015_axidps.zevtc`. A name already taken gets `_2`, `_3` and so on. A log only

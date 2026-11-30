@@ -19,8 +19,14 @@ Download the latest release from the
    updates need no prompt.
 4. Start Guild Wars 2.
 
-On Windows the launcher has a tray icon (AxiDPS) with **Check for updates**, **Open logs
-folder** (your `arcdps.cbtlogs` folder, see [Logs](logs.md)) and **Quit**.
+On Windows the launcher has a tray icon (AxiDPS) with **Check for updates**, **Open fight logs
+folder** (your `arcdps.cbtlogs` folder, see [Logs](logs.md)), **Open app log** (see
+[The log](troubleshooting.md#the-log)) and **Quit**. While AxiDPS doesn't work in the running
+game, the menu's first line says so (see [Troubleshooting](troubleshooting.md#axidps-isnt-loaded-in-guild-wars-2)).
+
+The installer says where it set up the game, or why it couldn't (the game wasn't found, or its
+folder needs administrator access). Anything it couldn't do, the launcher finishes while it
+runs.
 
 ## Linux and Steam Deck
 

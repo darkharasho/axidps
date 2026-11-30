@@ -74,7 +74,10 @@ fn is_denied(e: &io::Error) -> bool {
 /// is newer by semver precedence (pre-releases sort before their release; build metadata is
 /// ignored). A version that does not parse is replaced when the text differs, as before.
 pub fn should_replace(installed: &str, ours: &str) -> bool {
-    match (semver::Version::parse(installed), semver::Version::parse(ours)) {
+    match (
+        semver::Version::parse(installed),
+        semver::Version::parse(ours),
+    ) {
         (Ok(i), Ok(o)) => o.cmp_precedence(&i).is_gt(),
         _ => installed != ours,
     }
@@ -255,7 +258,11 @@ mod tests {
         fs::create_dir_all(&game).unwrap();
         let ours = tmp.path().join("ours.dll");
         fs::write(&ours, OURS).unwrap();
-        Env { _tmp: tmp, game, ours }
+        Env {
+            _tmp: tmp,
+            game,
+            ours,
+        }
     }
 
     fn read(p: &Path) -> String {
@@ -456,7 +463,10 @@ mod tests {
         let e = env();
         let arc = pe_with_exports(&["D3D11CreateDevice", "get_init_addr"]);
         fs::write(e.game.join("d3d11.dll"), &arc).unwrap();
-        assert_eq!(classify(&e.game.join("d3d11.dll")).unwrap(), DllKind::Foreign);
+        assert_eq!(
+            classify(&e.game.join("d3d11.dll")).unwrap(),
+            DllKind::Foreign
+        );
     }
 
     #[test]

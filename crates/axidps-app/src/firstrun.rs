@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use crate::gw2path;
 
-const MESSAGE: &str = "axidps couldn't find Guild Wars 2. Pick the folder that contains Gw2-64.exe.";
+const MESSAGE: &str =
+    "axidps couldn't find Guild Wars 2. Pick the folder that contains Gw2-64.exe.";
 
 /// Whether prompts are off (`AXIDPS_SILENT=1`, which the installer sets under `/S`).
 pub fn silent() -> bool {

@@ -13,6 +13,29 @@ all write to it.
 The log is moved to `axidps.log.1` when it reaches 4 MB. Lines quoted below start with
 `axidps:` there.
 
+On Windows, the tray icon's **Open app log** opens it.
+
+## AxiDPS isn't loaded in Guild Wars 2
+
+The game has run for 90 seconds and AxiDPS's DLL isn't loaded in it, so there is no overlay.
+On Windows a notification says so and the tray menu's first line shows it; the log says
+`AxiDPS isn't loaded in Guild Wars 2` with what the game folder holds:
+
+- **Replaced:** another program's `d3d11.dll` is in the game folder. AxiDPS puts its own back
+  (and chain-loads the other one) when the game closes; restart the game then.
+- **Missing:** no `d3d11.dll` in the game folder. AxiDPS installs it when the game closes.
+- **NotLoadedByGame:** AxiDPS's DLL is there but the game didn't load it. Restart the game.
+
+If the game runs from another folder than the one AxiDPS set up (a second install, or one you
+moved), the launcher switches to that folder by itself (`Guild Wars 2 runs from <folder>, not
+<folder>; using that folder from now on`) and installs there when the game closes.
+
+## The AxiDPS overlay can't reach the game
+
+The DLL is loaded, but for a minute it and the overlay haven't been connected, so nothing shows
+in game. The notification and the tray status say so, and so does the log. The launcher keeps
+restarting the overlay; the lines around it in the log say why it stops.
+
 ## Windows say "Waiting for axidps core."
 
 The overlay is running but core isn't sending it anything. The title bars say "waiting for
