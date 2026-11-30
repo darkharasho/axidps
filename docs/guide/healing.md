@@ -57,8 +57,8 @@ While connected, it sends batches (at most four a second) of:
 - **Your own condition damage ticks** (yours and your minions'): when, the target, the
   condition, and the game's exact amounts. An enemy player has no name, so they are described by
   profession, elite specialization, team and where they stood when the tick landed.
-- **When you enter and leave combat**, so peers count your heals the way the healing addon
-  does.
+- **When you enter and leave combat**. Like the healing addon, peers count the heals you send
+  only while you are in combat.
 - The game's instance ids of both ends of each heal or tick, so peers on the same map can tell
   apart, say, two minions of one kind.
 
