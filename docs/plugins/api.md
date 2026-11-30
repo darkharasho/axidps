@@ -79,7 +79,7 @@ don't stop other handlers.
 | `"settings"` | This window's saved settings (`{}` if none). |
 | `"perf"` | The game's performance over the last second, once a second: `{fps, ping, tick_rate}` (frames per second, ping in ms, server ticks per second, normally 25). `0` means not known yet. Needs no permission. |
 | `"opened"` | Another of your plugin's windows opened this one with `axidps.window.toggle`: `{from, data}`, `from` being that window's id. `{from: null, data: null}` when it closed this one the same way, or the player closed it. Opened from the hub, a window hears nothing. Needs no permission. |
-| `"popup"` | For a [pop-up window](#pop-up-windows) only: `{on, shown}`. `on` is false while the player has switched the pop-up off in the Windows tab (then `show` does nothing); `shown` is whether your plugin has it shown. Sent when your page loads (a pop-up always starts hidden), after each `show` and `hide`, and when the player flips the switch. Needs axidps 1.0.11 or later. |
+| `"popup"` | For a [pop-up window](#pop-up-windows) only: `{on, shown}`. `on` is false while the player has switched the pop-up off in the Windows tab (then `show` does nothing); `shown` is whether your plugin has it shown. Sent when your page loads (a pop-up always starts hidden), after each `show` and `hide`, and when the player flips the switch. Needs axidps 1.0.12 or later. |
 | `"frame"` | What your frame sits in: `{clear, page}`. `clear` is true when the player turned on the window's see-through background, so your text sits straight over the game; `page` is true for a hub page (`"in": "hub"`). The SDK also puts the classes `axidps-clear` and `axidps-page` on `<body>`: with `axidps-clear` the text colours turn light with a dark edge on every theme, and with `axidps-page` the body is as wide as the page instead of its content. Needs no permission. |
 
 ### `axidps.settings`
@@ -159,7 +159,7 @@ bigger.
   pages. Needs axidps 0.2.0-rc.37 or later; check `typeof axidps.window.close === "function"`.
 - `axidps.window.show()` and `axidps.window.hide()`: show or hide this window, for a
   [pop-up window](#pop-up-windows) only. Any other window ignores them, and the log says so. At
-  most one `show` a second per plugin; a sooner one waits for its turn. Needs axidps 1.0.11 or later; check
+  most one `show` a second per plugin; a sooner one waits for its turn. Needs axidps 1.0.12 or later; check
   `typeof axidps.window.show === "function"`.
 - `axidps.window.resize(w, h)`: set the size yourself. Call `axidps.window.autoSize(false)`
   first, or the next body size change replaces it.
@@ -193,10 +193,10 @@ axidps.on("combat", batch => {
 });
 ```
 
-Pop-ups need axidps 1.0.11 or later. An older axidps ignores `popup` and shows the window as an
+Pop-ups need axidps 1.0.12 or later. An older axidps ignores `popup` and shows the window as an
 ordinary window (closed unless `open` says otherwise), so check
 `typeof axidps.window.show === "function"` and have another way to show what it would. With an
-axidps DLL older than 1.0.11, clicks over a pop-up go to it rather than to the game.
+axidps DLL older than 1.0.12, clicks over a pop-up go to it rather than to the game.
 
 ### Notices, sounds and the clipboard
 
@@ -277,7 +277,7 @@ Markers drawn over the game world, like the game's own commander tag. Needs the 
 permission. `set(markers)` replaces all of this plugin's markers (at most 64), `clear()`
 removes them; they stay while the plugin is enabled, whether its window is open or not. So that
 they can follow what they mark, a plugin with `world` gets its feeds with its windows closed too
-(axidps 1.0.11 or later).
+(axidps 1.0.12 or later).
 
 ```js
 axidps.world.set([
