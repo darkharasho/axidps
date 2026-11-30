@@ -3,6 +3,24 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.9 — November 30, 2026
+
+Tidier windows: a one-line Healing footer, a little room under every table, and a setting for corner rounding.
+
+## Changed
+
+- **The Healing footer is one line again.** The second "Sharing: …" line is gone. A small mark at the right of the footer reads **Sharing**, or **Sharing +2** when two squadmates are sharing, with a light: green when connected, grey when idle, red while reconnecting. Hover it to see who's sharing. Turning the footer off hides the mark too.
+- **Room under the rows.** Table windows leave a little space below their last row, so a window with its footer turned off doesn't end right on the last name.
+- **A tidier Plugins tab.** A tag filter in the side column narrows the list (click a tag again to clear it). Rows are slimmer and end in a chevron that opens the plugin's page, where Turn off, Remove and Reload now live. An update shows the version you have and the new one.
+
+## Added
+
+- **Corners**, in Options → Look: Theme's, Square, Slight, Round or Rounder. The blurred background behind each window follows it. Picking a theme goes back to that theme's own corners.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.8 — November 30, 2026
 
 A new look for the plugin store: every plugin gets its own page.
