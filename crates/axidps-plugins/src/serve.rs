@@ -180,6 +180,7 @@ mod tests {
                 icon: "plug".into(),
                 open: false,
                 popout: false,
+                popup: false,
                 place: Place::BesideMeter,
                 shown: crate::manifest::Shown::Overlay,
                 settings: Vec::new(),

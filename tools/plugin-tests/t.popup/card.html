@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><script src="/_sdk/axidps.js"></script>
+<style>html, body { background: transparent; } #card { width: 400px; height: 120px; background: #7a161f; }</style></head>
+<body><div id="card"></div>
+<script>
+// A pop-up that shows itself once loaded, then hides itself after 4 seconds.
+axidps.ready(() => {
+  axidps.window.show();
+  console.warn("shown");
+  setTimeout(() => { axidps.window.hide(); console.warn("hidden"); }, 4000);
+});
+</script></body></html>

@@ -184,6 +184,7 @@ Each window:
 | `place` | no | Where the window first appears: `beside-meter` (default; in a row to the right of the Support window) or `below-meter`. The player can move it; its position is saved. |
 | `in` | no | `overlay` (default) or `hub`. A `hub` window is drawn as a page in the hub's Options tab, listed under Plugins, with an on/off switch for the plugin at the top. `open` and `place` are ignored for it, it isn't listed in the Windows tab, and it keeps running while the hub is closed. Its frame is as wide as the page; `resize` sets only its height. axidps versions before 0.2.0-rc.18 ignore this key and show the window as an ordinary window. |
 | `popout` | no | `true` gives a hub page a **Pop out** button (while the plugin is on): the hub shrinks to just this page in a small window over the game, not dimmed, so the player can watch your changes take effect. Ignored on other windows. Versions before 0.2.0-rc.21 ignore it. |
+| `popup` | no | `true` makes the window a [pop-up](api.md#pop-up-windows): centred over the game, no title bar, clicks pass through it, hidden until your page calls `axidps.window.show()`. At most one per plugin, not with `"in": "hub"`; `open` and `place` are ignored on it. Versions before 1.0.12 ignore it. |
 | `settings` | no | Options the player sets from the hub's cog, at most 16. See [Settings in the hub](api.md#settings-in-the-hub). |
 
 Text the page shows (titles, names, statuses) is cut to 80 characters.

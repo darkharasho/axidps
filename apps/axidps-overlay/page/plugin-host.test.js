@@ -1950,3 +1950,123 @@ test("gw2api: a token ask goes to the host only with the permission, and the ans
   assert.ok(ph.grantsOf(p).includes("gw2:wallet"));
   assert.ok(ph.permissionLines(p).includes("GW2 API: account, wallet"));
 });
+
+// A plugin with a pop-up window (hidden) and a normal one; setPopup recorded.
+function popupHost() {
+  const { h, state, ent } = feedHost();
+  const shown = [];
+  const st = { on: true, shown: false };
+  Object.assign(h.env, { setPopup: (w, on) => { st.shown = on; shown.push([w.id, on]); }, popupState: () => Object.assign({}, st) });
+  h.notifyAt = new Map();
+  const card = ent("a.dr", ["combat", "game"]);
+  card.win = { id: "card", popup: true }; card.fullId = "a.dr/card"; card.w = { id: "card" };
+  const last = ent("a.dr", ["combat", "game"]);
+  last.win = { id: "last" }; last.fullId = "a.dr/last"; last.w = { id: "last" };
+  state.closed.add(card.w); state.closed.add(last.w);
+  return { h, state, card, last, shown, st };
+}
+
+test("popup_show_hide: a pop-up shows and hides itself", () => {
+  assert.ok(ph.accept({ axidps: 1, type: "show" }));
+  assert.ok(ph.accept({ axidps: 1, type: "hide" }));
+  const { h, card, shown } = popupHost();
+  h.handle(card, { axidps: 1, type: "show" });
+  h.handle(card, { axidps: 1, type: "hide" });
+  assert.deepStrictEqual(shown, [["card", true], ["card", false]]);
+});
+
+test("show_ignored_on_normal_window: only a pop-up may show itself", () => {
+  const { h, last, shown } = popupHost();
+  const logs = [];
+  h.env.toHost = s => logs.push(JSON.parse(s));
+  h.handle(last, { axidps: 1, type: "show" });
+  h.handle(last, { axidps: 1, type: "hide" });
+  assert.deepStrictEqual(shown, []);
+  assert.ok(logs.some(l => l.log && l.log.level === "warn" && /pop-up/.test(l.log.msg)), JSON.stringify(logs));
+});
+
+test("show_rate_limited: a show within a second waits for its turn; a hide cancels it", async () => {
+  const { h, card, shown } = popupHost();
+  h.handle(card, { axidps: 1, type: "show" });
+  h.handle(card, { axidps: 1, type: "show" });
+  h.handle(card, { axidps: 1, type: "hide" });
+  assert.deepStrictEqual(shown, [["card", true], ["card", false]], "the waiting show is cancelled");
+  // A show held back by the gate is applied once the second is up, not dropped.
+  card.lastShow = Date.now() - 950;
+  h.handle(card, { axidps: 1, type: "show" });
+  assert.deepStrictEqual(shown.length, 2);
+  await new Promise(r => setTimeout(r, 120));
+  assert.deepStrictEqual(shown.at(-1), ["card", true]);
+});
+
+test("popup_fed_while_closed: a hidden pop-up still hears the game", () => {
+  const { h, card, last } = popupHost();
+  h.game({ map: 38, mode: "wvw", in_world: true });
+  assert.ok(kinds(card).includes("game"), "pop-up fed while hidden");
+  assert.ok(!kinds(last).includes("game"), "a closed normal window waits");
+  assert.ok(h.fed(card));
+  card.stalled = true;
+  assert.ok(!h.fed(card), "not while it doesn't answer");
+});
+
+test("popup_hidden_while_hub_open: shown only when nothing covers the game", () => {
+  const base = { shown: true, on: true, hub: false, editing: false, mapOpen: false };
+  assert.strictEqual(ph.popupOpen(base), true);
+  assert.strictEqual(ph.popupOpen(Object.assign({}, base, { hub: true })), false);
+  assert.strictEqual(ph.popupOpen(Object.assign({}, base, { editing: true })), false);
+  assert.strictEqual(ph.popupOpen(Object.assign({}, base, { mapOpen: true })), false);
+  assert.strictEqual(ph.popupOpen(Object.assign({}, base, { on: false })), false, "switched off in the Windows tab");
+  assert.strictEqual(ph.popupOpen(Object.assign({}, base, { shown: false })), false);
+  // The hub closing again brings it back without a new show: `shown` is the plugin's own state.
+  assert.strictEqual(ph.popupOpen(base), true);
+});
+
+test("popupAt: centred, its top 15% down", () => {
+  assert.deepStrictEqual(ph.popupAt([2560, 1440], { offsetWidth: 900 }), [830, 216]);
+  assert.deepStrictEqual(ph.popupAt([800, 600], { offsetWidth: 1000 }), [0, 90], "never off the left edge");
+});
+
+test("popup_state: a pop-up hears whether it shows and whether the player allows it", () => {
+  const { h, card, st } = popupHost();
+  h.handle(card, { axidps: 1, type: "show" });
+  assert.deepStrictEqual(card.posted.filter(m => m.type === "popup").pop(), { axidps: 1, type: "popup", on: true, shown: true });
+  st.on = false;
+  h.popupChanged(card.w);
+  assert.deepStrictEqual(card.posted.filter(m => m.type === "popup").pop(), { axidps: 1, type: "popup", on: false, shown: true });
+});
+
+test("popup_reset_on_load: a pop-up's frame loading again starts hidden", () => {
+  const { h, card, shown } = popupHost();
+  h.handle(card, { axidps: 1, type: "show" });
+  card.helloAt = 0;
+  h.handle(card, { axidps: 1, type: "hello" });
+  assert.deepStrictEqual(shown.at(-1), ["card", false]);
+  assert.strictEqual(card.posted.filter(m => m.type === "popup").pop().shown, false);
+});
+
+test("popups take no place in the beside-meter chain", () => {
+  const { h } = fakeHost([], { plugins: {}, pos: {}, open: {}, cfg: {} });
+  let after = null;
+  h.env = Object.assign(h.env || {}, { besideMeter: a => { after = a; return [0, 0]; } });
+  h.want = [{ fullId: "a/card", alias: "p1", win: { popup: true } }, { fullId: "a/last", alias: "p2", win: {} }];
+  h.defaultAt({ fullId: "a/last", win: {} })([1920, 1080]);
+  assert.deepStrictEqual(after, ["support"]);
+});
+
+test("world plugins are fed while closed, so their markers follow the squad", () => {
+  const { h, state, ent } = feedHost();
+  const marks = ent("a.marks", ["world", "squad"]), plain = ent("b.plain", ["squad"]);
+  state.closed.add(marks.w); state.closed.add(plain.w);
+  assert.ok(h.fed(marks), "a world plugin's closed window is fed");
+  assert.ok(!h.fed(plain), "any other closed window waits");
+});
+
+test("a pop-up's window.close only hides it", () => {
+  const { h, card, shown, state } = popupHost();
+  let closed = 0;
+  h.env.setOpen = () => { closed++; };
+  h.handle(card, { axidps: 1, type: "show" });
+  h.handle(card, { axidps: 1, type: "close" });
+  assert.deepStrictEqual(shown.at(-1), ["card", false]);
+  assert.strictEqual(closed, 0, "not switched off");
+});

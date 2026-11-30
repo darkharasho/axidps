@@ -254,6 +254,7 @@ fn one(p: &Plugin) -> Value {
                 "icon": w.icon, "open": w.open, "place": w.place.as_str(),
                 "in": w.shown.as_str(),
                 "popout": w.popout && w.shown == crate::manifest::Shown::Hub,
+                "popup": w.popup && w.shown == crate::manifest::Shown::Overlay,
                 "settings": w.settings,
             })).collect::<Vec<_>>(),
             "channels": m.channels,
@@ -473,6 +474,16 @@ mod tests {
         p.manifest.as_mut().unwrap().windows[0].shown = crate::manifest::Shown::Hub;
         let j = to_page_json(std::slice::from_ref(&p));
         assert_eq!(j[0]["windows"][0]["popout"], true);
+    }
+
+    #[test]
+    fn page_json_carries_popup() {
+        let mut p = plugin("x.y", false, &[], &[]);
+        let j = to_page_json(std::slice::from_ref(&p));
+        assert_eq!(j[0]["windows"][0]["popup"], false);
+        p.manifest.as_mut().unwrap().windows[0].popup = true;
+        let j = to_page_json(std::slice::from_ref(&p));
+        assert_eq!(j[0]["windows"][0]["popup"], true);
     }
 
     #[test]

@@ -266,6 +266,8 @@ function plugSettingClick(e) {
 const hold = axidpsHold.create();
 const ui = {
   live: null,          // core's live feed
+  popShown: {},        // plugin pop-ups their plugin showed (window.show), by window key
+  mapOpen: false,      // the world map is open (the game feed): pop-ups stay hidden
   cleared: false,      // Clear fight (hub): blank until the next fight starts
   screen: [2560, 1440],
   hubMoved: null,      // where the hub was dragged to (this session; null = centred), and when
@@ -489,6 +491,7 @@ function packAtlas() {
 }
 function removeWindow(w) {
   w.el.remove();
+  delete ui.popShown[w.key];
   const i = wins.indexOf(w);
   if (i >= 0) wins.splice(i, 1);
   if (!w.def.group) refit(); // the room it took is free: windows left out of the atlas get another try
@@ -497,6 +500,9 @@ function removeWindow(w) {
 // Open by the player's choice or the window's default, before the window cap.
 function wantsOpen(w) {
   if (w.def.editOnly) return ui.editing;
+  // A plugin pop-up: its plugin shows it; the player's switch (saved.open) only allows it.
+  if (w.def.popup) return pluginHost.popupOpen({shown: !!ui.popShown[w.key], on: saved.open[w.key] !== false,
+    hub: isOpen(hub), editing: ui.editing, mapOpen: ui.mapOpen});
   if (w.def.session) return !!ui.session[w.id] && !ui.editing;
   const o = saved.open[w.key];
   return o === undefined ? !!w.def.open : o;
@@ -506,7 +512,21 @@ function isOpen(w) { return wantsOpen(w) && !w.overCap && !w.overAtlas; }
 // are never refused, so the player can always reach the hub); every other window shares the rest.
 const MAX_OPEN = 16;
 const CAP = MAX_OPEN - 2;
-const capped = w => !w.def.session && !w.def.editOnly && !w.inGroup;
+// Pop-ups don't count: they show only while the hub and Arrange are closed, so the hub's slot is free.
+const capped = w => !w.def.session && !w.def.editOnly && !w.inGroup && !w.def.popup;
+// A plugin pop-up, as the Windows tab lists it: on unless the player switched it off.
+const listedOpen = w => w.def.popup ? saved.open[w.key] !== false : isOpen(w);
+// A pop-up's plugin shows or hides it (window.show/hide).
+function setPopup(w, on) {
+  // Switched off in the Windows tab: a show does nothing (and isn't kept for later).
+  if (on && w && saved.open[w.key] === false) on = false;
+  if (!w || !w.def.popup || !!ui.popShown[w.key] === !!on) return;
+  ui.popShown[w.key] = !!on;
+  // Gone, it frees its room in the atlas: a window it pushed out gets another try.
+  if (!on) refit();
+  renderAll();
+}
+const popupState = w => ({on: saved.open[w.key] !== false, shown: !!ui.popShown[w.key]});
 // Windows open without a setOpen (defaults, a restored layout, plugin windows) past the cap count
 // as closed, the later ones first, and the hub says so. The line is worked out again on every
 // render, so it goes once nothing is held back (a window removed, a plugin off, a rescan).
@@ -560,6 +580,10 @@ function setOpen(w, on) {
   else { saved.open[w.key] = on; save(); }
   // Closed (by hand too): a plugin window opened beside another lets go of it first.
   if (!on && w.def.closed) w.def.closed();
+  if (w.def.popup) {
+    if (!on) delete ui.popShown[w.key];
+    pluginHost.popupChanged(w);
+  }
   renderAll();
   if (on) clearOthers(w);
 }
@@ -758,7 +782,8 @@ function report() {
         : w === hub ? hubGrip(r) : freeDrag(w) ? barGrip(w, r) : [0, 0, 0, 0],
       r: flat ? 0 : cornerR(),
       blur: flat ? 0 : w.def.modal ? Math.max(2, blurLevel()) : blurLevel(),
-      flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)};
+      flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)
+        | (w.def.popup ? FLAG_PASS : 0)};
     // A merged window with an empty cell (an L shape) goes as its tables, square-cornered, so
     // nothing is drawn in the gap. In Arrange it stays one window: its bar moves it.
     const parts = w.def.group && !ui.editing ? groupPieces(w, r) : null;
@@ -775,7 +800,7 @@ function report() {
   // Never more than the DLL's table holds; the interactive and modal windows go first, and the hub
   // (popped, it isn't modal), and the world sprites.
   if (windows.length > MAX_OPEN) {
-    const keep = x => (x.flags & 3) || x.name === "hub" || (x.flags & FLAG_WORLD);
+    const keep = x => (x.flags & 3) || x.name === "hub" || (x.flags & (FLAG_WORLD | FLAG_PASS));
     const first = windows.filter(keep), rest = windows.filter(x => !keep(x));
     windows.splice(0, windows.length, ...first.concat(rest).slice(0, MAX_OPEN));
   }
@@ -815,7 +840,7 @@ function groupPieces(g, r) {
 // press on a table pulls it, and past TEAR px it tears off into its own window (FLAG_GRAB hands
 // the drag over). While a window is dragged the DLL reports where (`dragging`), and the window it
 // would join opens a slot for it; dropping there merges.
-const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16;
+const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16, FLAG_PASS = 32;
 
 // ---- world markers' sprite sheet (plugins with `world`) -------------------------------------
 //
@@ -2665,7 +2690,8 @@ defineWindow({
     w.body.querySelector(".bh").innerHTML = "<b>Drag</b> a window to move it" + (saved.merge ? " · <b>Drop</b> a table on another to join them" : "");
     w.body.querySelector(".more").style.display = w.more ? "" : "none";
     w.body.querySelector('[data-act="more"]').classList.toggle("on", !!w.more);
-    w.body.querySelector(".list").innerHTML = wins.filter(x => x.def.blurb).map(x => {
+    // Pop-ups aren't arranged: axidps places them, and their plugin shows them.
+    w.body.querySelector(".list").innerHTML = wins.filter(x => x.def.blurb && !x.def.popup).map(x => {
       const c = covers(x);
       const note = !isOpen(x) ? "hidden" : c.length ? "covers " + c.map(z => z.label.replace(/ \(.*/, "")).join(", ")
         : posOf(x).join(", ");
@@ -2996,9 +3022,9 @@ function windowItems() {
     const b1 = String(x.def.blurb[1] || "");
     const p = kind === "plugin" ? pluginOf(x) : null;
     const note = kind === "custom" ? "Your window"
-      : kind === "plugin" ? "Plugin · " + String(p ? p.name || p.id : x.def.blurb[0])
+      : kind === "plugin" ? (x.def.popup ? "Pop-up · " : "Plugin · ") + String(p ? p.name || p.id : x.def.blurb[0])
       : b1.charAt(0).toUpperCase() + b1.slice(1);
-    return {id: x.id, key: x.key, name: x.def.blurb[0], note, kind, open: isOpen(x)};
+    return {id: x.id, key: x.key, name: x.def.blurb[0], note, kind, open: listedOpen(x)};
   });
 }
 const winById = id => wins.find(x => x.id === id);
@@ -3146,7 +3172,7 @@ function renderWindows(w) {
   if (!x) { ws.dataset.c = ""; put(head, ""); put(grid, ""); }
   else {
     ws.dataset.c = x.id;
-    const open = isOpen(x), it = items.find(v => v.id === x.id), why = blockOf(open);
+    const open = listedOpen(x), it = items.find(v => v.id === x.id), why = blockOf(open);
     const p = it.kind === "plugin" ? pluginOf(x) : null;
     const canCopy = !!(x.def.table || x.def.custom);
     const pr = p ? plugRow(p.id) : null;
@@ -4112,7 +4138,7 @@ const hub = defineWindow({
         save(); renderAll(); return;
       }
       const act = t.closest("[data-act]");
-      if (act && act.dataset.act === "toggle" && !act.disabled) setOpen(x, !isOpen(x));
+      if (act && act.dataset.act === "toggle" && !act.disabled) setOpen(x, !listedOpen(x));
     };
     q(".themes").onclick = e => { const t = e.target.closest("[data-theme]"); if (t) pickTheme(t.dataset.theme); };
     w.body.querySelectorAll(".seg").forEach(sg => sg.onclick = e => {
@@ -4353,7 +4379,11 @@ window.axidps = {
   // The player's pose (the DLL's MumbleLink copy), for `position` plugins only.
   pose(p) { pluginHost.pose(p); },
   // What the game is doing (map, mode, combat; no positions), for `game` plugins only.
-  game(g) { pluginHost.game(g); },
+  game(g) {
+    pluginHost.game(g);
+    const m = !!(g && g.map_open);
+    if (m !== ui.mapOpen) { ui.mapOpen = m; if (wins.some(w => w.def.popup)) renderAll(); }
+  },
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
   update(feed) {
@@ -4542,7 +4572,7 @@ window.axidps = {
   },
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
-  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen, besideWin, confirm: hubConfirm,
+  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen, setPopup, popupState, besideWin, confirm: hubConfirm,
   hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast});
 renderAll();
 
