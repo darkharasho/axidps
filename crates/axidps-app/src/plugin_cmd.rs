@@ -349,7 +349,10 @@ mod tests {
         let (code, out) = run_check(t.path());
         assert_eq!(code, 1, "{out}");
         assert!(out.contains("problem: id: "), "{out}");
-        assert!(out.contains("problem: windows[0].entry: \"gone.html\" not found"), "{out}");
+        assert!(
+            out.contains("problem: windows[0].entry: \"gone.html\" not found"),
+            "{out}"
+        );
         assert_eq!(out.matches("windows[1].entry").count(), 1, "{out}");
     }
 

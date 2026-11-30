@@ -158,7 +158,8 @@ mod tests {
         assert!(!st.granted_to(b));
         // A file from before the folder was recorded: the grant counts for the folder in use,
         // then for that one only.
-        let mut old: GameState = serde_json::from_str(r#"{"moved_foreign":false,"granted":true}"#).unwrap();
+        let mut old: GameState =
+            serde_json::from_str(r#"{"moved_foreign":false,"granted":true}"#).unwrap();
         assert!(old.granted_to(a));
         assert_eq!(old.granted_for.as_deref(), Some(a));
         assert!(!old.granted_to(b));

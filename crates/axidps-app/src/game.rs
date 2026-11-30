@@ -14,11 +14,7 @@ pub fn gw2_running() -> bool {
         }
         return true;
     };
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing(),
-    );
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     sys.processes().values().any(|p| {
         p.name()
             .to_str()
@@ -46,11 +42,7 @@ pub fn stop_other_launchers() {
         eprintln!("axidps: cannot list processes; a running launcher is left alone");
         return;
     };
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing(),
-    );
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     let procs: Vec<(u32, String)> = sys
         .processes()
         .iter()

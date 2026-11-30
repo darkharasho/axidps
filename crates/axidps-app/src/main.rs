@@ -130,7 +130,7 @@ fn main() -> ExitCode {
     };
     let layout = layout::Layout::beside(&exe_dir);
     if cli.install_game {
-        return run::install_game(&layout, &store);
+        return run::install_game(&layout, &store, &exe_dir);
     }
     let stop = Arc::new(AtomicBool::new(false));
     let handler_stop = Arc::clone(&stop);
