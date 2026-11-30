@@ -3578,6 +3578,10 @@ const hub = defineWindow({
       `<div class="opage" data-op="counted"><h3>What gets counted</h3>` +
       CORE_OPTS.map(([k, label, detail]) => `<div class="opt" data-opt="${k}"><div>${esc(label)}<small>${esc(detail)}</small></div>` +
         `<span class="tog"><i></i></span></div>`).join("") + `</div>` +
+      `<div class="opage" data-op="hotkeys"><h3>Hotkeys</h3><p class="odesc">Keys for your plugins: click Set, ` +
+      `then press the key, or Esc to keep the one it has. A key you give one hotkey is taken off any other. ` +
+      `They don't work while you type in the game's chat, and the game doesn't see them.</p>` +
+      `<p class="note hk-msg"></p><div class="hks"></div></div>` +
       `<div class="opage" data-op="addons"><h3>arcdps &amp; Nexus</h3><p class="odesc">Switch arcdps, Nexus, or any arcdps plugin, ` +
       `off without deleting anything. Nexus's own addons are switched in Nexus. A switch takes effect the next time the game starts.</p>` +
       `<p class="note addons-msg"></p><div class="addons"></div></div>` +
@@ -3820,8 +3824,15 @@ const hub = defineWindow({
       const nav = e.target.closest("[data-onav]");
       if (nav) {
         w.opt = nav.dataset.onav;
+        if (pluginHost.binding) pluginHost.bindStart(null);
         if (w.opt === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
         renderAll(); scheduleReport(); return;
+      }
+      const hk = e.target.closest("[data-hkset], [data-hkclear]");
+      if (hk) {
+        if (hk.dataset.hkclear) pluginHost.bind(hk.dataset.hkclear, "");
+        else pluginHost.bindStart(pluginHost.binding === hk.dataset.hkset ? null : hk.dataset.hkset);
+        return;
       }
       const sw = e.target.closest("[data-addon]");
       if (sw) {
@@ -3949,6 +3960,17 @@ const hub = defineWindow({
     w.body.querySelector("[data-dragfree] .tog").classList.toggle("on", !!saved.dragFree);
     putHtml(w.body.querySelector(".profs"), profilesHtml());
     if (w.opt === "addons" && !ui.addonsAsked) { ui.addonsAsked = true; send({addons: "scan"}); }
+    const hm = axidpsHub.hotkeyRows(pluginHost.bindings(), pluginHost.binding, pluginHost.canHotkeys === true);
+    const hmsg = w.body.querySelector(".hk-msg");
+    hmsg.textContent = hm.msg;
+    hmsg.style.display = hm.msg ? "" : "none";
+    putHtml(w.body.querySelector(".hks"), hm.groups.map((g, i) =>
+      `<h3${i ? ` class="gap"` : ""}>${esc(g.name)}</h3>` + g.rows.map(r =>
+        `<div class="opt hk${r.waiting ? " wait" : ""}"><div>${esc(r.name)}${r.waiting ? `<small>Press a key…</small>` : ""}</div>` +
+        `<div class="step"><b class="key${r.key ? "" : " none"}">${esc(r.key || "Not set")}</b>` +
+        (r.fixed ? "" : `<button class="wide" data-hkset="${esc(r.fullId)}">${r.waiting ? "Cancel" : "Set"}</button>` +
+          (r.key ? `<button class="wide" data-hkclear="${esc(r.fullId)}">Clear</button>` : "")) +
+        `</div></div>`).join("")).join(""));
     const ad = axidpsHub.addonRows(ui.addons);
     const am = w.body.querySelector(".addons-msg");
     am.textContent = ad.msg;
@@ -4149,6 +4171,11 @@ window.axidps = {
   key(k) {
     textKey(k);
   },
+  // A plugin hotkey was pressed (DLL), the key pressed while the hub waited for one (null: Esc),
+  // and whether the DLL watches for plugin hotkeys.
+  hotkey(k) { pluginHost.hotkey(k); },
+  hotkeySet(k) { pluginHost.hotkeySet(k); },
+  hotkeysCan(can) { pluginHost.hotkeysCan(can); },
   // The v1 meter position from the DLL's ini, used only if the layout has none yet.
   legacy(x, y) {
     if (!saved.pos.meter) { saved.pos.meter = [Math.round(x), Math.round(y)]; save(); renderAll(); }
@@ -4201,6 +4228,16 @@ if (DEMO.includes("demo")) {
   const op = /opt=(\w+)/.exec(DEMO);
   if (op) hub.opt = op[1];
   ui.addonsAsked = true;
+  // opt=hotkeys: two plugins with hotkeys, one bound by its default.
+  if (op && op[1] === "hotkeys") {
+    pluginHost.setList([
+      {id: "demo.timer", name: "Squad Timer", preview: true, permissions: [], windows: [],
+        hotkeys: [{id: "start", name: "Start or stop the timer", default: "Ctrl+Shift+T"}, {id: "reset", name: "Reset the timer"}]},
+      {id: "demo.tags", name: "Tag Notes", preview: true, permissions: [], windows: [],
+        hotkeys: [{id: "note", name: "Add a note", default: "F7"}]}]);
+    axidps.hotkeysCan(true);
+    if (DEMO.includes("wait")) pluginHost.bindStart("demo.timer/reset");
+  }
   // opt=addons-nexus: Nexus loading arcdps, instead of arcdps on its own.
   const nexusDemo = /opt=addons-nexus/.test(DEMO);
   if (nexusDemo) hub.opt = "addons";

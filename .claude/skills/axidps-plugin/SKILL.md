@@ -41,6 +41,7 @@ From the request, decide before writing files:
 | --- | --- | --- |
 | `fight` | basic | The live meter feed: squad damage, DPS, support, healing, boons, timeline, Details. Most plugins need only this. |
 | `squad` | basic | Who is in the squad or party, groups, commander, up/down/dead, between fights too. No positions. |
+| `game` | basic | What the game is doing: map and mode (WvW, PvP, PvE), loading screen, map open, typing in chat, in combat, mount, UI size and scale, screen size. No positions. |
 | `combat` | deeper | Raw event stream (strikes, condi ticks, heals, buffs, casts, downs) involving the squad. |
 | `logs` | deeper | The `.zevtc` logs saved this session, and their bytes (e.g. uploading to a log site). |
 | `position` | deeper | Your position, facing, camera, map, whether the map is open; with `squad`, squad mates and squad markers. |
@@ -55,6 +56,9 @@ the manifest invalid.
 - **Network hosts**, only if it talks to the internet: exact public host names in `network`
   (`"dps.report"`, `"*.example.com"`), HTTPS on 443 only. Redirects are not followed, so use the
   final URL.
+- **Hotkeys**, if the player should be able to trigger something by key: `hotkeys` in the
+  manifest (`[{"id", "name", "default"}]`, up to 8, `default` like `"Ctrl+Shift+T"`); the player
+  binds them in the hub, and the windows get `axidps.on("hotkey", h => h.id)`. No permission.
 - **Player options** the hub's cog should show: `toggle`, `choice` or `number` only (there is no
   text input: the overlay gets clicks but no keys).
 
@@ -117,6 +121,8 @@ Read the feed's section in `api.md` before using its fields; this is only a map:
   infusions}]}`, or `null` without a character. GW2 API v2 ids and names; look them up on
   `api.guildwars2.com` (`/v2/skills`, `/v2/traits`, `/v2/items`, ...; needs that host in
   `network`). Empty skill and trait places are `null`. Only your own build.
+- `game`: `{map, type, mode, in_world, map_open, typing, combat, mount, ui_size, ui_scale,
+  screen: {w, h}}`, sent when any of it changes.
 - `combat`: batches of raw events; `logs`: the saved logs and a way to read their bytes.
 
 Feeds join on `account`: position rows carry no names, so look each one up in the latest
@@ -130,10 +136,10 @@ The things that trip plugins up, and why:
 - **Load the SDK first, from `/_sdk/axidps.js`.** The overlay serves the copy that matches the
   player's axidps; a bundled copy would drift out of date.
 - **Listen with `axidps.on(type, fn)`.** A handler added late still gets the latest value at
-  once (except `combat`, which is a stream of new batches). Feeds are `null` until core sends
+  once (except `combat` and `hotkey`, which are streams of new events). Feeds are `null` until core sends
   one, and `fight` has `cleared: true` with no players after Clear fight, so handle both.
 - **Check newer features before using them**, so the plugin still loads on an older axidps:
-  `(axidps.events || []).includes("squad" | "combat" | "logs" | "position" | "build")` for events,
+  `(axidps.events || []).includes("squad" | "combat" | "logs" | "position" | "build" | "game" | "hotkey")` for events,
   `typeof axidps.world === "object"`, `typeof axidps.window.toggle === "function"`. Show a
   short "needs a newer axidps" message instead of failing.
 - **Style with the theme's CSS variables** (`--text`, `--title`, `--dim`, `--faint`, `--accent`,

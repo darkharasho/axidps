@@ -1783,3 +1783,51 @@ test("cursors: dropping the plugin's last frame turns the replacements off", () 
   h.drop(other);
   assert.strictEqual(sent.length, n);
 });
+
+test("hotkeyBindings: the player's keys, else free defaults, one hotkey per key", () => {
+  const a = plugin("a.a", {hotkeys: [{id: "go", name: "Go", default: "F7"}, {id: "stop", name: "Stop", default: "F8"}]});
+  const b = plugin("b.b", {hotkeys: [{id: "x", name: "X", default: "F7"}, {id: "bad id", name: "n"}, {id: "y"}]});
+  const none = ph.hotkeyBindings([a, b], {});
+  assert.deepStrictEqual(none.rows.map(r => [r.fullId, r.key]), [["a.a/go", "F7"], ["a.a/stop", "F8"], ["b.b/x", ""]],
+    "a taken default stays unbound; bad hotkeys are skipped");
+  const mine = ph.hotkeyBindings([a, b], {hotkeys: {"a.a/go": "", "b.b/x": "F8"}});
+  assert.deepStrictEqual(mine.rows.map(r => [r.fullId, r.key]), [["a.a/go", ""], ["a.a/stop", ""], ["b.b/x", "F8"]],
+    "the player's choice beats a default");
+  assert.strictEqual(mine.byKey.F8.fullId, "b.b/x");
+  assert.deepStrictEqual(ph.hotkeyBindings([a, b], {}, p => p.id === "b.b").rows.map(r => r.key), ["F7"], "only plugins that run");
+});
+
+test("hotkeys: the host gets the keys, a press reaches only its plugin, binding takes the key over", () => {
+  const { h, ent } = feedHost();
+  const saved = h.env.saved();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  h.env.renderAll = () => {};
+  h.env.hosted = false;
+  h.list = [plugin("a.a", {preview: true, hotkeys: [{id: "go", name: "Go", default: "F7"}]}),
+    plugin("b.b", {preview: true, hotkeys: [{id: "x", name: "X"}]})];
+  const a = ent("a.a", []), b = ent("b.b", []);
+  h.sendHotkeys();
+  assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], capture: false}});
+  h.sendHotkeys();
+  assert.strictEqual(sent.length, 0, "unchanged: not sent again");
+  h.hotkey("F7");
+  h.hotkey("F9");
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "hotkey").map(m => m.hotkey), [{id: "go"}]);
+  assert.deepStrictEqual(kinds(b), []);
+  // Bind b's hotkey to F7: the hub waits, the DLL sends the key, a loses it.
+  h.bindStart("b.b/x");
+  assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], capture: true}});
+  h.hotkeySet("F7");
+  assert.deepStrictEqual(saved.hotkeys, {"a.a/go": "", "b.b/x": "F7"});
+  assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], capture: false}});
+  h.hotkey("F7");
+  assert.deepStrictEqual(kinds(b), ["hotkey"]);
+  // Esc while waiting changes nothing.
+  h.bindStart("a.a/go");
+  h.hotkeySet(null);
+  assert.strictEqual(saved.hotkeys["a.a/go"], "");
+  h.hotkeySet("F2");
+  assert.strictEqual(saved.hotkeys["a.a/go"], "", "a key after the wait ended is ignored");
+  clearTimeout(h.bindTimer);
+});

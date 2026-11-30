@@ -253,11 +253,14 @@ fn one(p: &Plugin) -> Value {
                 "popout": w.popout && w.shown == crate::manifest::Shown::Hub,
                 "settings": w.settings,
             })).collect::<Vec<_>>(),
+            "hotkeys": m.hotkeys.iter().map(|h| json!({
+                "id": h.id, "name": h.name, "default": h.default,
+            })).collect::<Vec<_>>(),
             "bundled": p.bundled,
         }),
         None => json!({
             "id": p.folder, "name": p.folder, "version": "", "author": "", "api": 0,
-            "permissions": [], "network": [], "windows": [], "bundled": p.bundled,
+            "permissions": [], "network": [], "windows": [], "hotkeys": [], "bundled": p.bundled,
         }),
     };
     v["trust"] = p.trust.level.as_str().into();

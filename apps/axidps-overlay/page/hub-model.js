@@ -220,12 +220,30 @@ const axidpsHub = (() => {
   // The Options tab's left list: the built-in pages, then one per plugin hub page (hubPages) under
   // "Plugins". sel: the chosen id if it is still listed, else Look.
   const OPTION_PAGES = [["look", "Look"], ["windows", "Windows"], ["profiles", "Profiles"], ["counted", "What gets counted"],
-    ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
+    ["hotkeys", "Hotkeys"], ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
   function optionNav(pages, sel) {
     const items = OPTION_PAGES.map(([id, label]) => ({id, label}))
       .concat((Array.isArray(pages) ? pages : []).map(p => ({id: "p:" + p.fullId, label: p.title, group: "Plugins",
         icon: p.icon, on: !!p.on})));
     return {items, sel: items.some(i => i.id === sel) ? sel : "look"};
+  }
+
+  // The Hotkeys page: axidps's own keys, then each running plugin's hotkeys under its name.
+  // b: pluginHost.bindings(); waiting: the hotkey the hub waits for a key for; can: the DLL in the
+  // game watches for plugin hotkeys (false before it says, or an older one).
+  const OWN_KEYS = [["Alt+Shift+M", "Open or close the hub"], ["Alt+Shift+H", "Hide or show the overlay"],
+    ["Alt+Shift+L", "Move windows"]];
+  function hotkeyRows(b, waiting, can) {
+    const rows = Array.isArray(b && b.rows) ? b.rows : [];
+    const groups = [{name: "AxiDPS", rows: OWN_KEYS.map(([key, name]) => ({name, key, fixed: true}))}];
+    for (const r of rows) {
+      let g = groups.find(x => x.plugin === r.plugin);
+      if (!g) groups.push(g = {name: r.pluginName, plugin: r.plugin, rows: []});
+      g.rows.push({fullId: r.fullId, name: r.name, key: r.key, waiting: r.fullId === waiting, fixed: false});
+    }
+    const msg = !rows.length ? "None of your plugins has hotkeys."
+      : can ? "" : "The AxiDPS in the game is an older one that can't watch for plugin hotkeys. Restart the game to use them.";
+    return {groups, msg};
   }
 
   // The arcdps page: the host's state (axidps.addons: {can, dir, arcdps: {on, want} | null,
@@ -255,7 +273,7 @@ const axidpsHub = (() => {
     return {msg, rows};
   }
 
-  return {TABS, tabFor, addonRows, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
+  return {TABS, tabFor, addonRows, hotkeyRows, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;

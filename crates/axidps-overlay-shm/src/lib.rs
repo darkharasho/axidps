@@ -34,6 +34,8 @@
 //! 14720 DLL -> host: the player's build (see `build`): u32 seq (seqlock, odd while writing,
 //!       0 = never written), then gear, specializations and traits and the skill bar as game
 //!       ids, `build::BUILD_LEN` bytes in all. Older DLLs leave it zero.
+//! 15616 host -> DLL: the plugin hotkeys (see `Hotkeys`): u32 bits 0..7 count, bit 31 capture
+//!       the next key, then `MAX_HOTKEYS` u32 key words (virtual-key code | `HK_*` modifiers)
 //! 16384 frame buffers 0 and 1: max_w x max_h RGBA8 premultiplied, row stride max_w*4
 //! ```
 //!
@@ -96,6 +98,16 @@ pub const HOST_CLASH_OFF: usize = 14664;
 pub const CLASH_OFF_ASK: u32 = 1 << 31;
 /// What the game is doing (`GameState`).
 pub const GAME_STATE_OFF: usize = 14668;
+/// DLL capability: it watches for the plugin hotkeys in `HOTKEYS_OFF`.
+pub const CAP_HOTKEYS: u32 = 8;
+/// The plugin hotkeys (`Hotkeys`).
+pub const HOTKEYS_OFF: usize = 15616;
+pub const MAX_HOTKEYS: usize = 64;
+/// The modifiers of a hotkey word, above its virtual-key code (`axidps_plugins::hotkey`).
+pub const HK_CTRL: u32 = 1 << 8;
+pub const HK_SHIFT: u32 = 1 << 9;
+pub const HK_ALT: u32 = 1 << 10;
+const HK_CAPTURE: u32 = 1 << 31;
 pub const MAX_WINDOWS: usize = 16;
 pub const WIN_LEN: usize = 64;
 pub const FRAME_OFF: usize = 16384;
@@ -180,6 +192,10 @@ pub mod kind {
     pub const PULL_END: u32 = 12;
     /// The hub hotkey (Alt+Shift+M): open the hub, or close it.
     pub const HUB: u32 = 13;
+    /// A plugin hotkey was pressed: button = its word (`Hotkeys`).
+    pub const HOTKEY: u32 = 14;
+    /// The key pressed while `Hotkeys::capture` was asked: button = its word, 0 for Esc.
+    pub const HOTKEY_SET: u32 = 15;
 }
 
 fn u32_at(b: &[u8], o: usize) -> u32 {
@@ -475,6 +491,40 @@ pub fn game_mode(map_type: u32) -> &'static str {
         9..=15 | 19 => "wvw",
         2 | 6 | 8 => "pvp",
         _ => "pve",
+    }
+}
+
+/// The keys the DLL watches for the plugins, and whether the hub waits for a key to bind.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hotkeys {
+    /// Key words: bits 0..7 the virtual-key code, then `HK_CTRL`, `HK_SHIFT`, `HK_ALT`.
+    pub keys: Vec<u32>,
+    /// The next key press (that isn't only a modifier) goes to the host as `kind::HOTKEY_SET`
+    /// instead of the game.
+    pub capture: bool,
+}
+
+impl Hotkeys {
+    pub fn read(b: &[u8]) -> Self {
+        let head = u32_at(b, HOTKEYS_OFF);
+        let n = ((head & 0xff) as usize).min(MAX_HOTKEYS);
+        Hotkeys {
+            keys: (0..n).map(|i| u32_at(b, HOTKEYS_OFF + 4 + 4 * i)).collect(),
+            capture: head & HK_CAPTURE != 0,
+        }
+    }
+    /// The words to write at `HOTKEYS_OFF`: the keys first, the head last (the DLL reads the
+    /// head first, so it never counts a key not written yet).
+    pub fn encode(&self) -> Vec<u32> {
+        let n = self.keys.len().min(MAX_HOTKEYS);
+        let mut w = vec![n as u32 | if self.capture { HK_CAPTURE } else { 0 }];
+        w.extend(&self.keys[..n]);
+        w
+    }
+    /// Whether the press of `vk` with these modifiers is one of the keys.
+    pub fn matches(b: &[u8], word: u32) -> bool {
+        let n = ((u32_at(b, HOTKEYS_OFF) & 0xff) as usize).min(MAX_HOTKEYS);
+        (0..n).any(|i| u32_at(b, HOTKEYS_OFF + 4 + 4 * i) == word)
     }
 }
 
@@ -1108,6 +1158,21 @@ mod tests {
     }
 
     #[test]
+    fn hotkeys_round_trip() {
+        let mut shm = vec![0u8; FRAME_OFF];
+        assert_eq!(Hotkeys::read(&shm), Hotkeys::default(), "an older host writes nothing");
+        let h = Hotkeys { keys: vec![HK_CTRL | 0x4B, 0x76], capture: true };
+        for (i, w) in h.encode().iter().enumerate() {
+            shm[HOTKEYS_OFF + 4 * i..HOTKEYS_OFF + 4 * i + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        assert_eq!(Hotkeys::read(&shm), h);
+        assert!(Hotkeys::matches(&shm, 0x76));
+        assert!(!Hotkeys::matches(&shm, HK_SHIFT | 0x76));
+        let many = Hotkeys { keys: (0..100).collect(), capture: false };
+        assert_eq!(many.encode().len(), 1 + MAX_HOTKEYS);
+    }
+
+    #[test]
     fn game_state_round_trips() {
         let mut shm = vec![0u8; FRAME_OFF];
         assert_eq!(GameState::read(&shm), None, "an older DLL writes nothing");
@@ -1141,6 +1206,8 @@ mod tests {
         assert!(DLL_CLASH_OFF + 4 <= HOST_CLASH_OFF);
         assert!(HOST_CLASH_OFF + 4 <= GAME_STATE_OFF);
         assert!(GAME_STATE_OFF + 4 <= BUILD_OFF);
+        assert!(BUILD_OFF + build::BUILD_LEN <= HOTKEYS_OFF);
+        assert!(HOTKEYS_OFF + 4 + 4 * MAX_HOTKEYS <= FRAME_OFF);
         assert!(DLL_CAPS_OFF + 4 <= FRAME_OFF);
         let mut shm = vec![0u8; FRAME_OFF];
         assert_eq!(Pose::read(&shm), None, "an older DLL writes nothing");

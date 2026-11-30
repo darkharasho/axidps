@@ -492,3 +492,30 @@ test("cursors posts choices and actions, and the state reaches the plugin", () =
   w.fromPage({ axidps: 1, type: "cursors", state: { files: [], game: [{ id: "1" }] } });
   assert.deepStrictEqual(got, { files: [], game: [{ id: "1" }] });
 });
+
+test("game reaches handlers and a late handler gets the latest", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const got = [];
+  sdk.on("game", g => got.push(g.mode));
+  w.fromPage({ axidps: 1, type: "game", game: { mode: "wvw" } });
+  assert.deepStrictEqual(got, ["wvw"]);
+  let late = null;
+  sdk.on("game", g => { late = g.mode; });
+  assert.strictEqual(late, "wvw");
+  assert.ok(sdk.events.includes("game"));
+});
+
+test("hotkey presses reach handlers, and a late handler gets no old press", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const got = [];
+  sdk.on("hotkey", h => got.push(h.id));
+  w.fromPage({ axidps: 1, type: "hotkey", hotkey: { id: "start" } });
+  w.fromPage({ axidps: 1, type: "hotkey", hotkey: { id: "start" } });
+  assert.deepStrictEqual(got, ["start", "start"]);
+  let late = null;
+  sdk.on("hotkey", h => { late = h; });
+  assert.strictEqual(late, null);
+  assert.ok(sdk.events.includes("hotkey"));
+});

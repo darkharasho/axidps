@@ -184,9 +184,36 @@ fn input_js(i: &fmt::Input) -> Option<String> {
         fmt::kind::DISMISS => "axidps.dismiss()".into(),
         fmt::kind::HUB => "axidps.hub()".into(),
         fmt::kind::KEY => format!("axidps.key({})", name()),
+        fmt::kind::HOTKEY => {
+            let k = axidps_plugins::hotkey::name(i.button)?;
+            format!("axidps.hotkey({})", serde_json::to_string(&k).ok()?)
+        }
+        fmt::kind::HOTKEY_SET => {
+            let k = axidps_plugins::hotkey::name(i.button);
+            format!("axidps.hotkeySet({})", serde_json::to_string(&k).ok()?)
+        }
         fmt::kind::LEGACY_POS => format!("axidps.legacy({}, {})", i.x, i.y),
         _ => return None,
     })
+}
+
+/// The page's hotkeys (`{"keys": ["Ctrl+Shift+K", ...], "capture": bool}`) as the DLL reads
+/// them: names axidps doesn't know are dropped.
+fn hotkeys_of(v: &serde_json::Value) -> fmt::Hotkeys {
+    let mut keys: Vec<u32> = v
+        .get("keys")
+        .and_then(|k| k.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|k| axidps_plugins::hotkey::parse(k.as_str()?))
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys.truncate(fmt::MAX_HOTKEYS);
+    fmt::Hotkeys {
+        keys,
+        capture: v.get("capture").and_then(|c| c.as_bool()) == Some(true),
+    }
 }
 
 /// The page's window report: `{"windows":[{name, ax, ay, w, h, sx, sy, drag:[x,y,w,h], flags,
@@ -572,6 +599,8 @@ struct Delegate {
     clash_off: Cell<Option<u32>>,
     /// The hub's arcdps and plugin switch asks (`{"addons": ...}`).
     addons: RefCell<Vec<addons::Ask>>,
+    /// The plugin hotkeys to watch for (`{"hotkeys": {"keys": [names], "capture": bool}}`).
+    hotkeys: RefCell<Option<fmt::Hotkeys>>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
     /// run anything, so the host restarts.
     crashed: Cell<bool>,
@@ -674,6 +703,9 @@ impl WebViewDelegate for Delegate {
         }
         if let Some(a) = v.get("addons").and_then(addons::ask) {
             self.addons.borrow_mut().push(a);
+        }
+        if let Some(h) = v.get("hotkeys") {
+            *self.hotkeys.borrow_mut() = Some(hotkeys_of(h));
         }
         // `?test` pages only (tools/overlay-fake-dll.py): the plugin windows' status and error
         // counts, as one log line.
@@ -884,6 +916,10 @@ struct App {
     /// Whether the DLL carries out addon switches, as last given to the page; `None` until the
     /// page first asks.
     told_addons_can: Option<bool>,
+    /// The plugin hotkeys the page asked for, kept written for the DLL (it may come back).
+    hotkeys: fmt::Hotkeys,
+    /// Whether the DLL watches for plugin hotkeys, as last told to the page.
+    told_hotkeys_can: Option<bool>,
     /// The pose seq last given to the page, and when (at most 20 a second).
     told_pose: Option<(u32, Instant)>,
     /// The game state (`game_call`) last given to the page.
@@ -1138,6 +1174,7 @@ impl App {
                 self.told_perf = None;
                 self.told_clash = None;
                 self.told_addons_can = None;
+                self.told_hotkeys_can = None;
                 self.told_pose = None;
                 self.told_game = None;
                 self.told_build = None;
@@ -1201,6 +1238,23 @@ impl App {
                 let state = addons::run(self.game_dir.as_deref(), &asks, can);
                 Self::js(st, addons::call(&state));
                 self.told_addons_can = Some(can);
+            }
+            // Plugin hotkeys: kept in place for the DLL, and whether it watches for them.
+            if let Some(h) = st.delegate.hotkeys.take() {
+                self.hotkeys = h;
+            }
+            if fmt::Hotkeys::read(&shm.borrow().map) != self.hotkeys {
+                let words = self.hotkeys.encode();
+                let mut m = shm.borrow_mut();
+                for (i, w) in words.iter().enumerate().skip(1) {
+                    m.put_u32(fmt::HOTKEYS_OFF + 4 * i, *w);
+                }
+                m.put_u32(fmt::HOTKEYS_OFF, words[0]);
+            }
+            let hk_can = shm.borrow().u32_at(fmt::DLL_CAPS_OFF) & fmt::CAP_HOTKEYS != 0;
+            if self.told_hotkeys_can != Some(hk_can) {
+                Self::js(st, format!("window.axidps && window.axidps.hotkeysCan && window.axidps.hotkeysCan({hk_can})"));
+                self.told_hotkeys_can = Some(hk_can);
             }
             let due = self
                 .told_pose
@@ -1645,6 +1699,8 @@ fn main() -> anyhow::Result<()> {
         told_perf: None,
         told_clash: None,
         told_addons_can: None,
+        hotkeys: fmt::Hotkeys::default(),
+        told_hotkeys_can: None,
         told_pose: None,
         told_game: None,
         told_build: None,
@@ -1662,6 +1718,17 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hotkeys_of_reads_the_page() {
+        let h = hotkeys_of(&serde_json::json!({"keys": ["F7", "Ctrl+K", "nope", "Alt+Shift+M", "F7", 3], "capture": true}));
+        assert_eq!(h.keys, vec![0x76, fmt::HK_CTRL | 0x4B]);
+        assert!(h.capture);
+        assert_eq!(hotkeys_of(&serde_json::json!(null)), fmt::Hotkeys::default());
+        assert_eq!(axidps_plugins::hotkey::CTRL, fmt::HK_CTRL);
+        assert_eq!(axidps_plugins::hotkey::SHIFT, fmt::HK_SHIFT);
+        assert_eq!(axidps_plugins::hotkey::ALT, fmt::HK_ALT);
+    }
 
     #[test]
     fn game_call_reads_the_state_and_ui() {
@@ -1718,6 +1785,16 @@ mod tests {
         assert_eq!(named(fmt::kind::DISMISS, "", 0.0, 0.0, 0).as_deref(), Some("axidps.dismiss()"));
         assert_eq!(named(fmt::kind::HUB, "", 0.0, 0.0, 0).as_deref(), Some("axidps.hub()"));
         assert_eq!(named(fmt::kind::KEY, "a\"", 0.0, 0.0, 0).as_deref(), Some(r#"axidps.key("a\"")"#));
+        assert_eq!(
+            named(fmt::kind::HOTKEY, "", 0.0, 0.0, fmt::HK_CTRL | 0x4B).as_deref(),
+            Some(r#"axidps.hotkey("Ctrl+K")"#)
+        );
+        assert_eq!(named(fmt::kind::HOTKEY, "", 0.0, 0.0, 0), None, "no key, no call");
+        assert_eq!(
+            named(fmt::kind::HOTKEY_SET, "", 0.0, 0.0, 0x76).as_deref(),
+            Some(r#"axidps.hotkeySet("F7")"#)
+        );
+        assert_eq!(named(fmt::kind::HOTKEY_SET, "", 0.0, 0.0, 0).as_deref(), Some("axidps.hotkeySet(null)"));
         assert_eq!(named(fmt::kind::LEGACY_POS, "", 7.0, 8.0, 0).as_deref(), Some("axidps.legacy(7, 8)"));
         assert_eq!(named(fmt::kind::MOVE, "", 1.0, 1.0, 0), None);
     }

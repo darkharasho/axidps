@@ -27,7 +27,7 @@ It has three tabs:
 
 - **Windows**: every window, on screen or hidden, and the settings of the one you pick.
 - **Plugins**: plugins from the store and from your computer.
-- **Options**: how the windows look, what gets counted, switches for arcdps, Nexus and arcdps
+- **Options**: how the windows look, what gets counted, plugin hotkeys, switches for arcdps, Nexus and arcdps
   plugins (see [Switching arcdps, Nexus and plugins off](install.md#switching-arcdps-nexus-and-plugins-off)),
   updates, and the pages of plugins that have one.
 
@@ -202,6 +202,10 @@ reviewed says "Not checked yet. Nobody has looked at what this plugin does." Its
 - **Turn on** / **Turn off** switches a plugin you have.
 - **Remove** uninstalls a store plugin, with its windows and settings.
 - **Replace yours** swaps a plugin you added yourself for the store's version. Your copy is kept.
+
+Plugins can offer hotkeys. **Options → Hotkeys** lists them beside axidps's own: click **Set**
+and press the key, or **Clear** to unbind one. A bound key doesn't reach the game, and hotkeys
+don't fire while you type in chat.
 
 **Update plugins by themselves** (on by default) updates store plugins when the new version
 asks for nothing new. Anything else waits for you to press **Update**.

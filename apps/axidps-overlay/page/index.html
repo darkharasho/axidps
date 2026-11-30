@@ -412,6 +412,10 @@
   .step b { width: 36px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
   .step button.wide { width: auto; padding: 2px 8px; margin-left: 4px; }
   .step button:disabled { opacity: .45; }
+  .opt.hk .step b.key { width: auto; min-width: 64px; padding: 1px 8px; font-size: 12px; border: 1px solid var(--line-hi);
+    border-radius: var(--rs); white-space: nowrap; }
+  .opt.hk .step b.key.none { opacity: .55; border-style: dashed; }
+  .opt.hk.wait .step b.key { border-color: var(--accent); }
   .foot span { white-space: nowrap; overflow: hidden; }
   /* A footer's parts keep their gap at every text size: the first (the summary) gives way and
      ends in an ellipsis, the rest (row range, fight state) keep their width; an empty part takes no gap. */

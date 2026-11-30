@@ -200,10 +200,10 @@ test("rows under a standing approval aren't unchecked", () => {
 
 test("optionNav lists built-ins then plugin pages", () => {
   const n = H.optionNav([{ fullId: "a/s", title: "Tag Colours", icon: "grid", on: true }], "look");
-  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "windows", "profiles", "counted", "addons", "updates", "p:a/s"]);
-  assert.deepStrictEqual(n.items.slice(0, 6).map(i => i.label), ["Look", "Windows", "Profiles", "What gets counted", "arcdps & Nexus", "Updates"]);
-  assert.strictEqual(n.items[6].label, "Tag Colours");
-  assert.strictEqual(n.items[6].group, "Plugins");
+  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "windows", "profiles", "counted", "hotkeys", "addons", "updates", "p:a/s"]);
+  assert.deepStrictEqual(n.items.slice(0, 7).map(i => i.label), ["Look", "Windows", "Profiles", "What gets counted", "Hotkeys", "arcdps & Nexus", "Updates"]);
+  assert.strictEqual(n.items[7].label, "Tag Colours");
+  assert.strictEqual(n.items[7].group, "Plugins");
   assert.strictEqual(n.items[0].group, undefined);
   assert.strictEqual(n.sel, "look");
 });
@@ -375,4 +375,19 @@ test("clashNotes says which addon turns off at the next start, and clashOffAsk f
   assert.strictEqual(H.clashOffAsk(st, 1), 0);
   assert.strictEqual(H.clashOffAsk({}, 1), 1);
   assert.strictEqual(H.clashOffAsk({off: 4}, 1), 1);
+});
+
+test("hotkeyRows: axidps's keys, then each plugin's, and why they may not work", () => {
+  const b = {rows: [
+    {fullId: "a.a/go", plugin: "a.a", pluginName: "Timer", id: "go", name: "Start", key: "F7"},
+    {fullId: "a.a/stop", plugin: "a.a", pluginName: "Timer", id: "stop", name: "Stop", key: ""},
+    {fullId: "b.b/x", plugin: "b.b", pluginName: "Tags", id: "x", name: "Mark", key: "Ctrl+K"}]};
+  const m = H.hotkeyRows(b, "a.a/stop", true);
+  assert.deepStrictEqual(m.groups.map(g => g.name), ["AxiDPS", "Timer", "Tags"]);
+  assert.ok(m.groups[0].rows.every(r => r.fixed));
+  assert.deepStrictEqual(m.groups[1].rows.map(r => [r.key, r.waiting]), [["F7", false], ["", true]]);
+  assert.strictEqual(m.msg, "");
+  assert.match(H.hotkeyRows(b, null, false).msg, /older one/);
+  assert.strictEqual(H.hotkeyRows(null, null, true).msg, "None of your plugins has hotkeys.");
+  assert.strictEqual(H.hotkeyRows(null, null, true).groups.length, 1);
 });

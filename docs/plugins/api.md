@@ -20,6 +20,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [`on("position")`](#the-position-feed) | event | `position` (verified); squad mates also need `squad` |
 | | [`on("build")`](#the-build-feed) | event | `build` (verified) |
 | | [`on("game")`](#the-game-feed) | event | `game` |
+| | [`on("hotkey")`](#hotkeys) | event | manifest `hotkeys` |
 | | [`on("look")`](#theming) | event | |
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
@@ -68,6 +69,7 @@ don't stop other handlers.
 | `"logs"` | The logs axidps saved this session, newest first (see [Saved logs](#saved-logs)). Only sent if the manifest names `logs`, and only when the list changes; a closed window hears it too. Check `(axidps.events || []).includes("logs")`. |
 | `"position"` | Your position and camera, up to 20 times a second while they change (see [The position feed](#the-position-feed)). Only sent if the manifest names `position`. Check `(axidps.events || []).includes("position")`. |
 | `"build"` | Your own gear, specializations and traits, and skill bar (see [The build feed](#the-build-feed)), or `null` while you have no character in the world. Sent when it changes and once when your window loads. Only sent if the manifest names `build`. Check `(axidps.events || []).includes("build")`. |
+| `"hotkey"` | `{id}`: the player pressed the key bound to your hotkey `id` (see [Hotkeys](#hotkeys)). Every window of your plugin hears it, open or closed. Unlike the other events it is a stream: a handler added later doesn't get the last one. Needs no permission. |
 | `"look"` | `{theme, tokens, style, opacity, compact, rows, textScale}` (see [Theming](#theming)). |
 | `"edit"` | `true` while the player is arranging windows. Your frame gets no mouse input then. |
 | `"settings"` | This window's saved settings (`{}` if none). |
@@ -467,6 +469,37 @@ the world map, or to ignore your hotkeys while the player types.
 `type`, `mode` and `mount` are `null` with an axidps DLL older than the overlay. The feed needs
 axidps 1.0.6 or later: check `(axidps.events || []).includes("game")`.
 
+## Hotkeys
+
+List the keys your plugin wants in the manifest's `hotkeys`, and the player binds them in the
+hub's Options → Hotkeys page:
+
+```json
+"hotkeys": [
+  {"id": "start", "name": "Start or stop the timer", "default": "Ctrl+Shift+T"},
+  {"id": "reset", "name": "Reset the timer"}
+]
+```
+
+```js
+axidps.on("hotkey", h => {
+  if (h.id === "start") toggleTimer();
+  if (h.id === "reset") resetTimer();
+});
+```
+
+- A hotkey starts on its `default` unless another plugin already has that key; without one it
+  starts unbound. The player can change or clear any of them, and a key is on one hotkey at a
+  time.
+- Keys are written like `Ctrl+Shift+K`: any of `Ctrl`, `Shift`, `Alt`, then `A`–`Z`, `0`–`9`,
+  `F1`–`F24`, `Num0`–`Num9`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Up`,
+  `Down`, `Left`, `Right`, `Space`, `Backspace`, `Tab`, `Enter`, `Pause` or one of
+  ``- = [ ] \ ; ' , . / ` `` (a US keyboard's names). `Alt+Shift+M`, `H` and `L` are axidps's own.
+- The game doesn't see a key that is bound, and hotkeys don't fire while the player types in
+  the game's chat. You get only your own hotkeys, never other keys.
+- Hotkeys need axidps 1.0.6 or later (`(axidps.events || []).includes("hotkey")`); an older one
+  loads the plugin without them.
+
 ## The build feed
 
 The `build` event's value: your own character's build as it is right now, the profession,
@@ -692,6 +725,7 @@ Page to frame:
 | `position` | `position` | Your position and camera, and your squad's with `squad` (only with the `position` permission). |
 | `build` | `build` | Your build, or `null` (only with the `build` permission). |
 | `game` | `game` | What the game is doing (only with the `game` permission). |
+| `hotkey` | `hotkey` | `{id}`: one of the manifest's `hotkeys` was pressed. |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
 
 After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players`, `squad`, `position`, `build` and `game` (each only with its permission). The page drops

@@ -169,6 +169,7 @@ mod tests {
             api: 1,
             permissions: vec!["fight".into()],
             network: network.iter().map(|s| s.to_string()).collect(),
+            hotkeys: Vec::new(),
             windows: vec![WindowDef {
                 id: "w".into(),
                 title: "t".into(),

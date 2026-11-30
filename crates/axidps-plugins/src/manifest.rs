@@ -67,7 +67,24 @@ pub struct Manifest {
     pub permissions: Vec<String>,
     pub network: Vec<String>,
     pub windows: Vec<WindowDef>,
+    /// The keys the player can bind for this plugin (none bound until the player does, or a
+    /// free `default`).
+    pub hotkeys: Vec<HotkeyDef>,
 }
+
+/// A hotkey a plugin offers: the player binds a key to it in the hub, and the plugin's windows
+/// get a `hotkey` event when it is pressed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HotkeyDef {
+    pub id: String,
+    /// What it does, in the hub's list ("Show or hide the timer").
+    pub name: String,
+    /// The key it starts on when no other plugin has it, as `hotkey::name` gives it.
+    pub default: Option<String>,
+}
+
+/// At most this many hotkeys per plugin.
+pub const MAX_HOTKEYS: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -311,6 +328,8 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
         None => out.push("windows: missing".into()),
     }
 
+    let hotkeys = parse_hotkeys(o.get("hotkeys"), &mut out);
+
     if folder.join("_sdk").exists() {
         out.push(
             "folder: a top-level \"_sdk\" folder is not allowed (the host serves /_sdk/)".into(),
@@ -332,9 +351,67 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             permissions,
             network,
             windows,
+            hotkeys,
         }),
         _ => Err(out),
     }
+}
+
+fn parse_hotkeys(v: Option<&Value>, out: &mut Vec<String>) -> Vec<HotkeyDef> {
+    let a = match v {
+        None => return Vec::new(),
+        Some(Value::Array(a)) => a,
+        Some(_) => {
+            out.push("hotkeys: must be a list".into());
+            return Vec::new();
+        }
+    };
+    if a.len() > MAX_HOTKEYS {
+        out.push(format!("hotkeys: {} given, at most {MAX_HOTKEYS}", a.len()));
+    }
+    let mut list: Vec<HotkeyDef> = Vec::new();
+    for (i, h) in a.iter().enumerate() {
+        let ctx = format!("hotkeys[{i}].");
+        let Some(o) = h.as_object() else {
+            out.push(format!("hotkeys[{i}]: must be an object"));
+            continue;
+        };
+        let id = str_field(o, "id", &ctx, out).map(str::to_owned);
+        if let Some(id) = &id
+            && (!valid_window_id(id) || id.len() > 32)
+        {
+            out.push(format!("{ctx}id: \"{id}\" must be 1-32 characters of a-z 0-9 -"));
+        }
+        let name = str_field(o, "name", &ctx, out).map(str::to_owned);
+        if let Some(n) = &name
+            && n.chars().count() > 60
+        {
+            out.push(format!("{ctx}name: at most 60 characters"));
+        }
+        let default = match o.get("default") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(k)) => match crate::hotkey::parse(k) {
+                Some(w) => crate::hotkey::name(w),
+                None => {
+                    out.push(format!(
+                        "{ctx}default: \"{k}\" is not a key axidps knows (like Ctrl+Shift+K or F7; Alt+Shift+M, H and L are axidps's)"
+                    ));
+                    None
+                }
+            },
+            Some(_) => {
+                out.push(format!("{ctx}default: must be a string"));
+                None
+            }
+        };
+        if let (Some(id), Some(name)) = (id, name) {
+            if list.iter().any(|x| x.id == id) {
+                out.push(format!("{ctx}id: \"{id}\" is used twice"));
+            }
+            list.push(HotkeyDef { id, name, default });
+        }
+    }
+    list
 }
 
 fn parse_window(w: &Value, i: usize, out: &mut Vec<String>) -> Option<WindowDef> {
@@ -627,6 +704,34 @@ mod tests {
         assert_eq!(m.deeper(), vec!["textures".to_string()]);
         m.permissions = vec!["outline".into()];
         assert!(m.deeper().is_empty());
+    }
+
+    #[test]
+    fn reads_hotkeys() {
+        let m = parse(
+            &with(|v| {
+                v["hotkeys"] = serde_json::json!([
+                    {"id": "toggle", "name": "Show or hide", "default": "Shift+Ctrl+K"},
+                    {"id": "reset", "name": "Reset"}
+                ])
+            }),
+            &tmp(),
+        )
+        .unwrap();
+        assert_eq!(m.hotkeys.len(), 2);
+        assert_eq!(m.hotkeys[0].default.as_deref(), Some("Ctrl+Shift+K"), "the name as axidps writes it");
+        assert_eq!(m.hotkeys[1].default, None);
+        for bad in [
+            serde_json::json!("x"),
+            serde_json::json!([{"id": "a", "name": "n", "default": "Alt+Shift+M"}]),
+            serde_json::json!([{"id": "a", "name": "n", "default": "Hyper+K"}]),
+            serde_json::json!([{"id": "A", "name": "n"}]),
+            serde_json::json!([{"id": "a"}]),
+            serde_json::json!([{"id": "a", "name": "n"}, {"id": "a", "name": "m"}]),
+            serde_json::json!((0..9).map(|i| serde_json::json!({"id": format!("k{i}"), "name": "n"})).collect::<Vec<_>>()),
+        ] {
+            assert!(parse(&with(|v| v["hotkeys"] = bad.clone()), &tmp()).is_err(), "{bad}");
+        }
     }
 
     #[test]
