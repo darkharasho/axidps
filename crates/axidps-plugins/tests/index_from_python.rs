@@ -2,6 +2,9 @@
 //! crate accepts. The fixture in `fixtures/index-from-python/` was made by its `build_index.py`
 //! from one entry, a mirrored zip, and an approval, a pass and a `revoked.json` signed by its
 //! `lib.sign`, with throwaway keys (`index.pub`, `approver.pub`; test-only, never release keys).
+//! `repo/<path>` holds the bytes the index pins at
+//! `https://raw.githubusercontent.com/someone/hello/v1.0.0/<path>` (thumbnail, screenshots, README
+//! and its images).
 
 use axidps_plugins::index;
 use axidps_plugins::install;
@@ -81,4 +84,30 @@ fn index_from_python_package_installs() {
     let rec = install::Record::load(&store);
     assert_eq!(rec.plugins["example.hello"].tree, v.tree);
     assert!(rec.owns("example.hello", &plugins.join("example.hello")));
+}
+
+#[test]
+fn index_from_python_media() {
+    let idx = index::parse(INDEX, SIG, &keys()).unwrap();
+    let l = &idx.plugins[0];
+    let base = "https://raw.githubusercontent.com/someone/hello/v1.0.0/";
+    let path = |u: &str| u.strip_prefix(base).unwrap_or_else(|| panic!("{u}")).to_owned();
+    let t = l.thumbnail.as_ref().unwrap();
+    assert_eq!(path(&t.url), "media/thumb.png");
+    let shots: Vec<String> = l.screenshots.iter().map(|s| path(&s.url)).collect();
+    assert_eq!(shots, ["media/shot1.png", "media/shot2.gif"]);
+    let r = l.readme.as_ref().unwrap();
+    assert_eq!(path(&r.media.url), "README.md");
+    let mut srcs: Vec<(&str, String)> = r.images.iter().map(|(k, m)| (k.as_str(), path(&m.url))).collect();
+    srcs.sort();
+    assert_eq!(srcs, [("./media/logo.png", "media/logo.png".into()), ("media/shot1.png", "media/shot1.png".into())]);
+    assert!(l.tags.is_empty());
+
+    // Each pinned file is the bytes Python hashed, at the size it recorded.
+    let all = std::iter::once(t).chain(&l.screenshots).chain([&r.media]).chain(r.images.iter().map(|(_, m)| m));
+    for m in all {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/index-from-python/repo/");
+        let bytes = std::fs::read(format!("{file}{}", path(&m.url))).unwrap();
+        assert_eq!((bytes.len() as u64, install::sha256_hex(&bytes)), (m.size, m.sha256.clone()), "{}", m.url);
+    }
 }
