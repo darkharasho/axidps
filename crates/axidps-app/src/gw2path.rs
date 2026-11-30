@@ -64,6 +64,26 @@ fn game_dir(dir: &Path) -> Option<PathBuf> {
     has_gw2_exe(dir).then(|| dir.to_path_buf())
 }
 
+/// The first of `dirs` (where running games run from, see `game::running_gw2_dirs`) that is a
+/// game folder, as [`game_dir`] reads it.
+pub fn running_game(dirs: &[PathBuf]) -> Option<PathBuf> {
+    dirs.iter().find_map(|d| game_dir(d))
+}
+
+/// Whether `a` and `b` name the same folder: the same after resolving links, or (when either
+/// can't be resolved) the same text, ignoring letter case on Windows.
+pub fn same_dir(a: &Path, b: &Path) -> bool {
+    if let (Ok(x), Ok(y)) = (a.canonicalize(), b.canonicalize()) {
+        return x == y;
+    }
+    if cfg!(windows) {
+        a.to_string_lossy()
+            .eq_ignore_ascii_case(&b.to_string_lossy())
+    } else {
+        a == b
+    }
+}
+
 /// The `"path"` values of a Steam `libraryfolders.vdf`, with `\\` unescaped to `\`.
 pub fn steam_libraries(vdf: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -667,5 +687,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prefix_log_dir(&game, &home, Some("me")), None);
+    }
+
+    #[test]
+    fn running_game_takes_the_first_game_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let other = tmp.path().join("wine");
+        let gw2 = tmp.path().join("Guild Wars 2");
+        fs::create_dir_all(gw2.join("bin64")).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(gw2.join("Gw2-64.exe"), b"exe").unwrap();
+        assert_eq!(
+            running_game(&[other.clone(), gw2.clone()]),
+            Some(gw2.clone())
+        );
+        assert_eq!(running_game(&[gw2.join("bin64")]), Some(gw2.clone()));
+        assert_eq!(running_game(&[other]), None);
+        assert_eq!(running_game(&[]), None);
+        assert!(same_dir(&gw2, &gw2.join("bin64").join("..")));
+        assert!(!same_dir(&gw2, &tmp.path().join("nope")));
     }
 }

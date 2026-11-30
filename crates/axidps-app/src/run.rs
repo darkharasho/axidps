@@ -94,6 +94,55 @@ fn resolve_game(store: &Store) -> Option<PathBuf> {
     Some(found)
 }
 
+/// Switches to the folder the running game runs from, when that is a game folder other than
+/// `game` (a second install, a moved one, a stale saved path), and saves it. The old folder is
+/// put back as it was (our DLL out, a chain-loaded one back), since the saved state describes
+/// one folder. The DLL goes into the new folder once the game closes, so the next start has the
+/// overlay. Stays put while any running game runs from `game` (two games, two folders). Returns
+/// whether `game` changed.
+fn follow_running_game(
+    store: &Store,
+    game: &mut Option<PathBuf>,
+    running_dirs: &[PathBuf],
+) -> bool {
+    let Some(found) = gw2path::running_game(running_dirs) else {
+        return false;
+    };
+    if let Some(old) = game.as_deref()
+        && running_dirs
+            .iter()
+            .filter_map(|d| gw2path::running_game(std::slice::from_ref(d)))
+            .any(|d| gw2path::same_dir(old, &d))
+    {
+        return false;
+    }
+    match game.as_deref() {
+        Some(old) => {
+            eprintln!(
+                "axidps: Guild Wars 2 runs from {}, not {}; using that folder from now on",
+                found.display(),
+                old.display()
+            );
+            if old.exists()
+                && let Err(e) = uninstall_in(old, store, false)
+            {
+                eprintln!("axidps: {e}");
+            }
+        }
+        None => eprintln!(
+            "axidps: Guild Wars 2 runs from {}; using that folder",
+            found.display()
+        ),
+    }
+    let mut cfg = store.load_config();
+    cfg.gw2_path = Some(found.clone());
+    if let Err(e) = store.save_config(&cfg) {
+        eprintln!("axidps: cannot save the game folder: {e}");
+    }
+    *game = Some(found);
+    true
+}
+
 /// Asks the user for the game folder, unless prompts are off, and saves an accepted pick.
 fn ask_user(store: &Store) -> Option<PathBuf> {
     if firstrun::silent() {
@@ -502,6 +551,9 @@ pub fn run(
             // change found while the game runs is applied once it closes (or when core next
             // restarts on its own).
             let running = gw2_running();
+            if running {
+                follow_running_game(store, &mut game, &crate::game::running_gw2_dirs());
+            }
             let args = core_args(&core_stop, core_log_dir(game.as_deref()).as_deref());
             supervisor.set_args(CORE, args, !running);
             if let Some(dir) = &game
@@ -1249,5 +1301,65 @@ mod tests {
             fs::read(tmp.path().join(INSTALL_RESULT_FILE)).unwrap(),
             [0xff, 0xfe]
         );
+    }
+
+    #[test]
+    fn the_launcher_follows_the_running_games_folder() {
+        let e = env();
+        fs::write(e.game.join("Gw2-64.exe"), b"exe").unwrap();
+        let second = e.game.parent().unwrap().join("gw2-copy");
+        fs::create_dir_all(&second).unwrap();
+        fs::write(second.join("Gw2-64.exe"), b"exe").unwrap();
+        let mut game = Some(e.game.clone());
+        assert!(!follow_running_game(
+            &e.store,
+            &mut game,
+            std::slice::from_ref(&e.game)
+        ));
+        assert!(!follow_running_game(&e.store, &mut game, &[]));
+        assert!(follow_running_game(
+            &e.store,
+            &mut game,
+            std::slice::from_ref(&second)
+        ));
+        assert_eq!(game.as_deref(), Some(second.as_path()));
+        assert_eq!(
+            e.store.load_config().gw2_path.as_deref(),
+            Some(second.as_path())
+        );
+        let mut none = None;
+        assert!(follow_running_game(
+            &e.store,
+            &mut none,
+            std::slice::from_ref(&e.game)
+        ));
+        assert_eq!(none, Some(e.game.clone()));
+    }
+
+    #[test]
+    fn following_keeps_its_folder_while_that_game_runs_and_restores_the_old_one() {
+        let e = env();
+        fs::write(e.game.join("Gw2-64.exe"), b"exe").unwrap();
+        let second = e.game.parent().unwrap().join("gw2-copy");
+        fs::create_dir_all(&second).unwrap();
+        fs::write(second.join("Gw2-64.exe"), b"exe").unwrap();
+        let mut game = Some(e.game.clone());
+        // Two games, one from each folder: stays.
+        let both = [second.clone(), e.game.clone()];
+        assert!(!follow_running_game(&e.store, &mut game, &both));
+        assert_eq!(game.as_deref(), Some(e.game.as_path()));
+        // Ours in the old folder, arcdps moved aside: put back on switching.
+        fs::write(e.game.join("d3d11.dll"), OURS).unwrap();
+        fs::write(e.game.join("axidps_chain_d3d11.dll"), b"arcdps").unwrap();
+        let mut state = e.store.load_state();
+        state.moved_foreign = true;
+        e.store.save_state(&state).unwrap();
+        assert!(follow_running_game(
+            &e.store,
+            &mut game,
+            std::slice::from_ref(&second)
+        ));
+        assert_eq!(fs::read(e.game.join("d3d11.dll")).unwrap(), b"arcdps");
+        assert!(!e.store.load_state().moved_foreign);
     }
 }
