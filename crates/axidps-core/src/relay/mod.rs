@@ -7,4 +7,4 @@ pub mod sharing;
 pub mod wire;
 
 /// The heal relay's base URL.
-pub const DEFAULT_RELAY_URL: &str = "wss://axidps-relay.project96.workers.dev";
+pub const DEFAULT_RELAY_URL: &str = "wss://relay.axi.link";
