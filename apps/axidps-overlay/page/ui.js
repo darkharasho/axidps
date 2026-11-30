@@ -3450,11 +3450,12 @@ function demoMedia(id, key) {
 
 // A row's 16:9 thumbnail: the listing's image once the host has sent it, else the plugin's glyph on a
 // tinted tile, so rows line up. A thumbnail not asked for yet carries data-thumb (askThumbs).
-function plugThumb(r, cls = "sthumb") {
+function plugThumb(r) {
+  const cls = "sthumb";
   const m = mediaGet(r.id, r.thumbnail);
   if (m && m.st === "ok" && m.data) return `<span class="${cls} img"><img src="${esc(m.data)}" alt=""></span>`;
   const ask = r.thumbnail && !m ? ` data-thumb="${esc(r.thumbnail)}"` : "";
-  return `<span class="${cls}${m && m.st === "wait" ? " wait" : ""}"${ask}>${icon(r.icon || "plug", cls === "sthumb" ? 26 : 22, "accent")}</span>`;
+  return `<span class="${cls}${m && m.st === "wait" ? " wait" : ""}"${ask}>${icon(r.icon || "plug", 26, "accent")}</span>`;
 }
 // Ask for the thumbnails of the rows in view (and a little past it), while the list shows.
 function askThumbs(w) {
@@ -3496,8 +3497,13 @@ function renderPlugins(w) {
   const ready = sm.state === "ok";
   const pm = axidpsHub.pluginRows(sm.cards, installed, w.storeFilter, query, ready);
   // The pill counts over everything: no search, no filter.
-  const nUpdates = axidpsHub.pluginRows(pluginHost.storeModel(pluginHost.store, "", list, "all").cards,
-    installed, "all", "", ready).counts.updates;
+  const every = axidpsHub.pluginRows(pluginHost.storeModel(pluginHost.store, "", list, "all").cards,
+    installed, "all", "", ready);
+  const nUpdates = every.counts.updates;
+  // The plugin page, while one is open and still listed.
+  const open = w.storeOpen ? every.rows.find(r => r.id === w.storeOpen) || null : null;
+  if (w.storeOpen && !open) w.storeOpen = null;
+  w.body.querySelector('section[data-tab="plugins"]').classList.toggle("page", !!open);
   // With no rows, say why for this filter and search (storeModel's own words).
   const empty = pm.rows.length ? "" : pluginHost.storeModel(pluginHost.store, query, list, filterOf(w.storeFilter)).message
     || (query.trim() ? `No plugins match “${query.trim()}”.`
@@ -3509,7 +3515,7 @@ function renderPlugins(w) {
   w.body.querySelector("[data-plugsounds] .tog").classList.toggle("on", saved.pluginSounds !== false);
   w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
   w.body.querySelector(".vol-n").textContent = pluginVolume() + "%";
-  const key = JSON.stringify([pm, filter, empty, sm.message, sm.state, t, nUpdates, mediaGen]);
+  const key = JSON.stringify([pm, filter, empty, sm.message, sm.state, t, nUpdates, mediaGen, open, w.storeShot]);
   if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
   w.body.querySelector(".pfilters").innerHTML = PLUGIN_FILTERS.map(([f, label]) =>
@@ -3536,8 +3542,98 @@ function renderPlugins(w) {
       `<span class="sa">${plugActs(r)}</span></div></div>`;
   }).join("");
   paintIcons(w.body.querySelector(".srows"));
+  renderPluginPage(w, open);
   askThumbs(w);
   return nUpdates;
+}
+
+// ---- the plugin page: a row clicked takes over the list's pane (the filter column stays) --------
+//
+// Back (or Esc, or a filter) returns to the list where it was scrolled to. The page has the header
+// (glyph, name, author, trust, version, buttons), the screenshots (a big one and a strip to pick
+// from), the README, and a sidebar: trust, what it can do (deeper permissions in the accent
+// colour), the hosts it talks to and the details. Its media is asked for when it opens.
+function openPluginPage(w, id) {
+  const main = w.body.querySelector(".pmain");
+  w.storeScroll = main ? main.scrollTop : 0;
+  w.storeOpen = id;
+  w.storeShot = 0;
+  w.pageKey = null;
+  mediaRetry(id);
+  renderAll();
+  const c = w.body.querySelector(".pcontent");
+  if (c) c.scrollTop = 0;
+  scrollBars(w.body);
+}
+function closePluginPage(w) {
+  if (!w.storeOpen) return;
+  w.storeOpen = null;
+  renderAll();
+  const main = w.body.querySelector(".pmain");
+  if (main) main.scrollTop = w.storeScroll || 0;
+  scrollBars(w.body);
+  askThumbs(w);
+}
+function shotHtml(r, key, cls) {
+  const m = mediaAsk(r.id, key);
+  if (m.st === "ok" && m.data) return `<span class="${cls} img"><img src="${esc(m.data)}" alt=""></span>`;
+  if (m.st === "bad") return `<span class="${cls} bad"${cls === "gt" ? ` data-tip="${esc(m.error)}"` : ""}>` +
+    `${cls === "gt" ? icon("alert", 16, "bad") : `<em>Couldn't load this screenshot: ${esc(m.error)}</em>`}</span>`;
+  return `<span class="${cls} wait">${cls === "gt" ? icon(r.icon || "plug", 18, "accent") : "<em>Loading the screenshot…</em>"}</span>`;
+}
+function readmeHtml(r) {
+  const key = r.media.readme;
+  if (!key) return r.description ? `<p>${esc(r.description)}</p><p class="rnote">This plugin has no README.</p>`
+    : `<p class="rnote">This plugin has no README.</p>`;
+  const m = mediaAsk(r.id, key);
+  if (m.st === "wait") return `<p class="rnote">Loading the README…</p>`;
+  if (m.st === "bad") return `<p class="rnote bad">Couldn't load the README: ${esc(m.error)}</p>`;
+  return axidpsReadme.render(m.text || "", {image: src => {
+    const k = Object.prototype.hasOwnProperty.call(r.media.readmeImages, src) ? r.media.readmeImages[src] : null;
+    if (!k) return null;
+    const im = mediaAsk(r.id, k);
+    return im.st === "ok" ? im.data : null;
+  }});
+}
+function renderPluginPage(w, r) {
+  const el = w.body.querySelector(".ppage");
+  if (!r) return;
+  const shots = r.media.screenshots;
+  const sel = Math.max(0, Math.min(shots.length - 1, w.storeShot || 0));
+  const trust = r.trust ? `<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}">${esc(TRUST_PILL[r.trust] || r.trust)}</span>` : "";
+  const who = r.local ? "Installed from your computer" : r.author;
+  const ver = r.store === "update" && r.have ? `${esc(r.have)} → <b>${esc(r.version)}</b>` : esc(r.version || "");
+  const head = `<div class="phead" data-p="${esc(r.id)}"><span class="ptile">${icon(r.icon || "plug", 26, "accent")}</span><div class="pht"><h2>${esc(r.title)}</h2>` +
+    `<div class="pmeta">${who ? `<span>${esc(who)}</span>` : ""}${trust}${ver ? `<span class="pver">${ver}</span>` : ""}</div></div>` +
+    `<span class="sa">${plugActs(r)}</span></div>` +
+    (r.note && r.note !== r.reason ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "");
+  const gallery = shots.length ? `<div class="pshots">${shotHtml(r, shots[sel], "phero")}` +
+    (shots.length > 1 ? `<div class="pgal">${shots.map((k, i) => `<span class="gsel${i === sel ? " on" : ""}" data-shot="${i}">` +
+      `${shotHtml(r, k, "gt")}</span>`).join("")}</div>` : "") + `</div>` : "";
+  const trustText = r.trust ? TRUST_TIP[r.trust] || "" : r.local ? "You added this plugin yourself. It isn't from the store."
+    : "It comes with axidps.";
+  const can = (r.can || []).length ? `<ul class="can">${r.can.map(u => `<li${u.deep ? ' class="deep"' : ""}>${u.deep ? `<em>${esc(u.text)}</em>` : esc(u.text)}</li>`).join("")}</ul>`
+    : `<p class="pdim">Nothing beyond its own windows.</p>`;
+  const deep = (r.can || []).some(u => u.deep) ? `<p class="pdim">Highlighted: deeper permissions, which need the plugin to be verified.</p>` : "";
+  const net = r.network.length ? `<ul class="hosts">${r.network.map(h => `<li>${esc(h)}</li>`).join("")}</ul>`
+    : `<p class="pdim">It doesn't talk to the internet.</p>`;
+  const kv = [["Version", ver], ["Author", esc(r.author || "")], ["Tags", r.tags.map(esc).join(", ")],
+    ["Repository", r.repo ? `<span data-tip="github.com/${esc(r.repo)}">${esc(r.repo)}</span>` : ""], ["Id", esc(r.id)]]
+    .filter(([, v]) => v).map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join("");
+  const side = `<h4>Trust</h4><div class="pills">${trust || `<span class="pill">${r.local ? "Yours" : "Bundled"}</span>`}</div>` +
+    `<p class="pdim">${esc(trustText)}</p>` +
+    `<h4>What it can do</h4>${can}${deep}<h4>Network</h4>${net}<h4>Details</h4><div class="kv">${kv}</div>`;
+  const pkey = JSON.stringify([r, sel, mediaGen]);
+  if (w.pageKey === pkey) return;
+  w.pageKey = pkey;
+  if (!el.querySelector(".pcontent") || !el.querySelector(".pside")) {
+    el.innerHTML = `<div class="pbar"></div><div class="pbody"><div class="pcontent"></div><div class="pside"></div></div>`;
+  }
+  putHtml(el.querySelector(".pbar"), `<button class="pback" data-pback data-tip="back to the list (Esc)">‹ Back</button>` +
+    `<span class="crumb"><span data-pback>Plugins</span> / <b>${esc(r.title)}</b></span>`);
+  putHtml(el.querySelector(".pcontent"), head + gallery + `<div class="readme">${readmeHtml(r)}</div>`);
+  putHtml(el.querySelector(".pside"), side);
+  paintIcons(el);
 }
 
 // ---- the hub's scroll bars, drawn here: the overlay's engine (Servo) paints none --------------
@@ -3546,7 +3642,7 @@ function renderPlugins(w) {
 // and clips with it): a 12px track, shown whenever the content is taller than the area, and a thumb
 // of at least 40px (axidpsHub.scrollThumb). Drag the thumb to scroll; press the track to move a
 // page. The wheel scrolls the area as before; the bar follows its scroll events.
-const SCROLLERS = ".wl .lst, .ws .grid, .cw .plist, .pfilters, .pmain, .onav, .opane";
+const SCROLLERS = ".wl .lst, .ws .grid, .cw .plist, .pfilters, .pmain, .pcontent, .pside, .onav, .opane";
 const SB_W = 12;
 function placeBar(sc) {
   const bar = sc._sb;
@@ -3700,7 +3796,7 @@ const hub = defineWindow({
       `<b class="vol-n"></b><button data-plugvol="10">+10</button></div></div></div></div>` +
       `<div class="pmain"><div class="store-top"><span class="sfield"></span><span class="grow"></span>` +
       `<button data-sact="refresh" data-tip="check the store for new plugins and versions">Refresh</button></div>` +
-      `<p class="note store-msg"></p><div class="srows"></div></div></section>` +
+      `<p class="note store-msg"></p><div class="srows"></div></div><div class="ppage"></div></section>` +
       // Options
       `<section data-tab="options" class="psec"><div class="pfcol"><div class="onav"></div></div>` +
       `<div class="opane"><div class="optpage"><div class="opage" data-op="look"><h3>Look</h3><div class="themes">${THEMES.map(themeCard).join("")}</div>` +
@@ -3785,6 +3881,8 @@ const hub = defineWindow({
       `</main></div>`;
     const q = sel => w.body.querySelector(sel);
     scrollBarEvents(w.body);
+    // Thumbnails are asked for as their rows scroll into view.
+    q(".pmain").addEventListener("scroll", () => askThumbs(w));
     // A click anywhere in the hub but the focused name field ends the typing (keeps it) first.
     w.body.addEventListener("click", e => {
       const f = ui.text && e.target.closest && e.target.closest('[data-cact="name"]');
@@ -3813,7 +3911,10 @@ const hub = defineWindow({
     q('section[data-tab="plugins"]').onclick = e => {
       if (e.target.closest("[data-search]")) { startText(STORE_SEARCH); return; }
       const f = e.target.closest("[data-sfilter]");
-      if (f) { w.storeFilter = f.dataset.sfilter; renderAll(); return; }
+      if (f) { w.storeFilter = f.dataset.sfilter; if (w.storeOpen) closePluginPage(w); else renderAll(); return; }
+      if (e.target.closest("[data-pback]")) { closePluginPage(w); return; }
+      const shot = e.target.closest("[data-shot]");
+      if (shot) { w.storeShot = Number(shot.dataset.shot); renderAll(); return; }
       if (e.target.closest("[data-storeauto]")) { saved.storeAutoUpdate = saved.storeAutoUpdate === false; save(); renderAll(); return; }
       if (e.target.closest("[data-plugnotices]")) { saved.pluginNotices = saved.pluginNotices === false; save(); renderAll(); return; }
       if (e.target.closest("[data-plugsounds]")) { saved.pluginSounds = saved.pluginSounds === false; save(); renderAll(); return; }
@@ -3826,6 +3927,8 @@ const hub = defineWindow({
         return;
       }
       if (plugActClick(e)) return;
+      const row = e.target.closest(".srow[data-s]");
+      if (row && !e.target.closest("button")) { openPluginPage(w, row.dataset.s); return; }
       const b = e.target.closest("[data-sact]");
       if (b && !b.disabled && b.dataset.sact === "refresh") pluginHost.storeRefresh();
     };
@@ -4372,6 +4475,8 @@ window.axidps = {
   dismiss() {
     if (ui.text) { endText(true); return; }
     if (hub.ask) { hub.ask = null; renderAll(); return; }
+    // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).
+    if (hub.storeOpen && hub.tab === "plugins" && !ui.popout && isOpen(hub)) { closePluginPage(hub); return; }
     if (ui.session.hub) setOpen(hub, false);
   },
   // A key for the focused name field (DLL, while the page reports text_focus).
