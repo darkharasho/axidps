@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.4 — November 29, 2026
+
+A simpler fight picker in the hub.
+
+## Changed
+
+- **The hub's fight picker is just the selector.** It shows the fight you're looking at, with buttons to step to an older or newer one, like the top of the Fights window. The list of fights is in the Fights window.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.3 — November 29, 2026
 
 Fixes for a stuck overlay, the AxiDPS button on scaled screens, and a tidier fight list.
