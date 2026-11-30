@@ -12,6 +12,7 @@ mod firstrun;
 mod game;
 mod gamedir;
 mod gw2path;
+mod health;
 mod instance;
 #[cfg(target_os = "linux")]
 mod kwin;

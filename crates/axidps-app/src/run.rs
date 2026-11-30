@@ -497,7 +497,9 @@ pub fn run(
     ]);
     let mut updater = Updater::new(Instant::now());
     #[cfg(windows)]
-    let tray = crate::tray::Tray::new();
+    let mut tray = crate::tray::Tray::new();
+    let mut health = crate::health::Health::default();
+    let health_paths = crate::health::Paths::find();
     let mut next_check = Instant::now();
     let mut next_tick = Instant::now();
     // The dialog is shown at most once per process.
@@ -530,9 +532,11 @@ pub fn run(
         #[cfg(windows)]
         {
             pump_messages();
+            tray.tick();
             match tray.poll() {
                 Some(crate::tray::TrayCmd::CheckUpdate) => updater.request_check(),
                 Some(crate::tray::TrayCmd::OpenLogs) => crate::tray::open_logs(),
+                Some(crate::tray::TrayCmd::OpenAppLog) => crate::tray::open_app_log(store.dir()),
                 Some(crate::tray::TrayCmd::Quit) => stop.store(true, Ordering::SeqCst),
                 None => {}
             }
@@ -556,6 +560,16 @@ pub fn run(
             }
             let args = core_args(&core_stop, core_log_dir(game.as_deref()).as_deref());
             supervisor.set_args(CORE, args, !running);
+            let seen = health_paths.look(running);
+            if let Some(problem) =
+                health.observe(now, seen, || crate::health::Cause::of(game.as_deref()))
+            {
+                eprintln!("axidps: {}", problem.log_line());
+                #[cfg(windows)]
+                tray.notify(problem.title(), problem.text());
+            }
+            #[cfg(windows)]
+            tray.set_problem(health.current());
             if let Some(dir) = &game
                 && !running
                 && keeper.ensure_once(dir) == Some(Outcome::NeedsElevation)
