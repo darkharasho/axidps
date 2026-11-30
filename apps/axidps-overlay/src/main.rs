@@ -12,6 +12,7 @@
 //! While the DLL heartbeat is stale (no game) nothing is painted.
 
 mod addons;
+mod notify;
 mod scheme;
 mod outline;
 mod store;
@@ -601,6 +602,10 @@ struct Delegate {
     addons: RefCell<Vec<addons::Ask>>,
     /// The plugin hotkeys to watch for (`{"hotkeys": {"keys": [names], "capture": bool}}`).
     hotkeys: RefCell<Option<fmt::Hotkeys>>,
+    /// Plugin sounds to play (`{"sound": {"plugin", "name", "volume"}}`): (plugin, name, volume).
+    sounds: RefCell<Vec<(String, String, u32)>>,
+    /// Plugin copies to the clipboard (`{"clipboard": {"n", "text"}}`): (n, text).
+    copies: RefCell<Vec<(u64, String)>>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
     /// run anything, so the host restarts.
     crashed: Cell<bool>,
@@ -706,6 +711,29 @@ impl WebViewDelegate for Delegate {
         }
         if let Some(h) = v.get("hotkeys") {
             *self.hotkeys.borrow_mut() = Some(hotkeys_of(h));
+        }
+        if let Some(o) = v.get("sound")
+            && let (Some(id), Some(name)) = (
+                o.get("plugin").and_then(|x| x.as_str()),
+                o.get("name").and_then(|x| x.as_str()),
+            )
+        {
+            let volume = o.get("volume").and_then(|x| x.as_u64()).unwrap_or(100).min(100) as u32;
+            let mut q = self.sounds.borrow_mut();
+            if q.len() < 8 {
+                q.push((id.to_string(), name.to_string(), volume));
+            }
+        }
+        if let Some(o) = v.get("clipboard")
+            && let (Some(n), Some(text)) = (
+                o.get("n").and_then(|x| x.as_u64()),
+                o.get("text").and_then(|x| x.as_str()),
+            )
+        {
+            let mut q = self.copies.borrow_mut();
+            if q.len() < 8 {
+                q.push((n, text.chars().take(notify::MAX_COPY).collect()));
+            }
         }
         // `?test` pages only (tools/overlay-fake-dll.py): the plugin windows' status and error
         // counts, as one log line.
@@ -918,6 +946,8 @@ struct App {
     told_addons_can: Option<bool>,
     /// The plugin hotkeys the page asked for, kept written for the DLL (it may come back).
     hotkeys: fmt::Hotkeys,
+    /// The last mouse press on the overlay: a plugin's copy to the clipboard must follow one.
+    last_click: Option<Instant>,
     /// Whether the DLL watches for plugin hotkeys, as last told to the page.
     told_hotkeys_can: Option<bool>,
     /// The pose seq last given to the page, and when (at most 20 a second).
@@ -1121,11 +1151,10 @@ impl App {
             };
             let ev = match i.kind {
                 fmt::kind::MOVE => InputEvent::MouseMove(MouseMoveEvent::new(p.into())),
-                fmt::kind::DOWN => InputEvent::MouseButton(MouseButtonEvent::new(
-                    MouseButtonAction::Down,
-                    button,
-                    p.into(),
-                )),
+                fmt::kind::DOWN => InputEvent::MouseButton({
+                    self.last_click = Some(Instant::now());
+                    MouseButtonEvent::new(MouseButtonAction::Down, button, p.into())
+                }),
                 fmt::kind::UP => InputEvent::MouseButton(MouseButtonEvent::new(
                     MouseButtonAction::Up,
                     button,
@@ -1238,6 +1267,30 @@ impl App {
                 let state = addons::run(self.game_dir.as_deref(), &asks, can);
                 Self::js(st, addons::call(&state));
                 self.told_addons_can = Some(can);
+            }
+            // Plugin sounds and copies to the clipboard (the page checked the plugin and its rate).
+            let sounds = std::mem::take(&mut *st.delegate.sounds.borrow_mut());
+            for (id, name, volume) in sounds {
+                let pcm = if notify::TONES.contains(&name.as_str()) {
+                    notify::tone(&name).ok_or_else(|| "unknown sound".to_string())
+                } else if name.to_ascii_lowercase().ends_with(".wav") {
+                    self.plugins
+                        .state
+                        .plugin_file(&id, &name)
+                        .ok_or_else(|| "no such file in the plugin".to_string())
+                        .and_then(|f| notify::read_wav_file(&f))
+                } else {
+                    Err("not a sound name or a .wav file".to_string())
+                };
+                match pcm {
+                    Ok(p) => notify::play(notify::wav_bytes(&p, volume)),
+                    Err(e) => println!("{}", plugin_log_line(&id, &format!("sound {name}: {e}"))),
+                }
+            }
+            let copies = std::mem::take(&mut *st.delegate.copies.borrow_mut());
+            for (n, text) in copies {
+                let ok = notify::copy_allowed(self.last_click, Instant::now()) && notify::copy(&text);
+                Self::js(st, format!("window.axidps && window.axidps.copied && window.axidps.copied({n}, {ok})"));
             }
             // Plugin hotkeys: kept in place for the DLL, and whether it watches for them.
             if let Some(h) = st.delegate.hotkeys.take() {
@@ -1700,6 +1753,7 @@ fn main() -> anyhow::Result<()> {
         told_clash: None,
         told_addons_can: None,
         hotkeys: fmt::Hotkeys::default(),
+        last_click: None,
         told_hotkeys_can: None,
         told_pose: None,
         told_game: None,

@@ -26,6 +26,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
 | | [Manifest `settings`](#settings-in-the-hub) (options in the hub) | manifest | |
 | Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`, `close`](#axidpswindow) | call | |
+| Notices | [`toast(text, kind)`, `sound(name)`, `copy(text)`](#notices-sounds-and-the-clipboard) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
 | World | [`world.set(markers)`, `world.clear()`, `world.shapes`](#axidpsworld) | call | `world` (verified); squad anchors also need `squad` |
 | Helpers | [`fmt`, `clock`, `esc`, `profColor`, `specIcon`, `fightStatus`, `emptyText`, `api`](#helpers) | value | |
@@ -156,6 +157,32 @@ bigger.
   first, or the next body size change replaces it.
 - `axidps.window.tip(el, text)`: show `text` as a tooltip when the mouse is over `el`. A
   `data-tip="..."` attribute on any element does the same.
+
+### Notices, sounds and the clipboard
+
+None of these needs a permission. axidps draws and plays them itself, so a plugin can't make one
+look like it came from the game or from axidps.
+
+- **`axidps.toast(text, kind)`** shows a short notice (at most 140 characters) at the top of
+  the screen, under the target bar, with your plugin's name above it. `kind` is `"info"`
+  (default), `"good"` or `"bad"`, which colours its edge. It stays about 5 seconds (8 for
+  `"bad"`) or until clicked; at most 3 show at once. One every 2 seconds per plugin: more are
+  dropped. Notices don't show while the hub is open.
+- **`axidps.sound(name)`** plays `"ping"`, `"alert"`, `"done"` or `"error"`, or a `.wav` file in
+  your plugin's folder (`"sounds/pull.wav"`): 16-bit PCM, mono or stereo, 8000–48000 Hz, at most
+  512 KB and 10 seconds. A new sound cuts off the one playing. One a second per plugin. On Linux
+  axidps plays it with `pw-play`, `paplay` or `aplay`, whichever it finds.
+- **`axidps.copy(text)`** puts text (at most 4096 characters) on the clipboard and resolves to
+  `true` when it did. It only works within a moment of the player clicking in the overlay, so
+  call it from a click handler:
+
+  ```js
+  button.onclick = async () => { button.textContent = (await axidps.copy(list)) ? "Copied" : "Couldn't copy"; };
+  ```
+
+The player can turn plugin notices and sounds off, and set the sound volume, in the hub's Plugins
+tab; then the calls do nothing. They need axidps 1.0.6 or later: check
+`typeof axidps.toast === "function"`.
 
 ### `axidps.textures`
 
@@ -708,6 +735,9 @@ Frame to page:
 | `pong` | `n` | The answer to `ping`. |
 | `textures` | `rules` | This plugin's icon rules (at most 64; only with the `textures` permission). |
 | `world` | `markers` | This plugin's world markers (at most 64; only with the `world` permission). |
+| `toast` | `text`, `kind` | A notice (at most 140 characters; `kind` `"info"`, `"good"` or `"bad"`, or left out). |
+| `sound` | `name` | A sound to play: a built-in name or a `.wav` path in the plugin. |
+| `copy` | `n`, `text` | Text for the clipboard (at most 4096 characters); `n` comes back in `copied`. |
 
 Page to frame:
 
@@ -727,6 +757,7 @@ Page to frame:
 | `game` | `game` | What the game is doing (only with the `game` permission). |
 | `hotkey` | `hotkey` | `{id}`: one of the manifest's `hotkeys` was pressed. |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
+| `copied` | `n`, `ok` | Whether the `copy` numbered `n` reached the clipboard. |
 
 After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players`, `squad`, `position`, `build` and `game` (each only with its permission). The page drops
 any message that isn't one of these with fields of the right types.

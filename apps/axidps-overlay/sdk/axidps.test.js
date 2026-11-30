@@ -519,3 +519,20 @@ test("hotkey presses reach handlers, and a late handler gets no old press", () =
   assert.strictEqual(late, null);
   assert.ok(sdk.events.includes("hotkey"));
 });
+
+test("toast, sound and copy post to the page; copy resolves with the page's answer", async () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  sdk.toast("  Pull in 10 ", "good");
+  sdk.toast("plain", "loud");
+  sdk.toast("   ");
+  sdk.sound("ping");
+  sdk.sound(3);
+  const p = sdk.copy("hello");
+  const sent = w.posted.map(x => x.m).filter(m => ["toast", "sound", "copy"].includes(m.type));
+  assert.deepStrictEqual(sent.map(m => m.type), ["toast", "toast", "sound", "copy"]);
+  assert.deepStrictEqual(sent[0].text + "|" + sent[0].kind, "Pull in 10|good");
+  assert.strictEqual(sent[1].kind, undefined, "an unknown kind is left out");
+  w.fromPage({ axidps: 1, type: "copied", n: sent[3].n, ok: true });
+  assert.strictEqual(await p, true);
+});

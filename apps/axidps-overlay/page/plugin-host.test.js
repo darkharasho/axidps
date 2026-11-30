@@ -1831,3 +1831,42 @@ test("hotkeys: the host gets the keys, a press reaches only its plugin, binding 
   assert.strictEqual(saved.hotkeys["a.a/go"], "", "a key after the wait ended is ignored");
   clearTimeout(h.bindTimer);
 });
+
+test("toast, sound and copy: checked, rate-limited per plugin, and switched off by the player", () => {
+  const { h, ent } = feedHost();
+  const saved = h.env.saved();
+  const toasts = [], sent = [];
+  h.env.toast = t => toasts.push(t);
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  h.notifyAt = new Map();
+  h.copying = new Map();
+  const a = ent("a.a", []);
+  a.plugin.name = "Timer";
+  const msg = (type, o) => Object.assign({ axidps: 1, type }, o);
+  assert.ok(!ph.accept(msg("toast", { text: "x".repeat(141) })));
+  assert.ok(!ph.accept(msg("toast", { text: "hi", kind: "system" })));
+  assert.ok(!ph.accept(msg("toast", { text: "  " })));
+  assert.ok(ph.accept(msg("toast", { text: "hi", kind: "good" })));
+  assert.ok(!ph.accept(msg("copy", { n: 1, text: "x".repeat(4097) })));
+  h.handle(a, msg("toast", { text: " Pull in 10 ", kind: "good" }));
+  h.handle(a, msg("toast", { text: "again" }));
+  assert.deepStrictEqual(toasts, [{ plugin: "Timer", text: "Pull in 10", kind: "good" }], "a second one within 2 s is dropped");
+  h.handle(a, msg("sound", { name: "ping" }));
+  assert.deepStrictEqual(sent.pop(), { sound: { plugin: "a.a", name: "ping", volume: 60 } });
+  saved.pluginSounds = false;
+  h.notifyAt = new Map();
+  h.handle(a, msg("sound", { name: "ping" }));
+  saved.pluginNotices = false;
+  h.handle(a, msg("toast", { text: "off" }));
+  assert.strictEqual(sent.length, 0);
+  assert.strictEqual(toasts.length, 1);
+  // A copy goes to the host and its answer back to the frame that asked.
+  h.handle(a, msg("copy", { n: 7, text: "hello" }));
+  const ask = sent.pop().clipboard;
+  assert.strictEqual(ask.text, "hello");
+  h.copied(ask.n, true);
+  h.copied(ask.n, true);
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "copied").map(m => [m.n, m.ok]), [[7, true]]);
+  h.handle(a, msg("copy", { n: 8, text: "too soon" }));
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "copied").map(m => [m.n, m.ok]), [[7, true], [8, false]]);
+});

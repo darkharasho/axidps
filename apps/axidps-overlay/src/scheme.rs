@@ -90,6 +90,15 @@ impl PluginState {
         self.recompute();
     }
 
+    /// A file `rel` inside enabled plugin `id`'s folder (what `axidps-plugin://<id>/<rel>` would
+    /// serve), or None.
+    pub fn plugin_file(&self, id: &str, rel: &str) -> Option<PathBuf> {
+        let map = self.map.read().unwrap();
+        let (dir, _) = map.get(id)?;
+        let f = serve::resolve(dir, rel.trim_start_matches('/'))?;
+        f.is_file().then_some(f)
+    }
+
     /// The saved `plugins` object changed (ui.json at start, or a `{"save": ...}` from the page).
     pub fn set_saved(&self, saved: serde_json::Value) {
         *self.saved.write().unwrap() = saved;

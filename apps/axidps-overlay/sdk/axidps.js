@@ -241,6 +241,11 @@ b, strong { font-weight: 600; }
           emit("settings", settings);
           break;
         case "ping": post("pong", {n: m.n}); break;
+        case "copied": {
+          const done = copies.get(m.n);
+          if (done) { copies.delete(m.n); done(m.ok === true); }
+          break;
+        }
       }
     });
 
@@ -288,8 +293,34 @@ b, strong { font-weight: 600; }
       else if (doc.body) start();
     }
 
+    // Copies waiting for the page's answer, by number.
+    const copies = new Map();
+    let copyN = 0;
     const sdk = Object.assign({}, kit, {
       api: 1,
+      // A short notice at the top of the screen, with your plugin's name on it: kind "info"
+      // (default), "good" or "bad". At most one every 2 seconds; the player can turn them off.
+      toast(text, kind) {
+        const t = String(text ?? "").trim().slice(0, 140);
+        if (!t) return;
+        post("toast", Object.assign({text: t}, ["info", "good", "bad"].includes(kind) ? {kind} : {}));
+      },
+      // Play a sound: "ping", "alert", "done" or "error", or a 16-bit PCM .wav file in your
+      // plugin's folder ("sounds/pull.wav", at most 512 KB and 10 s). At most one a second; the
+      // player sets the volume or turns them off.
+      sound(name) {
+        if (typeof name === "string" && name) post("sound", {name: name.slice(0, 120)});
+      },
+      // Put text on the clipboard. Only right after the player clicks in the overlay (call it
+      // from a click handler). Resolves to whether it worked.
+      copy(text) {
+        const n = ++copyN;
+        return new Promise(resolve => {
+          copies.set(n, resolve);
+          post("copy", {n, text: String(text ?? "").slice(0, 4096)});
+          setTimeout(() => { if (copies.delete(n)) resolve(false); }, 3000);
+        });
+      },
       // The event types this axidps can send (`on` ignores any other): a plugin checks here for
       // an event added after its own minimum axidps, like "squad".
       events: TYPES.slice(),

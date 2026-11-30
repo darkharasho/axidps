@@ -654,6 +654,8 @@ function requestEdit(on) {
 
 function renderAll() {
   syncPopout();
+  // Plugin notices make way for the hub (they would take its window slot).
+  if (ui.session.toasts && isOpen(hub)) ui.session.toasts = false;
   if (ui.text && !isOpen(hub)) endText(true); // the hub closed: keep what was typed
   syncNames();
   layoutGroups();
@@ -2762,6 +2764,53 @@ const launcher = defineWindow({
   },
 });
 
+// Plugins' notices (axidps.toast): a stack at the top centre, under the game's target bar, in
+// axidps's own look with the plugin's name on each, so a plugin can't pass one off as the game's
+// or axidps's. At most 3 at once; each stays a few seconds, or until clicked. Not while the hub
+// is open (it would take the hub's window slot) or while arranging.
+const TOAST_MAX = 3, TOAST_MS = {info: 5000, good: 5000, bad: 8000};
+const toasts = defineWindow({
+  id: "toasts", title: "Plugin notices", session: true, fixed: true, bare: true,
+  at: (screen, el) => {
+    const sw = Array.isArray(screen) && screen[0] > 0 ? screen[0] : innerWidth;
+    const w = el ? Math.ceil(el.getBoundingClientRect().width) : 320;
+    const t = ui.zones.find(z => z.id === "target");
+    return [Math.max(0, Math.round((sw - w) / 2)), t ? Math.round(t.y + t.h + 12) : 96];
+  },
+  mount(w) {
+    w.body.innerHTML = `<div class="toasts"></div>`;
+    w.body.onclick = e => {
+      const t = e.target.closest("[data-toast]");
+      if (!t) return;
+      ui.toasts = (ui.toasts || []).filter(x => x.id !== Number(t.dataset.toast));
+      syncToasts();
+    };
+  },
+  render(w) {
+    const key = JSON.stringify((ui.toasts || []).map(t => t.id));
+    if (w.drawn === key) return;
+    w.drawn = key;
+    putHtml(w.body.firstChild, (ui.toasts || []).map(t =>
+      `<div class="toast ${t.kind}" data-toast="${t.id}"><b>${esc(t.plugin)}</b><span>${esc(t.text)}</span></div>`).join(""));
+  },
+});
+function showToast(t) {
+  const now = Date.now();
+  ui.toastN = (ui.toastN || 0) + 1;
+  ui.toasts = (ui.toasts || []).concat([Object.assign({id: ui.toastN, until: now + (TOAST_MS[t.kind] || 5000)}, t)]).slice(-TOAST_MAX);
+  syncToasts();
+}
+// Drop the notices whose time is up, open or close the window, and wake for the next to go.
+function syncToasts() {
+  const now = Date.now();
+  ui.toasts = (ui.toasts || []).filter(t => t.until > now);
+  const on = ui.toasts.length > 0 && !isOpen(hub);
+  if (!!ui.session.toasts !== on) setOpen(toasts, on);
+  else if (on) renderAll();
+  clearTimeout(ui.toastTimer);
+  if (ui.toasts.length) ui.toastTimer = setTimeout(syncToasts, Math.max(50, Math.min(...ui.toasts.map(t => t.until)) - now));
+}
+
 const BUILD = window.AXIDPS_BUILD || "dev";
 const TABS = axidpsHub.TABS;
 // Core settings (saved.core, read by axidps core from ui.json): [key, label, detail, default].
@@ -2773,6 +2822,11 @@ const CORE_OPTS = [
 function coreOpt(k) {
   const o = CORE_OPTS.find(x => x[0] === k), c = saved.core || {};
   return c[k] === undefined ? o[3] : !!c[k];
+}
+
+// How loud plugin sounds play, in percent (saved.pluginVolume; 60 unless set).
+function pluginVolume() {
+  return typeof saved.pluginVolume === "number" ? Math.max(0, Math.min(100, Math.round(saved.pluginVolume))) : 60;
 }
 
 // Install updates automatically (saved.app.autoUpdate, read by the launcher): on unless set false.
@@ -3341,6 +3395,10 @@ function renderPlugins(w) {
       : filterOf(w.storeFilter) === "updates" ? "Everything is up to date." : "No plugins here yet.");
   const filter = filterOf(w.storeFilter);
   w.body.querySelector("[data-storeauto] .tog").classList.toggle("on", saved.storeAutoUpdate !== false);
+  w.body.querySelector("[data-plugnotices] .tog").classList.toggle("on", saved.pluginNotices !== false);
+  w.body.querySelector("[data-plugsounds] .tog").classList.toggle("on", saved.pluginSounds !== false);
+  w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
+  w.body.querySelector(".vol-n").textContent = pluginVolume() + "%";
   const key = JSON.stringify([pm, filter, empty, sm.message, sm.state, t, nUpdates]);
   if (w.storeKey === key) return nUpdates;
   w.storeKey = key;
@@ -3522,7 +3580,13 @@ const hub = defineWindow({
       `<section data-tab="plugins" class="psec"><div class="pfcol"><div class="pfilters"></div><div class="pffoot">` +
       `<div class="opt" data-storeauto><div>Update plugins by themselves<small>Store plugins update when the new ` +
       `version asks for nothing new. Anything else waits for you to press Update.</small></div>` +
-      `<span class="tog"><i></i></span></div></div></div>` +
+      `<span class="tog"><i></i></span></div>` +
+      `<div class="opt" data-plugnotices><div>Plugin notices<small>Let plugins show a short notice at the top ` +
+      `of the screen, with their name on it.</small></div><span class="tog"><i></i></span></div>` +
+      `<div class="opt" data-plugsounds><div>Plugin sounds<small>Let plugins play a sound.</small></div>` +
+      `<span class="tog"><i></i></span></div>` +
+      `<div class="opt plugvol"><div>Sound volume</div><div class="step">${[-10].map(d => `<button data-plugvol="${d}">${d}</button>`).join("")}` +
+      `<b class="vol-n"></b><button data-plugvol="10">+10</button></div></div></div></div>` +
       `<div class="pmain"><div class="store-top"><span class="sfield"></span><span class="grow"></span>` +
       `<button data-sact="refresh" data-tip="check the store for new plugins and versions">Refresh</button></div>` +
       `<p class="note store-msg"></p><div class="srows"></div></div></section>` +
@@ -3634,6 +3698,16 @@ const hub = defineWindow({
       const f = e.target.closest("[data-sfilter]");
       if (f) { w.storeFilter = f.dataset.sfilter; renderAll(); return; }
       if (e.target.closest("[data-storeauto]")) { saved.storeAutoUpdate = saved.storeAutoUpdate === false; save(); renderAll(); return; }
+      if (e.target.closest("[data-plugnotices]")) { saved.pluginNotices = saved.pluginNotices === false; save(); renderAll(); return; }
+      if (e.target.closest("[data-plugsounds]")) { saved.pluginSounds = saved.pluginSounds === false; save(); renderAll(); return; }
+      const vol = e.target.closest("[data-plugvol]");
+      if (vol) {
+        saved.pluginVolume = Math.max(0, Math.min(100, pluginVolume() + Number(vol.dataset.plugvol)));
+        save(); renderAll();
+        // Let the player hear it.
+        toHost(JSON.stringify({sound: {plugin: "", name: "ping", volume: saved.pluginVolume}}));
+        return;
+      }
       if (plugActClick(e)) return;
       const b = e.target.closest("[data-sact]");
       if (b && !b.disabled && b.dataset.sact === "refresh") pluginHost.storeRefresh();
@@ -4176,6 +4250,8 @@ window.axidps = {
   hotkey(k) { pluginHost.hotkey(k); },
   hotkeySet(k) { pluginHost.hotkeySet(k); },
   hotkeysCan(can) { pluginHost.hotkeysCan(can); },
+  // The host's answer to a plugin's copy to the clipboard.
+  copied(n, ok) { pluginHost.copied(n, ok); },
   // The v1 meter position from the DLL's ini, used only if the layout has none yet.
   legacy(x, y) {
     if (!saved.pos.meter) { saved.pos.meter = [Math.round(x), Math.round(y)]; save(); renderAll(); }
@@ -4183,7 +4259,7 @@ window.axidps = {
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
   posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen, besideWin, confirm: hubConfirm,
-  hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe")});
+  hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast});
 renderAll();
 
 // index.html?demo: sample data, for working on the page without a game (?demo&edit: edit mode).
@@ -4228,6 +4304,14 @@ if (DEMO.includes("demo")) {
   const op = /opt=(\w+)/.exec(DEMO);
   if (op) hub.opt = op[1];
   ui.addonsAsked = true;
+  // toasts: a few plugin notices.
+  if (DEMO.includes("toasts")) {
+    showToast({plugin: "Squad Timer", text: "Pull in 10 seconds", kind: "info"});
+    showToast({plugin: "Tag Notes", text: "Copied the squad list", kind: "good"});
+    showToast({plugin: "Log Uploader", text: "dps.report didn't answer. Trying again in a minute.", kind: "bad"});
+    ui.toasts.forEach(t => { t.until += 600000; });
+    syncToasts();
+  }
   // opt=hotkeys: two plugins with hotkeys, one bound by its default.
   if (op && op[1] === "hotkeys") {
     pluginHost.setList([

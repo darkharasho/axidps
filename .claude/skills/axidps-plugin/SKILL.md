@@ -59,6 +59,10 @@ the manifest invalid.
 - **Hotkeys**, if the player should be able to trigger something by key: `hotkeys` in the
   manifest (`[{"id", "name", "default"}]`, up to 8, `default` like `"Ctrl+Shift+T"`); the player
   binds them in the hub, and the windows get `axidps.on("hotkey", h => h.id)`. No permission.
+- **Notices, sounds, clipboard** need no permission: `axidps.toast(text, "info"|"good"|"bad")`,
+  `axidps.sound("ping"|"alert"|"done"|"error"|"sounds/x.wav")` (16-bit PCM WAV) and
+  `await axidps.copy(text)` (only from a click handler). axidps rate-limits them, and the
+  player can turn notices and sounds off.
 - **Player options** the hub's cog should show: `toggle`, `choice` or `number` only (there is no
   text input: the overlay gets clicks but no keys).
 

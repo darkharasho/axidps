@@ -514,6 +514,17 @@
     return unescape(encodeURIComponent(s)).length;
   }
   // Whether a frame -> page message is well formed: a known type with fields of the right types.
+  // Notices, sounds and copies from plugins: their limits, and how often each plugin may send one
+  // (ms; more in that time are dropped).
+  const MAX_TOAST = 140, MAX_COPY = 4096, TOAST_KINDS = ["info", "good", "bad"];
+  const NOTIFY_GAP = {toast: 2000, sound: 1000, copy: 500};
+  // A plugin may send a `type` now (and it counts as sent), or not yet.
+  function notifyGate(at, id, type, now) {
+    const k = id + "\n" + type, last = at.get(k);
+    if (last !== undefined && now - last < NOTIFY_GAP[type]) return false;
+    at.set(k, now);
+    return true;
+  }
   function accept(m) {
     if (!m || typeof m !== "object" || Array.isArray(m) || m.axidps !== API) return false;
     const text = v => typeof v === "string" && v.length <= MAX_TEXT;
@@ -534,6 +545,10 @@
       }
       case "log": return (m.level === "warn" || m.level === "error") && typeof m.msg === "string";
       case "pong": return num(m.n);
+      case "toast": return typeof m.text === "string" && m.text.trim() !== "" && m.text.length <= MAX_TOAST
+        && (m.kind === undefined || TOAST_KINDS.includes(m.kind));
+      case "sound": return typeof m.name === "string" && m.name.length > 0 && m.name.length <= 120;
+      case "copy": return num(m.n) && typeof m.text === "string" && m.text.length <= MAX_COPY;
       case "toggle": {
         if (!text(m.window)) return false;
         try {
@@ -669,13 +684,17 @@
   // env (from ui.js): {hosted, test (?test: send debug reports), defineWindow(def), removeWindow(w), wins,
   //   saved(), ui, toHost(text), besideMeter(after, dy), posOf(w), save(), saveNow(), renderAll(), scheduleReport(),
   //   look(), feed(), isOpen(w), hubPage(fullId) (the element in the hub's Options tab that holds a hub
-  //   window's frame; made once per fullId and never rebuilt)}
+  //   window's frame; made once per fullId and never rebuilt), toast({plugin, text, kind}) (show a
+  //   plugin's notice)}
   const host = {
     env: null,
     list: [],
     want: [],
     entries: [],
     sources: new Map(),
+    // When each plugin last sent a toast, sound or copy (notifyGate), and copies sent to the host.
+    notifyAt: new Map(),
+    copying: new Map(),
 
     init(env) {
       this.env = env;
@@ -1178,6 +1197,13 @@
       this.sendHotkeys();
       env.renderAll();
     },
+    // The host's answer to a copy (axidps.copied): ok when the text is on the clipboard.
+    copied(g, ok) {
+      const c = this.copying.get(g);
+      if (!c) return;
+      this.copying.delete(g);
+      this.post(c.ent, "copied", {n: c.n, ok: ok === true});
+    },
     // Whether the DLL in the game watches for plugin hotkeys (axidps.hotkeysCan).
     hotkeysCan(can) { this.canHotkeys = can === true; if (this.env) this.env.renderAll(); },
     // Whether a plugin may know what the game is doing (map, mode, combat; no positions).
@@ -1366,6 +1392,28 @@
         case "title": {
           const b = ent.w && ent.w.el.querySelector(".bar b");
           if (b) b.textContent = m.text || ent.title;
+          break;
+        }
+        case "toast": {
+          const saved = env.saved();
+          if (saved.pluginNotices === false || !notifyGate(this.notifyAt, ent.plugin.id, "toast", Date.now())) break;
+          if (env.toast) env.toast({plugin: String(ent.plugin.name || ent.plugin.id).slice(0, MAX_TEXT), text: m.text.trim(), kind: m.kind || "info"});
+          break;
+        }
+        case "sound": {
+          const saved = env.saved();
+          if (saved.pluginSounds === false || !notifyGate(this.notifyAt, ent.plugin.id, "sound", Date.now())) break;
+          const volume = typeof saved.pluginVolume === "number" ? Math.max(0, Math.min(100, Math.round(saved.pluginVolume))) : 60;
+          env.toHost(JSON.stringify({sound: {plugin: ent.plugin.id, name: m.name, volume}}));
+          break;
+        }
+        case "copy": {
+          if (!notifyGate(this.notifyAt, ent.plugin.id, "copy", Date.now())) { this.post(ent, "copied", {n: m.n, ok: false}); break; }
+          const g = this.copyN = (this.copyN || 0) + 1;
+          this.copying.set(g, {ent, n: m.n});
+          // Forget asks the host never answers (an older host): at most a few kept.
+          for (const k of this.copying.keys()) if (this.copying.size > 8) this.copying.delete(k);
+          env.toHost(JSON.stringify({clipboard: {n: g, text: m.text}}));
           break;
         }
         case "status":
@@ -1628,7 +1676,7 @@
 
   const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, notifyGate};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);

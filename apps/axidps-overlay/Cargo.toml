@@ -28,6 +28,12 @@ rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", 
 servo = { git = "https://github.com/servo/servo", rev = "75d20deef", default-features = false, features = ["bundled", "js_jit", "devtools"] }
 url = "2"
 winit = "0.30.13"
+# Plugins' copy to the clipboard (text only).
+arboard = { version = "3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# PlaySoundW, for plugin sounds.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio"] }
 
 [profile.release]
 debug = false

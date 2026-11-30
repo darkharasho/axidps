@@ -207,6 +207,11 @@ Plugins can offer hotkeys. **Options → Hotkeys** lists them beside axidps's ow
 and press the key, or **Clear** to unbind one. A bound key doesn't reach the game, and hotkeys
 don't fire while you type in chat.
 
+Plugins can show a short notice at the top of the screen, with their name on it, and play a
+sound. **Plugin notices** and **Plugin sounds** in the Plugins tab turn either off, and **Sound
+volume** sets how loud. A plugin can also copy text to your clipboard, but only right after you
+click it.
+
 **Update plugins by themselves** (on by default) updates store plugins when the new version
 asks for nothing new. Anything else waits for you to press **Update**.
 
