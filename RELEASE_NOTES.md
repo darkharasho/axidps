@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.14 — November 30, 2026
+
+Change AxiDPS's own keys.
+
+## Improved
+
+- **Move AxiDPS's keys.** If another addon already uses Alt+Shift+M, H or L, change them in **Options → Hotkeys**: click **Set** beside open the hub, hide the overlay or move windows, then press the new key. The axidps button at the top of the screen still opens the hub with a click, whatever key you pick.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.13 — November 30, 2026
 
 Sharper class icons in plugins.
