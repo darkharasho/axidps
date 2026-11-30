@@ -676,6 +676,18 @@ pub struct Zone {
 /// The game's UI scale per interface size (small, normal, large, larger), relative to normal.
 const UI_SCALE: [f32; 4] = [0.9, 1.0, 1.11, 1.22];
 
+/// How much larger than "normal" at 100% the game draws its UI: the interface size times the
+/// game's DPI scaling.
+pub fn ui_scale(ui: &GameUi) -> f32 {
+    let dpi = if ui.dpi >= 50 { f32::from(ui.dpi) / 100.0 } else { 1.0 };
+    UI_SCALE[usize::from(ui.uisz.min(3))] * dpi
+}
+
+/// The name of an interface size (identity `uisz`).
+pub fn ui_size_name(uisz: u8) -> &'static str {
+    ["small", "normal", "large", "larger"][usize::from(uisz.min(3))]
+}
+
 /// Where the game's fixed UI parts are on a `screen`-sized backbuffer: estimates from the
 /// interface size, scaled from sizes measured at "normal" (3440x1440, 2026-11-26), except the
 /// minimap when the game reports its size. In WvW and PvP (competitive mode) the game reports
@@ -688,8 +700,7 @@ pub fn zones(ui: &GameUi, screen: (i32, i32)) -> Vec<Zone> {
         return Vec::new();
     }
     // With the game's DPI scaling on, every part of its UI is that much larger again.
-    let dpi = if ui.dpi >= 50 { f32::from(ui.dpi) / 100.0 } else { 1.0 };
-    let k = UI_SCALE[usize::from(ui.uisz.min(3))] * dpi;
+    let k = ui_scale(ui);
     let px = |n: f32| (n * k).round() as i32;
     let top_right = ui.ui_state & UI_COMPASS_TOP_RIGHT != 0;
     let mut out = Vec::new();

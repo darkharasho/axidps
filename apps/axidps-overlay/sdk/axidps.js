@@ -314,8 +314,8 @@ b, strong { font-weight: 600; }
       // time; needs `combat`), "logs" (the logs axidps saved, newest first; needs `logs`),
       // "position" (your position and camera, your squad's with `squad` too; needs `position`),
       // "build" (your gear, traits and skill bar in GW2 API ids, null without a character; needs
-      // `build`), "game" ({map, type, mode, in_world, map_open, typing, combat, mount}; needs
-      // `game`), "look" (theme and display), "edit" (bool),
+      // `build`), "game" ({map, type, mode, in_world, map_open, typing, combat, mount, ui_size,
+      // ui_scale, screen}; needs `game`), "look" (theme and display), "edit" (bool),
       // "settings" (this window's settings), "perf" ({fps, ping, tick_rate}, once a second;
       // 0 = unknown), "frame" ({clear, page}: a see-through window or a page in the hub's Options;
       // the body gets the classes axidps-clear and axidps-page too). A handler added late gets

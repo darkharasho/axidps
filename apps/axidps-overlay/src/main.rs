@@ -307,10 +307,13 @@ fn pose_call(p: &fmt::Pose, map_open: bool) -> String {
 }
 
 /// The page call with what the game is doing (`axidps.game({map, type, mode, in_world,
-/// map_open, typing, combat, mount})`), for plugins with `game`. No positions. `type`, `mode`
-/// and `mount` are null from an older DLL, `map` before the first pose.
-fn game_call(g: Option<fmt::GameState>, map: Option<u32>, ui: &fmt::GameUi) -> String {
+/// map_open, typing, combat, mount, ui_size, ui_scale, screen})`), for plugins with `game`. No
+/// positions. `type`, `mode` and `mount` are null from an older DLL, `map` before the first
+/// pose; `ui_size` and `ui_scale` before the link was read; `screen` ({w, h}, the game's
+/// backbuffer in pixels) before the first frame.
+fn game_call(g: Option<fmt::GameState>, map: Option<u32>, ui: &fmt::GameUi, screen: (u32, u32)) -> String {
     let bit = |b: u32| ui.known && ui.ui_state & b != 0;
+    let scale = (f64::from(fmt::ui_scale(ui)) * 100.0).round() / 100.0;
     let j = serde_json::json!({
         "map": map,
         "type": g.map(|g| g.map_type),
@@ -320,6 +323,9 @@ fn game_call(g: Option<fmt::GameState>, map: Option<u32>, ui: &fmt::GameUi) -> S
         "typing": bit(1 << 5),
         "combat": bit(1 << 6),
         "mount": g.map(|g| g.mount),
+        "ui_size": ui.known.then(|| fmt::ui_size_name(ui.uisz)),
+        "ui_scale": ui.known.then_some(scale),
+        "screen": (screen.0 > 0 && screen.1 > 0).then(|| serde_json::json!({"w": screen.0, "h": screen.1})),
     });
     format!("window.axidps && window.axidps.game && window.axidps.game({j})")
 }
@@ -1211,6 +1217,7 @@ impl App {
                 fmt::GameState::read(&shm.borrow().map),
                 read_pose(&shm.borrow().map).map(|p| p.map_id),
                 &ui,
+                (now.0, now.1),
             );
             if self.told_game.as_ref() != Some(&game) {
                 Self::js(st, game.clone());
@@ -1661,6 +1668,8 @@ mod tests {
         let ui = fmt::GameUi {
             known: true,
             ui_state: 1 | 1 << 5,
+            uisz: 2,
+            dpi: 150,
             ..Default::default()
         };
         let g = fmt::GameState {
@@ -1668,19 +1677,21 @@ mod tests {
             mount: 0,
             in_world: true,
         };
-        let c = game_call(Some(g), Some(1099), &ui);
+        let c = game_call(Some(g), Some(1099), &ui, (2560, 1440));
         let j = c.split_once("game(").unwrap().1.trim_end_matches(')');
         let j: serde_json::Value = serde_json::from_str(j).unwrap();
         assert_eq!(
             j,
             serde_json::json!({"map": 1099, "type": 11, "mode": "wvw", "in_world": true,
-                "map_open": true, "typing": true, "combat": false, "mount": 0})
+                "map_open": true, "typing": true, "combat": false, "mount": 0,
+                "ui_size": "large", "ui_scale": 1.66, "screen": {"w": 2560, "h": 1440}})
         );
         // An older DLL: no state word, so no type, mode or mount; in the world as the UI says.
-        let old = game_call(None, None, &fmt::GameUi::default());
+        let old = game_call(None, None, &fmt::GameUi::default(), (0, 0));
         assert!(old.contains(r#""mode":null"#), "{old}");
         assert!(old.contains(r#""in_world":false"#), "{old}");
         assert!(old.contains(r#""map_open":false"#) && old.contains(r#""map":null"#), "{old}");
+        assert!(old.contains(r#""ui_scale":null"#) && old.contains(r#""screen":null"#), "{old}");
     }
 
     #[test]

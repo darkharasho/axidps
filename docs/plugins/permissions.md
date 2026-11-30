@@ -42,7 +42,7 @@ flowchart LR
 - **Privileged** permissions are for plugins built into axidps. Any other plugin that names one
   doesn't load.
 - Any other name makes the manifest invalid. That includes a permission newer than the
-  player's axidps: `game` needs axidps 1.0.2 or later, and an older one doesn't load a plugin
+  player's axidps: `game` needs axidps 1.0.6 or later, and an older one doesn't load a plugin
   that names it.
 
 Everything else in the [API](api.md) (settings, the window, theming, the `perf` and `frame`

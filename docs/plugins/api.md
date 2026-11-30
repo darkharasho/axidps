@@ -445,7 +445,8 @@ the world map, or to ignore your hotkeys while the player types.
 ```json
 {
   "map": 1099, "type": 11, "mode": "wvw", "in_world": true,
-  "map_open": false, "typing": false, "combat": true, "mount": 0
+  "map_open": false, "typing": false, "combat": true, "mount": 0,
+  "ui_size": "normal", "ui_scale": 1.5, "screen": {"w": 2560, "h": 1440}
 }
 ```
 
@@ -459,9 +460,12 @@ the world map, or to ignore your hotkeys while the player types.
 | `typing` | `true` while the chat box (or another text field of the game's) has focus. |
 | `combat` | `true` while your character is in combat. |
 | `mount` | The mount you're on, MumbleLink's index; `0` when on foot. |
+| `ui_size` | The game's interface size: `"small"`, `"normal"`, `"large"` or `"larger"`. `null` before the game has shown a map. |
+| `ui_scale` | How much larger than "normal" the game draws its UI: the interface size times the game's own DPI scaling (`1.5` is "normal" with DPI scaling at 144 dpi). Use it to size a window to sit beside the game's UI. `null` with `ui_size`. |
+| `screen` | The game's screen size in pixels, `{w, h}`. `null` before the first frame. |
 
 `type`, `mode` and `mount` are `null` with an axidps DLL older than the overlay. The feed needs
-axidps 1.0.2 or later: check `(axidps.events || []).includes("game")`.
+axidps 1.0.6 or later: check `(axidps.events || []).includes("game")`.
 
 ## The build feed
 
