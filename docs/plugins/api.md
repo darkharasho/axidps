@@ -315,7 +315,7 @@ The same helpers the built-in windows use:
 - `axidps.esc(s)`: `s` escaped for HTML.
 - `axidps.profColor(prof)`: the colour for a profession id (`axidps.PROF` is the list, index 1–9:
   Guardian, Warrior, Engineer, Ranger, Thief, Elementalist, Mesmer, Necromancer, Revenant).
-- `axidps.specIcon(spec)`: the URL of a specialization's icon for a player's `spec` (like `"Firebrand"`), the icons the built-in tables show: `<img src="${axidps.specIcon(p.spec)}">`. `""` for no spec.
+- `axidps.specIcon(spec)`: the URL of a specialization's icon for a player's `spec` (like `"Firebrand"`), the icons the built-in tables show: `<img src="${axidps.specIcon(p.spec)}">`. `""` for no spec. These are small (40px tall) PNGs; for a bigger icon use `axidps.specIcon(p.spec, "svg")`, the same icon as an SVG that stays sharp at any size (axidps 1.0.13 and later). Icons aren't square, so size them with `object-fit: contain`.
 - `axidps.fightStatus(feed)`: `{text, live}` for the title bar status, like the built-in
   windows: "in combat 1:23" (live), "last fight 1:23", "out of combat", "cleared" or
   "waiting for core".

@@ -367,8 +367,12 @@ b, strong { font-weight: 600; }
         },
       },
       // The URL of a specialization's icon (the feed's `spec`, like "Firebrand"), the same icons
-      // the built-in tables show; "" for none.
-      specIcon(spec) { return typeof spec === "string" && spec ? "/_sdk/icons/" + encodeURIComponent(spec) + ".png" : ""; },
+      // the built-in tables show; "" for none. specIcon(spec, "svg") is the vector one, sharp at
+      // any size (axidps 1.0.13 and later; older builds have only the 40px PNGs).
+      specIcon(spec, kind) {
+        if (typeof spec !== "string" || !spec) return "";
+        return "/_sdk/icons/" + encodeURIComponent(spec) + (kind === "svg" ? ".svg" : ".png");
+      },
       ready(fn) {
         if (typeof fn !== "function") return;
         if (info) call(fn, clone(info)); else readyQ.push(fn);
