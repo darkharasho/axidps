@@ -102,6 +102,25 @@ test("counts match the rows under each filter", () => {
   assert.deepStrictEqual(H.pluginRows(cards, list, "updates", "").counts, r.counts);
 });
 
+test("a tag narrows the rows on top of the status filter; tags are counted over everything", () => {
+  const cards = [sc("a", "installed", {tags: ["WvW", "Squad"]}), sc("b", "install", {tags: ["wvw"]}),
+    sc("c", "install", {tags: ["PvE"]})];
+  const list = [inst("a"), inst("mine")];
+  const r = H.pluginRows(cards, list, "all", "", true, "WVW");
+  assert.deepStrictEqual(r.tags, [{tag: "PvE", n: 1}, {tag: "Squad", n: 1}, {tag: "WvW", n: 2}]);
+  assert.strictEqual(r.tag, "WvW");
+  assert.deepStrictEqual(r.rows.map(x => x.id), ["a", "b"]);
+  assert.deepStrictEqual(r.counts, {all: 4, installed: 2, updates: 0});
+  assert.deepStrictEqual(H.pluginRows(cards, list, "installed", "", true, "wvw").rows.map(x => x.id), ["a"]);
+  // No tag: every row. A tag no row carries (say, after a search): no rows, the tag kept as given.
+  const none = H.pluginRows(cards, list, "all", "", true, "");
+  assert.strictEqual(none.rows.length, 4);
+  assert.strictEqual(none.tag, "");
+  const gone = H.pluginRows(cards, list, "all", "", true, "Raids");
+  assert.strictEqual(gone.rows.length, 0);
+  assert.strictEqual(gone.tag, "Raids");
+});
+
 test("pluginRows carries the thumbnail, media, tags and page details", () => {
   const media = {thumbnail: "thumb", screenshots: ["shot0"], readme: "readme", readmeImages: {"a.png": "img0"}};
   const can = [{text: "Reads fights.", deep: false}];
