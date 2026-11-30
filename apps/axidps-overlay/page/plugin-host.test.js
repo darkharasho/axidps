@@ -1870,3 +1870,28 @@ test("toast, sound and copy: checked, rate-limited per plugin, and switched off 
   h.handle(a, msg("copy", { n: 8, text: "too soon" }));
   assert.deepStrictEqual(a.posted.filter(m => m.type === "copied").map(m => [m.n, m.ok]), [[7, true], [8, false]]);
 });
+
+test("channels: only between plugins that both name the channel, rate-limited, shown on the card", () => {
+  const { h, ent } = feedHost();
+  h.channelAt = new Map();
+  const a = ent("a.a", []), a2 = ent("a.a", []), b = ent("b.b", []), c = ent("c.c", []);
+  a.plugin.channels = a2.plugin.channels = ["raid.timers"];
+  b.plugin.channels = ["raid.timers", "other"];
+  c.plugin.channels = ["other"];
+  const msg = o => Object.assign({ axidps: 1, type: "channel" }, o);
+  assert.ok(!ph.accept(msg({ channel: "No Caps", data: 1 })));
+  assert.ok(ph.accept(msg({ channel: "raid.timers", data: { pull: 10 } })));
+  h.handle(a, msg({ channel: "raid.timers", data: { pull: 10 } }));
+  const got = e => e.posted.filter(m => m.type === "channel");
+  assert.deepStrictEqual(got(b).map(m => [m.channel, m.from, m.data]), [["raid.timers", "a.a", { pull: 10 }]]);
+  assert.strictEqual(got(a2).length, 1, "the sender's other windows hear it");
+  assert.strictEqual(got(a).length, 0, "not back to the sender");
+  assert.strictEqual(got(c).length, 0, "not to a plugin that doesn't name it");
+  h.handle(a, msg({ channel: "other", data: 1 }));
+  assert.strictEqual(got(c).length, 0, "not on a channel the sender doesn't name");
+  for (let i = 0; i < 30; i++) h.handle(a, msg({ channel: "raid.timers", data: i }));
+  assert.strictEqual(got(b).length, 20, "20 a second at most");
+  const p = plugin("x.y", { channels: ["raid.timers"] });
+  assert.ok(ph.grantsOf(p).includes("chan:raid.timers"));
+  assert.ok(ph.permissionLines(p).includes("Shares messages with other plugins on raid.timers"));
+});

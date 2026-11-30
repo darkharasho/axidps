@@ -59,6 +59,9 @@ the manifest invalid.
 - **Hotkeys**, if the player should be able to trigger something by key: `hotkeys` in the
   manifest (`[{"id", "name", "default"}]`, up to 8, `default` like `"Ctrl+Shift+T"`); the player
   binds them in the hub, and the windows get `axidps.on("hotkey", h => h.id)`. No permission.
+- **Talking to other plugins**: list channel names in `channels` (`["yourname.timers"]`); then
+  `axidps.send(name, data)` and `axidps.on("channel", m => m.channel/m.from/m.data)`. Only
+  plugins naming the same channel hear it; never relay deeper-permission data on one.
 - **Notices, sounds, clipboard** need no permission: `axidps.toast(text, "info"|"good"|"bad")`,
   `axidps.sound("ping"|"alert"|"done"|"error"|"sounds/x.wav")` (16-bit PCM WAV) and
   `await axidps.copy(text)` (only from a click handler). axidps rate-limits them, and the

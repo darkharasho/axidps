@@ -167,6 +167,7 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `permissions` | no | A list from `fight`, `squad`, `game` (basic) and `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
 | `network` | no | Host names your plugin may reach over HTTPS on port 443, like `api.example.com`, or `*.example.com` for any subdomain (not the bare domain). No scheme, port or path. Public names only: no IP addresses, no single-label names like `localhost`, no `*.com`, and nothing under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. |
 | `windows` | yes | 1 to 4 windows. |
+| `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api.md#channels). Shown on the plugin's card. |
 | `hotkeys` | no | Up to 8 keys the player can bind for your plugin, each `{"id", "name", "default"}`: `id` is `a-z 0-9 -` (at most 32), `name` says what it does in the hub's Hotkeys page, and `default` (optional) is the key it starts on, like `"Ctrl+Shift+K"` or `"F7"`, when no other plugin has that key. Your windows get a [`hotkey` event](api.md#hotkeys) when it's pressed. Needs no permission. |
 
 Each window:

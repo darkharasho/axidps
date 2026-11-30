@@ -199,13 +199,14 @@ fn privileged_allowed(p: &Plugin, m: &Manifest) -> bool {
     p.bundled || m.privileged().is_empty()
 }
 
-/// What the player grants a plugin by enabling it: its permissions and one `net:<host>` per
-/// network entry (the page's `grantsOf`).
+/// What the player grants a plugin by enabling it: its permissions, one `net:<host>` per
+/// network entry and one `chan:<name>` per channel (the page's `grantsOf`).
 pub fn grants(m: &Manifest) -> Vec<String> {
     m.permissions
         .iter()
         .cloned()
         .chain(m.network.iter().map(|h| format!("net:{h}")))
+        .chain(m.channels.iter().map(|c| format!("chan:{c}")))
         .collect()
 }
 
@@ -253,6 +254,7 @@ fn one(p: &Plugin) -> Value {
                 "popout": w.popout && w.shown == crate::manifest::Shown::Hub,
                 "settings": w.settings,
             })).collect::<Vec<_>>(),
+            "channels": m.channels,
             "hotkeys": m.hotkeys.iter().map(|h| json!({
                 "id": h.id, "name": h.name, "default": h.default,
             })).collect::<Vec<_>>(),
@@ -260,7 +262,7 @@ fn one(p: &Plugin) -> Value {
         }),
         None => json!({
             "id": p.folder, "name": p.folder, "version": "", "author": "", "api": 0,
-            "permissions": [], "network": [], "windows": [], "hotkeys": [], "bundled": p.bundled,
+            "permissions": [], "network": [], "windows": [], "hotkeys": [], "channels": [], "bundled": p.bundled,
         }),
     };
     v["trust"] = p.trust.level.as_str().into();

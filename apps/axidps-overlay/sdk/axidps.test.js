@@ -536,3 +536,17 @@ test("toast, sound and copy post to the page; copy resolves with the page's answ
   w.fromPage({ axidps: 1, type: "copied", n: sent[3].n, ok: true });
   assert.strictEqual(await p, true);
 });
+
+test("send posts on a channel; channel messages reach handlers and aren't replayed", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  sdk.send("raid.timers", { pull: 10 });
+  assert.deepStrictEqual(msgs(w, "channel").map(m => [m.channel, m.data]), [["raid.timers", { pull: 10 }]]);
+  const got = [];
+  sdk.on("channel", m => got.push(m));
+  w.fromPage({ axidps: 1, type: "channel", channel: "raid.timers", from: "b.b", data: 3 });
+  assert.deepStrictEqual(got, [{ channel: "raid.timers", from: "b.b", data: 3 }]);
+  let late = null;
+  sdk.on("channel", m => { late = m; });
+  assert.strictEqual(late, null);
+});

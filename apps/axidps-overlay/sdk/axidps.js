@@ -116,7 +116,7 @@ b, strong { font-weight: 600; }
   border: 1px solid var(--line-hi); border-radius: var(--rs); white-space: nowrap; pointer-events: none;
   font-size: calc(11px * var(--text-scale)); z-index: 2147483647; }`;
 
-  const TYPES = ["fight", "players", "squad", "combat", "logs", "position", "build", "game", "hotkey", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
+  const TYPES = ["fight", "players", "squad", "combat", "logs", "position", "build", "game", "hotkey", "channel", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
   const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
   function str(v) {
     if (typeof v === "string") return v;
@@ -146,7 +146,7 @@ b, strong { font-weight: 600; }
       try { parent.postMessage(Object.assign({axidps: 1, type}, body || {}), "*"); } catch (e) { /* page gone */ }
     };
     const log = (level, msg) => post("log", {level, msg: String(msg).slice(0, 1000)});
-    const handlers = {fight: [], players: [], squad: [], combat: [], logs: [], position: [], build: [], game: [], hotkey: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
+    const handlers = {fight: [], players: [], squad: [], combat: [], logs: [], position: [], build: [], game: [], hotkey: [], channel: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
     const last = {};
     let info = null;
     const readyQ = [];
@@ -156,7 +156,7 @@ b, strong { font-weight: 600; }
     // `combat` and `hotkey` are streams of new events, not a state: a late handler isn't given an
     // old one.
     const emit = (type, v) => {
-      if (type !== "combat" && type !== "hotkey") last[type] = {v};
+      if (type !== "combat" && type !== "hotkey" && type !== "channel") last[type] = {v};
       for (const fn of handlers[type].slice()) call(fn, clone(v));
     };
 
@@ -212,6 +212,7 @@ b, strong { font-weight: 600; }
         case "build": emit("build", m.build === undefined ? null : m.build); break;
         case "game": emit("game", m.game); break;
         case "hotkey": emit("hotkey", m.hotkey); break;
+        case "channel": emit("channel", {channel: m.channel, from: m.from, data: m.data === undefined ? null : m.data}); break;
         case "look": {
           // textScale: the text size as a factor (1 = Normal; a page without the setting sends none).
           const ts = typeof m.textScale === "number" ? textSize(Math.round(m.textScale * 100)) / 100 : 1;
@@ -308,6 +309,14 @@ b, strong { font-weight: 600; }
       // Play a sound: "ping", "alert", "done" or "error", or a 16-bit PCM .wav file in your
       // plugin's folder ("sounds/pull.wav", at most 512 KB and 10 s). At most one a second; the
       // player sets the volume or turns them off.
+      // Send data (anything JSON, at most 16 KB) on one of the manifest's `channels`, to every
+      // other window of the plugins that name the same channel. At most 20 a second.
+      send(channel, data) {
+        let j;
+        try { j = JSON.stringify(data === undefined ? null : data); } catch (e) { j = undefined; }
+        if (typeof j !== "string") { log("error", "send: the data can't be sent as JSON"); return; }
+        post("channel", {channel: String(channel), data: JSON.parse(j)});
+      },
       sound(name) {
         if (typeof name === "string" && name) post("sound", {name: name.slice(0, 120)});
       },
@@ -349,11 +358,12 @@ b, strong { font-weight: 600; }
       // "build" (your gear, traits and skill bar in GW2 API ids, null without a character; needs
       // `build`), "game" ({map, type, mode, in_world, map_open, typing, combat, mount, ui_size,
       // ui_scale, screen}; needs `game`), "hotkey" ({id}: one of the manifest's `hotkeys` was
-      // pressed), "look" (theme and display), "edit" (bool),
+      // pressed), "channel" ({channel, from, data}: a message from another plugin on one of the
+      // manifest's `channels`), "look" (theme and display), "edit" (bool),
       // "settings" (this window's settings), "perf" ({fps, ping, tick_rate}, once a second;
       // 0 = unknown), "frame" ({clear, page}: a see-through window or a page in the hub's Options;
       // the body gets the classes axidps-clear and axidps-page too). A handler added late gets
-      // the latest value at once (not for "combat" and "hotkey").
+      // the latest value at once (not for "combat", "hotkey" and "channel").
       on(type, fn) {
         if (!TYPES.includes(type) || typeof fn !== "function") return;
         handlers[type].push(fn);

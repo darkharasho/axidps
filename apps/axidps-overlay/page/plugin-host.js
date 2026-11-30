@@ -209,7 +209,9 @@
   function grantsOf(p) {
     const perms = Array.isArray(p && p.permissions) ? p.permissions : [];
     const net = Array.isArray(p && p.network) ? p.network : [];
-    return perms.filter(x => typeof x === "string").concat(net.filter(x => typeof x === "string").map(h => "net:" + h));
+    const chans = Array.isArray(p && p.channels) ? p.channels : [];
+    return perms.filter(x => typeof x === "string").concat(net.filter(x => typeof x === "string").map(h => "net:" + h))
+      .concat(chans.filter(x => typeof x === "string").map(c => "chan:" + c));
   }
 
   // Bundled plugins are on unless switched off, except those in OFF_BY_DEFAULT, which are on only
@@ -224,13 +226,20 @@
     return grantsOf(p).every(g => s.granted.includes(g));
   }
 
+  // A plugin's channels (manifest `channels`): the valid names, at most 8.
+  const CHANNEL = /^[a-z0-9.-]{3,48}$/;
+  function channelsOf(p) {
+    return (Array.isArray(p && p.channels) ? p.channels : []).filter(c => typeof c === "string" && CHANNEL.test(c)).slice(0, 8);
+  }
+
   // What a plugin asks for, in the player's words.
   function permissionLines(p) {
     const perms = Array.isArray(p && p.permissions) ? p.permissions : [];
     const net = Array.isArray(p && p.network) ? p.network : [];
     return perms.filter(x => own(PERMISSION_TEXT, x)).map(x => PERMISSION_TEXT[x])
       .concat(combosOf(perms).map(c => c.text))
-      .concat(net.filter(x => typeof x === "string").map(h => "Talks to " + h));
+      .concat(net.filter(x => typeof x === "string").map(h => "Talks to " + h))
+      .concat(channelsOf(p).length ? ["Shares messages with other plugins on " + andList(channelsOf(p))] : []);
   }
 
   // A player plugin's badge, from the host's trust level: Verified, Permissions approved (a
@@ -364,6 +373,7 @@
       .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k)}));
     for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k))});
     if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false});
+    if (channelsOf(x).length) out.push({text: `Shares messages with other plugins on ${andList(channelsOf(x))}.`, deep: false});
     return out;
   }
 
@@ -516,6 +526,7 @@
   // Whether a frame -> page message is well formed: a known type with fields of the right types.
   // Notices, sounds and copies from plugins: their limits, and how often each plugin may send one
   // (ms; more in that time are dropped).
+  const CHANNEL_RATE = 20;
   const MAX_TOAST = 140, MAX_COPY = 4096, TOAST_KINDS = ["info", "good", "bad"];
   const NOTIFY_GAP = {toast: 2000, sound: 1000, copy: 500};
   // A plugin may send a `type` now (and it counts as sent), or not yet.
@@ -549,6 +560,15 @@
         && (m.kind === undefined || TOAST_KINDS.includes(m.kind));
       case "sound": return typeof m.name === "string" && m.name.length > 0 && m.name.length <= 120;
       case "copy": return num(m.n) && typeof m.text === "string" && m.text.length <= MAX_COPY;
+      case "channel": {
+        if (typeof m.channel !== "string" || !CHANNEL.test(m.channel)) return false;
+        try {
+          const j = JSON.stringify(m.data === undefined ? null : m.data);
+          return typeof j === "string" && utf8Len(j) <= MAX_SETTINGS;
+        } catch (e) {
+          return false;
+        }
+      }
       case "toggle": {
         if (!text(m.window)) return false;
         try {
@@ -695,6 +715,7 @@
     // When each plugin last sent a toast, sound or copy (notifyGate), and copies sent to the host.
     notifyAt: new Map(),
     copying: new Map(),
+    channelAt: new Map(),
 
     init(env) {
       this.env = env;
@@ -1197,6 +1218,14 @@
       this.sendHotkeys();
       env.renderAll();
     },
+    // A plugin may send another channel message now: at most CHANNEL_RATE in any second.
+    channelGate(id, now) {
+      const times = (this.channelAt.get(id) || []).filter(t => now - t < 1000);
+      if (times.length >= CHANNEL_RATE) { this.channelAt.set(id, times); return false; }
+      times.push(now);
+      this.channelAt.set(id, times);
+      return true;
+    },
     // The host's answer to a copy (axidps.copied): ok when the text is on the clipboard.
     copied(g, ok) {
       const c = this.copying.get(g);
@@ -1414,6 +1443,17 @@
           // Forget asks the host never answers (an older host): at most a few kept.
           for (const k of this.copying.keys()) if (this.copying.size > 8) this.copying.delete(k);
           env.toHost(JSON.stringify({clipboard: {n: g, text: m.text}}));
+          break;
+        }
+        case "channel": {
+          // Only on a channel the sender names, at most CHANNEL_RATE a second per plugin; to every
+          // other window of a plugin that names it too (the sender's own other windows included).
+          if (!channelsOf(ent.plugin).includes(m.channel) || !this.channelGate(ent.plugin.id, Date.now())) break;
+          const data = m.data === undefined ? null : m.data;
+          for (const o of this.entries) {
+            if (o === ent || !o.hello || !channelsOf(o.plugin).includes(m.channel)) continue;
+            this.post(o, "channel", {channel: m.channel, from: ent.plugin.id, data});
+          }
           break;
         }
         case "status":
@@ -1676,7 +1716,7 @@
 
   const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, notifyGate};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, notifyGate, channelsOf};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);

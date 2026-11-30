@@ -21,6 +21,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [`on("build")`](#the-build-feed) | event | `build` (verified) |
 | | [`on("game")`](#the-game-feed) | event | `game` |
 | | [`on("hotkey")`](#hotkeys) | event | manifest `hotkeys` |
+| | [`on("channel")`, `send(channel, data)`](#channels) | event, call | manifest `channels` |
 | | [`on("look")`](#theming) | event | |
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
@@ -71,6 +72,7 @@ don't stop other handlers.
 | `"position"` | Your position and camera, up to 20 times a second while they change (see [The position feed](#the-position-feed)). Only sent if the manifest names `position`. Check `(axidps.events || []).includes("position")`. |
 | `"build"` | Your own gear, specializations and traits, and skill bar (see [The build feed](#the-build-feed)), or `null` while you have no character in the world. Sent when it changes and once when your window loads. Only sent if the manifest names `build`. Check `(axidps.events || []).includes("build")`. |
 | `"hotkey"` | `{id}`: the player pressed the key bound to your hotkey `id` (see [Hotkeys](#hotkeys)). Every window of your plugin hears it, open or closed. Unlike the other events it is a stream: a handler added later doesn't get the last one. Needs no permission. |
+| `"channel"` | `{channel, from, data}`: another plugin sent `data` on one of your manifest's `channels`; `from` is its id (see [Channels](#channels)). A stream, like `"hotkey"`. |
 | `"look"` | `{theme, tokens, style, opacity, compact, rows, textScale}` (see [Theming](#theming)). |
 | `"edit"` | `true` while the player is arranging windows. Your frame gets no mouse input then. |
 | `"settings"` | This window's saved settings (`{}` if none). |
@@ -527,6 +529,35 @@ axidps.on("hotkey", h => {
 - Hotkeys need axidps 1.0.6 or later (`(axidps.events || []).includes("hotkey")`); an older one
   loads the plugin without them.
 
+## Channels
+
+Plugins can talk to each other on named channels. Each plugin lists the channels it uses in its
+manifest; a message reaches only plugins that list the same one:
+
+```json
+"channels": ["raid.timers"]
+```
+
+```js
+axidps.send("raid.timers", {pull: Date.now() + 10000});
+axidps.on("channel", m => {
+  if (m.channel === "raid.timers") startCountdown(m.data.pull);
+});
+```
+
+- Names are 3–48 characters of `a-z 0-9 . -`, at most 8 per plugin. Pick one unlikely to clash,
+  like `yourname.timers`.
+- `data` is anything JSON, at most 16 KB. Every window of every other plugin that lists the
+  channel gets it, and your own plugin's other windows too, but not the window that sent it.
+  Nothing is kept: a window that loads later doesn't get earlier messages.
+- At most 20 messages a second per plugin; more are dropped.
+- The player sees the channels on your plugin's card ("Shares messages with other plugins on
+  …"), and a new channel in an update needs their OK again, like a new network host.
+- Anything you send can be read by any plugin that lists the channel, whatever it may otherwise
+  read. Don't pass on data from a deeper permission (positions, combat events, builds) that the
+  player wouldn't want another plugin to have.
+- Channels need axidps 1.0.6 or later; an older one ignores `channels` and has no `send`.
+
 ## The build feed
 
 The `build` event's value: your own character's build as it is right now, the profession,
@@ -737,6 +768,7 @@ Frame to page:
 | `world` | `markers` | This plugin's world markers (at most 64; only with the `world` permission). |
 | `toast` | `text`, `kind` | A notice (at most 140 characters; `kind` `"info"`, `"good"` or `"bad"`, or left out). |
 | `sound` | `name` | A sound to play: a built-in name or a `.wav` path in the plugin. |
+| `channel` | `channel`, `data` | A message on one of the manifest's `channels` (data at most 16 KB as JSON). |
 | `copy` | `n`, `text` | Text for the clipboard (at most 4096 characters); `n` comes back in `copied`. |
 
 Page to frame:
@@ -757,6 +789,7 @@ Page to frame:
 | `game` | `game` | What the game is doing (only with the `game` permission). |
 | `hotkey` | `hotkey` | `{id}`: one of the manifest's `hotkeys` was pressed. |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
+| `channel` | `channel`, `from`, `data` | A message from plugin `from` on one of the manifest's `channels`. |
 | `copied` | `n`, `ok` | Whether the `copy` numbered `n` reached the clipboard. |
 
 After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players`, `squad`, `position`, `build` and `game` (each only with its permission). The page drops

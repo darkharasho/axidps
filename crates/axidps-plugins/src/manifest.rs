@@ -70,6 +70,9 @@ pub struct Manifest {
     /// The keys the player can bind for this plugin (none bound until the player does, or a
     /// free `default`).
     pub hotkeys: Vec<HotkeyDef>,
+    /// Named channels the plugin talks to other plugins on: a message reaches the plugins that
+    /// name the same channel.
+    pub channels: Vec<String>,
 }
 
 /// A hotkey a plugin offers: the player binds a key to it in the hub, and the plugin's windows
@@ -85,6 +88,13 @@ pub struct HotkeyDef {
 
 /// At most this many hotkeys per plugin.
 pub const MAX_HOTKEYS: usize = 8;
+/// At most this many channels per plugin.
+pub const MAX_CHANNELS: usize = 8;
+
+/// A channel name: 3-48 characters of a-z 0-9 . - (like a plugin id).
+pub fn valid_channel(s: &str) -> bool {
+    valid_id(s)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -329,6 +339,17 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
     }
 
     let hotkeys = parse_hotkeys(o.get("hotkeys"), &mut out);
+    let channels = str_list(o, "channels", &mut out);
+    if channels.len() > MAX_CHANNELS {
+        out.push(format!("channels: {} given, at most {MAX_CHANNELS}", channels.len()));
+    }
+    for (i, c) in channels.iter().enumerate() {
+        if !valid_channel(c) {
+            out.push(format!("channels: \"{c}\" must be 3-48 characters of a-z 0-9 . -"));
+        } else if channels[..i].contains(c) {
+            out.push(format!("channels: \"{c}\" is listed twice"));
+        }
+    }
 
     if folder.join("_sdk").exists() {
         out.push(
@@ -352,6 +373,7 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             network,
             windows,
             hotkeys,
+            channels,
         }),
         _ => Err(out),
     }
@@ -704,6 +726,21 @@ mod tests {
         assert_eq!(m.deeper(), vec!["textures".to_string()]);
         m.permissions = vec!["outline".into()];
         assert!(m.deeper().is_empty());
+    }
+
+    #[test]
+    fn reads_channels() {
+        let m = parse(&with(|v| v["channels"] = serde_json::json!(["raid.timers", "tags"])), &tmp()).unwrap();
+        assert_eq!(m.channels, vec!["raid.timers", "tags"]);
+        for bad in [
+            serde_json::json!("x"),
+            serde_json::json!(["ab"]),
+            serde_json::json!(["Caps"]),
+            serde_json::json!(["dup", "dup"]),
+            serde_json::json!((0..9).map(|i| format!("chan{i}")).collect::<Vec<_>>()),
+        ] {
+            assert!(parse(&with(|v| v["channels"] = bad.clone()), &tmp()).is_err(), "{bad}");
+        }
     }
 
     #[test]
