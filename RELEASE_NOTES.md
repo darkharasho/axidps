@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.11 — November 30, 2026
+
+A fix for Guild Wars 2 crashing at start when DXVK is installed on Windows.
+
+## Fixed
+
+- **No more crash at start with DXVK on Windows.** With DXVK in the game folder (its `dxgi.dll`, and its `d3d11.dll` loaded by Nexus), the game crashed a few seconds after it opened, every time. AxiDPS used to make a small test device of its own to find where to draw the overlay, and on this setup that crashed. It now draws through the game's own display setup, so it no longer makes that test device.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.10 — November 30, 2026
 
 Healing sharing gets its own address, and shared heals now follow the sender's combat.
