@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.6 — November 30, 2026
+
+A fix for the action camera.
+
+## Fixed
+
+- **Scrolling in action camera moves the camera again.** With the action camera on, the mouse wheel could scroll an AxiDPS list under the middle of the screen instead of zooming the camera. AxiDPS now leaves the mouse to the game whenever the game hides the cursor.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.5 — November 29, 2026
 
 Switches for arcdps, its plugins and Nexus, and clearer word when AxiDPS can't set itself up in the game.
