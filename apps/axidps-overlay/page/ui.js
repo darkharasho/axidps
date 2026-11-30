@@ -3064,9 +3064,9 @@ function renderWindows(w) {
   };
   const profs = saved.profiles || [];
   const pbar = profs.length > 1 ? `<div class="pbar">${profs.map(p => chip(`data-pfquick="${esc(p.id)}"`, p.name, p.id === saved.profile)).join("")}</div>` : "";
-  // The same picker as the Fights window: ◀ the shown fight ▶, and its list behind the list button.
+  // The Fights window's selector: ◀ the shown fight ▶.
   const fpick = axidpsFights.stops(ui.live).length > 1 || viewingPast()
-    ? `<div class="fpick">${fightNavHtml(true)}${w.listOpen ? `<div class="flist">${fightListHtml()}</div>` : ""}</div>` : "";
+    ? `<div class="fpick">${fightNavHtml(false)}</div>` : "";
   put(q(".wl .lst"), fpick + pbar + `<h3>On screen</h3>${rows.onScreen.map(row).join("")}` +
     `<h3 class="gap">Hidden</h3>${rows.hidden.map(row).join("")}` +
     `<p class="note win-note"${ui.notice ? "" : ' style="display:none"'}>${esc(ui.notice)}</p>`);
@@ -3718,7 +3718,7 @@ const hub = defineWindow({
     q('section[data-tab="windows"]').onclick = e => {
       if (plugSettingClick(e)) return;
       if (plugActClick(e)) return;
-      if (fightClick(e, w)) return;
+      if (fightClick(e)) return;
       const t = e.target;
       const pq = t.closest("[data-pfquick]");
       if (pq) { switchProfile(pq.dataset.pfquick); return; }
