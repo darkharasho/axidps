@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.12 — November 30, 2026
+
+Plugins can now pop up a card in the middle of the screen for a moment.
+
+## New
+
+- **Pop-up windows for plugins.** A plugin can show a short-lived card near the top-middle of the screen, then hide it again. Clicks pass straight through to the game, and it steps aside while the hub, Arrange or the world map is open. Each one has an on/off switch in the **Windows** tab. The first plugin to use it is **Death Recap**, in the Plugins tab: when you go down, it shows what hit you.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.11 — November 30, 2026
 
 A fix for Guild Wars 2 crashing at start when DXVK is installed on Windows.
