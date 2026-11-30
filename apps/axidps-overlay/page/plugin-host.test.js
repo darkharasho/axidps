@@ -1895,3 +1895,25 @@ test("channels: only between plugins that both name the channel, rate-limited, s
   assert.ok(ph.grantsOf(p).includes("chan:raid.timers"));
   assert.ok(ph.permissionLines(p).includes("Shares messages with other plugins on raid.timers"));
 });
+
+test("gw2api: a token ask goes to the host only with the permission, and the answer back to its frame", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  h.tokens = new Map();
+  const a = ent("a.a", ["gw2api"]), b = ent("b.b", ["fight"]);
+  const msg = { axidps: 1, type: "gw2token", n: 5 };
+  assert.ok(ph.accept(msg));
+  h.handle(b, msg);
+  assert.deepStrictEqual(b.posted.filter(m => m.type === "gw2token").map(m => m.error), ["no gw2api permission"]);
+  assert.strictEqual(sent.length, 0);
+  h.handle(a, msg);
+  const ask = sent.pop().gw2api.token;
+  assert.strictEqual(ask.plugin, "a.a");
+  h.gw2token(ask.n, { token: "SUB", permissions: ["account"], expires: "x" }, null);
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "gw2token").map(m => [m.n, m.token.token]), [[5, "SUB"]]);
+  const p = plugin("x.y", { permissions: ["gw2api"], gw2api: ["account", "wallet", "bogus"] });
+  assert.deepStrictEqual(ph.apiScopesOf(p), ["account", "wallet"]);
+  assert.ok(ph.grantsOf(p).includes("gw2:wallet"));
+  assert.ok(ph.permissionLines(p).includes("GW2 API: account, wallet"));
+});

@@ -242,6 +242,14 @@ b, strong { font-weight: 600; }
           emit("settings", settings);
           break;
         case "ping": post("pong", {n: m.n}); break;
+        case "gw2token": {
+          const done = tokens.get(m.n);
+          if (done) {
+            tokens.delete(m.n);
+            done(m.token && typeof m.token === "object" ? m.token : {token: null, error: typeof m.error === "string" ? m.error : "no token"});
+          }
+          break;
+        }
         case "copied": {
           const done = copies.get(m.n);
           if (done) { copies.delete(m.n); done(m.ok === true); }
@@ -294,9 +302,9 @@ b, strong { font-weight: 600; }
       else if (doc.body) start();
     }
 
-    // Copies waiting for the page's answer, by number.
-    const copies = new Map();
-    let copyN = 0;
+    // Copies and GW2 API token asks waiting for the page's answer, by number.
+    const copies = new Map(), tokens = new Map();
+    let copyN = 0, tokenN = 0;
     const sdk = Object.assign({}, kit, {
       api: 1,
       // A short notice at the top of the screen, with your plugin's name on it: kind "info"
@@ -309,6 +317,19 @@ b, strong { font-weight: 600; }
       // Play a sound: "ping", "alert", "done" or "error", or a 16-bit PCM .wav file in your
       // plugin's folder ("sounds/pull.wav", at most 512 KB and 10 s). At most one a second; the
       // player sets the volume or turns them off.
+      // The GW2 API, with the `gw2api` permission: token() resolves to {token, permissions,
+      // expires} (a subtoken of the player's key, limited to the manifest's `gw2api` list and
+      // what the key allows, good until `expires`), or {token: null, error} (no key saved, ...).
+      gw2api: {
+        token() {
+          const n = ++tokenN;
+          return new Promise(resolve => {
+            tokens.set(n, resolve);
+            post("gw2token", {n});
+            setTimeout(() => { if (tokens.delete(n)) resolve({token: null, error: "no answer"}); }, 20000);
+          });
+        },
+      },
       // Send data (anything JSON, at most 16 KB) on one of the manifest's `channels`, to every
       // other window of the plugins that name the same channel. At most 20 a second.
       send(channel, data) {

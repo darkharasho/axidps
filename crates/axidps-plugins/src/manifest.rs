@@ -73,6 +73,8 @@ pub struct Manifest {
     /// Named channels the plugin talks to other plugins on: a message reaches the plugins that
     /// name the same channel.
     pub channels: Vec<String>,
+    /// With the `gw2api` permission: the GW2 API permissions its subtokens are limited to.
+    pub gw2api: Vec<String>,
 }
 
 /// A hotkey a plugin offers: the player binds a key to it in the hub, and the plugin's windows
@@ -90,6 +92,11 @@ pub struct HotkeyDef {
 pub const MAX_HOTKEYS: usize = 8;
 /// At most this many channels per plugin.
 pub const MAX_CHANNELS: usize = 8;
+/// The GW2 API's permissions, the ones `gw2api` may list.
+pub const GW2API_SCOPES: [&str; 11] = [
+    "account", "builds", "characters", "guilds", "inventories", "progression", "pvp",
+    "tradingpost", "unlocks", "wallet", "wvw",
+];
 
 /// A channel name: 3-48 characters of a-z 0-9 . - (like a plugin id).
 pub fn valid_channel(s: &str) -> bool {
@@ -109,7 +116,7 @@ pub enum Level {
 pub fn level(name: &str) -> Option<Level> {
     match name {
         "fight" | "squad" | "game" => Some(Level::Basic),
-        "world" | "position" | "enemies" | "textures" | "combat" | "logs" | "build" => {
+        "world" | "position" | "enemies" | "textures" | "combat" | "logs" | "build" | "gw2api" => {
             Some(Level::Deeper)
         }
         "outline" | "cursors" => Some(Level::Privileged),
@@ -339,6 +346,19 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
     }
 
     let hotkeys = parse_hotkeys(o.get("hotkeys"), &mut out);
+    let gw2api = str_list(o, "gw2api", &mut out);
+    for g in &gw2api {
+        if !GW2API_SCOPES.contains(&g.as_str()) {
+            out.push(format!("gw2api: \"{g}\" is not a GW2 API permission (one of {})", GW2API_SCOPES.join(", ")));
+        }
+    }
+    let wants_api = permissions.iter().any(|p| p == "gw2api");
+    if wants_api && gw2api.is_empty() {
+        out.push("gw2api: the gw2api permission needs the list of GW2 API permissions it uses, like [\"account\"]".into());
+    }
+    if !wants_api && !gw2api.is_empty() {
+        out.push("gw2api: listed without the gw2api permission".into());
+    }
     let channels = str_list(o, "channels", &mut out);
     if channels.len() > MAX_CHANNELS {
         out.push(format!("channels: {} given, at most {MAX_CHANNELS}", channels.len()));
@@ -374,6 +394,7 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             windows,
             hotkeys,
             channels,
+            gw2api,
         }),
         _ => Err(out),
     }
@@ -726,6 +747,31 @@ mod tests {
         assert_eq!(m.deeper(), vec!["textures".to_string()]);
         m.permissions = vec!["outline".into()];
         assert!(m.deeper().is_empty());
+    }
+
+    #[test]
+    fn reads_gw2api() {
+        let m = parse(
+            &with(|v| {
+                v["permissions"] = serde_json::json!(["gw2api"]);
+                v["gw2api"] = serde_json::json!(["account", "wallet"]);
+            }),
+            &tmp(),
+        )
+        .unwrap();
+        assert_eq!(m.gw2api, vec!["account", "wallet"]);
+        assert_eq!(m.deeper(), vec!["gw2api"]);
+        for (perms, scopes) in [
+            (serde_json::json!(["gw2api"]), serde_json::json!([])),
+            (serde_json::json!(["gw2api"]), serde_json::json!(["everything"])),
+            (serde_json::json!(["fight"]), serde_json::json!(["account"])),
+        ] {
+            let bad = with(|v| {
+                v["permissions"] = perms.clone();
+                v["gw2api"] = scopes.clone();
+            });
+            assert!(parse(&bad, &tmp()).is_err(), "{perms} {scopes}");
+        }
     }
 
     #[test]

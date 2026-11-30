@@ -200,13 +200,15 @@ fn privileged_allowed(p: &Plugin, m: &Manifest) -> bool {
 }
 
 /// What the player grants a plugin by enabling it: its permissions, one `net:<host>` per
-/// network entry and one `chan:<name>` per channel (the page's `grantsOf`).
+/// network entry, one `chan:<name>` per channel and one `gw2:<scope>` per GW2 API permission
+/// (the page's `grantsOf`).
 pub fn grants(m: &Manifest) -> Vec<String> {
     m.permissions
         .iter()
         .cloned()
         .chain(m.network.iter().map(|h| format!("net:{h}")))
         .chain(m.channels.iter().map(|c| format!("chan:{c}")))
+        .chain(m.gw2api.iter().map(|g| format!("gw2:{g}")))
         .collect()
 }
 
@@ -255,6 +257,7 @@ fn one(p: &Plugin) -> Value {
                 "settings": w.settings,
             })).collect::<Vec<_>>(),
             "channels": m.channels,
+            "gw2api": m.gw2api,
             "hotkeys": m.hotkeys.iter().map(|h| json!({
                 "id": h.id, "name": h.name, "default": h.default,
             })).collect::<Vec<_>>(),

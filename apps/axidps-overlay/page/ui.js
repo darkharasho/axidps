@@ -3646,6 +3646,12 @@ const hub = defineWindow({
       `then press the key, or Esc to keep the one it has. A key you give one hotkey is taken off any other. ` +
       `They don't work while you type in the game's chat, and the game doesn't see them.</p>` +
       `<p class="note hk-msg"></p><div class="hks"></div></div>` +
+      `<div class="opage" data-op="gw2api"><h3>GW2 API key</h3><p class="odesc">Plugins that read your account ` +
+      `from the GW2 API (wallet, inventories, achievements, …) use this key. They never get the key itself: each gets ` +
+      `a limited key that lasts an hour and can do only what its card says. Make a key on the ArenaNet account page, ` +
+      `copy it, then press Paste key.</p>` +
+      `<div class="opt"><div class="gw2-state"></div><div class="step"><button class="wide" data-gw2="paste">Paste key</button>` +
+      `<button class="wide" data-gw2="clear">Remove key</button></div></div><p class="note gw2-msg"></p></div>` +
       `<div class="opage" data-op="addons"><h3>arcdps &amp; Nexus</h3><p class="odesc">Switch arcdps, Nexus, or any arcdps plugin, ` +
       `off without deleting anything. Nexus's own addons are switched in Nexus. A switch takes effect the next time the game starts.</p>` +
       `<p class="note addons-msg"></p><div class="addons"></div></div>` +
@@ -3899,9 +3905,12 @@ const hub = defineWindow({
       if (nav) {
         w.opt = nav.dataset.onav;
         if (pluginHost.binding) pluginHost.bindStart(null);
+        if (w.opt === "gw2api") send({gw2api: "state"});
         if (w.opt === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
         renderAll(); scheduleReport(); return;
       }
+      const gk = e.target.closest("[data-gw2]");
+      if (gk) { ui.gw2busy = true; renderAll(); send({gw2api: gk.dataset.gw2}); return; }
       const hk = e.target.closest("[data-hkset], [data-hkclear]");
       if (hk) {
         if (hk.dataset.hkclear) pluginHost.bind(hk.dataset.hkclear, "");
@@ -4045,6 +4054,16 @@ const hub = defineWindow({
         (r.fixed ? "" : `<button class="wide" data-hkset="${esc(r.fullId)}">${r.waiting ? "Cancel" : "Set"}</button>` +
           (r.key ? `<button class="wide" data-hkclear="${esc(r.fullId)}">Clear</button>` : "")) +
         `</div></div>`).join("")).join(""));
+    if (w.opt === "gw2api" && !ui.gw2asked) { ui.gw2asked = true; send({gw2api: "state"}); }
+    const gk = ui.gw2key;
+    putHtml(w.body.querySelector(".gw2-state"), !gk ? "Looking…" : gk.set
+      ? `Key saved${gk.name ? ` for <b>${esc(gk.name)}</b>` : ""}<small>It can read: ${esc((gk.permissions || []).join(", ") || "nothing")}</small>`
+      : "No key saved<small>Plugins that use the GW2 API can't read your account.</small>");
+    w.body.querySelector('[data-gw2="clear"]').style.display = gk && gk.set ? "" : "none";
+    w.body.querySelectorAll("[data-gw2]").forEach(b => { b.disabled = !!ui.gw2busy; });
+    const gm = w.body.querySelector(".gw2-msg");
+    gm.textContent = gk && gk.error ? gk.error : "";
+    gm.style.display = gk && gk.error ? "" : "none";
     const ad = axidpsHub.addonRows(ui.addons);
     const am = w.body.querySelector(".addons-msg");
     am.textContent = ad.msg;
@@ -4250,6 +4269,9 @@ window.axidps = {
   hotkey(k) { pluginHost.hotkey(k); },
   hotkeySet(k) { pluginHost.hotkeySet(k); },
   hotkeysCan(can) { pluginHost.hotkeysCan(can); },
+  // The GW2 API key's state (never the key), and the answer to a plugin's token ask.
+  gw2key(st) { ui.gw2key = st && typeof st === "object" ? st : null; ui.gw2busy = false; renderAll(); },
+  gw2token(n, token, error) { pluginHost.gw2token(n, token, error); },
   // The host's answer to a plugin's copy to the clipboard.
   copied(n, ok) { pluginHost.copied(n, ok); },
   // The v1 meter position from the DLL's ini, used only if the layout has none yet.

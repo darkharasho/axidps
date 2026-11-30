@@ -171,6 +171,7 @@ mod tests {
             network: network.iter().map(|s| s.to_string()).collect(),
             hotkeys: Vec::new(),
             channels: Vec::new(),
+            gw2api: Vec::new(),
             windows: vec![WindowDef {
                 id: "w".into(),
                 title: "t".into(),

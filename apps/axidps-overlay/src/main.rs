@@ -12,6 +12,7 @@
 //! While the DLL heartbeat is stale (no game) nothing is painted.
 
 mod addons;
+mod gw2api;
 mod notify;
 mod scheme;
 mod outline;
@@ -606,6 +607,8 @@ struct Delegate {
     sounds: RefCell<Vec<(String, String, u32)>>,
     /// Plugin copies to the clipboard (`{"clipboard": {"n", "text"}}`): (n, text).
     copies: RefCell<Vec<(u64, String)>>,
+    /// The GW2 API key page's asks and plugins' token asks (`{"gw2api": ...}`).
+    gw2: RefCell<Vec<serde_json::Value>>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
     /// run anything, so the host restarts.
     crashed: Cell<bool>,
@@ -722,6 +725,12 @@ impl WebViewDelegate for Delegate {
             let mut q = self.sounds.borrow_mut();
             if q.len() < 8 {
                 q.push((id.to_string(), name.to_string(), volume));
+            }
+        }
+        if let Some(g) = v.get("gw2api") {
+            let mut q = self.gw2.borrow_mut();
+            if q.len() < 16 {
+                q.push(g.clone());
             }
         }
         if let Some(o) = v.get("clipboard")
@@ -948,6 +957,8 @@ struct App {
     hotkeys: fmt::Hotkeys,
     /// The last mouse press on the overlay: a plugin's copy to the clipboard must follow one.
     last_click: Option<Instant>,
+    /// The player's GW2 API key and plugins' subtokens (started with the first ask).
+    gw2: Option<gw2api::Gw2Api>,
     /// Whether the DLL watches for plugin hotkeys, as last told to the page.
     told_hotkeys_can: Option<bool>,
     /// The pose seq last given to the page, and when (at most 20 a second).
@@ -1285,6 +1296,34 @@ impl App {
                 match pcm {
                     Ok(p) => notify::play(notify::wav_bytes(&p, volume)),
                     Err(e) => println!("{}", plugin_log_line(&id, &format!("sound {name}: {e}"))),
+                }
+            }
+            // The GW2 API key (the hub's page) and plugins' subtokens.
+            let asks = std::mem::take(&mut *st.delegate.gw2.borrow_mut());
+            if !asks.is_empty() && self.gw2.is_none() {
+                let config = axidps_protocol::paths::config_dir().unwrap_or_else(std::env::temp_dir);
+                self.gw2 = Some(gw2api::Gw2Api::new(&config, Box::new(gw2api::UreqApi::new())));
+            }
+            for a in asks {
+                let Some(g) = &self.gw2 else { break };
+                match (a.as_str(), a.get("token")) {
+                    (Some("state"), _) => g.ask(gw2api::Job::State),
+                    (Some("paste"), _) => g.ask(gw2api::Job::SetKey(notify::paste().unwrap_or_default())),
+                    (Some("clear"), _) => g.ask(gw2api::Job::ClearKey),
+                    (_, Some(t)) => {
+                        let (Some(n), Some(id)) = (t.get("n").and_then(|x| x.as_u64()), t.get("plugin").and_then(|x| x.as_str())) else { continue };
+                        // The scopes come from the plugin's manifest on disk, never from the page.
+                        match self.plugins.state.manifest(id).filter(|m| m.permissions.iter().any(|p| p == "gw2api")) {
+                            Some(m) => g.ask(gw2api::Job::Token { n, plugin: id.to_string(), scopes: m.gw2api }),
+                            None => Self::js(st, format!("window.axidps && window.axidps.gw2token && window.axidps.gw2token({n}, null, \"no gw2api permission\")")),
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(g) = &self.gw2 {
+                for call in g.poll() {
+                    Self::js(st, call);
                 }
             }
             let copies = std::mem::take(&mut *st.delegate.copies.borrow_mut());
@@ -1754,6 +1793,7 @@ fn main() -> anyhow::Result<()> {
         told_addons_can: None,
         hotkeys: fmt::Hotkeys::default(),
         last_click: None,
+        gw2: None,
         told_hotkeys_can: None,
         told_pose: None,
         told_game: None,

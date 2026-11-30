@@ -550,3 +550,15 @@ test("send posts on a channel; channel messages reach handlers and aren't replay
   sdk.on("channel", m => { late = m; });
   assert.strictEqual(late, null);
 });
+
+test("gw2api.token asks the page and resolves with its answer", async () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const p = sdk.gw2api.token();
+  const q = sdk.gw2api.token();
+  const asks = msgs(w, "gw2token");
+  w.fromPage({ axidps: 1, type: "gw2token", n: asks[0].n, token: { token: "SUB", permissions: ["account"], expires: "x" } });
+  w.fromPage({ axidps: 1, type: "gw2token", n: asks[1].n, token: null, error: "no key" });
+  assert.strictEqual((await p).token, "SUB");
+  assert.deepStrictEqual(await q, { token: null, error: "no key" });
+});

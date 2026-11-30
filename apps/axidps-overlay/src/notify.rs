@@ -191,6 +191,11 @@ pub fn copy(text: &str) -> bool {
     }
 }
 
+/// The text on the clipboard (for pasting the GW2 API key in the hub), or None.
+pub fn paste() -> Option<String> {
+    arboard::Clipboard::new().ok()?.get_text().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

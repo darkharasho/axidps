@@ -21,6 +21,7 @@
   const PERMISSION_TEXT = {fight: "Reads your fight data", world: "Draws over the game world",
     position: "Reads your position and camera", squad: "Reads your squad and party",
     game: "Knows your map and game mode",
+    gw2api: "Uses your GW2 API key, through a limited key that lasts an hour",
     combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
     logs: "Reads the fight logs axidps saves",
     build: "Sees your gear and build",
@@ -211,7 +212,8 @@
     const net = Array.isArray(p && p.network) ? p.network : [];
     const chans = Array.isArray(p && p.channels) ? p.channels : [];
     return perms.filter(x => typeof x === "string").concat(net.filter(x => typeof x === "string").map(h => "net:" + h))
-      .concat(chans.filter(x => typeof x === "string").map(c => "chan:" + c));
+      .concat(chans.filter(x => typeof x === "string").map(c => "chan:" + c))
+      .concat(apiScopesOf(p).map(g => "gw2:" + g));
   }
 
   // Bundled plugins are on unless switched off, except those in OFF_BY_DEFAULT, which are on only
@@ -232,6 +234,13 @@
     return (Array.isArray(p && p.channels) ? p.channels : []).filter(c => typeof c === "string" && CHANNEL.test(c)).slice(0, 8);
   }
 
+  // The GW2 API permissions a `gw2api` plugin's tokens are limited to (manifest `gw2api`).
+  const GW2_SCOPES = ["account", "builds", "characters", "guilds", "inventories", "progression", "pvp",
+    "tradingpost", "unlocks", "wallet", "wvw"];
+  function apiScopesOf(p) {
+    return (Array.isArray(p && p.gw2api) ? p.gw2api : []).filter(g => GW2_SCOPES.includes(g));
+  }
+
   // What a plugin asks for, in the player's words.
   function permissionLines(p) {
     const perms = Array.isArray(p && p.permissions) ? p.permissions : [];
@@ -239,7 +248,8 @@
     return perms.filter(x => own(PERMISSION_TEXT, x)).map(x => PERMISSION_TEXT[x])
       .concat(combosOf(perms).map(c => c.text))
       .concat(net.filter(x => typeof x === "string").map(h => "Talks to " + h))
-      .concat(channelsOf(p).length ? ["Shares messages with other plugins on " + andList(channelsOf(p))] : []);
+      .concat(channelsOf(p).length ? ["Shares messages with other plugins on " + andList(channelsOf(p))] : [])
+      .concat(perms.includes("gw2api") && apiScopesOf(p).length ? ["GW2 API: " + apiScopesOf(p).join(", ")] : []);
   }
 
   // A player plugin's badge, from the host's trust level: Verified, Permissions approved (a
@@ -353,7 +363,7 @@
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
   // Permissions that need verification (`fight`, `squad` and `game` are basic): marked in the Store.
-  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build"];
+  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build", "gw2api"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
   // The same, while a search is on: the filter isn't empty, the search just has no hits in it.
@@ -373,6 +383,7 @@
       .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k)}));
     for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k))});
     if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false});
+    if (perms.includes("gw2api") && apiScopesOf(x).length) out.push({text: `GW2 API: ${apiScopesOf(x).join(", ")}.`, deep: true});
     if (channelsOf(x).length) out.push({text: `Shares messages with other plugins on ${andList(channelsOf(x))}.`, deep: false});
     return out;
   }
@@ -559,6 +570,7 @@
       case "toast": return typeof m.text === "string" && m.text.trim() !== "" && m.text.length <= MAX_TOAST
         && (m.kind === undefined || TOAST_KINDS.includes(m.kind));
       case "sound": return typeof m.name === "string" && m.name.length > 0 && m.name.length <= 120;
+      case "gw2token": return num(m.n);
       case "copy": return num(m.n) && typeof m.text === "string" && m.text.length <= MAX_COPY;
       case "channel": {
         if (typeof m.channel !== "string" || !CHANNEL.test(m.channel)) return false;
@@ -716,6 +728,7 @@
     notifyAt: new Map(),
     copying: new Map(),
     channelAt: new Map(),
+    tokens: new Map(),
 
     init(env) {
       this.env = env;
@@ -1226,6 +1239,14 @@
       this.channelAt.set(id, times);
       return true;
     },
+    // The host's answer to a token ask (axidps.gw2token): {token, permissions, expires} or null.
+    gw2token(g, token, error) {
+      const t = this.tokens.get(g);
+      if (!t) return;
+      this.tokens.delete(g);
+      this.post(t.ent, "gw2token", {n: t.n, token: token && typeof token === "object" ? token : null,
+        error: typeof error === "string" ? error : null});
+    },
     // The host's answer to a copy (axidps.copied): ok when the text is on the clipboard.
     copied(g, ok) {
       const c = this.copying.get(g);
@@ -1443,6 +1464,17 @@
           // Forget asks the host never answers (an older host): at most a few kept.
           for (const k of this.copying.keys()) if (this.copying.size > 8) this.copying.delete(k);
           env.toHost(JSON.stringify({clipboard: {n: g, text: m.text}}));
+          break;
+        }
+        case "gw2token": {
+          if (!Array.isArray(ent.plugin.permissions) || !ent.plugin.permissions.includes("gw2api")) {
+            this.post(ent, "gw2token", {n: m.n, token: null, error: "no gw2api permission"});
+            break;
+          }
+          const g = this.tokenN = (this.tokenN || 0) + 1;
+          this.tokens.set(g, {ent, n: m.n});
+          for (const k of this.tokens.keys()) if (this.tokens.size > 16) this.tokens.delete(k);
+          env.toHost(JSON.stringify({gw2api: {token: {n: g, plugin: ent.plugin.id}}}));
           break;
         }
         case "channel": {
@@ -1716,7 +1748,7 @@
 
   const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, notifyGate, channelsOf};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, notifyGate, channelsOf, apiScopesOf};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);

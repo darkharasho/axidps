@@ -48,6 +48,7 @@ From the request, decide before writing files:
 | `build` | deeper | Your own profession, specializations and traits, skill bar, weapon set and equipped gear, as GW2 API ids. |
 | `world` | deeper | Draw markers over the game world (over you, a point, the commander or a squad mate with `squad`). |
 | `enemies` | deeper | Anonymous team and spec of everyone around you. |
+| `gw2api` | deeper | The player's account from the GW2 API through a limited one-hour subtoken (`axidps.gw2api.token()`); list the API permissions in `gw2api` and `api.guildwars2.com` in `network`. |
 | `textures` | deeper | Restyle the game's commander tags, markers and target icons. |
 
 `cursors` and `outline` are for built-in plugins only; never use them. Any other name makes

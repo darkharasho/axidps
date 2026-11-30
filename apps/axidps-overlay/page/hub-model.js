@@ -220,7 +220,7 @@ const axidpsHub = (() => {
   // The Options tab's left list: the built-in pages, then one per plugin hub page (hubPages) under
   // "Plugins". sel: the chosen id if it is still listed, else Look.
   const OPTION_PAGES = [["look", "Look"], ["windows", "Windows"], ["profiles", "Profiles"], ["counted", "What gets counted"],
-    ["hotkeys", "Hotkeys"], ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
+    ["hotkeys", "Hotkeys"], ["gw2api", "GW2 API key"], ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
   function optionNav(pages, sel) {
     const items = OPTION_PAGES.map(([id, label]) => ({id, label}))
       .concat((Array.isArray(pages) ? pages : []).map(p => ({id: "p:" + p.fullId, label: p.title, group: "Plugins",

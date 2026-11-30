@@ -90,6 +90,11 @@ impl PluginState {
         self.recompute();
     }
 
+    /// Enabled plugin `id`'s manifest, or None.
+    pub fn manifest(&self, id: &str) -> Option<Manifest> {
+        self.map.read().unwrap().get(id).map(|(_, m)| m.clone())
+    }
+
     /// A file `rel` inside enabled plugin `id`'s folder (what `axidps-plugin://<id>/<rel>` would
     /// serve), or None.
     pub fn plugin_file(&self, id: &str, rel: &str) -> Option<PathBuf> {

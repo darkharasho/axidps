@@ -27,6 +27,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
 | | [Manifest `settings`](#settings-in-the-hub) (options in the hub) | manifest | |
 | Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`, `close`](#axidpswindow) | call | |
+| GW2 API | [`gw2api.token()`](#the-gw2-api) | call | `gw2api` (verified) |
 | Notices | [`toast(text, kind)`, `sound(name)`, `copy(text)`](#notices-sounds-and-the-clipboard) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
 | World | [`world.set(markers)`, `world.clear()`, `world.shapes`](#axidpsworld) | call | `world` (verified); squad anchors also need `squad` |
@@ -558,6 +559,35 @@ axidps.on("channel", m => {
   player wouldn't want another plugin to have.
 - Channels need axidps 1.0.6 or later; an older one ignores `channels` and has no `send`.
 
+## The GW2 API
+
+With the `gw2api` permission your plugin can read the player's account from the
+[GW2 API](https://wiki.guildwars2.com/wiki/API:Main). The player saves their API key once, in the
+hub's Options → GW2 API key; your plugin never sees it. It asks for a token instead:
+
+```json
+"permissions": ["gw2api"],
+"gw2api": ["account", "wallet"],
+"network": ["api.guildwars2.com"]
+```
+
+```js
+const t = await axidps.gw2api.token();
+if (!t.token) return showNote("Save a GW2 API key in the hub (Options → GW2 API key) to see your wallet.");
+const wallet = await fetch("https://api.guildwars2.com/v2/account/wallet?access_token=" + t.token).then(r => r.json());
+```
+
+- `token()` resolves to `{token, permissions, expires}`: a subtoken of the player's key, limited
+  to the permissions in your manifest's `gw2api` that the key has (`permissions` says which),
+  good until `expires` (an hour; ask again after). axidps hands back the same token while it has
+  10 minutes left. Without a key, or when the key has none of them, it resolves to
+  `{token: null, error}`.
+- List `api.guildwars2.com` in `network`, or your `fetch` is refused.
+- `gw2api` is a deeper permission: the plugin loads once the registry has reviewed it. The
+  player sees the GW2 API permissions on its card, and adding one in an update needs their OK
+  again.
+- Needs axidps 1.0.6 or later: check `typeof axidps.gw2api === "object"`.
+
 ## The build feed
 
 The `build` event's value: your own character's build as it is right now, the profession,
@@ -769,6 +799,7 @@ Frame to page:
 | `toast` | `text`, `kind` | A notice (at most 140 characters; `kind` `"info"`, `"good"` or `"bad"`, or left out). |
 | `sound` | `name` | A sound to play: a built-in name or a `.wav` path in the plugin. |
 | `channel` | `channel`, `data` | A message on one of the manifest's `channels` (data at most 16 KB as JSON). |
+| `gw2token` | `n` | Ask for a GW2 API token (only with the `gw2api` permission); `n` comes back in `gw2token`. |
 | `copy` | `n`, `text` | Text for the clipboard (at most 4096 characters); `n` comes back in `copied`. |
 
 Page to frame:
@@ -790,6 +821,7 @@ Page to frame:
 | `hotkey` | `hotkey` | `{id}`: one of the manifest's `hotkeys` was pressed. |
 | `ping` | `n` | Sent every 2 s; answer with `pong`. |
 | `channel` | `channel`, `from`, `data` | A message from plugin `from` on one of the manifest's `channels`. |
+| `gw2token` | `n`, `token`, `error` | The answer to `gw2token`: `{token, permissions, expires}` or `null` with an `error`. |
 | `copied` | `n`, `ok` | Whether the `copy` numbered `n` reached the clipboard. |
 
 After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players`, `squad`, `position`, `build` and `game` (each only with its permission). The page drops

@@ -203,6 +203,10 @@ reviewed says "Not checked yet. Nobody has looked at what this plugin does." Its
 - **Remove** uninstalls a store plugin, with its windows and settings.
 - **Replace yours** swaps a plugin you added yourself for the store's version. Your copy is kept.
 
+Some plugins read your account from the GW2 API. Save your API key once in **Options → GW2 API
+key**: copy the key from the ArenaNet account page and press **Paste key**. Plugins never get the
+key itself, only a limited key that lasts an hour and can read just what their card says.
+
 Plugins can offer hotkeys. **Options → Hotkeys** lists them beside axidps's own: click **Set**
 and press the key, or **Clear** to unbind one. A bound key doesn't reach the game, and hotkeys
 don't fire while you type in chat.
