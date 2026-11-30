@@ -3,6 +3,20 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.1 — November 29, 2026
+
+AxiDPS now tells you when another addon gets in the way of one of its features, and can switch that addon off for you.
+
+## What's new
+
+- **Addon clash notes.** If Commander Tag Accessibility or arcdps Player Outline is running while AxiDPS's matching feature is on, the hub shows a note saying which addon is clashing.
+- **Turn it off.** The note has a **Turn it off** button. Nothing changes while you play: the other addon is switched off the next time you start the game. Changed your mind? **Undo** cancels it before you restart.
+- **Getting it back.** AxiDPS renames the other addon's file to end in `.axidps-off`. To use that addon again, rename the file back, or reinstall the addon.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.0 — November 29, 2026
 
 AxiDPS 1.0 is out, and open to everyone: a live combat meter, log recorder and plugin overlay for Guild Wars 2, built for WvW squads.
