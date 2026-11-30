@@ -266,15 +266,27 @@
   // each is on: the player's choice (saved.hotkeys[pluginId + "/" + hotkeyId]: a key name like
   // "Ctrl+Shift+K", or "" for none), else the plugin's default when no other hotkey has that key.
   // A key is on one hotkey at most: the first in the list. rows: {fullId, plugin, pluginName, id,
-  // name, def, key ("" for none)}; byKey: key name -> row.
+  // name, def, key ("" for none), own}; byKey: key name -> row.
+  // axidps's own keys come first (own: true, fullId "axidps:<id>", plugin ""), so they keep their
+  // keys over any plugin's default; the DLL watches for them itself (the host's `ownKeys`).
+  const OWN_HOTKEYS = [{id: "hub", name: "Open or close the hub", def: "Shift+Alt+M"},
+    {id: "hide", name: "Hide or show the overlay", def: "Shift+Alt+H"},
+    {id: "edit", name: "Move windows", def: "Shift+Alt+L"}];
+  const HUB_HOTKEY = "axidps:hub";
   const MAX_PLUGIN_HOTKEYS = 8;
   // How long the hub waits for a key to bind.
   const BIND_MS = 15000;
   const NO_HOTKEYS = JSON.stringify({hotkeys: {keys: [], capture: false}});
+  // What the host and DLL go by until told otherwise: Alt+Shift+M, H and L.
+  const OWN_DEFAULT = JSON.stringify({ownKeys: Object.fromEntries(OWN_HOTKEYS.map(h => [h.id, h.def]))});
   function hotkeyBindings(list, saved, on) {
     const s = saved && saved.hotkeys && typeof saved.hotkeys === "object" ? saved.hotkeys : {};
     const str = v => typeof v === "string" ? v.slice(0, MAX_TEXT) : "";
-    const rows = [];
+    const rows = OWN_HOTKEYS.map(h => {
+      const fullId = "axidps:" + h.id;
+      return {fullId, plugin: "", pluginName: "AxiDPS", id: h.id, name: h.name, def: h.def,
+        key: own(s, fullId) && typeof s[fullId] === "string" ? s[fullId] : null, own: true};
+    });
     for (const p of Array.isArray(list) ? list : []) {
       if (!p || typeof p.id !== "string" || !PLUGIN_ID.test(p.id) || !Array.isArray(p.hotkeys) || (on && !on(p))) continue;
       for (const h of p.hotkeys.slice(0, MAX_PLUGIN_HOTKEYS)) {
@@ -282,7 +294,8 @@
         const fullId = p.id + "/" + h.id;
         if (rows.some(r => r.fullId === fullId)) continue;
         rows.push({fullId, plugin: p.id, pluginName: str(p.name) || p.id, id: h.id, name: str(h.name),
-          def: typeof h.default === "string" ? h.default : "", key: own(s, fullId) && typeof s[fullId] === "string" ? s[fullId] : null});
+          def: typeof h.default === "string" ? h.default : "", key: own(s, fullId) && typeof s[fullId] === "string" ? s[fullId] : null,
+          own: false});
       }
     }
     const taken = new Set(rows.filter(r => r.key).map(r => r.key));
@@ -1254,19 +1267,29 @@
       const saved = env.saved();
       return hotkeyBindings(this.list, saved, p => framed(p, saved, env.hosted));
     },
-    // Tell the host the keys to watch for, and whether the hub waits for a key, when that changes.
+    // Tell the host the keys to watch for, and whether the hub waits for a key, when that changes;
+    // and axidps's own keys (`ownKeys`: a key name each, "" for none) when they change.
     sendHotkeys() {
       if (!this.env) return;
-      const msg = JSON.stringify({hotkeys: {keys: Object.keys(this.bindings().byKey), capture: !!this.binding}});
+      const b = this.bindings();
+      const msg = JSON.stringify({hotkeys: {keys: Object.keys(b.byKey).filter(k => !b.byKey[k].own), capture: !!this.binding}});
       // The host starts with none: no need to say so.
-      if (msg === (this.sentHotkeys || NO_HOTKEYS)) return;
-      this.sentHotkeys = msg;
-      this.env.toHost(msg);
+      if (msg !== (this.sentHotkeys || NO_HOTKEYS)) {
+        this.sentHotkeys = msg;
+        this.env.toHost(msg);
+      }
+      const ownKeys = {};
+      for (const r of b.rows) if (r.own) ownKeys[r.id] = r.key;
+      const om = JSON.stringify({ownKeys});
+      if (om !== (this.sentOwnKeys || OWN_DEFAULT)) {
+        this.sentOwnKeys = om;
+        this.env.toHost(om);
+      }
     },
     // The DLL saw a plugin hotkey (axidps.hotkey): its plugin's windows get a `hotkey` event.
     hotkey(name) {
       const b = typeof name === "string" && own(this.bindings().byKey, name) ? this.bindings().byKey[name] : null;
-      if (!b) return;
+      if (!b || b.own) return;
       for (const ent of this.entries) {
         if (ent.hello && ent.plugin.id === b.plugin) this.post(ent, "hotkey", {hotkey: {id: b.id}});
       }
@@ -1288,12 +1311,15 @@
       if (typeof name === "string" && name) this.bind(id, name);
       this.bindStart(null);
     },
-    // Put hotkey fullId on key name ("" for none), and save.
+    // Put hotkey fullId on key name ("" for none), and save. The hub's key is never left without
+    // one (nor taken by another hotkey): with the axidps button closed it is the only way in.
     bind(fullId, name) {
       const env = this.env;
       if (!env) return;
       const saved = env.saved();
       const was = this.bindings();
+      const hub = was.rows.find(r => r.fullId === HUB_HOTKEY);
+      if (fullId === HUB_HOTKEY ? !name : !!name && hub && hub.key === name) return;
       if (!saved.hotkeys || typeof saved.hotkeys !== "object") saved.hotkeys = {};
       if (name) {
         // Whoever had the key loses it, and keeps losing it after a restart (not back to a default).
@@ -1329,6 +1355,9 @@
     },
     // Whether the DLL in the game watches for plugin hotkeys (axidps.hotkeysCan).
     hotkeysCan(can) { this.canHotkeys = can === true; if (this.env) this.env.renderAll(); },
+    // Whether it takes axidps's own keys from the hub (axidps.ownKeysCan); older ones keep
+    // Alt+Shift+M, H and L.
+    ownKeysCan(can) { this.canOwnKeys = can === true; if (this.env) this.env.renderAll(); },
     // Whether a plugin may know what the game is doing (map, mode, combat; no positions).
     hasGame(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("game"); },
     // What the game is doing, from the host (axidps.game): sent on each change.
@@ -1865,7 +1894,7 @@
 
   const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, notifyGate, channelsOf, apiScopesOf, popupOpen, popupAt};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, channelsOf, apiScopesOf, popupOpen, popupAt};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);

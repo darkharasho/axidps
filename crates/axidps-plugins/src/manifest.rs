@@ -438,7 +438,7 @@ fn parse_hotkeys(v: Option<&Value>, out: &mut Vec<String>) -> Vec<HotkeyDef> {
         }
         let default = match o.get("default") {
             None | Some(Value::Null) => None,
-            Some(Value::String(k)) => match crate::hotkey::parse(k) {
+            Some(Value::String(k)) => match crate::hotkey::parse(k).filter(|w| !crate::hotkey::reserved(*w)) {
                 Some(w) => crate::hotkey::name(w),
                 None => {
                     out.push(format!(
