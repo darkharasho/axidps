@@ -3,6 +3,25 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.3 — November 29, 2026
+
+Fixes for a stuck overlay, the AxiDPS button on scaled screens, and a tidier fight list.
+
+## Fixed
+
+- **The overlay recovers by itself if it crashes.** A rare bug in the browser engine AxiDPS draws with could freeze the overlay: its windows stayed on screen, but nothing in them responded until you restarted the game. The overlay now restarts on its own after a moment.
+- **The AxiDPS button no longer sits on top of the game's icons** when Guild Wars 2's "Use DPI Scaling" option is on. AxiDPS now takes that scaling into account when it places its button and keeps its windows clear of the game's UI.
+
+## Changed
+
+- **Past fights are from this session only.** The fight picker lists the fights since you started the game, not every fight from earlier days.
+- **A shorter fight list in the hub.** It shows Live and your newest five fights. **All fights** opens the Fights window with the full list, which now scrolls.
+- **More options for the Fights window.** You can hide its title bar or make its background see-through, as you can for plugin windows.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.2 — November 29, 2026
 
 A fix for the overlay not showing up in game for some players.
