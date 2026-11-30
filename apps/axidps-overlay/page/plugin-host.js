@@ -596,6 +596,19 @@
   const CHANNEL_RATE = 20;
   const MAX_TOAST = 140, MAX_COPY = 4096, TOAST_KINDS = ["info", "good", "bad"];
   const NOTIFY_GAP = {toast: 2000, sound: 1000, copy: 500};
+  // A pop-up shows at most once a second; a show sooner waits for its turn (window.show).
+  const SHOW_GAP = 1000;
+  // Whether a pop-up window shows: the plugin showed it (`shown`), the player hasn't switched it
+  // off in the Windows tab (`on`), and nothing covers the game (the hub, Arrange, the world map).
+  // A pop-up hidden for those comes back once they close, without a new show.
+  // Where a pop-up sits: centred across the screen, its top 15% of the way down.
+  function popupAt([sw, sh], el) {
+    const w = el && el.offsetWidth ? el.offsetWidth : 0;
+    return [Math.max(0, Math.round((sw - w) / 2)), Math.round(sh * 0.15)];
+  }
+  function popupOpen(s) {
+    return !!(s && s.shown && s.on && !s.hub && !s.editing && !s.mapOpen);
+  }
   // A plugin may send a `type` now (and it counts as sent), or not yet.
   function notifyGate(at, id, type, now) {
     const k = id + "\n" + type, last = at.get(k);
@@ -608,7 +621,7 @@
     const text = v => typeof v === "string" && v.length <= MAX_TEXT;
     const num = v => typeof v === "number" && Number.isFinite(v);
     switch (m.type) {
-      case "hello": case "close": return true;
+      case "hello": case "close": case "show": case "hide": return true;
       case "resize": return num(m.w) && num(m.h);
       case "title": return text(m.text);
       case "status": return text(m.text) && (m.live === undefined || typeof m.live === "boolean");
@@ -1029,7 +1042,7 @@
         const before = [];
         for (const w of this.want) {
           if (w.fullId === ent.fullId) break;
-          if (w.win.place !== "below-meter") before.push(w.alias);
+          if (w.win.place !== "below-meter" && w.win.popup !== true) before.push(w.alias);
         }
         return env.besideMeter(["support"].concat(before), 0);
       };
@@ -1065,7 +1078,10 @@
       ent.w = env.defineWindow({
         id: w.alias, key: w.fullId, title, plugin: true, open: w.win.open === true,
         blurb: [title, String(w.win.description || "").slice(0, MAX_TEXT), glyph],
-        at: this.at(ent),
+        // A pop-up: no title bar, always at popupAt (centred, above the game's death-screen
+        // buttons), shown by its plugin and passed through by clicks (FLAG_PASS).
+        ...(w.win.popup === true ? {popup: true, bare: true, fixed: true} : {}),
+        at: w.win.popup === true ? popupAt : this.at(ent),
         beside: () => !!this.besideOf(ent),
         closed: () => this.letGo(ent),
         mount: win => this.mount(ent, win),
@@ -1157,6 +1173,7 @@
     },
     drop(ent) {
       if (ent.cw) this.sources.delete(ent.cw);
+      clearTimeout(ent.popTimer);
       // The plugin's last window is gone (disabled or removed): its rules go too.
       if (this.textures && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.setTextures(ent.plugin.id, []);
@@ -1460,6 +1477,8 @@
           this.post(ent, "look", env.look());
           this.post(ent, "edit", {on: !!env.ui.editing});
           this.postFrame(ent);
+          // A pop-up's document starts hidden: a reload never leaves an old card up.
+          if (ent.win && ent.win.popup === true) this.popupShown(ent, false);
           const sp = this.split(env.feed());
           if (this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
           if (this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
@@ -1575,6 +1594,25 @@
         case "toggle":
           this.toggleBeside(ent, m.window, m.data === undefined ? null : m.data);
           break;
+        case "show":
+        case "hide": {
+          // Only a pop-up shows and hides itself; any other window opens from the hub.
+          if (!ent.w || !ent.win || ent.win.popup !== true) {
+            env.toHost(JSON.stringify({log: {plugin: ent.plugin.id, level: "warn",
+              msg: `window.${m.type} is only for a pop-up window ("popup": true); ignored`}}));
+            break;
+          }
+          if (m.type === "hide") { this.popupShown(ent, false); break; }
+          const wait = SHOW_GAP - (now - (ent.lastShow || 0));
+          if (wait > 0) {
+            clearTimeout(ent.popTimer);
+            ent.popTimer = setTimeout(() => { ent.popTimer = 0; ent.lastShow = Date.now(); this.popupShown(ent, true); }, wait);
+            break;
+          }
+          ent.lastShow = now;
+          this.popupShown(ent, true);
+          break;
+        }
         case "textures": {
           if (!this.hasTextures(ent)) {
             env.toHost(JSON.stringify({log: {plugin: ent.plugin.id, level: "warn",
@@ -1693,9 +1731,29 @@
     // Whether a frame is fed the live feed and look as they change: it said hello, answers, and
     // its window is open. A hung frame never drains its messages, and a closed one shows nothing,
     // so they get only what is current once they answer again or open (`catchUp`).
+    // Show or hide a pop-up, and tell its frame (a waiting show is cancelled either way).
+    popupShown(ent, on) {
+      clearTimeout(ent.popTimer);
+      ent.popTimer = 0;
+      if (this.env.setPopup && ent.w) this.env.setPopup(ent.w, on);
+      this.postPopup(ent);
+    },
+    // A pop-up hears {on, shown}: whether the player allows it (Windows tab) and whether it shows.
+    postPopup(ent) {
+      if (!ent.hello || !ent.win || ent.win.popup !== true) return;
+      const st = this.env.popupState && ent.w ? this.env.popupState(ent.w) : {on: true, shown: false};
+      this.post(ent, "popup", {on: !!st.on, shown: !!st.shown});
+    },
+    // The player switched a pop-up on or off in the Windows tab.
+    popupChanged(w) {
+      const ent = this.entries.find(e => e.w === w);
+      if (ent) this.postPopup(ent);
+    },
     fed(ent) {
       const isOpen = this.env && this.env.isOpen;
-      return ent.hello && !ent.stalled && (!isOpen || !ent.w || isOpen(ent.w));
+      // A pop-up is fed while hidden too: it decides when to show from what it hears.
+      const popup = !!(ent.win && ent.win.popup === true);
+      return ent.hello && !ent.stalled && (popup || !isOpen || !ent.w || isOpen(ent.w));
     },
     catchUp(ent) {
       if (!this.fed(ent)) return;
@@ -1804,7 +1862,7 @@
 
   const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, notifyGate, channelsOf, apiScopesOf};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, notifyGate, channelsOf, apiScopesOf, popupOpen, popupAt};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);
