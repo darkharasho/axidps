@@ -3,6 +3,24 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.5 — November 29, 2026
+
+Switches for arcdps, its plugins and Nexus, and clearer word when AxiDPS can't set itself up in the game.
+
+## Added
+
+- **Turn arcdps, its plugins or Nexus off from the hub.** Options → arcdps & Nexus lists arcdps and every arcdps plugin in your game folder, each with a switch, plus Nexus when it's installed. Switching one off takes effect the next time you start the game. Nothing is deleted, and uninstalling AxiDPS turns everything back on.
+
+## Fixed
+
+- **AxiDPS follows the game folder you actually play from.** If Guild Wars 2 runs from a different folder than the one AxiDPS set up, it moves itself there once the game closes, and puts the old folder back as it was.
+- **AxiDPS tells you when it isn't working in the game.** If the game runs without AxiDPS loaded, or AxiDPS stops reaching the overlay, the tray shows it at the top of its menu and Windows shows a notification. The tray also gets **Open app log**.
+- **The installer says what setting up the game folder did,** for example that the game was running or the folder needs administrator access, instead of leaving it unsaid.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.4 — November 29, 2026
 
 A simpler fight picker in the hub.
