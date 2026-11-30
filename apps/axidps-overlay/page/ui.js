@@ -276,6 +276,8 @@ const ui = {
   zones: [],           // the game's own UI (host, from MumbleLink): [{id, label, x, y, w, h}]
   notice: "",          // the hub's Windows tab note (a window that could not open)
   clash: {on: 0, off: 0, can: false}, // addons stopping ours, and those turning off (host)
+  addons: null,        // arcdps, Nexus and arcdps's plugins in the game folder, and their switches (host; axidpsHub.addonRows)
+  addonsAsked: false,  // the host has been asked for them
   capRefused: false,   // a Show was turned down at the cap (the note stays until there is room)
   text: null,          // the hub's focused name field: {id, value, caret, orig}; keys come from the DLL
 };
@@ -3576,6 +3578,9 @@ const hub = defineWindow({
       `<div class="opage" data-op="counted"><h3>What gets counted</h3>` +
       CORE_OPTS.map(([k, label, detail]) => `<div class="opt" data-opt="${k}"><div>${esc(label)}<small>${esc(detail)}</small></div>` +
         `<span class="tog"><i></i></span></div>`).join("") + `</div>` +
+      `<div class="opage" data-op="addons"><h3>arcdps &amp; Nexus</h3><p class="odesc">Switch arcdps, Nexus, or any arcdps plugin, ` +
+      `off without deleting anything. Nexus's own addons are switched in Nexus. A switch takes effect the next time the game starts.</p>` +
+      `<p class="note addons-msg"></p><div class="addons"></div></div>` +
       `<div class="opage" data-op="updates"><h3>Updates</h3><div class="kv"><span>AxiDPS</span><b>${esc(BUILD)}</b>` +
       `<span class="upd-label">Update</span><b class="upd-text"></b>` +
       `<span>Core</span><b class="core-state"></b></div>` +
@@ -3813,7 +3818,16 @@ const hub = defineWindow({
     };
     q('section[data-tab="options"]').onclick = e => {
       const nav = e.target.closest("[data-onav]");
-      if (nav) { w.opt = nav.dataset.onav; renderAll(); scheduleReport(); return; }
+      if (nav) {
+        w.opt = nav.dataset.onav;
+        if (w.opt === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
+        renderAll(); scheduleReport(); return;
+      }
+      const sw = e.target.closest("[data-addon]");
+      if (sw) {
+        if (!sw.classList.contains("dis")) send({addons: {file: sw.dataset.addon, on: sw.dataset.want !== "1"}});
+        return;
+      }
       const pop = e.target.closest("[data-pop]"), pageEl = pop && pop.closest(".hpage");
       if (pageEl) { popOut(pageEl.dataset.op.replace(/^p:/, "")); return; }
       if (plugActClick(e)) return;
@@ -3934,6 +3948,15 @@ const hub = defineWindow({
     w.body.querySelector("[data-merge] .tog").classList.toggle("on", !!saved.merge);
     w.body.querySelector("[data-dragfree] .tog").classList.toggle("on", !!saved.dragFree);
     putHtml(w.body.querySelector(".profs"), profilesHtml());
+    if (w.opt === "addons" && !ui.addonsAsked) { ui.addonsAsked = true; send({addons: "scan"}); }
+    const ad = axidpsHub.addonRows(ui.addons);
+    const am = w.body.querySelector(".addons-msg");
+    am.textContent = ad.msg;
+    am.style.display = ad.msg ? "" : "none";
+    putHtml(w.body.querySelector(".addons"), ad.rows.map(r =>
+      `<div class="opt${r.can ? "" : " dis"}" data-addon="${esc(r.file)}" data-want="${r.want ? 1 : 0}">` +
+      `<div>${esc(r.label)}${r.note ? `<small>${esc(r.note)}</small>` : ""}</div>` +
+      `<span class="tog${r.want ? " on" : ""}"><i></i></span></div>`).join(""));
     w.body.querySelector("[data-dragdetails] .tog").classList.toggle("on", !!(saved.dragDetails || saved.dragFree));
     w.body.querySelectorAll('.seg[data-look="detailAt"] button').forEach(b =>
       b.classList.toggle("on", b.dataset.v === (saved.detailAt || "beside")));
@@ -4054,6 +4077,11 @@ window.axidps = {
     ui.clash = c;
     renderAll();
   },
+  // arcdps and its plugins in the game folder, and their switches (host; see axidpsHub.addonRows).
+  addons(st) {
+    ui.addons = st && typeof st === "object" ? st : null;
+    renderAll();
+  },
   gameui(z) {
     ui.zones = Array.isArray(z) ? z : [];
     renderAll();
@@ -4167,6 +4195,18 @@ if (DEMO.includes("demo")) {
   if (DEMO.includes("hub")) ui.session.hub = true;
   const tb = /tab=(\w+)/.exec(DEMO);
   if (tb) hub.tab = axidpsHub.tabFor(tb[1]);
+  // ?demo&...&opt=addons: an Options page.
+  const op = /opt=(\w+)/.exec(DEMO);
+  if (op) hub.opt = op[1];
+  ui.addonsAsked = true;
+  // opt=addons-nexus: Nexus loading arcdps, instead of arcdps on its own.
+  const nexusDemo = /opt=addons-nexus/.test(DEMO);
+  if (nexusDemo) hub.opt = "addons";
+  axidps.addons({can: true, dir: true, error: null,
+    arcdps: nexusDemo ? null : {on: true, want: true},
+    nexus: nexusDemo ? {on: true, want: false, arcdps: true} : null, plugins: [
+    {file: "arcdps_healing_stats.dll", on: true, want: true}, {file: "arcdps_mechanics.dll", on: true, want: false},
+    {file: "arcdps_player_outline.dll", on: false, want: false}, {file: "d3d9_arcdps_sct.dll", on: false, want: true}]});
   // ?demo&...&tab=store: the Store tab with a canned list (pluginHost.sampleStore).
   if (DEMO.includes("store")) { axidps.plugins(pluginHost.sampleStoreList()); axidps.store(pluginHost.sampleStore()); }
   axidps.cursors(sampleCursors());

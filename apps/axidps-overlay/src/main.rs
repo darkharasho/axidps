@@ -11,6 +11,7 @@
 //! table the DLL draws from. Layout and page settings persist in `~/.config/axidps/ui.json`.
 //! While the DLL heartbeat is stale (no game) nothing is painted.
 
+mod addons;
 mod scheme;
 mod outline;
 mod store;
@@ -545,6 +546,8 @@ struct Delegate {
     cursors: RefCell<Vec<serde_json::Value>>,
     /// The clashing addons the player wants off at the next start (`{"clashOff": bits}`).
     clash_off: Cell<Option<u32>>,
+    /// The hub's arcdps and plugin switch asks (`{"addons": ...}`).
+    addons: RefCell<Vec<addons::Ask>>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
     /// run anything, so the host restarts.
     crashed: Cell<bool>,
@@ -644,6 +647,9 @@ impl WebViewDelegate for Delegate {
         if let Some(b) = v.get("clashOff").and_then(|x| x.as_u64()) {
             let bits = b as u32 & (fmt::CLASH_CTA | fmt::CLASH_PLAYER_OUTLINE);
             self.clash_off.set(Some(fmt::CLASH_OFF_ASK | bits));
+        }
+        if let Some(a) = v.get("addons").and_then(addons::ask) {
+            self.addons.borrow_mut().push(a);
         }
         // `?test` pages only (tools/overlay-fake-dll.py): the plugin windows' status and error
         // counts, as one log line.
@@ -824,6 +830,8 @@ struct App {
     /// Nexus's settings file, whether its quick access sits in the row after the game's menu
     /// icons (`fmt::nexus_qa_in_menu_row`), and when that was last read.
     nexus_settings: Option<PathBuf>,
+    /// The game folder, for the hub's arcdps and plugin switches.
+    game_dir: Option<PathBuf>,
     nexus_row: bool,
     nexus_checked: Option<Instant>,
     start: Instant,
@@ -849,6 +857,9 @@ struct App {
     told_perf: Option<fmt::Perf>,
     /// The addon clashes (`fmt::CLASH_*`) last given to the page.
     told_clash: Option<String>,
+    /// Whether the DLL carries out addon switches, as last given to the page; `None` until the
+    /// page first asks.
+    told_addons_can: Option<bool>,
     /// The pose seq last given to the page, and when (at most 20 a second).
     told_pose: Option<(u32, Instant)>,
     /// The build seq last given to the page, and when (at most 10 a second).
@@ -1100,6 +1111,7 @@ impl App {
                 self.told_ui = None;
                 self.told_perf = None;
                 self.told_clash = None;
+                self.told_addons_can = None;
                 self.told_pose = None;
                 self.told_build = None;
                 self.update.seen = None;
@@ -1153,6 +1165,15 @@ impl App {
             if self.told_clash.as_ref() != Some(&clash) {
                 Self::js(st, clash.clone());
                 self.told_clash = Some(clash);
+            }
+            // The hub's arcdps and plugin switches: on its asks, and again when the DLL comes
+            // or goes.
+            let asks = std::mem::take(&mut *st.delegate.addons.borrow_mut());
+            let can = shm.borrow().u32_at(fmt::DLL_CAPS_OFF) & fmt::CAP_ADDON_SWITCHES != 0;
+            if !asks.is_empty() || self.told_addons_can.is_some_and(|c| c != can) {
+                let state = addons::run(self.game_dir.as_deref(), &asks, can);
+                Self::js(st, addons::call(&state));
+                self.told_addons_can = Some(can);
             }
             let due = self
                 .told_pose
@@ -1550,6 +1571,7 @@ fn main() -> anyhow::Result<()> {
         outline_on: false,
         cursors,
         nexus_settings,
+        game_dir: game_dir.clone(),
         nexus_row: true,
         nexus_checked: None,
         start: Instant::now(),
@@ -1584,6 +1606,7 @@ fn main() -> anyhow::Result<()> {
         told_ui: None,
         told_perf: None,
         told_clash: None,
+        told_addons_can: None,
         told_pose: None,
         told_build: None,
     };

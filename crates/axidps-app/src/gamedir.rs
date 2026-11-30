@@ -235,7 +235,9 @@ pub fn uninstall(game: &Path, state: &mut GameState) -> io::Result<()> {
         }
         state.moved_foreign = false;
     }
-    Ok(())
+    // arcdps and the plugins switched off in the hub come back on: nothing would turn them on
+    // again without axidps.
+    axidps_protocol::addons::restore(game)
 }
 
 #[cfg(test)]
@@ -640,5 +642,16 @@ mod tests {
         let mut st = GameState::default();
         uninstall(&e.game, &mut st).unwrap();
         assert_eq!(read(&e.game.join("d3d11.dll")), "arcdps");
+    }
+
+    #[test]
+    fn uninstall_undoes_the_addon_switches() {
+        let e = env();
+        let mut state = GameState::default();
+        fs::write(e.game.join(axidps_protocol::addons::ARCDPS_OFF), "").unwrap();
+        fs::write(e.game.join(axidps_protocol::addons::LIST), "off arcdps_x.dll\n").unwrap();
+        uninstall(&e.game, &mut state).unwrap();
+        assert!(!e.game.join(axidps_protocol::addons::ARCDPS_OFF).exists());
+        assert!(!e.game.join(axidps_protocol::addons::LIST).exists());
     }
 }

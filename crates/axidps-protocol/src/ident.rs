@@ -110,6 +110,34 @@ pub fn dll_has_cap(bytes: &[u8], cap: &str) -> bool {
         })
 }
 
+/// The value of the version-resource string `key` (`"ProductName"`, `"FileVersion"`, ...) in a
+/// DLL's bytes, found by its UTF-16 name. `None` if the file has no such string.
+pub fn version_string(bytes: &[u8], key: &str) -> Option<String> {
+    let needle: Vec<u8> = key
+        .encode_utf16()
+        .chain(Some(0))
+        .flat_map(|c| c.to_le_bytes())
+        .collect();
+    let at = bytes
+        .windows(needle.len())
+        .position(|w| w == needle.as_slice())?;
+    let mut i = at + needle.len();
+    // The value starts at the next 4-byte boundary, after any padding nulls.
+    while i + 1 < bytes.len() && bytes[i] == 0 && bytes[i + 1] == 0 {
+        i += 2;
+    }
+    let mut out = Vec::new();
+    while i + 1 < bytes.len() && out.len() < 128 {
+        let c = u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+        if c == 0 {
+            break;
+        }
+        out.push(c);
+        i += 2;
+    }
+    (!out.is_empty()).then(|| String::from_utf16_lossy(&out))
+}
+
 /// The marker's export name. Builds since the version marker export it.
 pub const ID_EXPORT: &str = "AXIDPS_DLL_ID";
 
@@ -204,7 +232,7 @@ fn is_semver(s: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
