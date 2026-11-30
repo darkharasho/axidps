@@ -3,6 +3,32 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.7 — November 30, 2026
+
+More for plugins: hotkeys, notices and sounds, squad roles and the ready check, your current target, and GW2 API access without handing out your key.
+
+## Added
+
+- **Hotkeys for plugins.** A new page, Options → Hotkeys, lists AxiDPS's own keys and the hotkeys of every running plugin. **Set** waits for the next key you press and **Clear** unbinds it. A key belongs to one hotkey at a time, and a plugin only hears its own keys.
+- **Plugin notices and sounds.** Plugins can show a short notice at the top of the screen, with the plugin's name on it, and play a sound. The Plugins tab has switches for **Plugin notices** and **Plugin sounds**, plus a **Sound volume** slider.
+- **Copying from plugins.** A plugin can put text on your clipboard, but only right after you click in its window.
+- **Your GW2 API key, kept by AxiDPS.** Save it once in Options → GW2 API key. Plugins that ask for the new **GW2 API** permission get a short-lived token limited to the API permissions they list on their card, and never your key itself.
+
+## For plugin authors
+
+- **`game` permission:** works for any plugin. It gives the map and mode, whether you're in the world, map open, typing, in combat, your mount, the UI size and scale, and the screen size. It gives no positions.
+- **Squad roles and the ready check:** the squad feed's rows now include each member's role (commander, lieutenant, member, invited, applied) and their ready-check answer, with the ready check itself on top.
+- **Your current target:** the combat feed sends a `target` event when your target changes.
+- **Hotkeys:** a manifest can list up to 8 `hotkeys` with an optional default key. A press arrives as a `hotkey` event.
+- **Notices, sounds and copying:** `axidps.toast(text, kind)`, `axidps.sound(name)` and `axidps.copy(text)` need no permission. `axidps.sound` plays a built-in tone or a 16-bit WAV from the plugin's folder.
+- **Channels:** a manifest can list up to 8 named `channels`. `axidps.send(channel, data)` reaches every other plugin that lists the same channel.
+- **GW2 API tokens:** `gw2api` is a deeper permission. The manifest lists the scopes the plugin uses, and `axidps.gw2api.token()` returns a one-hour subtoken limited to them.
+- Each is covered in the plugin docs: https://github.com/darkharasho/axidps/tree/main/docs/plugins
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.6 — November 30, 2026
 
 A fix for the action camera.
