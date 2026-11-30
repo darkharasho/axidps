@@ -139,6 +139,9 @@
   .bl.blank { color: var(--dim); justify-content: center; border-left-color: transparent; }
   .bl .rk { color: var(--faint); font-size: calc(11px * var(--ts, 1)); margin-right: 6px; font-variant-numeric: tabular-nums; }
   .win.nofoot > .body > .foot { display: none; }
+  /* Room under a table's last row, footer or not. */
+  .win:not(.bare) > .body > table { margin-bottom: calc(6px * var(--ts, 1)); }
+  .win.c-rows:not(.bare) > .body > table { margin-bottom: calc(3px * var(--ts, 1)); }
   .good { color: var(--good); } .bad { color: var(--bad); }
 
   /* ---- edit mode (Arrange): every window shows its outline and name ---- */
@@ -709,10 +712,14 @@
   .fcard b { text-align: right; font-variant-numeric: tabular-nums; }
   .win.c-rows .fcard { gap: 2px 12px; padding: 6px 8px; min-width: calc(180px * var(--ts, 1)); }
   .foot .good { color: var(--good); } .foot .bad { color: var(--bad); }
-  /* The Healing window's "who's sharing" line, under its footer. */
-  .foot.share { border-top: 0; margin-top: -4px; justify-content: flex-start; }
-  /* Not the hub's .note (a paragraph with a top margin): that pushed the line out of its row. */
-  .foot .note { margin: 0; font-size: inherit; color: inherit; }
+  /* The Healing window's sharing mark: a light (green connected, red reconnecting, grey idle or
+     off) and a short label; who's sharing is in its tooltip. */
+  .foot .shr { display: flex; align-items: center; gap: 5px; overflow: visible; }
+  .foot .shr em { font-style: normal; }
+  .foot .shr i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+  .foot .shr.connected i { background: var(--good); }
+  .foot .shr.reconnecting i { background: var(--bad); }
+  .foot .shr.off { opacity: .7; }
   /* Details window */
   tr[data-acct] { cursor: pointer; }
   .dhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 6px; }

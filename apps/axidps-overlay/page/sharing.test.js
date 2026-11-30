@@ -16,38 +16,35 @@ test("no relay in the feed: no line", () => {
 
 test("connected: you and everyone online, who is sending marked", () => {
   const l = sharingLine({ state: "connected", peers: [peer(":c.3", false), peer(":b.2", true), peer(":z.9", true)] }, players);
-  assert.strictEqual(l.who, "Sharing: you + 3");
-  assert.strictEqual(l.state, "relay connected");
-  assert.strictEqual(l.warn, false);
+  assert.strictEqual(l.who, "Sharing +3");
+  assert.strictEqual(l.light, "connected");
   // Sending first, by name; a peer not in the squad rows shows by account.
   assert.strictEqual(l.tip, "You (relay connected)\nChar B (:b.2) · sharing now\n:z.9 · sharing now\nChar C (:c.3) · online");
 });
 
 test("connected alone", () => {
   const l = sharingLine({ state: "connected", peers: [] }, players);
-  assert.strictEqual(l.who, "Sharing: you");
+  assert.strictEqual(l.who, "Sharing");
   assert.strictEqual(l.tip, "You (relay connected)\nNo squadmates running axidps yet");
 });
 
 test("reconnecting warns", () => {
   const l = sharingLine({ state: "reconnecting", peers: [peer(":b.2", false)] }, players);
-  assert.strictEqual(l.who, "Sharing: you + 1");
-  assert.strictEqual(l.state, "relay reconnecting");
-  assert.strictEqual(l.warn, true);
+  assert.strictEqual(l.who, "Sharing +1");
+  assert.strictEqual(l.light, "reconnecting");
   assert.match(l.tip, /^You \(relay reconnecting: retrying\)\n/);
 });
 
 test("idle: not in a group", () => {
   const l = sharingLine({ state: "idle", peers: [peer(":b.2", false)] }, players);
-  assert.strictEqual(l.state, "relay idle");
-  assert.strictEqual(l.warn, false);
+  assert.strictEqual(l.light, "idle");
   assert.match(l.tip, /^You \(relay idle: connects when you join a squad or party\)\n/);
 });
 
 test("off", () => {
   const l = sharingLine({ state: "off", peers: [] }, players);
   assert.strictEqual(l.who, "Sharing off");
-  assert.strictEqual(l.state, "");
+  assert.strictEqual(l.light, "off");
   assert.match(l.tip, /Options > What gets counted/);
 });
 

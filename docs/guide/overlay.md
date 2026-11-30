@@ -155,6 +155,7 @@ change afterwards.
 | --- | --- |
 | How see-through | 100% down to 50%, in steps of 10. Lower is more see-through. |
 | Blur | Off, Soft, Medium, Strong. Softens the game behind see-through windows. |
+| Corners | Theme's, Square, Slight (4 px), Round (8 px), Rounder (14 px). How round the window corners are. Picking a theme brings its own. |
 | Text size | Smallest, Small, Normal, Large, Larger, Largest. Rows and columns grow or shrink with it. |
 | Compact windows | Tighter rows, padding and title bars. The text keeps its size. |
 

@@ -1,7 +1,8 @@
-// The Healing window's sharing line: who in the group runs axidps (connected to the relay, in or
-// out of a fight) and who is sending data right now. `relay` is the live feed's `relay` ({state,
-// peers: [{account, fresh}]}, null without a relay); `players` the feed's rows, for names. Returns null (no line) or {who, state, warn, tip}: plain text, the
-// caller escapes it.
+// The Healing window's sharing mark in its footer: a short label and a light, with who in the
+// group runs axidps (connected to the relay, in or out of a fight) and who is sending data right
+// now in its tooltip. `relay` is the live feed's `relay` ({state, peers: [{account, fresh}]}, null
+// without a relay); `players` the feed's rows, for names. Returns null (no mark) or {who, light,
+// tip}: plain text, the caller escapes it. light: "connected" | "reconnecting" | "idle" | "off".
 const SHARE_STATE = {
   connected: ["relay connected", ""],
   reconnecting: ["relay reconnecting", ": retrying"],
@@ -10,7 +11,7 @@ const SHARE_STATE = {
 function sharingLine(relay, players) {
   if (!relay) return null;
   if (relay.state === "off") {
-    return {who: "Sharing off", state: "", warn: false,
+    return {who: "Sharing off", light: "off",
       tip: "Turn on \"Share healing and condition damage with my squad\" in Options > What gets counted to see\nsquadmates' healing and condition damage, and share yours."};
   }
   const [state, more] = SHARE_STATE[relay.state] || ["", ""];
@@ -20,11 +21,11 @@ function sharingLine(relay, players) {
     const name = names.get(p.account);
     return {label: name ? `${name} (${p.account})` : p.account, key: name || p.account, known: !!name, fresh: !!p.fresh};
   }).sort((a, b) => (b.fresh - a.fresh) || (b.known - a.known) || a.key.localeCompare(b.key));
-  const who = "Sharing: you" + (peers.length ? ` + ${peers.length}` : "");
+  const who = "Sharing" + (peers.length ? ` +${peers.length}` : "");
   const lines = [`You (${state}${more})`].concat(peers.length
     ? peers.map(p => p.label + (p.fresh ? " · sharing now" : " · online"))
     : ["No squadmates running axidps yet"]);
-  return {who, state, warn: relay.state === "reconnecting", tip: lines.join("\n")};
+  return {who, light: SHARE_STATE[relay.state] ? relay.state : "idle", tip: lines.join("\n")};
 }
 // The Healing window's rows: the whole squad, zeros too, like the main meter. A squadmate online
 // over the relay shares everything they heal, so their numbers are complete (`heal_full`) even

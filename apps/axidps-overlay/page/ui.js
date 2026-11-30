@@ -100,7 +100,8 @@ function applyTheme() {
   });
   const st = theme.s;
   root.setProperty("--font", st.font);
-  for (const k of ["fs", "r", "rs", "bw", "rh", "bh"]) root.setProperty("--" + k, st[k] + "px");
+  for (const k of ["fs", "rs", "bw", "rh", "bh"]) root.setProperty("--" + k, st[k] + "px");
+  root.setProperty("--r", cornerR() + "px");
   applyText();
   // The hub stays readable whatever the windows' opacity.
   root.setProperty("--bg-modal", alpha(T("bg"), Math.max(op, 0.9)));
@@ -137,10 +138,13 @@ function applyText() {
     root.setProperty("--mc-" + k, sizes[1][k] + "px");
   }
 }
-// Pick a theme: it brings its own look.
+// The window corner radius (Options > Look > Corners): the theme's unless one is picked.
+const CORNERS = [["theme", "Theme's"], [0, "Square"], [4, "Slight"], [8, "Round"], [14, "Rounder"]];
+const cornerR = () => Number.isFinite(saved.corners) ? saved.corners : theme.s.r;
+// Pick a theme: it brings its own look (corners too).
 function pickTheme(id) {
   const t = THEMES.find(x => x.id === id) || THEMES[0];
-  Object.assign(saved, {theme: t.id, opacity: t.look[0], blur: t.look[1]});
+  Object.assign(saved, {theme: t.id, opacity: t.look[0], blur: t.look[1], corners: "theme"});
   applyTheme();
   save();
   renderAll();
@@ -287,7 +291,7 @@ const ui = {
 // start); pwin: {<plugin window full id>: {bar, clear}}, the host's own options for that window.
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
-  merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", width: {}, noFight: {}, names: {},
+  merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", corners: "theme", width: {}, noFight: {}, names: {},
   win: {}, dragFree: false, dragDetails: false, detailAt: "beside", profiles: [], profile: "",
   clashOk: []};
 // ---- each window's own display settings (Windows tab) ----
@@ -752,7 +756,7 @@ function report() {
       drag: w.grab ? [w.grab[0], w.grab[1], 0, 0]
         : w.def.group && ui.editing ? [0, 0, Math.ceil(r.width), w.bar.offsetHeight]
         : w === hub ? hubGrip(r) : freeDrag(w) ? barGrip(w, r) : [0, 0, 0, 0],
-      r: flat ? 0 : theme.s.r,
+      r: flat ? 0 : cornerR(),
       blur: flat ? 0 : w.def.modal ? Math.max(2, blurLevel()) : blurLevel(),
       flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)};
     // A merged window with an empty cell (an L shape) goes as its tables, square-cornered, so
@@ -1288,7 +1292,7 @@ const statusView = () => ui.live && Object.assign({}, ui.live, {cleared: ui.clea
 // Each window can turn its fight state off (Windows tab). A merged window shows it once, among the
 // members that have it on: on its bottom-right one with a footer (or, with the state in the title
 // bar, its top-left one); the other members show none.
-const mainFoot = w => footOn(w) ? w.body.querySelector(".foot:not(.share)") : null;
+const mainFoot = w => footOn(w) ? w.body.querySelector(".foot") : null;
 const fightOn = k => !(saved.noFight && saved.noFight[k]);
 function showsFightState(w) {
   if (!fightOn(w.key)) return false;
@@ -1425,8 +1429,8 @@ function tableWindow(def) {
       `<th class="l" data-k="name">Name</th>` +
       cols.map(c => `<th data-k="${c.k}" data-tip="${esc(c.tip)}">${esc(c.label)}</th>`).join("") +
       `</tr></thead><tbody></tbody></table><div class="empty"></div>` +
-      `<div class="foot"><span class="sum"></span><span class="scroll"></span></div>` +
-      (def.note ? `<div class="foot share"><span class="note"></span></div>` : "");
+      `<div class="foot"><span class="sum"></span><span class="scroll"></span>` +
+      (def.note ? `<span class="shr"><i></i><em></em></span>` : "") + `</div>`;
     // A click on a player opens their breakdown beside this window (again: closes it).
     w.body.querySelector("tbody").onclick = e => {
       const tr = e.target.closest("tr[data-acct]");
@@ -1473,10 +1477,12 @@ function tableWindow(def) {
       w.body.querySelector(".scroll").textContent = ps.length > rows
         ? `${w.offset + 1}-${Math.min(ps.length, w.offset + rows)} of ${ps.length} (wheel)` : "";
       if (def.note) {
-        const n = def.note(), el = w.body.querySelector(".note");
-        el.parentNode.style.display = n ? "" : "none";
+        // The sharing mark: a light and a short label in the footer; who's sharing in its tooltip.
+        const n = def.note(), el = w.body.querySelector(".shr");
+        el.style.display = n ? "" : "none";
+        el.className = "shr" + (n ? " " + n.light : "");
         el.dataset.tip = n ? n.tip : "";
-        el.innerHTML = n ? esc(n.who) + (n.state ? ` · <b${n.warn ? ' class="bad"' : ""}>${esc(n.state)}</b>` : "") : "";
+        el.lastChild.textContent = n ? n.who : "";
       }
       w.body.querySelectorAll("th[data-k]").forEach(th => th.classList.toggle("sort", th.dataset.k === k));
     },
@@ -3830,6 +3836,9 @@ const hub = defineWindow({
       `<u></u><em></em></div><b class="slide-n"></b></div>` +
       `<div class="opt"><div>Blur<small>Softens the game behind see-through windows.</small></div>` +
       `<div class="seg" data-look="blur">${BLUR.map((b, i) => `<button data-v="${i}">${b}</button>`).join("")}</div></div>` +
+      `<div class="opt"><div>Corners<small>How round the window corners are. Picking a theme brings its own.</small></div>` +
+      `<div class="seg" data-look="corners">${CORNERS.map(([v, label]) =>
+        `<button data-v="${v}"${v === "theme" ? "" : ` data-tip="${v}px"`}>${label}</button>`).join("")}</div></div>` +
       `<div class="opt"><div>Text size<small>The text in the meter windows. Rows and columns grow or shrink to fit it. ` +
       `The marks are the old sizes, Smallest to Largest.</small></div>` +
       `<div class="slide tslide" data-tip="drag, or click a spot">${axidpsText.SIZES.map(([v, label]) =>
@@ -4274,6 +4283,8 @@ const hub = defineWindow({
     w.body.querySelector(".tslide-n").textContent = tsv + "%";
     w.body.querySelectorAll('.seg[data-look="titleSize"] button').forEach(b =>
       b.classList.toggle("on", Number(b.dataset.v) === axidpsText.size(saved.titleSize)));
+    w.body.querySelectorAll('.seg[data-look="corners"] button').forEach(b =>
+      b.classList.toggle("on", b.dataset.v === String(Number.isFinite(saved.corners) ? saved.corners : "theme")));
     w.body.querySelectorAll('.seg[data-look="titleAlign"] button').forEach(b =>
       b.classList.toggle("on", b.dataset.v === (saved.titleAlign || "left")));
     w.body.querySelectorAll('.seg[data-look="fightAt"] button').forEach(b =>
@@ -4383,6 +4394,7 @@ window.axidps = {
         snapGap: Number.isFinite(s.snapGap) ? s.snapGap : 6, fightAt: s.fightAt === "title" ? "title" : "foot",
         titles: s.titles !== false, titleSize: axidpsText.size(s.titleSize),
         titleAlign: TITLE_ALIGN.some(([k]) => k === s.titleAlign) ? s.titleAlign : "left",
+        corners: CORNERS.some(([k]) => k === s.corners) ? s.corners : "theme",
         width: s.width && typeof s.width === "object" && !Array.isArray(s.width) ? s.width : {},
         noFight: s.noFight && typeof s.noFight === "object" && !Array.isArray(s.noFight) ? s.noFight : {},
         names: axidpsCustom.normalizeNames(s.names, k => renamable(wins.find(x => x.key === k))),

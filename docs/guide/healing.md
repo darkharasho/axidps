@@ -20,7 +20,7 @@ numbers are complete too.
 
 - **The Healing window** lists the whole squad, zeros included, like the meter. Its columns
   are **Heal** (healing given), **Barr** (barrier given) and **HPS** (healing and barrier given
-  per second). The footer has the squad's totals, and under it the [sharing line](#the-sharing-line).
+  per second). The footer has the squad's totals and the [sharing mark](#the-sharing-mark).
 - **The Fight window** shows **Your healing**: your healing plus barrier.
 - **Details:** click a player in the Healing window for their Healing or Heal in view, by skill
   or by player. For someone who isn't sharing, its footer says "only what passed between you".
@@ -79,20 +79,22 @@ your client which other accounts are connected in the room.
 The relay server's code isn't in this repository. What it receives is what is listed above:
 your account name, the room hash, and the batches.
 
-### The sharing line
+### The sharing mark
 
-Under the Healing window's footer, one line says who in your group runs axidps:
+At the right of the Healing window's footer, a light and a word say who in your group runs axidps:
 
-| Line | Meaning |
+| Mark | Meaning |
 | --- | --- |
-| Sharing: you | No other squadmate running axidps is connected. |
-| Sharing: you + *N* | *N* squadmates running axidps are connected. |
-| · relay connected | Connected to the room. |
-| · relay idle | Sharing is on but you're not in a squad or party (or your account isn't known yet). It connects when you join one. |
-| · relay reconnecting | The connection dropped; it is retrying. Shown in red. |
+| Sharing | No other squadmate running axidps is connected. |
+| Sharing +*N* | *N* squadmates running axidps are connected. |
+| Green light | Connected to the room. |
+| Grey light | Sharing is on but you're not in a squad or party (or your account isn't known yet). It connects when you join one. |
+| Red light | The connection dropped; it is retrying. |
 | Sharing off | The setting is off. |
 
-Hover the line for the list: each squadmate with their account name, marked **sharing now**
+The mark is part of the footer, so turning the footer off (Options > Windows) hides it too.
+
+Hover the mark for the connection state and the list: each squadmate with their account name, marked **sharing now**
 (heard from in the last 5 s) or **online** (connected, nothing heard just now). With nobody
 else it says "No squadmates running axidps yet".
 
