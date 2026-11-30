@@ -3,15 +3,20 @@
 //! `<config>/store/`, installs, updates and uninstalls store plugins, and gives the page its
 //! Store tab as `axidps.store(json)`. Network and file work run on one worker thread; the main
 //! thread only queues jobs and reads replies.
+//!
+//! The store page's media (thumbnails, screenshots, READMEs and their images, pinned by the signed
+//! index) is fetched only when the page asks for an item, on a second worker so a slow image
+//! never holds up an install. Each file is checked against the index's size and SHA-256, kept in
+//! `<config>/store/media/<sha256>`, and handed to the page as `axidps.storeMedia({...})`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axidps_plugins::{API_TOO_OLD, MAX_API, NEEDS_NEWER, api_supported};
-use axidps_plugins::index::{self, Index, Listing, Version};
+use axidps_plugins::index::{self, Index, Listing, MAX_IMAGE, MAX_README, Media, Version};
 use axidps_plugins::install::{self, Record};
 use axidps_plugins::keys::Keys;
 use axidps_plugins::logline::clean;
@@ -32,8 +37,8 @@ const ZIP_CAP: usize = install::MAX_UNPACKED as usize + 1024 * 1024;
 const FETCH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const STALE_MS: u64 = 10 * 60 * 1000;
 
-/// Downloads `url`, at most `cap` bytes.
-pub trait Fetch: Send {
+/// Downloads `url`, at most `cap` bytes. Shared by the store's two workers.
+pub trait Fetch: Send + Sync {
     fn get(&self, url: &str, cap: usize) -> Result<Vec<u8>, String>;
 }
 
@@ -84,6 +89,33 @@ struct Reply {
     signed: Signed,
     store_ids: HashSet<String>,
     rescan: bool,
+    media: Arc<MediaTable>,
+}
+
+/// What the page may ask for: plugin id → media key (`thumb`, `shot0`, `readme`, `img0`, ...)
+/// → the file the index pins.
+type MediaTable = HashMap<String, HashMap<String, Item>>;
+
+#[derive(Clone)]
+struct Item {
+    media: Media,
+    /// The listing's `owner/name`, which the file must come from.
+    repo: String,
+    readme: bool,
+}
+
+/// One media item for the media worker.
+struct MediaJob {
+    id: String,
+    key: String,
+    item: Item,
+}
+
+/// The media worker's answer: the page call, ready to send.
+struct MediaReply {
+    id: String,
+    key: String,
+    call: String,
 }
 
 /// The main thread's side.
@@ -98,9 +130,14 @@ pub struct Store {
     busy: RefCell<HashSet<String>>,
     fetching: Cell<bool>,
     last_fetch: Cell<Option<Instant>>,
-    /// Jobs sent and not yet answered.
+    /// Jobs sent and not yet answered, media included.
     pending: Cell<usize>,
     out: RefCell<Vec<Event>>,
+    media: RefCell<Arc<MediaTable>>,
+    media_tx: mpsc::Sender<MediaJob>,
+    media_rx: mpsc::Receiver<MediaReply>,
+    /// Media items asked for and not yet answered: one fetch each, one answer for all asks.
+    media_busy: RefCell<HashSet<(String, String)>>,
 }
 
 impl Store {
@@ -113,8 +150,9 @@ impl Store {
     /// The store with its plugin folder, saved UI file and network given. Loads the cached
     /// index (`<config>/store/index.json`, `.sig`, `revoked-seq`) and starts the worker.
     pub fn open(config: &Path, plugins: &Path, ui: &Path, keys: Keys, fetch: Box<dyn Fetch>) -> Store {
+        let fetch: Arc<dyn Fetch> = Arc::from(fetch);
         let mut core = Core {
-            fetch,
+            fetch: fetch.clone(),
             keys,
             config: config.to_path_buf(),
             store_dir: config.join("store"),
@@ -134,6 +172,7 @@ impl Store {
         let page = core.page();
         let store_ids = core.store_ids();
         let signed = core.signed.clone();
+        let media = Arc::new(core.media_table());
         let (tx, jobs) = mpsc::channel::<Job>();
         let (replies, rx) = mpsc::channel::<Reply>();
         std::thread::Builder::new()
@@ -149,6 +188,7 @@ impl Store {
                         signed: core.signed.clone(),
                         store_ids: core.store_ids(),
                         rescan,
+                        media: Arc::new(core.media_table()),
                     };
                     if replies.send(reply).is_err() {
                         break;
@@ -156,6 +196,20 @@ impl Store {
                 }
             })
             .expect("store worker thread");
+        let (media_tx, media_jobs) = mpsc::channel::<MediaJob>();
+        let (media_replies, media_rx) = mpsc::channel::<MediaReply>();
+        let dir = config.join("store").join("media");
+        std::thread::Builder::new()
+            .name("store-media".into())
+            .spawn(move || {
+                for job in media_jobs {
+                    let call = media_call(&job, load_media(&*fetch, &dir, &job));
+                    if media_replies.send(MediaReply { id: job.id, key: job.key, call }).is_err() {
+                        break;
+                    }
+                }
+            })
+            .expect("store media thread");
         Store {
             config: config.to_path_buf(),
             tx,
@@ -168,6 +222,10 @@ impl Store {
             last_fetch: Cell::new(None),
             pending: Cell::new(0),
             out: RefCell::default(),
+            media: RefCell::new(media),
+            media_tx,
+            media_rx,
+            media_busy: RefCell::default(),
         }
     }
 
@@ -176,9 +234,14 @@ impl Store {
         make_ctx(&self.signed, dev, &self.config, self.store_ids.clone())
     }
 
-    /// A page message's `store` value: `"open"`, `"refresh"`, or
-    /// `{"install"|"update"|"replace"|"uninstall": id}` (the page asks the player before `replace`).
+    /// A page message's `store` value: `"open"`, `"refresh"`,
+    /// `{"install"|"update"|"replace"|"uninstall": id}` (the page asks the player before `replace`),
+    /// or `{"media": id, "key": key}` for one of the keys `axidps.store` gave the plugin.
     pub fn request(&self, msg: &Value) {
+        if let Some((id, key)) = msg.get("media").and_then(Value::as_str).zip(msg.get("key").and_then(Value::as_str)) {
+            self.ask_media(id, key);
+            return;
+        }
         match msg {
             Value::String(s) if s == "open" => {
                 let fresh = self.last.borrow()["fetched"]
@@ -232,13 +295,38 @@ impl Store {
             }
             self.signed = r.signed;
             self.store_ids = r.store_ids;
+            *self.media.borrow_mut() = r.media;
             *self.last.borrow_mut() = r.page;
             if r.rescan {
                 self.out.borrow_mut().push(Event::Rescan);
             }
             self.emit_page();
         }
+        while let Ok(r) = self.media_rx.try_recv() {
+            self.pending.set(self.pending.get().saturating_sub(1));
+            self.media_busy.borrow_mut().remove(&(r.id, r.key));
+            self.out.borrow_mut().push(Event::Page(r.call));
+        }
         std::mem::take(&mut *self.out.borrow_mut())
+    }
+
+    /// Queues one media item, or answers at once when the index has no such item.
+    fn ask_media(&self, id: &str, key: &str) {
+        let item = self.media.borrow().get(id).and_then(|m| m.get(key)).cloned();
+        let Some(item) = item else {
+            // Echo what the page sent, cut short: it is the page's own string.
+            let short = |s: &str| s.chars().take(64).collect::<String>();
+            let v = json!({"id": short(id), "key": short(key), "error": "the store has no such picture or page"});
+            self.out.borrow_mut().push(Event::Page(media_js(&v)));
+            return;
+        };
+        if !self.media_busy.borrow_mut().insert((id.to_owned(), key.to_owned())) {
+            return;
+        }
+        let job = MediaJob { id: id.to_owned(), key: key.to_owned(), item };
+        if self.media_tx.send(job).is_ok() {
+            self.pending.set(self.pending.get() + 1);
+        }
     }
 
     fn send(&self, job: Job) {
@@ -287,7 +375,7 @@ fn make_ctx(signed: &Signed, dev: bool, config: &Path, store_ids: HashSet<String
 
 /// The worker's state: the accepted index and everything done with it.
 struct Core {
-    fetch: Box<dyn Fetch>,
+    fetch: Arc<dyn Fetch>,
     keys: Keys,
     config: PathBuf,
     store_dir: PathBuf,
@@ -534,6 +622,21 @@ impl Core {
         any
     }
 
+    /// Every listing's media by key, for the page's `{"media": id, "key": key}` asks.
+    fn media_table(&self) -> MediaTable {
+        self.cache
+            .iter()
+            .flat_map(|c| &c.plugins)
+            .map(|l| {
+                let items = media_items(l)
+                    .into_iter()
+                    .map(|(key, media, readme)| (key, Item { media, repo: l.repo.clone(), readme }))
+                    .collect();
+                (l.id.clone(), items)
+            })
+            .collect()
+    }
+
     /// The `axidps.store(...)` payload (busy marks are the main thread's).
     fn page(&self) -> Value {
         let record = Record::load(&self.store_dir);
@@ -562,7 +665,7 @@ impl Core {
             };
             let mut v = json!({
                 "id": id, "name": raw.name, "author": raw.author, "description": raw.description,
-                "icon": raw.icon, "repo": raw.repo,
+                "icon": raw.icon, "repo": raw.repo, "media": media_json(raw), "tags": raw.tags,
                 "version": shown.map(|s| s.version.clone()),
                 "trust": offer.and_then(|o| l.cleared(o, &self.signed)).unwrap_or(Trust::Unverified).as_str(),
                 "awaiting": l.awaiting_review(&self.signed),
@@ -584,6 +687,106 @@ impl Core {
         }
         v
     }
+}
+
+/// `l`'s media under the keys the page asks with, and whether each is the README.
+fn media_items(l: &Listing) -> Vec<(String, Media, bool)> {
+    let mut v = Vec::new();
+    if let Some(t) = &l.thumbnail {
+        v.push(("thumb".to_owned(), t.clone(), false));
+    }
+    for (i, s) in l.screenshots.iter().enumerate() {
+        v.push((format!("shot{i}"), s.clone(), false));
+    }
+    if let Some(r) = &l.readme {
+        v.push(("readme".to_owned(), r.media.clone(), true));
+        for (i, (_, m)) in r.images.iter().enumerate() {
+            v.push((format!("img{i}"), m.clone(), false));
+        }
+    }
+    v
+}
+
+/// A plugin item's `media`: the keys to ask for (same naming as [`media_items`]).
+fn media_json(l: &Listing) -> Value {
+    let images: serde_json::Map<String, Value> = l
+        .readme
+        .iter()
+        .flat_map(|r| r.images.iter().enumerate())
+        .map(|(i, (src, _))| (src.clone(), format!("img{i}").into()))
+        .collect();
+    json!({
+        "thumbnail": l.thumbnail.as_ref().map(|_| "thumb"),
+        "screenshots": (0..l.screenshots.len()).map(|i| format!("shot{i}")).collect::<Vec<_>>(),
+        "readme": l.readme.as_ref().map(|_| "readme"),
+        "readmeImages": images,
+    })
+}
+
+/// One media file: from `<dir>/<sha256>` when that still hashes right, else downloaded from the
+/// listing's repo, checked against the index's size and hash, and cached.
+fn load_media(fetch: &dyn Fetch, dir: &Path, job: &MediaJob) -> Result<Vec<u8>, String> {
+    let m = &job.item.media;
+    let what = |e: &str| format!("{} {}: {e}", crate::log_id(&job.id), clean(&job.key));
+    // The index only holds 64-hex hashes, so this is a plain file name.
+    let path = dir.join(&m.sha256);
+    if let Ok(bytes) = std::fs::read(&path) {
+        if install::sha256_hex(&bytes) == m.sha256 {
+            return Ok(bytes);
+        }
+        println!("store: media {}", what("cached copy is damaged; fetching it again"));
+        let _ = std::fs::remove_file(&path);
+    }
+    let cap = if job.item.readme { MAX_README } else { MAX_IMAGE };
+    if !index::media_url_ok(&m.url, &job.item.repo) {
+        println!("store: media {}", what("not on raw.githubusercontent.com under the plugin's repo"));
+        return Err("it isn't in the plugin's repo".into());
+    }
+    if m.size > cap {
+        return Err("it's too big to show".into());
+    }
+    let bytes = fetch.get(&m.url, m.size as usize).map_err(|e| {
+        println!("store: media {}", what(&clean(&e)));
+        "can't download it right now".to_owned()
+    })?;
+    if bytes.len() as u64 > m.size {
+        println!("store: media {}", what("bigger than the index says"));
+        return Err("it's bigger than the store said".into());
+    }
+    if install::sha256_hex(&bytes) != m.sha256 {
+        println!("store: media {}", what("SHA-256 doesn't match the index"));
+        return Err("it doesn't match the store's copy".into());
+    }
+    if let Err(e) = write_atomic(dir, &m.sha256, &bytes) {
+        println!("store: media {}", what(&format!("can't cache it: {}", clean(&e))));
+    }
+    Ok(bytes)
+}
+
+/// The page call answering `job`: a `data:` URL for an image, the text for a README, or why not.
+fn media_call(job: &MediaJob, got: Result<Vec<u8>, String>) -> String {
+    let mut v = json!({"id": job.id, "key": job.key});
+    match got {
+        Err(e) => v["error"] = e.into(),
+        Ok(b) if job.item.readme => v["text"] = String::from_utf8_lossy(&b).into_owned().into(),
+        Ok(b) => {
+            use base64::Engine;
+            let mime = match index::extension(&job.item.media.url).as_deref() {
+                Some("png") => "image/png",
+                Some("jpg" | "jpeg") => "image/jpeg",
+                Some("webp") => "image/webp",
+                Some("gif") => "image/gif",
+                _ => "application/octet-stream",
+            };
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&b);
+            v["data"] = format!("data:{mime};base64,{b64}").into();
+        }
+    }
+    media_js(&v)
+}
+
+fn media_js(v: &Value) -> String {
+    format!("window.axidps && window.axidps.storeMedia && window.axidps.storeMedia({v})")
 }
 
 /// `l` with only the versions this build can load.
@@ -691,13 +894,17 @@ mod tests {
         Keys { approvers: vec![pk], index: vec![pk] }
     }
 
-    /// Canned downloads by URL; anything else is "offline".
+    /// Canned downloads by URL; anything else is "offline". Remembers every URL asked for.
     #[derive(Clone, Default)]
-    struct Net(Arc<Mutex<HashMap<String, Vec<u8>>>>);
+    struct Net(Arc<Mutex<HashMap<String, Vec<u8>>>>, Arc<Mutex<Vec<String>>>);
 
     impl Net {
         fn set(&self, url: &str, bytes: Vec<u8>) {
             self.0.lock().unwrap().insert(url.into(), bytes);
+        }
+        /// How many times `url` was fetched.
+        fn hits(&self, url: &str) -> usize {
+            self.1.lock().unwrap().iter().filter(|u| *u == url).count()
         }
         fn clear(&self) {
             self.0.lock().unwrap().clear();
@@ -706,6 +913,7 @@ mod tests {
 
     impl Fetch for Net {
         fn get(&self, url: &str, cap: usize) -> Result<Vec<u8>, String> {
+            self.1.lock().unwrap().push(url.into());
             let b = self.0.lock().unwrap().get(url).cloned().ok_or("offline")?;
             if b.len() > cap {
                 return Err("too big".into());
@@ -767,10 +975,16 @@ mod tests {
 
         /// Serves an index listing `versions` of `ID` with `extra` top-level fields, signed.
         fn serve(&self, versions: Vec<Value>, extra: Value) {
-            let mut v = json!({
-                "generated": "2026-11-26T00:00:00Z",
-                "plugins": [{"id": ID, "name": "Card", "author": "someone", "versions": versions}],
-            });
+            self.serve_with(versions, json!({}), extra)
+        }
+
+        /// As `serve`, with `fields` added to the listing.
+        fn serve_with(&self, versions: Vec<Value>, fields: Value, extra: Value) {
+            let mut l = json!({"id": ID, "name": "Card", "author": "someone", "versions": versions});
+            for (k, x) in fields.as_object().unwrap() {
+                l[k] = x.clone();
+            }
+            let mut v = json!({"generated": "2026-11-26T00:00:00Z", "plugins": [l]});
             for (k, x) in extra.as_object().unwrap() {
                 v[k] = x.clone();
             }
@@ -839,6 +1053,20 @@ mod tests {
             .and_then(|c| c.strip_suffix(')'))
             .unwrap();
         serde_json::from_str(json).unwrap()
+    }
+
+    /// The `axidps.storeMedia(...)` calls in `events`.
+    fn media_replies(events: &[Event]) -> Vec<Value> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Page(p) => p
+                    .strip_prefix("window.axidps && window.axidps.storeMedia && window.axidps.storeMedia(")
+                    .and_then(|c| c.strip_suffix(')'))
+                    .map(|j| serde_json::from_str(j).unwrap()),
+                Event::Rescan => None,
+            })
+            .collect()
     }
 
     fn rescans(events: &[Event]) -> usize {
@@ -1248,6 +1476,232 @@ mod tests {
         assert_eq!(page(&ask(&mut s, json!("open")))["state"], "ok");
         s.last.borrow_mut()["fetched"] = (now_ms() - STALE_MS - 1).into();
         assert_eq!(page(&ask(&mut s, json!("open")))["state"], "offline");
+    }
+
+    const RAW: &str = "https://raw.githubusercontent.com/someone/card/v1.0.0/";
+
+    /// `bytes` served at `RAW` + `path`, and its index entry.
+    fn media(t: &T, path: &str, bytes: &[u8]) -> Value {
+        t.net.set(&format!("{RAW}{path}"), bytes.to_vec());
+        json!({"url": format!("{RAW}{path}"), "sha256": install::sha256_hex(bytes), "size": bytes.len()})
+    }
+
+    /// A store with a listing carrying a thumbnail, two screenshots and a README with an image.
+    fn media_store(t: &T) -> (Store, Value) {
+        let v = t.publish("1.0.0", &[]);
+        let mut readme = media(t, "README.md", b"# Card\n\n![shot](docs/a.gif)\n");
+        readme["images"] = json!({"docs/a.gif": media(t, "docs/a.gif", b"GIF89a")});
+        let fields = json!({
+            "repo": "someone/card", "tags": ["dps"],
+            "thumbnail": media(t, "thumb.png", b"png bytes"),
+            "screenshots": [media(t, "s0.jpg", b"jpg bytes"), media(t, "s1.webp", b"webp bytes")],
+            "readme": readme,
+        });
+        t.serve_with(vec![v], fields.clone(), json!({}));
+        let mut s = t.store();
+        ask(&mut s, json!("refresh"));
+        (s, fields)
+    }
+
+    fn ask_media(s: &mut Store, key: &str) -> Value {
+        let r = media_replies(&ask(s, json!({"media": ID, "key": key})));
+        let [r] = r.as_slice() else { panic!("{r:?}") };
+        assert_eq!((&r["id"], &r["key"]), (&json!(ID), &json!(key)), "{r}");
+        r.clone()
+    }
+
+    #[test]
+    fn page_lists_media_keys_and_tags() {
+        let t = t();
+        let (mut s, _) = media_store(&t);
+        let p = page(&ask(&mut s, json!("open")));
+        let c = card(&p);
+        assert_eq!(c["tags"], json!(["dps"]));
+        assert_eq!(c["media"], json!({
+            "thumbnail": "thumb", "screenshots": ["shot0", "shot1"], "readme": "readme",
+            "readmeImages": {"docs/a.gif": "img0"},
+        }));
+        // Nothing is fetched until the page asks.
+        assert_eq!(t.net.hits(&format!("{RAW}thumb.png")), 0);
+
+        // No media: empty keys, no tags.
+        t.serve(vec![t.publish("1.0.0", &[])], json!({}));
+        let c = card(&page(&ask(&mut s, json!("refresh")))).clone();
+        assert_eq!(c["tags"], json!([]));
+        assert_eq!(c["media"], json!({"thumbnail": null, "screenshots": [], "readme": null, "readmeImages": {}}));
+    }
+
+    #[test]
+    fn media_served_as_data_and_text() {
+        let t = t();
+        let (mut s, _) = media_store(&t);
+        let r = ask_media(&mut s, "thumb");
+        assert_eq!(r["data"], format!("data:image/png;base64,{}", STANDARD.encode(b"png bytes")));
+        assert_eq!(ask_media(&mut s, "shot0")["data"], format!("data:image/jpeg;base64,{}", STANDARD.encode(b"jpg bytes")));
+        assert!(ask_media(&mut s, "shot1")["data"].as_str().unwrap().starts_with("data:image/webp;base64,"));
+        assert!(ask_media(&mut s, "img0")["data"].as_str().unwrap().starts_with("data:image/gif;base64,"));
+        let r = ask_media(&mut s, "readme");
+        assert_eq!(r["text"], "# Card\n\n![shot](docs/a.gif)\n");
+        assert!(r.get("data").is_none() && r.get("error").is_none());
+    }
+
+    #[test]
+    fn media_cached_by_hash_never_refetched() {
+        let t = t();
+        let (mut s, fields) = media_store(&t);
+        let url = format!("{RAW}thumb.png");
+        let first = ask_media(&mut s, "thumb");
+        assert_eq!(t.net.hits(&url), 1);
+        let cached = t.config.join("store/media").join(fields["thumbnail"]["sha256"].as_str().unwrap());
+        assert_eq!(std::fs::read(&cached).unwrap(), b"png bytes");
+
+        // Asked again, and again after a restart with no network: from the cache.
+        assert_eq!(ask_media(&mut s, "thumb"), first);
+        drop(s);
+        t.net.clear();
+        let mut s = t.store();
+        assert_eq!(ask_media(&mut s, "thumb"), first);
+        assert_eq!(t.net.hits(&url), 1);
+
+        // A damaged cached copy is fetched again.
+        std::fs::write(&cached, b"png bytez").unwrap();
+        let r = ask_media(&mut s, "thumb");
+        assert!(r["error"].is_string(), "offline now: {r}");
+        assert_eq!(t.net.hits(&url), 2);
+        t.net.set(&url, b"png bytes".to_vec());
+        assert_eq!(ask_media(&mut s, "thumb"), first);
+        assert_eq!(std::fs::read(&cached).unwrap(), b"png bytes");
+    }
+
+    #[test]
+    fn media_hash_mismatch_or_oversize_refused() {
+        let t = t();
+        let (mut s, fields) = media_store(&t);
+        // The file was swapped after the index was built: same size, other bytes.
+        t.net.set(&format!("{RAW}thumb.png"), b"PNG BYTES".to_vec());
+        let r = ask_media(&mut s, "thumb");
+        assert_eq!(r["error"], "it doesn't match the store's copy");
+        assert!(r.get("data").is_none());
+        let sha = fields["thumbnail"]["sha256"].as_str().unwrap();
+        assert!(!t.config.join("store/media").join(sha).exists(), "nothing cached");
+
+        // Bigger than the index says: never read past it.
+        t.net.set(&format!("{RAW}s0.jpg"), b"jpg bytes and then some".to_vec());
+        assert!(ask_media(&mut s, "shot0")["error"].is_string());
+        // And a direct check: a fetch that returns more than asked for is refused too.
+        struct Liar;
+        impl Fetch for Liar {
+            fn get(&self, _: &str, _: usize) -> Result<Vec<u8>, String> {
+                Ok(b"0123456789".to_vec())
+            }
+        }
+        let item = Item {
+            media: Media { url: format!("{RAW}a.png"), sha256: install::sha256_hex(b"0123456789"), size: 4 },
+            repo: "someone/card".into(),
+            readme: false,
+        };
+        let job = MediaJob { id: ID.into(), key: "thumb".into(), item };
+        assert_eq!(load_media(&Liar, &t.config.join("m"), &job).unwrap_err(), "it's bigger than the store said");
+    }
+
+    #[test]
+    fn media_from_the_wrong_host_is_never_fetched() {
+        let t = t();
+        let v = t.publish("1.0.0", &[]);
+        let evil = "https://evil.example/someone/card/v1.0.0/thumb.png";
+        t.net.set(evil, b"png".to_vec());
+        let other = "https://raw.githubusercontent.com/other/card/v1.0.0/thumb.png";
+        t.net.set(other, b"png".to_vec());
+        let fields = json!({
+            "repo": "someone/card",
+            "thumbnail": {"url": evil, "sha256": install::sha256_hex(b"png"), "size": 3},
+            "screenshots": [{"url": other, "sha256": install::sha256_hex(b"png"), "size": 3}],
+        });
+        t.serve_with(vec![v], fields, json!({}));
+        let mut s = t.store();
+        let p = page(&ask(&mut s, json!("refresh")));
+        // Dropped from the index (a skipped line), so the page has no key to ask with.
+        assert_eq!(card(&p)["media"]["thumbnail"], Value::Null);
+        assert_eq!(card(&p)["media"]["screenshots"], json!([]));
+        assert!(ask_media(&mut s, "thumb")["error"].is_string());
+        assert!(ask_media(&mut s, "shot0")["error"].is_string());
+        assert_eq!(t.net.hits(evil) + t.net.hits(other), 0);
+        // The worker checks again on its own.
+        let item = Item {
+            media: Media { url: evil.into(), sha256: install::sha256_hex(b"png"), size: 3 },
+            repo: "someone/card".into(),
+            readme: false,
+        };
+        let job = MediaJob { id: ID.into(), key: "thumb".into(), item };
+        assert_eq!(load_media(&t.net, &t.config.join("m"), &job).unwrap_err(), "it isn't in the plugin's repo");
+        assert_eq!(t.net.hits(evil), 0);
+    }
+
+    #[test]
+    fn unknown_media_answered_at_once() {
+        let t = t();
+        let (mut s, _) = media_store(&t);
+        for (id, key) in [("someone.nope", "thumb"), (ID, "shot9"), (ID, "img1"), (ID, "../x")] {
+            s.request(&json!({"media": id, "key": key}));
+            assert_eq!(s.pending.get(), 0, "nothing queued for {id} {key}");
+            let r = media_replies(&s.poll());
+            let [r] = r.as_slice() else { panic!("{r:?}") };
+            assert_eq!((&r["id"], &r["key"]), (&json!(id), &json!(key)));
+            assert!(r["error"].is_string());
+        }
+        // Two asks for the same item while it's in flight: one fetch, one answer.
+        s.request(&json!({"media": ID, "key": "thumb"}));
+        s.request(&json!({"media": ID, "key": "thumb"}));
+        assert_eq!(media_replies(&settle(&mut s)).len(), 1);
+        assert_eq!(t.net.hits(&format!("{RAW}thumb.png")), 1);
+    }
+
+    /// The registry's own index (`crates/axidps-plugins/tests/fixtures/index-from-python`), its
+    /// media served from the fixture's `repo/` folder: every key the page gets answers with the
+    /// file Python pinned.
+    #[test]
+    fn media_from_the_registry_fixture() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/axidps-plugins/tests/fixtures/index-from-python");
+        let key = |f: &str| -> [u8; 32] {
+            let s = std::fs::read_to_string(dir.join(f)).unwrap();
+            STANDARD.decode(s.trim()).unwrap().try_into().unwrap()
+        };
+        let keys = Keys { approvers: vec![key("approver.pub")], index: vec![key("index.pub")] };
+        let t = t();
+        t.net.set(INDEX_URL, std::fs::read(dir.join("index.json")).unwrap());
+        t.net.set(SIG_URL, std::fs::read(dir.join("index.json.sig")).unwrap());
+        let base = "https://raw.githubusercontent.com/someone/hello/v1.0.0/";
+        for f in ["README.md", "media/thumb.png", "media/shot1.png", "media/shot2.gif", "media/logo.png"] {
+            t.net.set(&format!("{base}{f}"), std::fs::read(dir.join("repo").join(f)).unwrap());
+        }
+        let mut s = Store::open(&t.config, &t.plugins, &t.ui, keys, Box::new(t.net.clone()));
+        let p = page(&ask(&mut s, json!("refresh")));
+        let c = p["plugins"].as_array().unwrap().iter().find(|c| c["id"] == "example.hello").unwrap().clone();
+        let m = &c["media"];
+        assert_eq!((&m["thumbnail"], &m["screenshots"], &m["readme"]), (&json!("thumb"), &json!(["shot0", "shot1"]), &json!("readme")));
+        let imgs = m["readmeImages"].as_object().unwrap();
+        let mut srcs: Vec<&String> = imgs.keys().collect();
+        srcs.sort();
+        assert_eq!(srcs, ["./media/logo.png", "media/shot1.png"]);
+        let want = |f: &str, mime: &str| {
+            format!("data:{mime};base64,{}", STANDARD.encode(std::fs::read(dir.join("repo").join(f)).unwrap()))
+        };
+        let get = |s: &mut Store, key: &str| {
+            let r = media_replies(&ask(s, json!({"media": "example.hello", "key": key})));
+            assert_eq!(r.len(), 1, "{r:?}");
+            assert!(r[0].get("error").is_none(), "{}", r[0]);
+            r[0].clone()
+        };
+        assert_eq!(get(&mut s, "thumb")["data"], want("media/thumb.png", "image/png"));
+        assert_eq!(get(&mut s, "shot1")["data"], want("media/shot2.gif", "image/gif"));
+        let logo = imgs["./media/logo.png"].as_str().unwrap().to_owned();
+        assert_eq!(get(&mut s, &logo)["data"], want("media/logo.png", "image/png"));
+        let readme = std::fs::read_to_string(dir.join("repo/README.md")).unwrap();
+        assert_eq!(get(&mut s, "readme")["text"], readme);
+        // shot1.png is both a screenshot and a README image: one file in the cache, fetched once.
+        get(&mut s, "shot0");
+        get(&mut s, imgs["media/shot1.png"].as_str().unwrap());
+        assert_eq!(t.net.hits(&format!("{base}media/shot1.png")), 1);
     }
 
     #[test]
