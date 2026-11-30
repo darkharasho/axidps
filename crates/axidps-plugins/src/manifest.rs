@@ -51,6 +51,8 @@ pub struct WindowDef {
     pub open: bool,
     /// A hub page that asked for a Pop out button (the page only honours it on hub windows).
     pub popout: bool,
+    /// A pop-up: centred, bare, clicks pass through it, shown and hidden by the plugin itself.
+    pub popup: bool,
     pub place: Place,
     pub shown: Shown,
     /// The settings the hub shows for this window, checked and with defaults filled in.
@@ -340,6 +342,9 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
                     windows.push(w);
                 }
             }
+            if windows.iter().filter(|w| w.popup).count() > 1 {
+                out.push("windows: at most one pop-up window".into());
+            }
         }
         Some(_) => out.push("windows: must be a list".into()),
         None => out.push("windows: missing".into()),
@@ -507,6 +512,14 @@ fn parse_window(w: &Value, i: usize, out: &mut Vec<String>) -> Option<WindowDef>
             false
         }
     };
+    let popup = match o.get("popup") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => {
+            out.push(format!("{ctx}popup: must be true or false"));
+            false
+        }
+    };
     let place = match o.get("place") {
         None => Place::BesideMeter,
         Some(Value::String(s)) if s == "beside-meter" => Place::BesideMeter,
@@ -527,6 +540,9 @@ fn parse_window(w: &Value, i: usize, out: &mut Vec<String>) -> Option<WindowDef>
             Shown::Overlay
         }
     };
+    if popup && shown == Shown::Hub {
+        out.push(format!("{ctx}popup: a hub page can't be a pop-up"));
+    }
     let settings = parse_settings(o.get("settings"), &format!("windows[{i}].settings"), out);
     if out.len() != before {
         return None;
@@ -539,6 +555,7 @@ fn parse_window(w: &Value, i: usize, out: &mut Vec<String>) -> Option<WindowDef>
         icon,
         open,
         popout,
+        popup,
         place,
         shown,
         settings,
@@ -1076,6 +1093,34 @@ mod tests {
     fn window_popout_bad_is_error() {
         let e = parse(&win_with(r#","in":"hub","popout":"yes""#), &tmp()).unwrap_err();
         assert!(e.contains("windows[0].popout: must be true or false"), "{e}");
+    }
+
+    #[test]
+    fn popup_true_parses() {
+        let m = parse(&win_with(r#","popup":true"#), &tmp()).unwrap();
+        assert!(m.windows[0].popup);
+        assert!(!parse(&win_with(""), &tmp()).unwrap().windows[0].popup);
+    }
+
+    #[test]
+    fn popup_must_be_bool() {
+        let e = parse(&win_with(r#","popup":1"#), &tmp()).unwrap_err();
+        assert!(e.contains("windows[0].popup: must be true or false"), "{e}");
+    }
+
+    #[test]
+    fn popup_not_in_hub() {
+        let e = parse(&win_with(r#","popup":true,"in":"hub""#), &tmp()).unwrap_err();
+        assert!(e.contains("windows[0].popup: a hub page can't be a pop-up"), "{e}");
+    }
+
+    #[test]
+    fn one_popup_only() {
+        let m = r#"{"id":"abc","name":"n","version":"1.0.0","api":1,"windows":[
+            {"id":"a","title":"t","entry":"a.html","popup":true},
+            {"id":"b","title":"t","entry":"a.html","popup":true}]}"#;
+        let e = parse(m.as_bytes(), &tmp()).unwrap_err();
+        assert!(e.contains("windows: at most one pop-up window"), "{e}");
     }
 
     #[test]
