@@ -3,6 +3,24 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.8 — November 30, 2026
+
+A new look for the plugin store: every plugin gets its own page.
+
+## Added
+
+- **A page for every plugin.** Click a plugin in the Plugins tab to open its page: its README from the plugin's repo, screenshots, how far AxiDPS trusts it, what it can do and which sites it talks to. **Back** or Esc returns to the list where you left it.
+- **A tidier plugin list.** Each plugin is a row with a thumbnail (or its icon), the author, a one-line description and its trust, and the version and main button on the right.
+- READMEs and pictures come from the plugin's repo at the exact version the store lists. AxiDPS checks each file against the signed store index before showing it, and keeps a copy so it isn't fetched again.
+
+## For plugin authors
+
+- Add `"thumbnail"` and up to 6 `"screenshots"` to your plugin's entry in axidps-plugins, as paths in your repo. Your README.md shows on the page, with images from your repo. See https://github.com/darkharasho/axidps-plugins/blob/main/docs/publishing.md#store-page-thumbnail-screenshots-and-readme
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.7 — November 30, 2026
 
 More for plugins: hotkeys, notices and sounds, squad roles and the ready check, your current target, and GW2 API access without handing out your key.
