@@ -102,7 +102,8 @@ Manifest rules that `axidps plugin check` enforces:
 - `windows`: 1–4, each with `id` (`a-z 0-9 -`), `title` and `entry` (the HTML path). Optional:
   `description`, `icon` (one of `chart users shield swords activity x grid layers sliders plug
   download columns plus`), `open`, `place` (`beside-meter` or `below-meter`), `in`
-  (`overlay` or `hub`), `popout`, `settings` (at most 16).
+  (`overlay` or `hub`), `popout`, `popup` (a centred pop-up that clicks pass through, shown with
+  `axidps.window.show()`; one per plugin; axidps 1.0.11+), `settings` (at most 16).
 - A setting is `{key, type, label, default}`, plus `options` for `choice` and `min`/`max`
   (and optional `step`) for `number`. Keys are `a-z 0-9 -`.
 - The manifest is at most 64 KB. The folder may not have a top-level `_sdk` folder.

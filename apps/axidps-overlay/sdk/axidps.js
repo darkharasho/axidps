@@ -116,7 +116,7 @@ b, strong { font-weight: 600; }
   border: 1px solid var(--line-hi); border-radius: var(--rs); white-space: nowrap; pointer-events: none;
   font-size: calc(11px * var(--text-scale)); z-index: 2147483647; }`;
 
-  const TYPES = ["fight", "players", "squad", "combat", "logs", "position", "build", "game", "hotkey", "channel", "look", "edit", "settings", "perf", "frame", "opened", "cursors"];
+  const TYPES = ["fight", "players", "squad", "combat", "logs", "position", "build", "game", "hotkey", "channel", "look", "edit", "settings", "perf", "frame", "opened", "cursors", "popup"];
   const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
   function str(v) {
     if (typeof v === "string") return v;
@@ -146,7 +146,7 @@ b, strong { font-weight: 600; }
       try { parent.postMessage(Object.assign({axidps: 1, type}, body || {}), "*"); } catch (e) { /* page gone */ }
     };
     const log = (level, msg) => post("log", {level, msg: String(msg).slice(0, 1000)});
-    const handlers = {fight: [], players: [], squad: [], combat: [], logs: [], position: [], build: [], game: [], hotkey: [], channel: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: []};
+    const handlers = {fight: [], players: [], squad: [], combat: [], logs: [], position: [], build: [], game: [], hotkey: [], channel: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: [], popup: []};
     const last = {};
     let info = null;
     const readyQ = [];
@@ -236,6 +236,7 @@ b, strong { font-weight: 600; }
         }
         case "perf": emit("perf", m.perf); break;
         case "cursors": emit("cursors", m.state); break;
+        case "popup": emit("popup", {on: m.on === true, shown: m.shown === true}); break;
         case "opened": emit("opened", {from: typeof m.from === "string" ? m.from : null, data: m.data === undefined ? null : m.data}); break;
         case "settings":
           settings = m.value && typeof m.value === "object" ? m.value : {};
@@ -491,6 +492,10 @@ b, strong { font-weight: 600; }
         // Close this window (the player opens it again from the hub, or the window that opened
         // it with toggle does). One opened beside hears on("opened", {from: null, data: null}).
         close() { post("close", {}); },
+        // A pop-up window ("popup": true) shows or hides itself: centred over the game, clicks
+        // passing through. Other windows ignore these (the log says so).
+        show() { post("show", {}); },
+        hide() { post("hide", {}); },
         autoSize(on) { auto = on !== false; if (auto) { lastSize = ""; measure(); } },
         tip(el, text) { if (el && el.dataset) el.dataset.tip = String(text ?? ""); },
       },

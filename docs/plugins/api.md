@@ -26,7 +26,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
 | | [Manifest `settings`](#settings-in-the-hub) (options in the hub) | manifest | |
-| Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`, `close`](#axidpswindow) | call | |
+| Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`, `close`, `show`, `hide`](#axidpswindow) | call | |
 | GW2 API | [`gw2api.token()`](#the-gw2-api) | call | `gw2api` (verified) |
 | Notices | [`toast(text, kind)`, `sound(name)`, `copy(text)`](#notices-sounds-and-the-clipboard) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
@@ -79,6 +79,7 @@ don't stop other handlers.
 | `"settings"` | This window's saved settings (`{}` if none). |
 | `"perf"` | The game's performance over the last second, once a second: `{fps, ping, tick_rate}` (frames per second, ping in ms, server ticks per second, normally 25). `0` means not known yet. Needs no permission. |
 | `"opened"` | Another of your plugin's windows opened this one with `axidps.window.toggle`: `{from, data}`, `from` being that window's id. `{from: null, data: null}` when it closed this one the same way, or the player closed it. Opened from the hub, a window hears nothing. Needs no permission. |
+| `"popup"` | For a [pop-up window](#pop-up-windows) only: `{on, shown}`. `on` is false while the player has switched the pop-up off in the Windows tab (then `show` does nothing); `shown` is whether your plugin has it shown. Sent when your page loads (a pop-up always starts hidden), after each `show` and `hide`, and when the player flips the switch. Needs axidps 1.0.11 or later. |
 | `"frame"` | What your frame sits in: `{clear, page}`. `clear` is true when the player turned on the window's see-through background, so your text sits straight over the game; `page` is true for a hub page (`"in": "hub"`). The SDK also puts the classes `axidps-clear` and `axidps-page` on `<body>`: with `axidps-clear` the text colours turn light with a dark edge on every theme, and with `axidps-page` the body is as wide as the page instead of its content. Needs no permission. |
 
 ### `axidps.settings`
@@ -156,10 +157,45 @@ bigger.
   window opened with `toggle` gets `"opened"` with `{from: null, data: null}`. Use it when the
   window has nothing left to show, such as when the window that opened it went away. Not for hub
   pages. Needs axidps 0.2.0-rc.37 or later; check `typeof axidps.window.close === "function"`.
+- `axidps.window.show()` and `axidps.window.hide()`: show or hide this window, for a
+  [pop-up window](#pop-up-windows) only. Any other window ignores them, and the log says so. At
+  most one `show` a second per plugin; a sooner one waits for its turn. Needs axidps 1.0.11 or later; check
+  `typeof axidps.window.show === "function"`.
 - `axidps.window.resize(w, h)`: set the size yourself. Call `axidps.window.autoSize(false)`
   first, or the next body size change replaces it.
 - `axidps.window.tip(el, text)`: show `text` as a tooltip when the mouse is over `el`. A
   `data-tip="..."` attribute on any element does the same.
+
+### Pop-up windows
+
+A window whose manifest says `"popup": true` is a pop-up: something to show over the game for a
+moment, like a death recap. axidps places and draws it differently from other windows:
+
+- It sits centred across the screen, its top 15% of the way down, above the buttons the game
+  shows mid-screen. The player can't move it, and Arrange doesn't show it.
+- It has no title bar, background or border: only what your page draws shows.
+- Clicks pass through it to the game.
+- It is hidden until your page calls `axidps.window.show()`, and hidden again by
+  `axidps.window.hide()`. While the hub, Arrange or the world map is open it is hidden too, and it
+  comes back when they close, without another `show`.
+- Its page runs, and gets every feed its permissions allow, while it is hidden, so it can decide
+  when to show.
+- The player can switch it off in the hub's Windows tab; then `show` does nothing. The
+  `popup` event says so (`{on, shown}`), so you can offer another way to see the same thing.
+- At most one `show` a second: a `show` sooner than that is applied once the second is up,
+  unless a `hide` comes first.
+- At most one per plugin, and not with `"in": "hub"`. `open` and `place` are ignored on it.
+
+```js
+axidps.on("combat", batch => {
+  if (diedIn(batch)) { draw(batch); axidps.window.show(); }
+});
+```
+
+Pop-ups need axidps 1.0.11 or later. An older axidps ignores `popup` and shows the window as an
+ordinary window (closed unless `open` says otherwise), so check
+`typeof axidps.window.show === "function"` and have another way to show what it would. With an
+axidps DLL older than 1.0.11, clicks over a pop-up go to it rather than to the game.
 
 ### Notices, sounds and the clipboard
 

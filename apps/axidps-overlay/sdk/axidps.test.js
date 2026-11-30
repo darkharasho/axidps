@@ -460,6 +460,15 @@ test("sdk window.close asks to close this window", () => {
   assert.deepStrictEqual(msgs(w, "close"), [{ axidps: 1, type: "close" }]);
 });
 
+test("window_show_hide_post: a pop-up shows and hides itself", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  sdk.window.show();
+  sdk.window.hide();
+  assert.deepStrictEqual(msgs(w, "show"), [{ axidps: 1, type: "show" }]);
+  assert.deepStrictEqual(msgs(w, "hide"), [{ axidps: 1, type: "hide" }]);
+});
+
 test("sdk opened reaches the plugin", () => {
   const w = fakeWin();
   const sdk = makeSdk(w);
@@ -561,4 +570,14 @@ test("gw2api.token asks the page and resolves with its answer", async () => {
   w.fromPage({ axidps: 1, type: "gw2token", n: asks[1].n, token: null, error: "no key" });
   assert.strictEqual((await p).token, "SUB");
   assert.deepStrictEqual(await q, { token: null, error: "no key" });
+});
+
+test("popup_event: a pop-up hears whether it shows and is allowed", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const got = [];
+  sdk.on("popup", v => got.push(v));
+  w.fromPage({ axidps: 1, type: "popup", on: false, shown: true });
+  assert.deepStrictEqual(got, [{ on: false, shown: true }]);
+  assert.ok(sdk.events.includes("popup"));
 });
