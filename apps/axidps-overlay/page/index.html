@@ -448,8 +448,6 @@
   .field.search { min-width: 180px; width: 180px; overflow: hidden; }
   .field.search.empty { color: var(--faint); }
   .store-msg { margin: 0 0 8px; color: var(--dim); }
-  .srow .rtop { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: baseline; column-gap: 12px; }
-  .srow .ver { text-align: right; font-variant-numeric: tabular-nums; }
   .hub section.psec.on { display: flex; padding: 0; overflow: hidden; }
   .pfcol { width: 220px; flex: none; border-right: 1px solid var(--line); background: var(--nav-modal); display: flex;
     flex-direction: column; min-height: 0; }
@@ -461,31 +459,128 @@
   .pffoot { flex: none; padding: 12px; border-top: 1px solid var(--line); }
   .pffoot .opt { border-bottom: 0; padding: 0; }
   .pmain { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 16px 20px 20px; }
-  .srow { position: relative; padding: 8px 10px 9px 13px; border-bottom: 1px solid var(--line); }
+  .srow { position: relative; display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; column-gap: 14px;
+    align-items: start; padding: 10px 10px 10px 15px; border-bottom: 1px solid var(--line); cursor: pointer; }
   .srow:hover { background: var(--raise); }
-  .srow::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 9px; width: 3px; border-radius: 2px;
+  .srow::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 2px;
     background: var(--line-hi); }
   .srow.v::before { background: var(--good); }
   .srow.r::before { background: var(--bad); }
-  .srow .nm { min-width: 0; overflow-wrap: anywhere; }
-  .srow .nm b { color: var(--title); font-weight: 600; font-size: 12.5px; }
-  .srow .trust { font-size: 11px; margin-left: 6px; color: var(--faint); }
-  .srow.v .trust { color: var(--good); }
-  .srow.r .trust { color: var(--bad); }
+  /* The 16:9 thumbnail, or the plugin's glyph on a tinted tile in its place. */
+  .sthumb, .pgal .gt, .phero { display: flex; align-items: center; justify-content: center; overflow: hidden;
+    background: var(--accent-soft); border: 1px solid var(--line); border-radius: var(--rs); box-sizing: border-box; }
+  .sthumb { width: 128px; height: 72px; }
+  .sthumb img, .pgal .gt img, .phero img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .sthumb.img, .pgal .gt.img, .phero.img { background: var(--raise); }
+  .sthumb.wait .ico, .pgal .gt.wait .ico, .phero.wait .ico { opacity: .45; }
+  .srow .smid { min-width: 0; }
+  .srow .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srow .nm b { color: var(--title); font-weight: 600; font-size: 13px; }
   .srow .au { color: var(--dim); font-size: 11px; margin-left: 8px; }
-  .srow .ver { color: var(--dim); }
+  .srow .desc { margin-top: 2px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srow .uses { margin-top: 2px; font-size: 11px; color: var(--faint); }
+  .srow .uses em, .pside .can em { font-style: normal; color: var(--accent); }
+  .srow .snote { margin-top: 3px; font-size: 11px; color: var(--dim); }
+  .srow .snote.bad { color: var(--bad); }
+  .srow .sright { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .srow .ver { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; font-size: 11.5px; }
   .srow .ver.up { color: var(--title); font-weight: 500; }
-  .srow .sa { display: flex; justify-content: flex-end; align-items: baseline; gap: 6px; }
+  .srow .sa, .phead .sa { display: flex; justify-content: flex-end; align-items: baseline; flex-wrap: wrap; gap: 6px; }
   .ws .head .sa { display: flex; align-items: center; gap: 10px; }
   .ws .head .have.off { color: var(--bad); max-width: 260px; }
-  .srow .sa button { padding: 2px 10px; font-size: 11px; }
-  .srow .have { color: var(--good); font-size: 11px; }
-  .srow .have.off { color: var(--bad); }
-  .srow .desc { margin-top: 3px; max-width: 62ch; color: var(--text); }
-  .srow .uses { margin-top: 2px; font-size: 11px; color: var(--faint); }
-  .srow .uses em { font-style: normal; color: var(--accent); }
-  .srow .snote { margin-top: 2px; font-size: 11px; color: var(--dim); }
-  .srow .snote.bad { color: var(--bad); }
+  .srow .sa button, .phead .sa button { padding: 2px 10px; font-size: 11px; }
+  .srow .have, .phead .have { color: var(--good); font-size: 11px; }
+  .srow .have.off, .phead .have.off { color: var(--bad); }
+  /* Pills: trust (green verified, red revoked, grey otherwise), installed or update, tags. */
+  .pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .pill { font-size: 10.5px; line-height: 16px; padding: 0 7px; border-radius: 8px; border: 1px solid var(--line-hi);
+    color: var(--dim); background: var(--raise); white-space: nowrap; }
+  .pill.tv { color: var(--good); border-color: var(--good); background: none; }
+  .pill.tr { color: var(--bad); border-color: var(--bad); background: none; }
+  .pill.tu { color: var(--dim); background: none; }
+  .pill.have { color: var(--good); }
+  .pill.up { color: var(--accent-hi); border-color: var(--accent-line); background: var(--accent-soft); }
+  .pill.tag { color: var(--faint); }
+  /* A plugin's page: takes the list's place (the filter column stays). */
+  .ppage { display: none; }
+  .psec.page .pmain { display: none; }
+  .psec.page .ppage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .pbar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .pbar .pback { padding: 3px 12px; font-size: 12px; }
+  .pbar .crumb { color: var(--faint); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pbar .crumb [data-pback] { color: var(--dim); cursor: pointer; }
+  .pbar .crumb [data-pback]:hover { color: var(--text); }
+  .pbar .crumb b { color: var(--title); font-weight: 500; }
+  .pbody { flex: 1; min-height: 0; display: flex; }
+  .pcontent { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 18px 22px 24px; }
+  .pside { width: 250px; flex: none; min-height: 0; overflow-y: auto; padding: 14px 18px 20px; border-left: 1px solid var(--line);
+    background: var(--nav-modal); }
+  .phead { display: flex; align-items: center; gap: 14px; }
+  .ptile { flex: none; width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; overflow: hidden;
+    background: var(--accent-soft); border: 1px solid var(--line); border-radius: var(--rs); box-sizing: border-box; }
+  .phead .pht { flex: 1; min-width: 0; }
+  .phead h2 { margin: 0; color: var(--title); font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+  .phead .pmeta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 3px; color: var(--dim); font-size: 11.5px; }
+  .phead .pver { font-variant-numeric: tabular-nums; }
+  .phead .pver b { color: var(--title); font-weight: 500; }
+  .pnote { margin: 8px 0 0; font-size: 11.5px; color: var(--dim); }
+  .pnote.bad { color: var(--bad); }
+  .pshots { margin-top: 16px; }
+  .phero { width: 100%; aspect-ratio: 16 / 9; max-height: 340px; }
+  .phero em, .pgal .gt em { font-style: normal; color: var(--dim); font-size: 11.5px; padding: 0 12px; text-align: center; }
+  .phero.bad em { color: var(--bad); }
+  .phero.img img { object-fit: contain; }
+  .pgal { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .pgal .gsel { border-radius: calc(var(--rs) + 2px); padding: 2px; border: 1px solid transparent; cursor: pointer; }
+  .pgal .gsel.on { border-color: var(--accent); }
+  .pgal .gt { width: 88px; height: 50px; }
+  .pside h4 { margin: 14px 0 6px; color: var(--accent); font-size: 10px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .06em; }
+  .pside h4:first-child { margin-top: 0; }
+  .pside .pills { margin-top: 0; }
+  .pside .pdim { margin: 5px 0 0; color: var(--dim); font-size: 11.5px; }
+  .pside ul { margin: 0; padding: 0; list-style: none; }
+  .pside li { font-size: 11.5px; color: var(--text); padding: 2px 0 2px 10px; position: relative; }
+  .pside li::before { content: ""; position: absolute; left: 0; top: 9px; width: 4px; height: 4px; border-radius: 2px;
+    background: var(--line-hi); }
+  .pside .can li.deep::before { background: var(--accent); }
+  .pside .hosts li { font-family: ui-monospace, monospace; font-size: 11px; }
+  .pside .kv { grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; font-size: 11.5px; }
+  .pside .kv b { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+  /* The README (readme.js): only the tags it makes. */
+  .readme { margin-top: 18px; color: var(--text); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+  .readme > :first-child { margin-top: 0; }
+  .readme h1, .readme h2, .readme h3, .readme h4, .readme h5, .readme h6 { color: var(--title); font-weight: 600;
+    margin: 18px 0 6px; line-height: 1.3; }
+  .readme h1 { font-size: 18px; } .readme h2 { font-size: 15.5px; } .readme h3 { font-size: 13.5px; }
+  .readme h4, .readme h5, .readme h6 { font-size: 12.5px; }
+  .readme h1, .readme h2 { padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .readme p { margin: 0 0 10px; }
+  .readme .rnote { color: var(--dim); }
+  .readme .rnote.bad { color: var(--bad); }
+  .readme strong { color: var(--title); font-weight: 600; }
+  .readme code { font-family: ui-monospace, monospace; font-size: 11.5px; background: var(--raise); border: 1px solid var(--line);
+    border-radius: 4px; padding: 0 4px; }
+  .readme pre { margin: 0 0 10px; padding: 10px 12px; background: var(--raise); border: 1px solid var(--line);
+    border-radius: var(--rs); overflow-x: auto; }
+  .readme pre code { background: none; border: 0; padding: 0; white-space: pre; }
+  .readme ul, .readme ol { margin: 0 0 10px; padding-left: 22px; }
+  .readme li { margin: 2px 0; }
+  .readme li.task { list-style: none; margin-left: -18px; }
+  .readme .rbox { color: var(--dim); } .readme .rbox.on { color: var(--good); }
+  .readme blockquote { margin: 0 0 10px; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-hi); color: var(--dim); }
+  .readme hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+  .readme .rtable { overflow-x: auto; margin: 0 0 10px; }
+  .readme table { border-collapse: collapse; font-size: 12px; }
+  .readme th, .readme td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
+  .readme th { background: var(--raise); color: var(--title); font-weight: 600; text-transform: none; letter-spacing: normal;
+    font-size: 12px; }
+  .readme td { color: var(--text); font-size: 12px; height: auto; }
+  .readme .al-c { text-align: center; } .readme .al-r { text-align: right; }
+  .readme .rlink { color: var(--accent); border-bottom: 1px dotted var(--accent-line); cursor: help; }
+  .readme .rimg { max-width: 100%; height: auto; border-radius: var(--rs); vertical-align: middle; }
+  .readme .rimg.none { display: inline-block; padding: 2px 8px; border: 1px dashed var(--line-hi); border-radius: var(--rs);
+    color: var(--faint); font-size: 11px; }
   button.quiet { background: none; border-color: transparent; color: var(--dim); }
   button.quiet:hover { background: none; color: var(--text); border-color: var(--line-hi); }
   /* Wide, visible scroll bars everywhere in the hub, drawn by ui.js (scrollBars): the overlay's
@@ -662,6 +757,7 @@
 <script src="merge.js"></script>
 <script src="atlas.js"></script>
 <script src="hub-model.js"></script>
+<script src="readme.js"></script>
 <script src="sharing.js"></script>
 <script src="profiles.js"></script>
 <script src="fights.js"></script>

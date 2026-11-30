@@ -1033,6 +1033,39 @@ test("cardModel label per trust level, the revoked reason shown", () => {
   assert.ok(deep.lines.includes("Changes how the game's icons look (commander tags, markers, targets)"), deep.lines);
 });
 
+test("storeModel carries a listing's icon, tags, repo and cleaned media keys", () => {
+  const s = storePayload([listing("a.one", { icon: "shield", repo: "o/one", tags: ["boons", "", 3, "boons", " squad "],
+    permissions: ["fight", "position"], network: ["x.example"],
+    media: { thumbnail: "thumb", screenshots: ["shot0", "bad key", 5, "shot1"], readme: "readme",
+      readmeImages: { "docs/a.png": "img0", "b.png": "has space", "": "img2" } } }),
+  listing("a.two", { icon: "nope" })]);
+  const [a, b] = ph.storeModel(s, "").cards;
+  assert.strictEqual(a.icon, "shield");
+  assert.strictEqual(a.repo, "o/one");
+  assert.deepStrictEqual(a.tags, ["boons", "squad"]);
+  assert.deepStrictEqual(a.media, { thumbnail: "thumb", screenshots: ["shot0", "shot1"], readme: "readme",
+    readmeImages: { "docs/a.png": "img0" } });
+  assert.deepStrictEqual(a.network, ["x.example"]);
+  assert.ok(a.uses.some(u => u.text.startsWith("Talks to")));
+  assert.ok(!a.can.some(u => u.text.startsWith("Talks to")));
+  assert.ok(a.can.some(u => u.deep));
+  assert.strictEqual(b.icon, "plug");
+  assert.deepStrictEqual(b.media, { thumbnail: null, screenshots: [], readme: null, readmeImages: {} });
+  assert.deepStrictEqual(b.tags, []);
+});
+
+test("sampleMedia answers sampleStore's media keys", () => {
+  for (const c of ph.storeModel(ph.sampleStore(), "", ph.sampleStoreList()).cards) {
+    const keys = [c.media.thumbnail, ...c.media.screenshots, c.media.readme, ...Object.values(c.media.readmeImages)].filter(Boolean);
+    for (const k of keys) {
+      const r = ph.sampleMedia(c.id, k);
+      assert.ok(r && r.id === c.id && r.key === k && (r.text || r.draw || r.error), c.id + " " + k);
+    }
+  }
+  assert.ok(ph.sampleMedia("jo.dps-log", "shot2").error);
+  assert.strictEqual(ph.sampleMedia("jo.dps-log", "nope"), null);
+});
+
 test("sampleStore covers every kind of row", () => {
   const m = ph.storeModel(ph.sampleStore(), "", ph.sampleStoreList());
   assert.deepStrictEqual([...new Set(m.cards.map(c => c.action))].sort(), ["install", "installed", "replace", "revoked", "update"]);

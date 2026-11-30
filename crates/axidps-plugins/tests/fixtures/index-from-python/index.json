@@ -1,14 +1,14 @@
 {
  "approvals": [
   {
-   "approver": "313a14d428e5061d",
+   "approver": "977046362210c0d3",
    "grant": [
     "world"
    ],
    "id": "example.hello",
-   "sig": "jMnmX5v4n0whOHj+D8pKmvp8wxh2M6mGEXuKEfBv5ezkkBp9N4WNodc4QAsKyYvEstRBQU0XQSXUxG4urgHJCQ==",
+   "sig": "kSmDzygUF2FCKNNd87jRIoRgqIucZK1yXpizES4P8qp2XkKfVCYpPtvOZhPDbArh5r3HoM9v4WaUkClgWS2eBQ==",
    "signed": "2026-11-26",
-   "tree": "0b17e89677416e23b0d2e4fab4a379f1b00c5ba5223568de0ef46897cbc450dc",
+   "tree": "30aeea877718f22f8aa60e28cc31fd3a9ce1af4ed2c015f8348aa974e701e975",
    "verified": true,
    "version": "1.0.0"
   }
@@ -16,7 +16,7 @@
  "generated": "2026-11-26T12:00:00Z",
  "passes": [
   {
-   "approver": "313a14d428e5061d",
+   "approver": "977046362210c0d3",
    "expires": "2027-02-24",
    "grant": [
     "world"
@@ -24,19 +24,56 @@
    "ids": [
     "example.*"
    ],
-   "key": "56MX44mz4koQa0E7pgt8Fo4XyXNWGH+ni9G88uS65IE=",
+   "key": "uyS89Yx2EY8LJ3PNImrM03Ohbyj4YRXSAchH9j9P1Wg=",
    "login": "someone",
-   "sig": "vWv2zgx2vN8G8yNA15SHdXk10gOzbY+hwKlbAYadhWho10rnv0UkU2q+5zJZ7doAeLzrBS05TrFe1Hw32dcIDA=="
+   "sig": "tK7UE8UZq0JtLj8YPb38twxKYwLUilXISqlgPIM9M9OcgpxISpE7RcZZKCPucuCzTZCTsivD5tIWU3Top6b1Aw=="
   }
  ],
  "plugins": [
   {
    "author": "someone",
    "description": "Says hi.",
+   "elevated": [
+    "world"
+   ],
    "icon": "chart",
    "id": "example.hello",
    "name": "Hello",
+   "readme": {
+    "images": {
+     "./media/logo.png": {
+      "sha256": "1c1e12e8fabab0517cdd54cd7b17f3a86c47b82e6b030478b3fae3ee5b5e1a1e",
+      "size": 73,
+      "url": "https://raw.githubusercontent.com/someone/hello/v1.0.0/media/logo.png"
+     },
+     "media/shot1.png": {
+      "sha256": "f1cb09adfbe8821d76abfe42e63869cfec33383d5303d99db1e9e5e168573d8d",
+      "size": 77,
+      "url": "https://raw.githubusercontent.com/someone/hello/v1.0.0/media/shot1.png"
+     }
+    },
+    "sha256": "eb81db5d2ca95db23cf3ecb78bc42972aefaa5022b9ab7d50d26bd3dfc42113f",
+    "size": 145,
+    "url": "https://raw.githubusercontent.com/someone/hello/v1.0.0/README.md"
+   },
    "repo": "someone/hello",
+   "screenshots": [
+    {
+     "sha256": "f1cb09adfbe8821d76abfe42e63869cfec33383d5303d99db1e9e5e168573d8d",
+     "size": 77,
+     "url": "https://raw.githubusercontent.com/someone/hello/v1.0.0/media/shot1.png"
+    },
+    {
+     "sha256": "b1442e85b03bdcaf66dc58c7abb98745dd2687d86350be9a298a1d9382ac849b",
+     "size": 43,
+     "url": "https://raw.githubusercontent.com/someone/hello/v1.0.0/media/shot2.gif"
+    }
+   ],
+   "thumbnail": {
+    "sha256": "af4ae905741f789591e3733362e49a90357fbc79ced428f1eef43e26cc70f9e5",
+    "size": 77,
+    "url": "https://raw.githubusercontent.com/someone/hello/v1.0.0/media/thumb.png"
+   },
    "versions": [
     {
      "api": 1,
@@ -47,8 +84,8 @@
       "fight",
       "world"
      ],
-     "sha256": "31f8879c045c1b8978cac85a37d2d93ff5f462989992d5c6fc6c90ab17272c70",
-     "tree": "0b17e89677416e23b0d2e4fab4a379f1b00c5ba5223568de0ef46897cbc450dc",
+     "sha256": "33206ae103d85bbb6797e660e68708f3929892cf14f54708d08738f5221e3261",
+     "tree": "30aeea877718f22f8aa60e28cc31fd3a9ce1af4ed2c015f8348aa974e701e975",
      "url": "https://github.com/darkharasho/axidps-plugins/releases/download/example.hello@1.0.0/example.hello-1.0.0.zip",
      "version": "1.0.0"
     }
@@ -56,11 +93,12 @@
   }
  ],
  "revoked": {
-  "approver": "313a14d428e5061d",
+  "approver": "977046362210c0d3",
   "ids": [],
   "passes": [],
   "seq": 1,
-  "sig": "przzLsVZ6Txfzpz27wgGhtvUW6DCS964H5Oh2OVw4zpKQWF1RQh4EmUd7La5Y5WwuJs7NAscDAiXvoKvPgOxDg==",
+  "sig": "6FhdXyiGxp+bLhpJtE/sszuI45cQTQ0QB7Qho2lPwU4r3k04IMMnoiWeL5RuVpugSRUv2SLPE9wLknb+CJc8Bg==",
+  "standing": [],
   "verifications": [
    {
     "id": "example.other",
@@ -69,5 +107,6 @@
    }
   ],
   "versions": []
- }
+ },
+ "standing": []
 }

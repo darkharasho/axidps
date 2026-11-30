@@ -233,6 +233,17 @@ are listed as unverified once their checks pass. The pull request adds a registr
 `[]`. For deeper permissions, also set `"verify": true`, and explain each deeper permission and network host in the plugin's
 README, since the owner reviews against `docs/verification.md` there.
 
+Each plugin gets its own store page showing the plugin's `README.md`, plus a thumbnail and
+screenshots when the registry entry lists them:
+- `"thumbnail": "media/thumb.png"`
+- `"screenshots": ["media/shot1.png", ...]` (at most 6)
+
+These are paths in the plugin's repo, or links to files in it. The registry fetches them at the
+newest version's tag and pins each file by hash. They must be png, jpg, webp or gif, at most 2 MB
+each; the README must be at most 256 KB. README images that are paths in the repo show on the
+page (at most 12). Images from other sites are left out, and so is raw HTML in the README; links
+show where they go but don't open.
+
 ## When you finish
 
 Tell the user what you made: the folder, each window and what it shows, the permissions and

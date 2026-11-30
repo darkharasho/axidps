@@ -30,6 +30,8 @@ url = "2"
 winit = "0.30.13"
 # Plugins' copy to the clipboard (text only).
 arboard = { version = "3", default-features = false }
+# Store media sent to the page as data: URLs.
+base64 = "0.22"
 
 [target.'cfg(windows)'.dependencies]
 # PlaySoundW, for plugin sounds.
@@ -39,7 +41,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_A
 debug = false
 
 [dev-dependencies]
-base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 tempfile = "3"
 zip = { version = "4", default-features = false, features = ["deflate"] }

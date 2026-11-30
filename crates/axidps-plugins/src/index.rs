@@ -53,7 +53,71 @@ pub struct Listing {
     pub description: String,
     pub icon: String,
     pub repo: String,
+    /// Free-form labels the registry gives the listing; missing means none.
+    pub tags: Vec<String>,
+    /// The store row's picture, 16:9.
+    pub thumbnail: Option<Media>,
+    /// At most [`MAX_SCREENSHOTS`].
+    pub screenshots: Vec<Media>,
+    /// The plugin repo's README.md at the newest version's tag, with its images.
+    pub readme: Option<Readme>,
     pub versions: Vec<Version>,
+}
+
+/// Images (thumbnail, screenshots, README images) are at most this many bytes.
+pub const MAX_IMAGE: u64 = 2 * 1024 * 1024;
+/// A README is at most this many bytes.
+pub const MAX_README: u64 = 256 * 1024;
+pub const MAX_SCREENSHOTS: usize = 6;
+pub const MAX_README_IMAGES: usize = 12;
+/// Media is served from here only, under the listing's own repo.
+pub const MEDIA_HOST: &str = "https://raw.githubusercontent.com/";
+
+/// A file the store page shows, pinned by the signed index: fetched from `url` (https on
+/// [`MEDIA_HOST`], under the listing's repo), at most `size` bytes, with this SHA-256.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Media {
+    pub url: String,
+    /// Lowercase hex.
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// The README and the images it shows, keyed by the image's src exactly as the README writes
+/// it, in the index's order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Readme {
+    pub media: Media,
+    pub images: Vec<(String, Media)>,
+}
+
+/// The image types the store shows.
+pub const IMAGE_TYPES: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
+
+/// The lowercase extension of `url`'s last path segment.
+pub fn extension(url: &str) -> Option<String> {
+    let last = url.rsplit('/').next()?;
+    let (_, ext) = last.rsplit_once('.')?;
+    Some(ext.to_ascii_lowercase())
+}
+
+/// `url` is https on [`MEDIA_HOST`] under `repo` (`owner/name`), with a plain path after it:
+/// nothing that could climb out of the repo or carry a query.
+pub fn media_url_ok(url: &str, repo: &str) -> bool {
+    let Some((owner, name)) = repo.split_once('/') else { return false };
+    let part = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
+    if !part(owner) || !part(name) || name.contains('/') || owner.starts_with('.') || name.starts_with('.') {
+        return false;
+    }
+    let prefix = format!("{MEDIA_HOST}{owner}/{name}/");
+    url.strip_prefix(&prefix).is_some_and(|rest| {
+        let lower = rest.to_ascii_lowercase();
+        // `<tag>/<path>`: at least two segments, none empty, `.` or `..`.
+        rest.split('/').count() >= 2
+            && rest.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+            && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._/+@~%".contains(&b))
+            && !["%2e", "%2f", "%5c", "%00"].iter().any(|e| lower.contains(e))
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -124,12 +188,72 @@ fn listing(v: &Value, skipped: &mut Vec<String>) -> Result<Listing, String> {
         return Err("no usable versions".into());
     }
     versions.sort_by(|a, b| a.0.cmp(&b.0));
+    let repo = opt_str(o, "repo")?.unwrap_or_default();
+    let tags = list_of(o, "tags").unwrap_or_else(|e| {
+        skipped.push(clean(&format!("{id} tags skipped: {e}")));
+        Vec::new()
+    });
+    let mut bad = |what: &str, e: String| skipped.push(clean(&format!("{id} {what} skipped: {e}")));
+    let thumbnail = match o.get("thumbnail") {
+        None | Some(Value::Null) => None,
+        Some(m) => media(m, &repo, MAX_IMAGE, true).map_err(|e| bad("thumbnail", e)).ok(),
+    };
+    let mut screenshots = Vec::new();
+    match o.get("screenshots") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(a)) => {
+            for (i, m) in a.iter().enumerate() {
+                if i >= MAX_SCREENSHOTS {
+                    bad(&format!("screenshot {i}"), format!("more than {MAX_SCREENSHOTS}"));
+                    continue;
+                }
+                match media(m, &repo, MAX_IMAGE, true) {
+                    Ok(m) => screenshots.push(m),
+                    Err(e) => bad(&format!("screenshot {i}"), e),
+                }
+            }
+        }
+        Some(_) => bad("screenshots", "not a list".into()),
+    }
+    let readme = match o.get("readme") {
+        None | Some(Value::Null) => None,
+        Some(r) => match media(r, &repo, MAX_README, false) {
+            Err(e) => {
+                bad("readme", e);
+                None
+            }
+            Ok(m) => {
+                let mut images = Vec::new();
+                match r.get("images") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::Object(map)) => {
+                        for (src, img) in map {
+                            if images.len() >= MAX_README_IMAGES {
+                                bad("readme image", format!("{src}: more than {MAX_README_IMAGES}"));
+                                continue;
+                            }
+                            match media(img, &repo, MAX_IMAGE, true) {
+                                Ok(i) => images.push((src.clone(), i)),
+                                Err(e) => bad("readme image", format!("{src}: {e}")),
+                            }
+                        }
+                    }
+                    Some(_) => bad("readme images", "not an object".into()),
+                }
+                Some(Readme { media: m, images })
+            }
+        },
+    };
     Ok(Listing {
         name: opt_str(o, "name")?.unwrap_or_else(|| id.clone()),
         author: opt_str(o, "author")?.unwrap_or_default(),
         description: opt_str(o, "description")?.unwrap_or_default(),
         icon: opt_str(o, "icon")?.unwrap_or_default(),
-        repo: opt_str(o, "repo")?.unwrap_or_default(),
+        repo,
+        tags,
+        thumbnail,
+        screenshots,
+        readme,
         id,
         versions: versions.into_iter().map(|(_, v)| v).collect(),
     })
@@ -166,6 +290,28 @@ fn version(v: &Value) -> Result<(semver::Version, Version), String> {
         api,
     };
     Ok((sv, ver))
+}
+
+/// One `{"url", "sha256", "size"}` under `repo`, at most `cap` bytes; `image` when it must be
+/// one of [`IMAGE_TYPES`].
+fn media(v: &Value, repo: &str, cap: u64, image: bool) -> Result<Media, String> {
+    let o = v.as_object().ok_or("not an object")?;
+    let url = str_of(o, "url")?;
+    if !media_url_ok(&url, repo) {
+        return Err(format!("url: must be {MEDIA_HOST}<repo>/... for the listing's repo"));
+    }
+    if image && !extension(&url).is_some_and(|e| IMAGE_TYPES.contains(&e.as_str())) {
+        return Err("url: not a png, jpg, webp or gif".into());
+    }
+    let sha256 = str_of(o, "sha256")?;
+    if !is_hash(&sha256) {
+        return Err("sha256: not 64 lowercase hex characters".into());
+    }
+    let size = o.get("size").and_then(Value::as_u64).ok_or("size: not a number")?;
+    if size > cap {
+        return Err(format!("size: {size} bytes is over the {cap} byte cap"));
+    }
+    Ok(Media { url, sha256, size })
 }
 
 fn is_hash(s: &str) -> bool {
@@ -349,6 +495,83 @@ pub(crate) mod tests {
         assert!(parse(&bytes, "", &keys()).is_err());
     }
 
+    fn m(path: &str, size: u64) -> Value {
+        json!({"url": format!("https://raw.githubusercontent.com/someone/card/v1/{path}"),
+               "sha256": h('e'), "size": size})
+    }
+
+    #[test]
+    fn media_read_and_bad_entries_dropped() {
+        let mut shots: Vec<Value> = (0..7).map(|i| m(&format!("s{i}.png"), 10)).collect();
+        shots[1] = m("s1.exe", 10);
+        let mut images = Map::new();
+        images.insert("docs/a.png".into(), m("docs/a.png", 5));
+        images.insert("<b.gif>".into(), m("b.gif", 5));
+        images.insert("big.png".into(), m("big.png", MAX_IMAGE + 1));
+        images.insert("other.png".into(),
+            json!({"url": "https://raw.githubusercontent.com/evil/card/v1/o.png", "sha256": h('e'), "size": 1}));
+        for i in 0..12 {
+            images.insert(format!("z{i:02}.webp"), m(&format!("z{i}.webp"), 1));
+        }
+        let mut readme = m("README.md", 300);
+        readme["images"] = Value::Object(images);
+        let v = json!({"generated": "", "plugins": [
+            {"id": "someone.card", "repo": "someone/card", "tags": ["dps", "ui"],
+             "thumbnail": m("thumb.jpg", MAX_IMAGE), "screenshots": shots, "readme": readme,
+             "versions": [ver("1.0.0", 'b')]},
+            {"id": "someone.bad", "repo": "someone/bad", "tags": "dps",
+             "thumbnail": {"url": "http://raw.githubusercontent.com/someone/bad/v1/t.png", "sha256": h('e'), "size": 1},
+             "screenshots": {"x": 1},
+             "readme": {"url": "https://raw.githubusercontent.com/someone/bad/v1/README.md", "sha256": h('e'), "size": MAX_README + 1},
+             "versions": [ver("1.0.0", 'b')]},
+        ]});
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let idx = parse(&bytes, &sign_index(&bytes), &keys()).unwrap();
+        let [card, bad] = idx.plugins.as_slice() else { panic!("{:?}", idx.plugins) };
+        assert_eq!(card.tags, ["dps", "ui"]);
+        assert_eq!(card.thumbnail.as_ref().unwrap().size, MAX_IMAGE);
+        let shots: Vec<&str> = card.screenshots.iter().map(|s| s.url.rsplit('/').next().unwrap()).collect();
+        assert_eq!(shots, ["s0.png", "s2.png", "s3.png", "s4.png", "s5.png"], "s1 not an image, s6 past the cap");
+        let r = card.readme.as_ref().unwrap();
+        assert_eq!(r.media.size, 300);
+        assert_eq!(r.images.len(), MAX_README_IMAGES);
+        assert!(r.images.iter().any(|(k, _)| k == "docs/a.png"));
+        assert!(!r.images.iter().any(|(k, _)| k == "big.png" || k == "other.png"));
+        // The listing stays; each bad entry is a line.
+        assert!(bad.tags.is_empty() && bad.thumbnail.is_none() && bad.screenshots.is_empty() && bad.readme.is_none());
+        for want in ["someone.card screenshot 1", "someone.card screenshot 6", "big.png", "other.png",
+                     "more than 12", "someone.bad tags", "someone.bad thumbnail", "someone.bad screenshots",
+                     "someone.bad readme"] {
+            assert!(idx.skipped.iter().any(|s| s.contains(want)), "{want}: {:?}", idx.skipped);
+        }
+    }
+
+    #[test]
+    fn media_urls_stay_in_the_repo() {
+        let repo = "someone/card";
+        for (url, ok) in [
+            ("https://raw.githubusercontent.com/someone/card/v1.0.0/shots/a.png", true),
+            ("https://raw.githubusercontent.com/someone/card/v1/README.md", true),
+            ("https://raw.githubusercontent.com/someone/card/v1/a%20b.png", true),
+            ("http://raw.githubusercontent.com/someone/card/v1/a.png", false),
+            ("https://raw.githubusercontent.com.evil/someone/card/v1/a.png", false),
+            ("https://raw.githubusercontent.com/someone/cardx/v1/a.png", false),
+            ("https://raw.githubusercontent.com/someone/card/a.png", false),
+            ("https://raw.githubusercontent.com/someone/card/v1/../../other/x/a.png", false),
+            ("https://raw.githubusercontent.com/someone/card/v1/%2e%2e/a.png", false),
+            ("https://raw.githubusercontent.com/someone/card/v1//a.png", false),
+            ("https://raw.githubusercontent.com/someone/card/v1/a.png?x=1", false),
+            ("https://raw.githubusercontent.com/someone/card/v1/a.png#x", false),
+            ("https://github.com/someone/card/raw/v1/a.png", false),
+        ] {
+            assert_eq!(media_url_ok(url, repo), ok, "{url}");
+        }
+        assert!(!media_url_ok("https://raw.githubusercontent.com/someone/card/v1/a.png", ""));
+        assert!(!media_url_ok("https://raw.githubusercontent.com/../card/v1/a.png", "../card"));
+        assert_eq!(extension("https://x/a/b.PNG").as_deref(), Some("png"));
+        assert_eq!(extension("https://x/a.b/c"), None);
+    }
+
     fn version_of(v: &str, perms: &[&str]) -> Version {
         Version {
             version: v.into(),
@@ -369,6 +592,10 @@ pub(crate) mod tests {
             description: String::new(),
             icon: "plug".into(),
             repo: "someone/tags".into(),
+            tags: vec![],
+            thumbnail: None,
+            screenshots: vec![],
+            readme: None,
             versions: vec![version_of("1.0.0", &["textures"]), version_of("1.1.0", &["textures"]),
                            version_of("1.2.0", &["textures", "world"])],
         }

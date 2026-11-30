@@ -3374,6 +3374,117 @@ function plugActClick(e) {
   return true;
 }
 
+// ---- store media: thumbnails, screenshots and READMEs, fetched by the host --------------------
+//
+// The page never touches the network: it asks the host for one item at a time
+// ({"store": {"media": <plugin id>, "key": <media key>}}) and the host answers with
+// axidps.storeMedia({id, key, data | text | error}). Answers are kept here for the session, by
+// plugin and key; a listing's new version drops its plugin's (the keys stay the same names).
+// st: "wait" (asked), "ok" (data: a data:image URL, or text: the README) or "bad" (error).
+const storeMedia = new Map();
+const mediaVer = new Map();
+let mediaGen = 0, mediaPaint = 0;
+const mediaId = (id, key) => id + "\n" + key;
+const MAX_README = 256 * 1024;
+function mediaGet(id, key) { return key ? storeMedia.get(mediaId(id, key)) || null : null; }
+function mediaAsk(id, key) {
+  if (!key) return null;
+  const k = mediaId(id, key);
+  let m = storeMedia.get(k);
+  if (m) return m;
+  storeMedia.set(k, m = {st: "wait"});
+  if (HOSTED) send({store: {media: id, key}});
+  else demoMedia(id, key);
+  return m;
+}
+// Failed items of one plugin are asked again (the plugin page opening).
+function mediaRetry(id) {
+  for (const [k, m] of storeMedia) if (m.st === "bad" && k.startsWith(id + "\n")) storeMedia.delete(k);
+}
+function mediaAnswer(r) {
+  if (!r || typeof r !== "object" || typeof r.id !== "string" || typeof r.key !== "string") return;
+  const m = storeMedia.get(mediaId(r.id, r.key));
+  if (!m || m.st !== "wait") return; // only what was asked, once
+  if (typeof r.error === "string") Object.assign(m, {st: "bad", error: r.error.slice(0, 200) || "Didn't load"});
+  else if (typeof r.data === "string" && axidpsReadme.DATA_IMAGE.test(r.data)) Object.assign(m, {st: "ok", data: r.data});
+  else if (typeof r.text === "string") Object.assign(m, {st: "ok", text: r.text.slice(0, MAX_README)});
+  else Object.assign(m, {st: "bad", error: "Didn't load"});
+  mediaGen++;
+  // Answers come in bunches (a page's screenshots): one redraw for them.
+  if (!mediaPaint) mediaPaint = setTimeout(() => { mediaPaint = 0; renderAll(); }, 16);
+}
+// A new store payload: forget the media of listings whose version changed.
+function mediaSync(payload) {
+  const items = payload && Array.isArray(payload.plugins) ? payload.plugins : [];
+  for (const x of items) {
+    if (!x || typeof x.id !== "string") continue;
+    const v = String(x.version || "");
+    if (mediaVer.has(x.id) && mediaVer.get(x.id) !== v) {
+      for (const k of [...storeMedia.keys()]) if (k.startsWith(x.id + "\n")) storeMedia.delete(k);
+      mediaGen++;
+    }
+    mediaVer.set(x.id, v);
+  }
+}
+// The browser demo's host: pluginHost.sampleMedia, with images painted here, a little late.
+function demoMedia(id, key) {
+  setTimeout(() => {
+    const r = pluginHost.sampleMedia(id, key);
+    if (!r) { mediaAnswer({id, key, error: "Not in this listing"}); return; }
+    if (!r.draw) { mediaAnswer(r); return; }
+    const {w, h, hue, label} = r.draw, cv = document.createElement("canvas");
+    cv.width = w; cv.height = h;
+    const g = cv.getContext("2d"), gr = g.createLinearGradient(0, 0, w, h);
+    gr.addColorStop(0, `hsl(${hue} 45% 30%)`); gr.addColorStop(1, `hsl(${hue + 30} 50% 14%)`);
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = `hsla(${hue} 60% 75% / .18)`;
+    for (let i = 0; i < 5; i++) g.fillRect(w * .06, h * (.18 + i * .14), w * (.5 - i * .06), h * .07);
+    g.fillRect(w * .62, h * .18, w * .32, h * .62);
+    if (label) {
+      g.fillStyle = "rgba(255,255,255,.85)"; g.font = `600 ${Math.round(h / 12)}px sans-serif`;
+      g.fillText(label, w * .06, h * .9);
+    }
+    mediaAnswer({id, key, data: cv.toDataURL("image/png")});
+  }, 250 + Math.random() * 600);
+}
+
+// A row's 16:9 thumbnail: the listing's image once the host has sent it, else the plugin's glyph on a
+// tinted tile, so rows line up. A thumbnail not asked for yet carries data-thumb (askThumbs).
+function plugThumb(r) {
+  const cls = "sthumb";
+  const m = mediaGet(r.id, r.thumbnail);
+  if (m && m.st === "ok" && m.data) return `<span class="${cls} img"><img src="${esc(m.data)}" alt=""></span>`;
+  const ask = r.thumbnail && !m ? ` data-thumb="${esc(r.thumbnail)}"` : "";
+  return `<span class="${cls}${m && m.st === "wait" ? " wait" : ""}"${ask}>${icon(r.icon || "plug", 26, "accent")}</span>`;
+}
+// Ask for the thumbnails of the rows in view (and a little past it), while the list shows.
+function askThumbs(w) {
+  if (w.tab !== "plugins" || w.storeOpen) return;
+  const main = w.body.querySelector(".pmain");
+  if (!main || !main.offsetParent) return;
+  const mb = main.getBoundingClientRect();
+  for (const el of main.querySelectorAll("[data-thumb]")) {
+    const b = el.getBoundingClientRect(), row = el.closest("[data-s]");
+    if (!row || b.bottom < mb.top - 200 || b.top > mb.bottom + 200) continue;
+    const key = el.dataset.thumb;
+    el.removeAttribute("data-thumb");
+    mediaAsk(row.dataset.s, key);
+  }
+}
+// A row's pills: trust (its tip says what it means), installed or update, and the listing's tags.
+const TRUST_PILL = {verified: "Verified", approved: "Permissions approved", unverified: "Unverified", revoked: "Revoked"};
+const TRUST_TIP = {verified: "Approved for this exact version and its files. Someone read this version's code.",
+  approved: APPROVED, unverified: UNCHECKED, revoked: "Revoked: it doesn't load. The plugin says why."};
+function plugPills(r) {
+  const out = [];
+  if (r.trust) out.push(`<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}" data-tip="${esc(TRUST_TIP[r.trust] || "")}">` +
+    `${esc(TRUST_PILL[r.trust] || r.trust)}</span>`);
+  if (r.store === "update") out.push(`<span class="pill up">Update</span>`);
+  else if (r.installed) out.push(`<span class="pill have">Installed</span>`);
+  for (const t of r.tags || []) out.push(`<span class="pill tag">${esc(t)}</span>`);
+  return out.join("");
+}
+
 // The Plugins tab: one list of everything, from the store and from this computer. A filter column on
 // the left (with counts), the search box and Refresh above the rows, and one row per plugin with a
 // trust bar at its left edge. Returns the number of updates over everything, for the tab's pill.
@@ -3386,8 +3497,13 @@ function renderPlugins(w) {
   const ready = sm.state === "ok";
   const pm = axidpsHub.pluginRows(sm.cards, installed, w.storeFilter, query, ready);
   // The pill counts over everything: no search, no filter.
-  const nUpdates = axidpsHub.pluginRows(pluginHost.storeModel(pluginHost.store, "", list, "all").cards,
-    installed, "all", "", ready).counts.updates;
+  const every = axidpsHub.pluginRows(pluginHost.storeModel(pluginHost.store, "", list, "all").cards,
+    installed, "all", "", ready);
+  const nUpdates = every.counts.updates;
+  // The plugin page, while one is open and still listed.
+  const open = w.storeOpen ? every.rows.find(r => r.id === w.storeOpen) || null : null;
+  if (w.storeOpen && !open) w.storeOpen = null;
+  w.body.querySelector('section[data-tab="plugins"]').classList.toggle("page", !!open);
   // With no rows, say why for this filter and search (storeModel's own words).
   const empty = pm.rows.length ? "" : pluginHost.storeModel(pluginHost.store, query, list, filterOf(w.storeFilter)).message
     || (query.trim() ? `No plugins match “${query.trim()}”.`
@@ -3399,8 +3515,8 @@ function renderPlugins(w) {
   w.body.querySelector("[data-plugsounds] .tog").classList.toggle("on", saved.pluginSounds !== false);
   w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
   w.body.querySelector(".vol-n").textContent = pluginVolume() + "%";
-  const key = JSON.stringify([pm, filter, empty, sm.message, sm.state, t, nUpdates]);
-  if (w.storeKey === key) return nUpdates;
+  const key = JSON.stringify([pm, filter, empty, sm.message, sm.state, t, nUpdates, mediaGen, open, w.storeShot]);
+  if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
   w.body.querySelector(".pfilters").innerHTML = PLUGIN_FILTERS.map(([f, label]) =>
     `<div class="pf${filter === f ? " on" : ""}" data-sfilter="${f}">${esc(label)} <i>${pm.counts[f]}</i></div>`).join("");
@@ -3415,18 +3531,109 @@ function renderPlugins(w) {
   w.body.querySelector(".srows").innerHTML = pm.rows.map(r => {
     const uses = r.uses.map(u => u.deep ? `<em>${esc(u.text)}</em>` : esc(u.text)).join(" ");
     const who = r.local ? "Installed from your computer" : r.author;
-    return `<div class="srow ${PLUGIN_TRUST[r.trust] || "u"}" data-s="${esc(r.id)}" data-p="${esc(r.id)}"><div class="rtop">` +
-      `<span class="nm"><b>${esc(r.title)}</b>${r.trust ? `<span class="trust">${esc(TRUST_TEXT[r.trust] || r.trust)}</span>` : ""}` +
-      `${who ? `<span class="au">${esc(who)}</span>` : ""}</span>` +
-      `<span class="ver${r.store === "update" ? " up" : ""}">${r.version ? esc(r.version) : ""}${r.installed ? ` <span class="have">Installed</span>` : ""}</span>` +
-      `<span class="sa">${plugActs(r)}</span></div>` +
+    return `<div class="srow ${PLUGIN_TRUST[r.trust] || "u"}" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${plugThumb(r)}` +
+      `<div class="smid"><div class="nm"><b>${esc(r.title)}</b>${who ? `<span class="au">${esc(who)}</span>` : ""}</div>` +
       `${r.description ? `<div class="desc">${esc(r.description)}</div>` : ""}` +
       `${uses ? `<div class="uses">${uses}</div>` : ""}` +
+      `<div class="pills">${plugPills(r)}</div>` +
       `${r.unchecked ? `<div class="snote bad">${esc(UNCHECKED)}</div>` : ""}` +
-      `${r.trust === "approved" ? `<div class="snote">${esc(APPROVED)}</div>` : ""}` +
-      `${r.note && r.note !== r.reason ? `<div class="snote${r.bad ? " bad" : ""}">${esc(r.note)}</div>` : ""}</div>`;
+      `${r.note && r.note !== r.reason ? `<div class="snote${r.bad ? " bad" : ""}">${esc(r.note)}</div>` : ""}</div>` +
+      `<div class="sright"><span class="ver${r.store === "update" ? " up" : ""}">${r.version ? esc(r.version) : ""}</span>` +
+      `<span class="sa">${plugActs(r)}</span></div></div>`;
   }).join("");
+  paintIcons(w.body.querySelector(".srows"));
+  renderPluginPage(w, open);
+  askThumbs(w);
   return nUpdates;
+}
+
+// ---- the plugin page: a row clicked takes over the list's pane (the filter column stays) --------
+//
+// Back (or Esc, or a filter) returns to the list where it was scrolled to. The page has the header
+// (glyph, name, author, trust, version, buttons), the screenshots (a big one and a strip to pick
+// from), the README, and a sidebar: trust, what it can do (deeper permissions in the accent
+// colour), the hosts it talks to and the details. Its media is asked for when it opens.
+function openPluginPage(w, id) {
+  const main = w.body.querySelector(".pmain");
+  w.storeScroll = main ? main.scrollTop : 0;
+  w.storeOpen = id;
+  w.storeShot = 0;
+  w.pageKey = null;
+  mediaRetry(id);
+  renderAll();
+  const c = w.body.querySelector(".pcontent");
+  if (c) c.scrollTop = 0;
+  scrollBars(w.body);
+}
+function closePluginPage(w) {
+  if (!w.storeOpen) return;
+  w.storeOpen = null;
+  renderAll();
+  const main = w.body.querySelector(".pmain");
+  if (main) main.scrollTop = w.storeScroll || 0;
+  scrollBars(w.body);
+  askThumbs(w);
+}
+function shotHtml(r, key, cls) {
+  const m = mediaAsk(r.id, key);
+  if (m.st === "ok" && m.data) return `<span class="${cls} img"><img src="${esc(m.data)}" alt=""></span>`;
+  if (m.st === "bad") return `<span class="${cls} bad"${cls === "gt" ? ` data-tip="${esc(m.error)}"` : ""}>` +
+    `${cls === "gt" ? icon("alert", 16, "bad") : `<em>Couldn't load this screenshot: ${esc(m.error)}</em>`}</span>`;
+  return `<span class="${cls} wait">${cls === "gt" ? icon(r.icon || "plug", 18, "accent") : "<em>Loading the screenshot…</em>"}</span>`;
+}
+function readmeHtml(r) {
+  const key = r.media.readme;
+  if (!key) return r.description ? `<p>${esc(r.description)}</p><p class="rnote">This plugin has no README.</p>`
+    : `<p class="rnote">This plugin has no README.</p>`;
+  const m = mediaAsk(r.id, key);
+  if (m.st === "wait") return `<p class="rnote">Loading the README…</p>`;
+  if (m.st === "bad") return `<p class="rnote bad">Couldn't load the README: ${esc(m.error)}</p>`;
+  return axidpsReadme.render(m.text || "", {image: src => {
+    const k = Object.prototype.hasOwnProperty.call(r.media.readmeImages, src) ? r.media.readmeImages[src] : null;
+    if (!k) return null;
+    const im = mediaAsk(r.id, k);
+    return im.st === "ok" ? im.data : null;
+  }});
+}
+function renderPluginPage(w, r) {
+  const el = w.body.querySelector(".ppage");
+  if (!r) return;
+  const shots = r.media.screenshots;
+  const sel = Math.max(0, Math.min(shots.length - 1, w.storeShot || 0));
+  const trust = r.trust ? `<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}">${esc(TRUST_PILL[r.trust] || r.trust)}</span>` : "";
+  const who = r.local ? "Installed from your computer" : r.author;
+  const ver = r.store === "update" && r.have ? `${esc(r.have)} → <b>${esc(r.version)}</b>` : esc(r.version || "");
+  const head = `<div class="phead" data-p="${esc(r.id)}"><span class="ptile">${icon(r.icon || "plug", 26, "accent")}</span><div class="pht"><h2>${esc(r.title)}</h2>` +
+    `<div class="pmeta">${who ? `<span>${esc(who)}</span>` : ""}${trust}${ver ? `<span class="pver">${ver}</span>` : ""}</div></div>` +
+    `<span class="sa">${plugActs(r)}</span></div>` +
+    (r.note && r.note !== r.reason ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "");
+  const gallery = shots.length ? `<div class="pshots">${shotHtml(r, shots[sel], "phero")}` +
+    (shots.length > 1 ? `<div class="pgal">${shots.map((k, i) => `<span class="gsel${i === sel ? " on" : ""}" data-shot="${i}">` +
+      `${shotHtml(r, k, "gt")}</span>`).join("")}</div>` : "") + `</div>` : "";
+  const trustText = r.trust ? TRUST_TIP[r.trust] || "" : r.local ? "You added this plugin yourself. It isn't from the store."
+    : "It comes with axidps.";
+  const can = (r.can || []).length ? `<ul class="can">${r.can.map(u => `<li${u.deep ? ' class="deep"' : ""}>${u.deep ? `<em>${esc(u.text)}</em>` : esc(u.text)}</li>`).join("")}</ul>`
+    : `<p class="pdim">Nothing beyond its own windows.</p>`;
+  const deep = (r.can || []).some(u => u.deep) ? `<p class="pdim">Highlighted: deeper permissions, which need the plugin to be verified.</p>` : "";
+  const net = r.network.length ? `<ul class="hosts">${r.network.map(h => `<li>${esc(h)}</li>`).join("")}</ul>`
+    : `<p class="pdim">It doesn't talk to the internet.</p>`;
+  const kv = [["Version", ver], ["Author", esc(r.author || "")], ["Tags", r.tags.map(esc).join(", ")],
+    ["Repository", r.repo ? `<span data-tip="github.com/${esc(r.repo)}">${esc(r.repo)}</span>` : ""], ["Id", esc(r.id)]]
+    .filter(([, v]) => v).map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join("");
+  const side = `<h4>Trust</h4><div class="pills">${trust || `<span class="pill">${r.local ? "Yours" : "Bundled"}</span>`}</div>` +
+    `<p class="pdim">${esc(trustText)}</p>` +
+    `<h4>What it can do</h4>${can}${deep}<h4>Network</h4>${net}<h4>Details</h4><div class="kv">${kv}</div>`;
+  const pkey = JSON.stringify([r, sel, mediaGen]);
+  if (w.pageKey === pkey) return;
+  w.pageKey = pkey;
+  if (!el.querySelector(".pcontent") || !el.querySelector(".pside")) {
+    el.innerHTML = `<div class="pbar"></div><div class="pbody"><div class="pcontent"></div><div class="pside"></div></div>`;
+  }
+  putHtml(el.querySelector(".pbar"), `<button class="pback" data-pback data-tip="back to the list (Esc)">‹ Back</button>` +
+    `<span class="crumb"><span data-pback>Plugins</span> / <b>${esc(r.title)}</b></span>`);
+  putHtml(el.querySelector(".pcontent"), head + gallery + `<div class="readme">${readmeHtml(r)}</div>`);
+  putHtml(el.querySelector(".pside"), side);
+  paintIcons(el);
 }
 
 // ---- the hub's scroll bars, drawn here: the overlay's engine (Servo) paints none --------------
@@ -3435,7 +3642,7 @@ function renderPlugins(w) {
 // and clips with it): a 12px track, shown whenever the content is taller than the area, and a thumb
 // of at least 40px (axidpsHub.scrollThumb). Drag the thumb to scroll; press the track to move a
 // page. The wheel scrolls the area as before; the bar follows its scroll events.
-const SCROLLERS = ".wl .lst, .ws .grid, .cw .plist, .pfilters, .pmain, .onav, .opane";
+const SCROLLERS = ".wl .lst, .ws .grid, .cw .plist, .pfilters, .pmain, .pcontent, .pside, .onav, .opane";
 const SB_W = 12;
 function placeBar(sc) {
   const bar = sc._sb;
@@ -3589,7 +3796,7 @@ const hub = defineWindow({
       `<b class="vol-n"></b><button data-plugvol="10">+10</button></div></div></div></div>` +
       `<div class="pmain"><div class="store-top"><span class="sfield"></span><span class="grow"></span>` +
       `<button data-sact="refresh" data-tip="check the store for new plugins and versions">Refresh</button></div>` +
-      `<p class="note store-msg"></p><div class="srows"></div></div></section>` +
+      `<p class="note store-msg"></p><div class="srows"></div></div><div class="ppage"></div></section>` +
       // Options
       `<section data-tab="options" class="psec"><div class="pfcol"><div class="onav"></div></div>` +
       `<div class="opane"><div class="optpage"><div class="opage" data-op="look"><h3>Look</h3><div class="themes">${THEMES.map(themeCard).join("")}</div>` +
@@ -3674,6 +3881,8 @@ const hub = defineWindow({
       `</main></div>`;
     const q = sel => w.body.querySelector(sel);
     scrollBarEvents(w.body);
+    // Thumbnails are asked for as their rows scroll into view.
+    q(".pmain").addEventListener("scroll", () => askThumbs(w));
     // A click anywhere in the hub but the focused name field ends the typing (keeps it) first.
     w.body.addEventListener("click", e => {
       const f = ui.text && e.target.closest && e.target.closest('[data-cact="name"]');
@@ -3702,7 +3911,10 @@ const hub = defineWindow({
     q('section[data-tab="plugins"]').onclick = e => {
       if (e.target.closest("[data-search]")) { startText(STORE_SEARCH); return; }
       const f = e.target.closest("[data-sfilter]");
-      if (f) { w.storeFilter = f.dataset.sfilter; renderAll(); return; }
+      if (f) { w.storeFilter = f.dataset.sfilter; if (w.storeOpen) closePluginPage(w); else renderAll(); return; }
+      if (e.target.closest("[data-pback]")) { closePluginPage(w); return; }
+      const shot = e.target.closest("[data-shot]");
+      if (shot) { w.storeShot = Number(shot.dataset.shot); renderAll(); return; }
       if (e.target.closest("[data-storeauto]")) { saved.storeAutoUpdate = saved.storeAutoUpdate === false; save(); renderAll(); return; }
       if (e.target.closest("[data-plugnotices]")) { saved.pluginNotices = saved.pluginNotices === false; save(); renderAll(); return; }
       if (e.target.closest("[data-plugsounds]")) { saved.pluginSounds = saved.pluginSounds === false; save(); renderAll(); return; }
@@ -3715,6 +3927,8 @@ const hub = defineWindow({
         return;
       }
       if (plugActClick(e)) return;
+      const row = e.target.closest(".srow[data-s]");
+      if (row && !e.target.closest("button")) { openPluginPage(w, row.dataset.s); return; }
       const b = e.target.closest("[data-sact]");
       if (b && !b.disabled && b.dataset.sact === "refresh") pluginHost.storeRefresh();
     };
@@ -4168,9 +4382,12 @@ window.axidps = {
   },
   // The Store tab's list and state (host: on start, after each fetch, install or uninstall).
   store(payload) {
+    mediaSync(payload);
     pluginHost.setStore(payload);
     renderAll();
   },
+  // One store media item the page asked for ({id, key, data | text | error}).
+  storeMedia(r) { mediaAnswer(r); },
   // The Cursors plugin's state (host: on start, when the folder or the game's cursors change,
   // and in answer to the plugin): only built-in frames with the `cursors` permission hear it.
   cursors(payload) {
@@ -4258,6 +4475,8 @@ window.axidps = {
   dismiss() {
     if (ui.text) { endText(true); return; }
     if (hub.ask) { hub.ask = null; renderAll(); return; }
+    // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).
+    if (hub.storeOpen && hub.tab === "plugins" && !ui.popout && isOpen(hub)) { closePluginPage(hub); return; }
     if (ui.session.hub) setOpen(hub, false);
   },
   // A key for the focused name field (DLL, while the page reports text_focus).
