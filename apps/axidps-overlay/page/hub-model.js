@@ -191,7 +191,9 @@ const axidpsHub = (() => {
   // thumbnail (its media key or null), media, tags, repo, `can` (what it can do, without the
   // network line), network (hosts) and have (the installed version, store rows).
   const NO_MEDIA = {thumbnail: null, screenshots: [], readme: null, readmeImages: {}};
-  function pluginRows(storeCards, installed, filter, query, storeReady) {
+  // `tag` narrows the rows to plugins carrying that tag (any case); `tags` lists every tag with its
+  // count over all rows, and `tag` comes back as applied, in its listed spelling ("" when none).
+  function pluginRows(storeCards, installed, filter, query, storeReady, tag) {
     const q = String(query || "").trim().toLowerCase();
     const have = new Map((installed || []).map(i => [i.id, i]));
     const inStore = new Set((storeCards || []).map(c => c.id));
@@ -220,9 +222,19 @@ const axidpsHub = (() => {
     const all = fromStore.concat(locals);
     const counts = {all: all.length, installed: all.filter(r => r.installed).length,
       updates: all.filter(r => r.store === "update").length};
-    const rows = filter === "installed" ? all.filter(r => r.installed)
-      : filter === "updates" ? all.filter(r => r.store === "update") : all;
-    return {rows, counts};
+    // Every tag on a listed plugin, with how many carry it (any case, first spelling kept), by name.
+    const byTag = new Map();
+    for (const r of all) for (const t of new Set((r.tags || []).map(String))) {
+      const k = t.toLowerCase(), e = byTag.get(k);
+      if (e) e.n++; else byTag.set(k, {tag: t, n: 1});
+    }
+    const tags = [...byTag.values()].sort((a, b) => a.tag.localeCompare(b.tag));
+    // The tag filter applies on top of the status filter (a search can leave it with no rows).
+    const tk = String(tag || "").trim().toLowerCase();
+    const rows = (filter === "installed" ? all.filter(r => r.installed)
+      : filter === "updates" ? all.filter(r => r.store === "update") : all)
+      .filter(r => !tk || (r.tags || []).some(t => String(t).toLowerCase() === tk));
+    return {rows, counts, tags, tag: tk ? (byTag.has(tk) ? byTag.get(tk).tag : String(tag).trim()) : ""};
   }
 
   // The Options tab's left list: the built-in pages, then one per plugin hub page (hubPages) under

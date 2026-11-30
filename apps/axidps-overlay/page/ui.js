@@ -3479,10 +3479,29 @@ function plugPills(r) {
   const out = [];
   if (r.trust) out.push(`<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}" data-tip="${esc(TRUST_TIP[r.trust] || "")}">` +
     `${esc(TRUST_PILL[r.trust] || r.trust)}</span>`);
-  if (r.store === "update") out.push(`<span class="pill up">Update</span>`);
+  if (r.store === "update") out.push(`<span class="pill up">Update${r.version ? " " + esc(r.version) : ""}</span>`);
   else if (r.installed) out.push(`<span class="pill have">Installed</span>`);
   for (const t of r.tags || []) out.push(`<span class="pill tag">${esc(t)}</span>`);
   return out.join("");
+}
+// A row's version: "have → new" while an update waits, else the version.
+const plugVer = r => r.store === "update" && r.have && r.have !== r.version
+  ? `${esc(r.have)} → <b>${esc(r.version)}</b>` : esc(r.version || "");
+// A row keeps only its main action: Install, Update or Replace yours, else Turn on for an installed
+// plugin that is off (or why it can't be on). Turn off, Remove and Reload are on its page.
+function plugRowAct(r) {
+  if (r.busy) return `<button disabled>Working…</button>`;
+  if (PLUGIN_BUTTON[r.store]) return `<button data-sact="${r.store}" class="primary">${esc(PLUGIN_BUTTON[r.store])}</button>`;
+  if (r.reason) return `<span class="have off">${esc(r.reason)}</span>`;
+  if (r.toggle === "enable") return `<button data-pact="enable" class="primary">Turn on</button>`;
+  return "";
+}
+// The tag chips under the filters: one per tag on a listed plugin, with its count; a click picks
+// it (on top of the filter above) or, on the picked one, clears it.
+function plugTagsHtml(tags, picked) {
+  if (!tags.length) return "";
+  return `<div class="pfh">Tags</div><div class="ptags">` + tags.map(({tag, n}) =>
+    `<span class="ptag${picked === tag ? " on" : ""}" data-stag="${esc(tag)}">${esc(tag)} <i>${n}</i></span>`).join("") + `</div>`;
 }
 
 // The Plugins tab: one list of everything, from the store and from this computer. A filter column on
@@ -3495,10 +3514,13 @@ function renderPlugins(w) {
   const sm = pluginHost.storeModel(pluginHost.store, query, list, "all");
   const installed = list.map(p => ({id: String(p.id), card: pluginHost.cardModel(p, saved), bundled: p.bundled === true}));
   const ready = sm.state === "ok";
-  const pm = axidpsHub.pluginRows(sm.cards, installed, w.storeFilter, query, ready);
-  // The pill counts over everything: no search, no filter.
+  // The pill counts and the tag chips are over everything: no search, no filter.
   const every = axidpsHub.pluginRows(pluginHost.storeModel(pluginHost.store, "", list, "all").cards,
     installed, "all", "", ready);
+  // A picked tag no listed plugin carries any more is dropped.
+  const tk = String(w.storeTag || "").toLowerCase();
+  if (tk && !every.tags.some(x => x.tag.toLowerCase() === tk)) w.storeTag = "";
+  const pm = axidpsHub.pluginRows(sm.cards, installed, w.storeFilter, query, ready, w.storeTag);
   const nUpdates = every.counts.updates;
   // The plugin page, while one is open and still listed.
   const open = w.storeOpen ? every.rows.find(r => r.id === w.storeOpen) || null : null;
@@ -3507,6 +3529,7 @@ function renderPlugins(w) {
   // With no rows, say why for this filter and search (storeModel's own words).
   const empty = pm.rows.length ? "" : pluginHost.storeModel(pluginHost.store, query, list, filterOf(w.storeFilter)).message
     || (query.trim() ? `No plugins match “${query.trim()}”.`
+      : pm.tag ? `No plugins tagged “${pm.tag}” here.`
       : filterOf(w.storeFilter) === "installed" ? "Nothing installed yet."
       : filterOf(w.storeFilter) === "updates" ? "Everything is up to date." : "No plugins here yet.");
   const filter = filterOf(w.storeFilter);
@@ -3515,11 +3538,12 @@ function renderPlugins(w) {
   w.body.querySelector("[data-plugsounds] .tog").classList.toggle("on", saved.pluginSounds !== false);
   w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
   w.body.querySelector(".vol-n").textContent = pluginVolume() + "%";
-  const key = JSON.stringify([pm, filter, empty, sm.message, sm.state, t, nUpdates, mediaGen, open, w.storeShot]);
+  const key = JSON.stringify([pm, every.tags, filter, empty, sm.message, sm.state, t, nUpdates, mediaGen, open, w.storeShot]);
   if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
   w.body.querySelector(".pfilters").innerHTML = PLUGIN_FILTERS.map(([f, label]) =>
-    `<div class="pf${filter === f ? " on" : ""}" data-sfilter="${f}">${esc(label)} <i>${pm.counts[f]}</i></div>`).join("");
+    `<div class="pf${filter === f ? " on" : ""}" data-sfilter="${f}">${esc(label)} <i>${pm.counts[f]}</i></div>`).join("") +
+    plugTagsHtml(every.tags, pm.tag);
   w.body.querySelector(".sfield").innerHTML = t
     ? `<span class="field focus search" data-search>${esc(t.value.slice(0, t.caret))}<i class="caret"></i>` +
       `${esc(t.value.slice(t.caret))}</span>`
@@ -3528,18 +3552,19 @@ function renderPlugins(w) {
   const text = !pm.rows.length ? empty : sm.state !== "ok" && sm.cards.length ? sm.message : "";
   msg.textContent = text;
   msg.style.display = text ? "" : "none";
+  // Rows as in the mockup: name and author, one line of description, pills; the version and the main
+  // action on the right, then a chevron (the row opens its page). What it can do, the trust note and
+  // the other buttons are on the page; only a failure (a bad note) stays on the row.
   w.body.querySelector(".srows").innerHTML = pm.rows.map(r => {
-    const uses = r.uses.map(u => u.deep ? `<em>${esc(u.text)}</em>` : esc(u.text)).join(" ");
     const who = r.local ? "Installed from your computer" : r.author;
     return `<div class="srow ${PLUGIN_TRUST[r.trust] || "u"}" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${plugThumb(r)}` +
       `<div class="smid"><div class="nm"><b>${esc(r.title)}</b>${who ? `<span class="au">${esc(who)}</span>` : ""}</div>` +
       `${r.description ? `<div class="desc">${esc(r.description)}</div>` : ""}` +
-      `${uses ? `<div class="uses">${uses}</div>` : ""}` +
       `<div class="pills">${plugPills(r)}</div>` +
-      `${r.unchecked ? `<div class="snote bad">${esc(UNCHECKED)}</div>` : ""}` +
-      `${r.note && r.note !== r.reason ? `<div class="snote${r.bad ? " bad" : ""}">${esc(r.note)}</div>` : ""}</div>` +
-      `<div class="sright"><span class="ver${r.store === "update" ? " up" : ""}">${r.version ? esc(r.version) : ""}</span>` +
-      `<span class="sa">${plugActs(r)}</span></div></div>`;
+      `${r.bad && r.note && r.note !== r.reason ? `<div class="snote bad">${esc(r.note)}</div>` : ""}</div>` +
+      `<div class="sright"><span class="ver${r.store === "update" ? " up" : ""}">${plugVer(r)}</span>` +
+      `<span class="sa">${plugRowAct(r)}</span></div>` +
+      `<span class="schev">${icon("chev-r", 14, "faint")}</span></div>`;
   }).join("");
   paintIcons(w.body.querySelector(".srows"));
   renderPluginPage(w, open);
@@ -3912,6 +3937,12 @@ const hub = defineWindow({
       if (e.target.closest("[data-search]")) { startText(STORE_SEARCH); return; }
       const f = e.target.closest("[data-sfilter]");
       if (f) { w.storeFilter = f.dataset.sfilter; if (w.storeOpen) closePluginPage(w); else renderAll(); return; }
+      const tg = e.target.closest("[data-stag]");
+      if (tg) {
+        w.storeTag = w.storeTag === tg.dataset.stag && !w.storeOpen ? "" : tg.dataset.stag;
+        if (w.storeOpen) closePluginPage(w); else renderAll();
+        return;
+      }
       if (e.target.closest("[data-pback]")) { closePluginPage(w); return; }
       const shot = e.target.closest("[data-shot]");
       if (shot) { w.storeShot = Number(shot.dataset.shot); renderAll(); return; }
