@@ -28,3 +28,5 @@ cp "$ICONS/"*.png "$DEST/icons/"
 # The same icons for plugins, at /_sdk/icons/ (axidps.specIcon).
 mkdir -p "$SIDE/sdk/icons"
 cp "$ICONS/"*.png "$SIDE/sdk/icons/"
+# And as SVGs, sharp at any size (axidps.specIcon(spec, "svg")).
+cp "$ICONS/../svg/"*.svg "$SIDE/sdk/icons/"

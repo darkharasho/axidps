@@ -155,6 +155,8 @@ test("sdk specIcon", () => {
   assert.strictEqual(sdk.specIcon("Ü x"), "/_sdk/icons/%C3%9C%20x.png");
   assert.strictEqual(sdk.specIcon(""), "");
   assert.strictEqual(sdk.specIcon(null), "");
+  assert.strictEqual(sdk.specIcon("Firebrand", "svg"), "/_sdk/icons/Firebrand.svg");
+  assert.strictEqual(sdk.specIcon("", "svg"), "");
 });
 
 test("sdk ignores messages not from the page", () => {

@@ -27,6 +27,9 @@ ICONS="$HERE/../../node_modules/gw2-class-icons/wiki/40px"
 [ -d "$ICONS" ] || (cd "$HERE/../.." && npm install --no-audit --no-fund >/dev/null)
 mkdir -p "$DEST/page/icons"
 cp "$ICONS/"*.png "$DEST/page/icons/"
+# The same icons for plugins, at /_sdk/icons/ (axidps.specIcon), with the SVGs beside them.
+mkdir -p "$DEST/sdk/icons"
+cp "$ICONS/"*.png "$ICONS/../svg/"*.svg "$DEST/sdk/icons/"
 cat > "$UNIT" <<UNIT
 [Unit]
 Description=axidps overlay host (Servo renders the in-game windows)
