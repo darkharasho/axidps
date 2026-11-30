@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.2 — November 29, 2026
+
+A fix for the overlay not showing up in game for some players.
+
+## Fixed
+
+- **The overlay now shows without other tools running.** Guild Wars 2 only shares its game state (MumbleLink) when another program has set it up first, which Blish HUD, TacO, Nexus or Mumble usually do. Without one of them, AxiDPS never saw that you were in a map, so its windows stayed hidden. AxiDPS now sets MumbleLink up itself.
+- **A backstop.** If MumbleLink still isn't there, the overlay shows once you've been in a map for 10 seconds.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.1 — November 29, 2026
 
 AxiDPS now tells you when another addon gets in the way of one of its features, and can switch that addon off for you.
