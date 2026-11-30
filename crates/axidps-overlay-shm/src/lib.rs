@@ -78,6 +78,9 @@ pub const BUILD_OFF: usize = 14720;
 pub const CAP_WORLD: u32 = 1;
 /// DLL capability: it turns clashing addons off at the next start when `HOST_CLASH_OFF` asks.
 pub const CAP_ADDON_OFF: u32 = 2;
+/// DLL capability: it carries out the hub's arcdps and plugin switches at the next start
+/// (`axidps_protocol::addons`).
+pub const CAP_ADDON_SWITCHES: u32 = 4;
 /// Clash: Commander Tag Accessibility is loaded, so a plugin's texture styling stays off.
 pub const CLASH_CTA: u32 = 1;
 /// Clash: arcdps Player Outline is loaded, so our outline and markers stay off.

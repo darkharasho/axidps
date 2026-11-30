@@ -200,12 +200,35 @@ test("rows under a standing approval aren't unchecked", () => {
 
 test("optionNav lists built-ins then plugin pages", () => {
   const n = H.optionNav([{ fullId: "a/s", title: "Tag Colours", icon: "grid", on: true }], "look");
-  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "windows", "profiles", "counted", "updates", "p:a/s"]);
-  assert.deepStrictEqual(n.items.slice(0, 5).map(i => i.label), ["Look", "Windows", "Profiles", "What gets counted", "Updates"]);
-  assert.strictEqual(n.items[5].label, "Tag Colours");
-  assert.strictEqual(n.items[5].group, "Plugins");
+  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "windows", "profiles", "counted", "addons", "updates", "p:a/s"]);
+  assert.deepStrictEqual(n.items.slice(0, 6).map(i => i.label), ["Look", "Windows", "Profiles", "What gets counted", "arcdps", "Updates"]);
+  assert.strictEqual(n.items[6].label, "Tag Colours");
+  assert.strictEqual(n.items[6].group, "Plugins");
   assert.strictEqual(n.items[0].group, undefined);
   assert.strictEqual(n.sel, "look");
+});
+
+test("addonRows: arcdps first, then its plugins, with what the next start changes", () => {
+  const st = {can: true, dir: true, arcdps: {on: true, want: false},
+    plugins: [{file: "arcdps_a.dll", on: true, want: true}, {file: "arcdps_b.dll", on: false, want: true},
+      {file: "arcdps_c.dll", on: false, want: false}, {nope: 1}]};
+  const {msg, rows} = H.addonRows(st);
+  assert.strictEqual(msg, "");
+  assert.deepStrictEqual(rows.map(r => [r.file, r.label, r.want]), [["arcdps", "arcdps", false],
+    ["arcdps_a.dll", "arcdps_a", true], ["arcdps_b.dll", "arcdps_b", true], ["arcdps_c.dll", "arcdps_c", false]]);
+  assert.deepStrictEqual(rows.map(r => r.note), ["Off from the next game start.", "Doesn't load while arcdps is off.",
+    "On from the next game start.", ""]);
+  assert.strictEqual(H.addonRows({...st, arcdps: {on: true, want: true}}).rows[0].note, "Its plugins load with it.");
+});
+
+test("addonRows says why there is nothing to switch", () => {
+  assert.match(H.addonRows(null).msg, /Looking/);
+  assert.match(H.addonRows({dir: false}).msg, /which folder/);
+  assert.match(H.addonRows({dir: true, arcdps: null, plugins: []}).msg, /no arcdps/);
+  const old = H.addonRows({dir: true, can: false, arcdps: {on: true, want: true}, plugins: []});
+  assert.match(old.msg, /older one/);
+  assert.strictEqual(old.rows[0].can, false);
+  assert.strictEqual(H.addonRows({dir: true, can: true, error: "Could not save", plugins: [{file: "x.dll"}]}).msg, "Could not save");
 });
 
 test("optionNav keeps a known selection and falls back", () => {

@@ -220,7 +220,7 @@ const axidpsHub = (() => {
   // The Options tab's left list: the built-in pages, then one per plugin hub page (hubPages) under
   // "Plugins". sel: the chosen id if it is still listed, else Look.
   const OPTION_PAGES = [["look", "Look"], ["windows", "Windows"], ["profiles", "Profiles"], ["counted", "What gets counted"],
-    ["updates", "Updates"]];
+    ["addons", "arcdps"], ["updates", "Updates"]];
   function optionNav(pages, sel) {
     const items = OPTION_PAGES.map(([id, label]) => ({id, label}))
       .concat((Array.isArray(pages) ? pages : []).map(p => ({id: "p:" + p.fullId, label: p.title, group: "Plugins",
@@ -228,7 +228,29 @@ const axidpsHub = (() => {
     return {items, sel: items.some(i => i.id === sel) ? sel : "look"};
   }
 
-  return {TABS, tabFor, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
+  // The arcdps page: the host's state (axidps.addons: {can, dir, arcdps: {on, want} | null,
+  // plugins: [{file, on, want}], error}, null until it answers) as rows. on: this session; want:
+  // from the next game start. A plugin whose arcdps is switched off doesn't load either.
+  function addonRows(st) {
+    if (!st || typeof st !== "object") return {msg: "Looking in the game folder…", rows: []};
+    if (!st.dir) return {msg: "AxiDPS doesn't know which folder the game is in.", rows: []};
+    const arc = st.arcdps && typeof st.arcdps === "object" ? st.arcdps : null;
+    const plugins = Array.isArray(st.plugins) ? st.plugins.filter(p => p && typeof p.file === "string") : [];
+    if (!arc && !plugins.length) return {msg: "There is no arcdps or arcdps plugin in the game folder.", rows: []};
+    const can = st.can === true;
+    const next = (on, want) => want === on ? "" : want ? "On from the next game start." : "Off from the next game start.";
+    const arcOff = !!arc && arc.want === false;
+    const rows = [];
+    if (arc) rows.push({file: "arcdps", label: "arcdps", want: arc.want !== false, can,
+      note: next(arc.on !== false, arc.want !== false) || "Its plugins load with it."});
+    for (const p of plugins) rows.push({file: p.file, label: p.file.replace(/\.dll$/i, ""), want: p.want !== false, can,
+      note: next(p.on !== false, p.want !== false) || (arcOff && p.want !== false ? "Doesn't load while arcdps is off." : "")});
+    const msg = typeof st.error === "string" && st.error ? st.error
+      : can ? "" : "The AxiDPS in the game is an older one that can't switch these. Restart the game to use them.";
+    return {msg, rows};
+  }
+
+  return {TABS, tabFor, addonRows, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;
