@@ -120,8 +120,8 @@ Read the feed's section in `api.md` before using its fields; this is only a map:
   Might (`740`) and Stability (`1122`) the same division is average stacks. Common ids:
   Quickness `1187`, Alacrity `30328`, Fury `725`, Protection `717`, Aegis `743`, Resistance
   `26980`, Superspeed `5974` (all in `custom-windows-stats.md#boons`).
-- `squad`: `{members: [{name, account, prof, spec, group, me, commander, here, state}],
-  commander}`.
+- `squad`: `{members: [{name, account, prof, spec, group, me, commander, here, state, role,
+  ready}], commander, ready_check}`; `role` is commander/lieutenant/member/invited/applied.
 - `position`: `{map, avatar: {pos, front}, camera: {pos, front, fov}, map_open}`, plus
   `squad: [{account, me, pos}]` and `markers` with `squad`. Fov is in radians.
 - `build`: `{profession, specializations: [{id, traits}], skills: {heal, utilities, elite,
@@ -131,7 +131,8 @@ Read the feed's section in `api.md` before using its fields; this is only a map:
   `network`). Empty skill and trait places are `null`. Only your own build.
 - `game`: `{map, type, mode, in_world, map_open, typing, combat, mount, ui_size, ui_scale,
   screen: {w, h}}`, sent when any of it changes.
-- `combat`: batches of raw events; `logs`: the saved logs and a way to read their bytes.
+- `combat`: batches of raw events (strikes, condi, heals, buffs, casts, states, and `target`
+  when your target changes); `logs`: the saved logs and a way to read their bytes.
 
 Feeds join on `account`: position rows carry no names, so look each one up in the latest
 `squad` feed's `members` (keep the latest value of each feed in a variable and redraw from

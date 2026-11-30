@@ -182,6 +182,9 @@ fn named_ids(ev: &Event) -> [Option<u32>; 2] {
         | Event::Reward { .. }
         | Event::WvwTeam { .. }
         | Event::GroupKey { .. }
+        | Event::SquadMember { .. }
+        | Event::ReadyCheck { .. }
+        | Event::Target { .. }
         | Event::RelayCombat { .. }
         | Event::WvwWorld { .. } => [None, None],
     }
@@ -424,6 +427,9 @@ impl Processor {
             | Event::RelayHeal { .. }
             | Event::RelayBuffDamage { .. }
             | Event::GroupKey { .. }
+            | Event::SquadMember { .. }
+            | Event::ReadyCheck { .. }
+            | Event::Target { .. }
             | Event::RelayCombat { .. }
             | Event::LogControl { .. }
             | Event::Motion { .. }

@@ -622,6 +622,15 @@ pub enum Event {
         value: i32,
         barrier: u32,
     },
+    /// Kind 64. A squad member's role and ready-check answer, sent on change of either:
+    /// `role` is the game's channel role (0 none, 1 applied, 2 lieutenant, 3 invited, 4 member,
+    /// 5 commander, 6 and 7 seen as member and invited), `ready` whether they answered ready to
+    /// the running ready check (false with none running).
+    SquadMember { id: u32, role: u8, ready: bool },
+    /// Kind 65. A ready check started (`active`) or ended.
+    ReadyCheck { active: bool },
+    /// Kind 66. The local player's current target, as the game's target frame shows it (0 = none).
+    Target { id: u32 },
     /// Kind 47. A player's guild changed: the 16-byte guild GUID as the game keeps it
     /// (client byte order; all zero = none). Sent on change, so a first read of zero sends
     /// nothing. Core writes it as the EVTC GUILD rows (sc 29) for the squad at log start.
@@ -941,6 +950,9 @@ impl Event {
             Event::RelayHeal { .. } => 61,
             Event::RelayCombat { .. } => 62,
             Event::RelayBuffDamage { .. } => 63,
+            Event::SquadMember { .. } => 64,
+            Event::ReadyCheck { .. } => 65,
+            Event::Target { .. } => 66,
         }
     }
 
@@ -1404,6 +1416,15 @@ impl Event {
             Event::GroupKey { key } => {
                 p.bytes(&key);
             }
+            Event::SquadMember { id, role, ready } => {
+                p.u32(id).u8(role).u8(ready as u8);
+            }
+            Event::ReadyCheck { active } => {
+                p.u8(active as u8);
+            }
+            Event::Target { id } => {
+                p.u32(id);
+            }
             Event::RelayHeal {
                 sender,
                 src,
@@ -1745,6 +1766,26 @@ impl Event {
                 },
             },
             60 => Event::GroupKey { key: t.arr()? },
+            64 => Event::SquadMember {
+                id: t.u32()?,
+                role: match t.u8()? {
+                    r @ 0..=7 => r,
+                    _ => return None,
+                },
+                ready: match t.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return None,
+                },
+            },
+            65 => Event::ReadyCheck {
+                active: match t.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return None,
+                },
+            },
+            66 => Event::Target { id: t.u32()? },
             61 => Event::RelayHeal {
                 sender: t.u32()?,
                 src: t.u32()?,
@@ -2374,6 +2415,9 @@ mod tests {
             Event::GroupKey {
                 key: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
             },
+            Event::SquadMember { id: 7, role: 5, ready: true },
+            Event::ReadyCheck { active: true },
+            Event::Target { id: u32::MAX },
             Event::RelayHeal {
                 sender: u32::MAX,
                 src: u32::MAX,
@@ -2462,7 +2506,7 @@ mod tests {
         }
         assert_eq!(
             kinds.into_iter().collect::<Vec<_>>(),
-            (1..=63).collect::<Vec<u16>>()
+            (1..=66).collect::<Vec<u16>>()
         );
     }
 

@@ -359,6 +359,7 @@ feed, at most twice a second and only when it changes, between fights too.
 | `members` | One row per squad or party member axidps has seen on this map, you included, sorted by `group`, then `name`. |
 | `commander` | The account of the squad member wearing a commander tag, or `null`. |
 | `fight` | `{active}`: whether a fight is running. |
+| `ready_check` | `true` while the commander's ready check runs, `false` otherwise. `null` with an axidps DLL from before 1.0.6. |
 | `truncated` | `true` when there were more than 100 rows and the rest were left out. Absent otherwise. |
 
 Each row:
@@ -372,6 +373,8 @@ Each row:
 | `commander` | `true` if the player wears a commander tag. |
 | `here` | `true` if the player is near you now. A member who went out of range keeps a row with `here: false` until they come back or you change maps. |
 | `state` | `"up"`, `"down"` or `"dead"`. |
+| `role` | `"commander"`, `"lieutenant"`, `"member"`, `"invited"` or `"applied"`, as the game's squad panel has it; `null` in a party, or before axidps 1.0.6. Invited players and applicants show only once you've been near them. |
+| `ready` | During a ready check, whether the player answered ready (`false` until they do); `null` when none runs. |
 
 Squad members you haven't been near on this map aren't listed yet. Rows never carry a position:
 where your squad is comes with `position` (see [The position feed](#the-position-feed)).
@@ -422,6 +425,7 @@ mate sent them over the relay):
 | `buff_end` | `skill` | Every stack of `skill` removed from `dst`; `src` is who removed it (`0` = it ran out). |
 | `cast` | `skill` | `src` started casting `skill` (at `dst`, or `0`). |
 | `state` | `state` | `src` is now `"up"`, `"down"` or `"dead"` (`dst` is `0`). |
+| `target` | | Your current target changed: `src` is you, `dst` what the game's target frame shows now (`0`: nothing). axidps 1.0.6 or later. |
 
 What the feed carries:
 

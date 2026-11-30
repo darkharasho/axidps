@@ -21,6 +21,10 @@ const MAX_ROWS: usize = 100;
 pub struct Squad {
     /// Agents wearing a commander tag now, by id.
     commanders: BTreeSet<u32>,
+    /// Each member's squad role and ready answer by id (`SquadMember`; none from older DLLs).
+    roles: BTreeMap<u32, (u8, bool)>,
+    /// Whether a ready check runs (`ReadyCheck`); None until the DLL says (older DLLs never do).
+    ready_check: Option<bool>,
     generation: u64,
 }
 
@@ -28,6 +32,8 @@ impl Squad {
     /// No members known and no tags seen.
     pub const EMPTY: Self = Self {
         commanders: BTreeSet::new(),
+        roles: BTreeMap::new(),
+        ready_check: None,
         generation: 0,
     };
 
@@ -43,6 +49,8 @@ impl Squad {
     /// A new game run: forget everything.
     pub fn clear(&mut self) {
         self.commanders.clear();
+        self.roles.clear();
+        self.ready_check = None;
         self.generation += 1;
     }
 
@@ -61,8 +69,19 @@ impl Squad {
                 self.generation += 1;
             }
             // Instance ids are per map: tags seen before belong to other agents now.
+            Event::SquadMember { id, role, ready } => {
+                if self.roles.insert(id, (role, ready)) != Some((role, ready)) {
+                    self.generation += 1;
+                }
+            }
+            Event::ReadyCheck { active } => {
+                if self.ready_check.replace(active) != Some(active) {
+                    self.generation += 1;
+                }
+            }
             Event::Map { .. } => {
                 self.commanders.clear();
+                self.roles.clear();
                 self.generation += 1;
             }
             Event::AgentAdd { .. }
@@ -136,6 +155,11 @@ impl Squad {
                     "commander": tagged,
                     "here": reg.is_live(a.id),
                     "state": state,
+                    "role": self.roles.get(&a.id).and_then(|r| role_name(r.0)),
+                    "ready": match (self.ready_check, self.roles.get(&a.id)) {
+                        (Some(true), Some(r)) => json!(r.1),
+                        _ => Value::Null,
+                    },
                 })
             })
             .collect();
@@ -143,11 +167,24 @@ impl Squad {
             "members": rows,
             "commander": commander,
             "fight": {"active": p.fight_start_ms().is_some()},
+            "ready_check": self.ready_check,
         });
         if truncated {
             v["truncated"] = json!(true);
         }
         v
+    }
+}
+
+/// The squad feed's name for a game channel role (`SquadMember::role`), or None.
+fn role_name(role: u8) -> Option<&'static str> {
+    match role {
+        5 => Some("commander"),
+        2 => Some("lieutenant"),
+        4 | 6 => Some("member"),
+        3 | 7 => Some("invited"),
+        1 => Some("applied"),
+        _ => None,
     }
 }
 
@@ -308,5 +345,33 @@ mod tests {
             },
         );
         assert_eq!(s.value(&p)["commander"], Value::Null);
+    }
+
+    #[test]
+    fn roles_and_the_ready_check() {
+        let (mut p, mut s) = world();
+        let v = s.value(&p);
+        assert_eq!(v["ready_check"], Value::Null, "an older DLL says nothing");
+        assert_eq!(v["members"][0]["role"], Value::Null);
+        push(&mut p, &mut s, Event::SquadMember { id: 1, role: 5, ready: true });
+        push(&mut p, &mut s, Event::SquadMember { id: 4, role: 2, ready: false });
+        push(&mut p, &mut s, Event::ReadyCheck { active: false });
+        let v = s.value(&p);
+        let by = |acc: &str| v["members"].as_array().unwrap().iter().find(|r| r["account"] == acc).unwrap().clone();
+        assert_eq!(by(":Alpha.0001")["role"], "commander");
+        assert_eq!(by(":Alpha.0004")["role"], "lieutenant");
+        assert_eq!(by(":Alpha.0001")["ready"], Value::Null, "no check running");
+        assert_eq!(v["ready_check"], false);
+        let g = s.generation();
+        push(&mut p, &mut s, Event::ReadyCheck { active: true });
+        assert!(s.generation() > g);
+        let v = s.value(&p);
+        let by = |acc: &str| v["members"].as_array().unwrap().iter().find(|r| r["account"] == acc).unwrap().clone();
+        assert_eq!(by(":Alpha.0001")["ready"], true);
+        assert_eq!(by(":Alpha.0004")["ready"], false);
+        let g = s.generation();
+        push(&mut p, &mut s, Event::SquadMember { id: 4, role: 2, ready: false });
+        assert_eq!(s.generation(), g, "no change, no new feed");
+        assert_eq!(role_name(0), None);
     }
 }

@@ -533,6 +533,9 @@ impl Registry {
             | Event::Reward { .. }
             | Event::WvwTeam { .. }
             | Event::GroupKey { .. }
+            | Event::SquadMember { .. }
+            | Event::ReadyCheck { .. }
+            | Event::Target { .. }
             | Event::RelayCombat { .. }
             | Event::WvwWorld { .. } => {}
         }

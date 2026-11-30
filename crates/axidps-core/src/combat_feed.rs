@@ -282,6 +282,11 @@ impl CombatFeed {
                 0,
                 0,
             ),
+            // Your current target changed (0: none): `src` is you.
+            Event::Target { id } => {
+                let me = reg.pov().unwrap_or(0);
+                (json!({"type": "target", "src": me, "dst": id}), me, id, 0)
+            }
             _ => return None,
         };
         visible(reg, a, b).then_some((row, [a, b], skill))
@@ -589,6 +594,19 @@ mod tests {
         );
         let e = &f.events[0].row;
         assert_eq!((e["type"].as_str(), e["relayed"].as_bool()), (Some("heal"), Some(true)));
+    }
+
+    #[test]
+    fn your_target_is_an_event() {
+        let mut f = feed();
+        let mut p = world(&mut f);
+        push(&mut p, &mut f, 10, Event::Target { id: ENEMY });
+        push(&mut p, &mut f, 11, Event::Target { id: 0 });
+        let v = f.value(&p, 99);
+        assert_eq!(v["events"][0]["type"], "target");
+        assert_eq!((v["events"][0]["src"].as_u64(), v["events"][0]["dst"].as_u64()), (Some(1), Some(u64::from(ENEMY))));
+        assert_eq!(v["events"][1]["dst"], 0, "no target");
+        assert_eq!(v["agents"][ENEMY.to_string()]["kind"], "player");
     }
 
     #[test]
