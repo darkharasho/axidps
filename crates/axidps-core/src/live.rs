@@ -602,6 +602,10 @@ pub struct LiveStats {
     est_skills: BTreeMap<u32, BySkill>,
     /// Peers who relayed their own exact condition ticks this fight.
     exact_condi: BTreeSet<u32>,
+    /// Peers whose relay last said they left combat, kept in and out of fights. Their copies of
+    /// heals don't count until they say they entered again, as the healing stats addon counts a
+    /// peer's heals only within the peer's own combat. A peer that never said counts as in it.
+    relay_idle: BTreeSet<u32>,
     /// Their estimates while their relay was quiet.
     quiet: Quiet,
     /// Strips and cleanses (of others) each player made this fight: buff -> remove-all rows.
@@ -681,6 +685,7 @@ impl LiveStats {
             est_series: BTreeMap::new(),
             est_skills: BTreeMap::new(),
             exact_condi: BTreeSet::new(),
+            relay_idle: BTreeSet::new(),
             quiet: Quiet::default(),
             removed: BTreeMap::new(),
             condi_skills: BTreeSet::new(),
@@ -787,6 +792,18 @@ impl LiveStats {
             }
             Event::AgentMaster { id, master } => self.set_master(id, master),
             _ => {}
+        }
+    }
+
+    /// Keep each peer's relayed combat state current, in and out of fights.
+    fn track_relay_combat(&mut self, ev: &Event) {
+        if let Event::RelayCombat { sender, in_combat } = *ev {
+            let k = self.key(sender);
+            if in_combat {
+                self.relay_idle.remove(&k);
+            } else {
+                self.relay_idle.insert(k);
+            }
         }
     }
 
@@ -955,6 +972,7 @@ impl LiveStats {
     /// Count one live event at game time `t`. Ignored outside a fight.
     pub fn event(&mut self, t: u64, ev: &Event) {
         self.track_masters(ev);
+        self.track_relay_combat(ev);
         let removed = self.track_stacks(t, ev);
         if self.state == LiveState::Idle
             && matches!(
@@ -1137,7 +1155,10 @@ impl LiveStats {
                 barrier,
                 ..
             } => {
-                if value <= 0 || self.pov == Some(sender) {
+                if value <= 0
+                    || self.pov == Some(sender)
+                    || self.relay_idle.contains(&self.key(sender))
+                {
                     return;
                 }
                 let total = u64::from(value.unsigned_abs());
@@ -1785,6 +1806,7 @@ impl LiveStats {
         {
             if self.skips(p.registry(), &ev) {
                 self.track_masters(&ev);
+                self.track_relay_combat(&ev);
                 self.track_stacks(t, &ev);
                 if self.state == LiveState::Fight {
                     self.note_relay(t, &ev);
@@ -2932,6 +2954,39 @@ mod tests {
             r.apply(0, &e);
         }
         r
+    }
+
+    fn relay_combat(sender: u32, in_combat: bool) -> Event {
+        Event::RelayCombat { sender, in_combat }
+    }
+
+    /// As the healing stats addon does, a peer's copies count only while that peer says it is in
+    /// combat. A peer that never said anything counts as in combat.
+    #[test]
+    fn relay_heals_count_only_in_the_senders_combat() {
+        let r = relay_world();
+        let mut l = LiveStats::new();
+        l.set_pov(1);
+        // Char 6 enters combat before our fight starts; Char 4 has not sent its state yet.
+        feed(&mut l, &r, &[(500, relay_combat(6, true))]);
+        l.begin(1_000, 38);
+        feed(
+            &mut l,
+            &r,
+            &[
+                (1_100, relay(6, 6, 4, 100)),
+                (1_200, relay(4, 4, 6, 10)),
+                (1_300, relay_combat(6, false)),
+                (1_400, relay(6, 6, 4, 1_000)),
+                (1_500, relay_combat(4, false)),
+                (1_600, relay(4, 4, 6, 1_000)),
+                (1_700, relay_combat(6, true)),
+                (1_800, relay(6, 6, 4, 5)),
+            ],
+        );
+        let v = l.snapshot(&r, 0);
+        assert_eq!(player(&v, "Char 6").unwrap()["healing"], 105);
+        assert_eq!(player(&v, "Char 4").unwrap()["healing"], 10);
     }
 
     #[test]
