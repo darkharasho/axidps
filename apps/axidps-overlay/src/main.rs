@@ -545,11 +545,19 @@ struct Delegate {
     cursors: RefCell<Vec<serde_json::Value>>,
     /// The clashing addons the player wants off at the next start (`{"clashOff": bits}`).
     clash_off: Cell<Option<u32>>,
+    /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
+    /// run anything, so the host restarts.
+    crashed: Cell<bool>,
 }
 
 impl WebViewDelegate for Delegate {
     fn notify_new_frame_ready(&self, _webview: WebView) {
         self.frame_ready.set(true);
+    }
+
+    fn notify_crashed(&self, _webview: WebView, reason: String, _backtrace: Option<String>) {
+        println!("page crashed: {}", axidps_plugins::logline::clean(&reason));
+        self.crashed.set(true);
     }
 
     fn notify_load_status_changed(&self, _webview: WebView, status: LoadStatus) {
@@ -1244,6 +1252,11 @@ impl App {
                 if d { "on" } else { "off" }
             );
             exit_now(0);
+        }
+        if st.delegate.crashed.get() {
+            // The supervisor (or systemd) starts a fresh host, with a backoff if it keeps crashing.
+            println!("restarting after the page crashed");
+            exit_now(1);
         }
 
         st.servo.spin_event_loop();
