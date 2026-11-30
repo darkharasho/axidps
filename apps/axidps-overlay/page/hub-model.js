@@ -220,7 +220,7 @@ const axidpsHub = (() => {
   // The Options tab's left list: the built-in pages, then one per plugin hub page (hubPages) under
   // "Plugins". sel: the chosen id if it is still listed, else Look.
   const OPTION_PAGES = [["look", "Look"], ["windows", "Windows"], ["profiles", "Profiles"], ["counted", "What gets counted"],
-    ["addons", "arcdps"], ["updates", "Updates"]];
+    ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
   function optionNav(pages, sel) {
     const items = OPTION_PAGES.map(([id, label]) => ({id, label}))
       .concat((Array.isArray(pages) ? pages : []).map(p => ({id: "p:" + p.fullId, label: p.title, group: "Plugins",
@@ -235,16 +235,21 @@ const axidpsHub = (() => {
     if (!st || typeof st !== "object") return {msg: "Looking in the game folder…", rows: []};
     if (!st.dir) return {msg: "AxiDPS doesn't know which folder the game is in.", rows: []};
     const arc = st.arcdps && typeof st.arcdps === "object" ? st.arcdps : null;
+    const nx = st.nexus && typeof st.nexus === "object" ? st.nexus : null;
     const plugins = Array.isArray(st.plugins) ? st.plugins.filter(p => p && typeof p.file === "string") : [];
-    if (!arc && !plugins.length) return {msg: "There is no arcdps or arcdps plugin in the game folder.", rows: []};
+    if (!arc && !nx && !plugins.length) return {msg: "There is no arcdps, Nexus or arcdps plugin in the game folder.", rows: []};
     const can = st.can === true;
     const next = (on, want) => want === on ? "" : want ? "On from the next game start." : "Off from the next game start.";
     const arcOff = !!arc && arc.want === false;
+    const nexusOff = !!nx && nx.want === false && nx.arcdps === true;
     const rows = [];
+    if (nx) rows.push({file: "nexus", label: "Nexus", want: nx.want !== false, can,
+      note: next(nx.on !== false, nx.want !== false) || (nx.arcdps === true ? "Its addons, arcdps among them, load with it." : "Its addons load with it.")});
     if (arc) rows.push({file: "arcdps", label: "arcdps", want: arc.want !== false, can,
       note: next(arc.on !== false, arc.want !== false) || "Its plugins load with it."});
     for (const p of plugins) rows.push({file: p.file, label: p.file.replace(/\.dll$/i, ""), want: p.want !== false, can,
-      note: next(p.on !== false, p.want !== false) || (arcOff && p.want !== false ? "Doesn't load while arcdps is off." : "")});
+      note: next(p.on !== false, p.want !== false) || (p.want === false ? ""
+        : arcOff ? "Doesn't load while arcdps is off." : nexusOff ? "Doesn't load while Nexus is off." : "")});
     const msg = typeof st.error === "string" && st.error ? st.error
       : can ? "" : "The AxiDPS in the game is an older one that can't switch these. Restart the game to use them.";
     return {msg, rows};

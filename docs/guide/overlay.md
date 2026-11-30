@@ -27,8 +27,8 @@ It has three tabs:
 
 - **Windows**: every window, on screen or hidden, and the settings of the one you pick.
 - **Plugins**: plugins from the store and from your computer.
-- **Options**: how the windows look, what gets counted, switches for arcdps and its plugins
-  (see [Switching arcdps and its plugins off](install.md#switching-arcdps-and-its-plugins-off)),
+- **Options**: how the windows look, what gets counted, switches for arcdps, Nexus and arcdps
+  plugins (see [Switching arcdps, Nexus and plugins off](install.md#switching-arcdps-nexus-and-plugins-off)),
   updates, and the pages of plugins that have one.
 
 ## Showing and hiding windows

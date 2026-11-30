@@ -70,12 +70,13 @@ didn't create:
 - **A newer axidps DLL is already there** (from another, newer install). The launcher leaves it
   alone rather than downgrade it, and its log says so.
 
-## Switching arcdps and its plugins off
+## Switching arcdps, Nexus and plugins off
 
-In the hub, **Options → arcdps** has a switch for arcdps and one for each arcdps plugin in the
-game folder. Turn one off to stop it loading, say when an arcdps update crashes the game after a
-patch, without deleting anything. Plugins only load with arcdps, so turning arcdps off stops
-them all.
+In the hub, **Options → arcdps & Nexus** has a switch for arcdps or Nexus, whichever the game
+loads, and one for each arcdps plugin in the game folder. Turn one off to stop it loading, say
+when an update crashes the game after a patch, without deleting anything. Plugins only load
+with arcdps, so turning arcdps off stops them all. Turning Nexus off stops every Nexus addon,
+and arcdps too when Nexus is what loads it.
 
 A switch takes effect the next time the game starts, never while it runs. Until then the row
 says "Off from the next game start" (or "On"), and flipping it back cancels the change.
@@ -84,11 +85,14 @@ What changes in the game folder:
 
 - **arcdps off:** axidps adds a file named `axidps-arcdps-off` and doesn't load
   `axidps_chain_d3d11.dll` while it is there. arcdps itself stays where it is.
+- **Nexus off:** the same, with a file named `axidps-nexus-off`. Nexus and its `addons` folder
+  stay as they are.
 - **A plugin off:** its DLL is renamed to `<name>.dll.axidps-off`, so arcdps doesn't load it.
   Turning it on renames it back.
 
-Nexus addons aren't listed: switch those in Nexus. Uninstalling AxiDPS turns everything you
-switched off here back on.
+Each marker only stops the loader it was made for: if you later put a different one in its
+place, it loads. Single Nexus addons aren't listed: switch those in Nexus. Uninstalling AxiDPS
+turns everything you switched off here back on.
 
 ## How it starts
 
@@ -147,7 +151,7 @@ AppImage, it downloads the update but doesn't install it.
 **Windows:** uninstall AxiDPS from Windows' installed apps list (or run `uninstall.exe` in the
 install folder). Close the game first. The uninstaller puts the game folder back as it was: it
 removes axidps's `d3d11.dll` and, if it had moved a loader aside, renames it back to
-`d3d11.dll`. arcdps and any plugins you switched off in the hub come back on. If that fails, it says "Restoring the game folder failed, so AxiDPS was not
+`d3d11.dll`. arcdps, Nexus and any plugins you switched off in the hub come back on. If that fails, it says "Restoring the game folder failed, so AxiDPS was not
 removed. Close Guild Wars 2 and try again." and changes nothing.
 
 **Linux:** close the game, then run the AppImage with `--uninstall`:

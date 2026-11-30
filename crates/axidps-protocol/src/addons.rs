@@ -1,10 +1,12 @@
-//! Switching arcdps and its plugins off and on from the hub, at the next game start.
+//! Switching arcdps, Nexus and arcdps's plugins off and on from the hub, at the next game
+//! start.
 //!
 //! Everything lives in the game folder. What is on now is what the files say, as the game
-//! started: arcdps is off while [`ARCDPS_OFF`] exists (the DLL then does not chain-load it),
-//! and a plugin is off while it is named `<file>.axidps-off` ([`OFF_SUFFIX`]), so arcdps does
+//! started: the loader axidps chain-loads is off while its marker exists ([`ARCDPS_OFF`] for
+//! arcdps, [`NEXUS_OFF`] for Nexus; the DLL then does not chain-load it), and a plugin is off while it is named `<file>.axidps-off` ([`OFF_SUFFIX`]), so arcdps does
 //! not load it. What the player asked for since is kept in [`LIST`], one `on <file>` or
-//! `off <file>` line per switch that differs from now ([`ARCDPS`] for arcdps itself). As the
+//! `off <file>` line per switch that differs from now ([`ARCDPS`] and [`NEXUS`] for the
+//! loaders). As the
 //! DLL loads, before it chain-loads arcdps, it [`apply`]s the list and drops it.
 //!
 //! Nothing is deleted or changed mid-session, and only files this module recognises are
@@ -19,10 +21,16 @@ use crate::paths::{CHAIN_DLL, LEGACY_CHAIN_DLL};
 pub const LIST: &str = "axidps-addon-switches.txt";
 /// While this file is beside the game, the DLL does not chain-load arcdps.
 pub const ARCDPS_OFF: &str = "axidps-arcdps-off";
+/// While this file is beside the game, the DLL does not chain-load Nexus.
+pub const NEXUS_OFF: &str = "axidps-nexus-off";
 /// A plugin that is off is renamed to its file name plus this.
 pub const OFF_SUFFIX: &str = ".axidps-off";
 /// The [`LIST`] name for arcdps itself.
 pub const ARCDPS: &str = "arcdps";
+/// The [`LIST`] name for Nexus itself.
+pub const NEXUS: &str = "nexus";
+/// Where Nexus keeps arcdps when it loads arcdps for the player.
+pub const NEXUS_ARCDPS: &str = "addons/ArcDPS.dll";
 /// The export every arcdps plugin has: arcdps calls it to start the plugin.
 pub const PLUGIN_EXPORT: &str = "get_init_addr";
 /// Exports of arcdps itself (its API for plugins); no plugin exports them.
@@ -32,6 +40,26 @@ const ARCDPS_EXPORTS: [&str; 3] = ["freeextension2", "addextension2", "listexten
 pub fn is_arcdps(bytes: &[u8]) -> bool {
     crate::ident::pe_export_names(bytes)
         .is_some_and(|n| n.iter().any(|e| ARCDPS_EXPORTS.contains(&e.as_str())))
+}
+
+/// Whether `bytes` (a DLL file) is Nexus: its version resource names the product "Nexus" (or
+/// the file "nexus.dll"). Its exports would not do: they are the d3d9, d3d11 and dxgi entry
+/// points any multi-API proxy has.
+pub fn is_nexus(bytes: &[u8]) -> bool {
+    use crate::ident::version_string as v;
+    !crate::ident::is_axidps_dll(bytes)
+        && !is_arcdps(bytes)
+        && (v(bytes, "ProductName").is_some_and(|n| n.trim().eq_ignore_ascii_case("nexus"))
+            || v(bytes, "InternalName").is_some_and(|n| n.trim().eq_ignore_ascii_case("nexus.dll")))
+}
+
+/// The marker that keeps the loader `entry` ([`ARCDPS`] or [`NEXUS`]) from loading.
+fn marker(entry: &str) -> Option<&'static str> {
+    match entry {
+        ARCDPS => Some(ARCDPS_OFF),
+        NEXUS => Some(NEXUS_OFF),
+        _ => None,
+    }
 }
 
 /// Whether `bytes` (a DLL file) is an arcdps plugin.
@@ -54,7 +82,7 @@ pub fn valid_name(file: &str) -> bool {
 }
 
 fn valid_entry(file: &str) -> bool {
-    file == ARCDPS || valid_name(file)
+    marker(file).is_some() || valid_name(file)
 }
 
 /// The list's switches, `(file, on)`; a later line for a file replaces an earlier one, and
@@ -111,6 +139,12 @@ pub struct Found {
     pub arcdps: bool,
     /// arcdps is on now (no [`ARCDPS_OFF`]).
     pub arcdps_on: bool,
+    /// Nexus is the loader axidps chain-loads.
+    pub nexus: bool,
+    /// Nexus is on now (no [`NEXUS_OFF`]).
+    pub nexus_on: bool,
+    /// Nexus loads arcdps ([`NEXUS_ARCDPS`] is there), so arcdps and its plugins go with it.
+    pub nexus_arcdps: bool,
     /// Sorted by file name.
     pub plugins: Vec<Plugin>,
 }
@@ -121,7 +155,9 @@ pub fn scan(game: &Path) -> Found {
         .iter()
         .map(|n| game.join(n))
         .find(|p| p.exists());
-    let arcdps = chain.and_then(|p| std::fs::read(p).ok()).is_some_and(|b| is_arcdps(&b));
+    let loader = chain.and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+    let arcdps = is_arcdps(&loader);
+    let nexus = is_nexus(&loader);
     let mut plugins = Vec::new();
     if let Ok(dir) = std::fs::read_dir(game) {
         for entry in dir.flatten() {
@@ -146,6 +182,9 @@ pub fn scan(game: &Path) -> Found {
     Found {
         arcdps,
         arcdps_on: !game.join(ARCDPS_OFF).exists(),
+        nexus,
+        nexus_on: !game.join(NEXUS_OFF).exists(),
+        nexus_arcdps: nexus && game.join(NEXUS_ARCDPS).is_file(),
         plugins,
     }
 }
@@ -174,8 +213,8 @@ pub fn write_list(game: &Path, list: &[(String, bool)]) -> io::Result<()> {
 pub fn apply(game: &Path, mut log: impl FnMut(String)) {
     let list = read_list(game);
     for (file, on) in &list {
-        let res = if file == ARCDPS {
-            let marker = game.join(ARCDPS_OFF);
+        let res = if let Some(marker) = marker(file) {
+            let marker = game.join(marker);
             if *on {
                 std::fs::remove_file(&marker).or_else(|e| match e.kind() {
                     io::ErrorKind::NotFound => Ok(()),
@@ -204,13 +243,15 @@ pub fn apply(game: &Path, mut log: impl FnMut(String)) {
     }
 }
 
-/// Undoes every switch in `game`, for uninstalling axidps: arcdps and every plugin that is off
-/// is on again, and the list goes.
+/// Undoes every switch in `game`, for uninstalling axidps: arcdps, Nexus and every plugin
+/// that is off are on again, and the list goes.
 pub fn restore(game: &Path) -> io::Result<()> {
     write_list(game, &[])?;
-    match std::fs::remove_file(game.join(ARCDPS_OFF)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
+    for m in [ARCDPS_OFF, NEXUS_OFF] {
+        match std::fs::remove_file(game.join(m)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
     }
     for p in scan(game).plugins.into_iter().filter(|p| !p.on) {
         std::fs::rename(game.join(format!("{}{OFF_SUFFIX}", p.file)), game.join(&p.file))?;
@@ -333,6 +374,48 @@ mod tests {
         write_list(g, &[("arcdps".into(), true)]).unwrap();
         apply(g, |_| {});
         assert!(!g.join(ARCDPS_OFF).exists());
+    }
+
+    /// A file whose version resource has `key` = `value`, the way Windows lays it out.
+    fn with_version(key: &str, value: &str) -> Vec<u8> {
+        let utf16 = |t: &str| -> Vec<u8> {
+            t.encode_utf16().chain(Some(0)).flat_map(|c| c.to_le_bytes()).collect()
+        };
+        let mut b = b"MZ\0\0".to_vec();
+        b.extend(utf16(key));
+        b.extend([0, 0]);
+        b.extend(utf16(value));
+        b
+    }
+
+    #[test]
+    fn tells_nexus_apart() {
+        assert!(is_nexus(&with_version("ProductName", "Nexus")));
+        assert!(is_nexus(&with_version("InternalName", "nexus.dll")));
+        assert!(!is_nexus(&with_version("ProductName", "ReShade")));
+        assert!(!is_nexus(&pe_with_exports(&["D3D11CreateDevice", "Direct3DCreate9", "CreateDXGIFactory"])));
+        let mut ours = with_version("ProductName", "Nexus");
+        ours.extend(b"axidps-dll-version=1.0.0\0");
+        assert!(!is_nexus(&ours), "a copy of axidps is never Nexus");
+    }
+
+    #[test]
+    fn nexus_has_its_own_switch() {
+        let d = dir();
+        let g = &d.0;
+        fs::write(g.join(CHAIN_DLL), with_version("ProductName", "Nexus")).unwrap();
+        let f = scan(g);
+        assert!(f.nexus && f.nexus_on && !f.arcdps && !f.nexus_arcdps);
+        fs::create_dir_all(g.join("addons")).unwrap();
+        fs::write(g.join(NEXUS_ARCDPS), b"MZ").unwrap();
+        assert!(scan(g).nexus_arcdps);
+
+        assert_eq!(parse("off nexus\n"), vec![(NEXUS.into(), false)]);
+        write_list(g, &[(NEXUS.into(), false)]).unwrap();
+        apply(g, |_| {});
+        assert!(g.join(NEXUS_OFF).exists() && !scan(g).nexus_on);
+        restore(g).unwrap();
+        assert!(!g.join(NEXUS_OFF).exists());
     }
 
     #[test]

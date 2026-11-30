@@ -201,7 +201,7 @@ test("rows under a standing approval aren't unchecked", () => {
 test("optionNav lists built-ins then plugin pages", () => {
   const n = H.optionNav([{ fullId: "a/s", title: "Tag Colours", icon: "grid", on: true }], "look");
   assert.deepStrictEqual(n.items.map(i => i.id), ["look", "windows", "profiles", "counted", "addons", "updates", "p:a/s"]);
-  assert.deepStrictEqual(n.items.slice(0, 6).map(i => i.label), ["Look", "Windows", "Profiles", "What gets counted", "arcdps", "Updates"]);
+  assert.deepStrictEqual(n.items.slice(0, 6).map(i => i.label), ["Look", "Windows", "Profiles", "What gets counted", "arcdps & Nexus", "Updates"]);
   assert.strictEqual(n.items[6].label, "Tag Colours");
   assert.strictEqual(n.items[6].group, "Plugins");
   assert.strictEqual(n.items[0].group, undefined);
@@ -221,10 +221,27 @@ test("addonRows: arcdps first, then its plugins, with what the next start change
   assert.strictEqual(H.addonRows({...st, arcdps: {on: true, want: true}}).rows[0].note, "Its plugins load with it.");
 });
 
+test("addonRows: Nexus first, and the arcdps plugins it takes with it", () => {
+  const st = {can: true, dir: true, arcdps: null, nexus: {on: true, want: false, arcdps: true},
+    plugins: [{file: "arcdps_a.dll", on: true, want: true}, {file: "arcdps_b.dll", on: true, want: false}]};
+  const {rows} = H.addonRows(st);
+  assert.deepStrictEqual(rows.map(r => [r.file, r.label, r.want]), [["nexus", "Nexus", false],
+    ["arcdps_a.dll", "arcdps_a", true], ["arcdps_b.dll", "arcdps_b", false]]);
+  assert.deepStrictEqual(rows.map(r => r.note), ["Off from the next game start.", "Doesn't load while Nexus is off.",
+    "Off from the next game start."]);
+  const on = H.addonRows({...st, nexus: {on: true, want: true, arcdps: true}}).rows;
+  assert.strictEqual(on[0].note, "Its addons, arcdps among them, load with it.");
+  assert.strictEqual(on[1].note, "");
+  const alone = H.addonRows({...st, nexus: {on: true, want: false, arcdps: false}}).rows;
+  assert.strictEqual(alone[1].note, "", "plugins of an arcdps Nexus doesn't load are not Nexus's");
+  assert.strictEqual(H.addonRows({dir: true, can: true, nexus: {on: true, want: true}, plugins: []}).rows[0].note,
+    "Its addons load with it.");
+});
+
 test("addonRows says why there is nothing to switch", () => {
   assert.match(H.addonRows(null).msg, /Looking/);
   assert.match(H.addonRows({dir: false}).msg, /which folder/);
-  assert.match(H.addonRows({dir: true, arcdps: null, plugins: []}).msg, /no arcdps/);
+  assert.match(H.addonRows({dir: true, arcdps: null, plugins: []}).msg, /no arcdps, Nexus/);
   const old = H.addonRows({dir: true, can: false, arcdps: {on: true, want: true}, plugins: []});
   assert.match(old.msg, /older one/);
   assert.strictEqual(old.rows[0].can, false);
