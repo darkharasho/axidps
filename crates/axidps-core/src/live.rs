@@ -2198,6 +2198,7 @@ impl LiveStats {
                     "healing": given.healing,
                     "barrier": given.barrier,
                     "hps": per_s(given.healing.saturating_add(given.barrier)),
+                    "bps": per_s(given.barrier),
                     "healing_in": received.healing,
                     "barrier_in": received.barrier,
                     // Complete for the POV and for players sharing their heals; for anyone
@@ -4104,6 +4105,7 @@ mod tests {
             "healing",
             "barrier",
             "hps",
+            "bps",
             "healing_in",
             "barrier_in",
             "heal_full",
@@ -4168,10 +4170,11 @@ mod tests {
             "healing",
             "barrier",
             "hps",
+            "bps",
             "healing_in",
             "barrier_in",
         ];
-        assert_eq!(catalog.len(), 27);
+        assert_eq!(catalog.len(), 28);
         let mut want: Vec<String> = identity
             .iter()
             .chain(catalog.iter())

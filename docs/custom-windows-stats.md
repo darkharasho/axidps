@@ -31,6 +31,7 @@ Each stat is one number per player. A window can list players, show a single tot
 | `healing` | Healing given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `barrier` | Barrier given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `hps` | Healing and barrier given per second (per second only; for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
+| `bps` | Barrier given per second (per second only; for others, only what they gave you) | players, total | fight outcome, also an optional column in the built-in Healing window |
 | `healing_in` | Healing received (for others, only what you gave them) | players, total | fight outcome, also shown by the built-in windows |
 | `barrier_in` | Barrier received (for others, only what you gave them) | players, total | fight outcome, also shown by the built-in windows |
 

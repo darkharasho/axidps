@@ -31,6 +31,7 @@ const axidpsCustom = (() => {
     healing: {label: "Heal", tip: "healing given (others: only what they gave you)", w: 56, heal: true},
     barrier: {label: "Barr", tip: "barrier given (others: only what they gave you)", w: 54, heal: true},
     hps: {label: "HPS", tip: "healing and barrier given per second (others: only to you)", w: 50, heal: true, rate: ["healing", "barrier"]},
+    bps: {label: "BPS", tip: "barrier given per second (others: only to you)", w: 50, heal: true, rate: ["barrier"]},
     healing_in: {label: "Heal in", tip: "healing received (others: only what you gave them)", w: 58, heal: true},
     barrier_in: {label: "Barr in", tip: "barrier received (others: only what you gave them)", w: 58, heal: true},
     // Two numbers in one cell, as arcdps shows them: the total, and its rate in brackets. Sorted by
@@ -48,7 +49,7 @@ const axidpsCustom = (() => {
     cc: "Crowd control", breakbar: "Breakbar damage",
     blocked: "Strikes blocked", evaded: "Strikes evaded", missed: "Strikes missed (blind)",
     invulned: "Strikes invulned", interrupted: "Times interrupted",
-    healing: "Healing", barrier: "Barrier", hps: "Healing per second", healing_in: "Healing received",
+    healing: "Healing", barrier: "Barrier", hps: "Healing per second", bps: "Barrier per second", healing_in: "Healing received",
     barrier_in: "Barrier received", dmg_dps: "Damage (DPS)", heal_hps: "Healing and barrier (HPS)"};
   // Column headers: short codes where the label is wider than the numbers under it.
   const HEADS = {power: "Pwr", condi: "Cnd", taken: "Tkn", cleanses: "Cln", cleanses_self: "SCln",
@@ -516,6 +517,7 @@ const axidpsCustom = (() => {
       for (const p of players) {
         p.dps = seconds > 0 ? p.damage / seconds : 0;
         p.hps = seconds > 0 ? (p.healing + p.barrier) / seconds : 0;
+        p.bps = seconds > 0 ? p.barrier / seconds : 0;
       }
       return {players, seconds};
     };

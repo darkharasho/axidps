@@ -4,14 +4,15 @@ const C = require("./custom.js");
 const { filterWho, computeRows, statValue, normalizeSpec, normalizeAll, migrateTables, specFromBuiltin, blankSpec } = C;
 
 test("catalog shape", () => {
-  // 27 fight stats, 2 pairs, 13 boons x 4 measures, and the boons windows' 4 measures.
-  assert.strictEqual(Object.keys(C.STATS).length, 27 + 2 + 52 + 4);
+  // 28 fight stats, 2 pairs, 13 boons x 4 measures, and the boons windows' 4 measures.
+  assert.strictEqual(Object.keys(C.STATS).length, 28 + 2 + 52 + 4);
   assert.strictEqual(C.BASE_KEYS.length, 25 + 52);
   assert.strictEqual(C.FIGHT_KEYS.length, 25);
   assert.strictEqual(C.STATS.strips_npc.head, "PStr");
   assert.strictEqual(C.STATS.cleanses_npc.name, "Pet and minion cleanses");
   assert.ok(!C.BASE_KEYS.includes("dps") && !C.BASE_KEYS.includes("hps"));
   assert.deepStrictEqual(C.STATS.hps.rate, ["healing", "barrier"]);
+  assert.deepStrictEqual(C.STATS.bps.rate, ["barrier"]);
   assert.deepStrictEqual(C.STATS.dps.rate, ["damage"]);
   assert.strictEqual(C.STATS.cleanses.count, true);
   assert.strictEqual(C.MAX_CUSTOM, 16);
@@ -180,6 +181,8 @@ test("dps live vs span", () => {
   assert.strictEqual(statValue(P({ dps: 7, hps: 3 }), "hps", 10, true), 3);
   assert.strictEqual(statValue(P({ damage: 600 }), "dps", 10, false), 60);
   assert.strictEqual(statValue(P({ healing: 30, barrier: 20 }), "hps", 10, false), 5);
+  assert.strictEqual(statValue(P({ bps: 4 }), "bps", 10, true), 4);
+  assert.strictEqual(statValue(P({ healing: 30, barrier: 20 }), "bps", 10, false), 2);
   assert.strictEqual(statValue(P({ damage: 600 }), "dps", 0, false), 0);
 });
 test("rows total", () => {

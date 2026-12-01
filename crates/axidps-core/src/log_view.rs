@@ -544,6 +544,7 @@ fn build(raw: &RawLog) -> LogView {
             "healing": g.healing,
             "barrier": g.barrier,
             "hps": per_s(g.healing + g.barrier),
+            "bps": per_s(g.barrier),
             "healing_in": r.healing,
             "barrier_in": r.barrier,
             "heal_full": heal_full,

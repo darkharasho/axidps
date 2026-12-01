@@ -184,7 +184,7 @@ const axidpsIntro = (() => {
         down_contrib: Math.round(dmg * 0.18), cc: Math.round(rnd() * 12), breakbar: 0,
         blocked: Math.round(rnd() * 8), evaded: Math.round(rnd() * 10), missed: Math.round(rnd() * 3),
         invulned: Math.round(rnd() * 5), interrupted: Math.round(rnd() * 2),
-        healing, barrier: Math.round(healing * 0.25), hps: Math.round(healing * 1.25 / secs), healing_in: Math.round(rnd() * 30000),
+        healing, barrier: Math.round(healing * 0.25), hps: Math.round(healing * 1.25 / secs), bps: Math.round(healing * 0.25 / secs), healing_in: Math.round(rnd() * 30000),
         barrier_in: 0, heal_full: i === 3, boons: {}};
     }).sort((a, b) => b.damage - a.damage);
     const out = [], inc = [];

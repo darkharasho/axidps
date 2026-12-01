@@ -90,7 +90,7 @@ another to join them into one window. Pull a table's header to take it out again
 | **Meter** (titled axidps) | Damage and DPS per player. Columns: damage, DPS, down contribution, enemies downed, kills, deaths, damage taken. Open by default. |
 | **Support** | Cleanses, strips and crowd control per player. |
 | **Defense** | Damage taken, times downed and deaths per player. |
-| **Healing** | Healing, barrier and healing per second per player. See [Healing and sharing](healing.md). |
+| **Healing** | Healing, barrier and healing per second per player. Switch on **Barrier per second** in its settings for a BPS column. See [Healing and sharing](healing.md). |
 | **Fight** | Squad totals for the current fight: duration, squad size, damage, squad DPS, down contribution, enemies downed, kills, strips, cleanses, your healing, damage taken, downed, deaths. |
 | **Timeline** | Squad damage dealt and taken per second over the fight. |
 | **Details** | One player's breakdown. See below. |
