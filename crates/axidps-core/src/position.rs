@@ -40,6 +40,8 @@ pub struct Positions {
     on: bool,
     /// Last position per squad member's agent id, game units.
     at: BTreeMap<u32, [f32; 3]>,
+    /// The `(map_id, shard)` of the last `Map` (the DLL re-sends the same one every 10 s).
+    map: Option<(u32, u32)>,
     generation: u64,
 }
 
@@ -93,7 +95,13 @@ impl Positions {
                 }
             }
             Event::AgentRemove { id } if self.at.remove(&id).is_some() => self.generation += 1,
-            Event::Map { .. } => self.clear(),
+            // Only a different map: movement is sent on change, so a re-sent map clearing
+            // positions would drop every squad mate standing still.
+            Event::Map { map_id, shard, .. } => {
+                if self.map.replace((map_id, shard)) != Some((map_id, shard)) {
+                    self.clear();
+                }
+            }
             Event::SquadMarker { .. } => self.generation += 1,
             _ => {}
         }
@@ -203,6 +211,24 @@ mod tests {
         assert!(!s.at.contains_key(&7), "never kept");
         push(&mut p, &mut s, Event::AgentRemove { id: 4 });
         assert!(s.value(&p)["squad"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_re_sent_map_keeps_positions_and_a_new_one_drops_them() {
+        let (mut p, mut s) = world();
+        let map = |map_id| Event::Map {
+            map_id,
+            map_type: 9,
+            shard: 1,
+            gw2_build: 0,
+        };
+        push(&mut p, &mut s, map(38));
+        push(&mut p, &mut s, motion(4, [1.0, 1.0, 1.0]));
+        // The DLL re-sends the same map every 10 s; a squad mate standing still stays.
+        push(&mut p, &mut s, map(38));
+        assert_eq!(s.at.len(), 1);
+        push(&mut p, &mut s, map(95));
+        assert!(s.at.is_empty());
     }
 
     #[test]

@@ -25,6 +25,9 @@ pub struct Squad {
     roles: BTreeMap<u32, (u8, bool)>,
     /// Whether a ready check runs (`ReadyCheck`); None until the DLL says (older DLLs never do).
     ready_check: Option<bool>,
+    /// The `(map_id, shard)` of the last `Map`: the DLL re-sends the same one every 10 s, and
+    /// only a different one makes tags and roles stale.
+    map: Option<(u32, u32)>,
     generation: u64,
 }
 
@@ -34,6 +37,7 @@ impl Squad {
         commanders: BTreeSet::new(),
         roles: BTreeMap::new(),
         ready_check: None,
+        map: None,
         generation: 0,
     };
 
@@ -51,6 +55,7 @@ impl Squad {
         self.commanders.clear();
         self.roles.clear();
         self.ready_check = None;
+        self.map = None;
         self.generation += 1;
     }
 
@@ -60,10 +65,12 @@ impl Squad {
             return;
         };
         match *ev {
+            // The DLL sends a clear (tag 0), then each of the agent's markers: only the clear
+            // takes a commander tag off, so another marker on the commander doesn't.
             Event::Tag { id, tag, commander } => {
                 if commander && tag != 0 {
                     self.commanders.insert(id);
-                } else {
+                } else if tag == 0 {
                     self.commanders.remove(&id);
                 }
                 self.generation += 1;
@@ -79,9 +86,11 @@ impl Squad {
                     self.generation += 1;
                 }
             }
-            Event::Map { .. } => {
-                self.commanders.clear();
-                self.roles.clear();
+            Event::Map { map_id, shard, .. } => {
+                if self.map.replace((map_id, shard)) != Some((map_id, shard)) {
+                    self.commanders.clear();
+                    self.roles.clear();
+                }
                 self.generation += 1;
             }
             Event::AgentAdd { .. }
@@ -272,13 +281,23 @@ mod tests {
         let v = s.value(&p);
         assert_eq!(v["commander"], ":Alpha.0004");
         assert_eq!(v["members"][0]["commander"], true);
-        // A non-commander marker, then a clear.
+        // Another marker on the commander keeps the tag; the clear takes it off.
         push(
             &mut p,
             &mut s,
             Event::Tag {
                 id: 4,
                 tag: 3,
+                commander: false,
+            },
+        );
+        assert_eq!(s.value(&p)["commander"], ":Alpha.0004");
+        push(
+            &mut p,
+            &mut s,
+            Event::Tag {
+                id: 4,
+                tag: 0,
                 commander: false,
             },
         );
@@ -324,6 +343,32 @@ mod tests {
 
     #[test]
     fn a_map_change_forgets_tags() {
+        let (mut p, mut s) = world();
+        let map = |map_id| Event::Map {
+            map_id,
+            map_type: 0,
+            shard: 2,
+            gw2_build: 0,
+        };
+        push(&mut p, &mut s, map(38));
+        push(
+            &mut p,
+            &mut s,
+            Event::Tag {
+                id: 4,
+                tag: 9,
+                commander: true,
+            },
+        );
+        // The DLL re-sends the same map every 10 s: the tag stays (tags are sent on change only).
+        push(&mut p, &mut s, map(38));
+        assert_eq!(s.value(&p)["commander"], ":Alpha.0004");
+        push(&mut p, &mut s, map(39));
+        assert_eq!(s.value(&p)["commander"], Value::Null);
+    }
+
+    #[test]
+    fn a_new_map_forgets_tags() {
         let (mut p, mut s) = world();
         push(
             &mut p,
