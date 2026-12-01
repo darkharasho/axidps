@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.19 — December 1, 2026
+
+A fix for the welcome tour on wide screens.
+
+## Fixed
+
+- **Welcome tour on ultrawide screens.** On screens wider than 2048 pixels, a window on the far right (like Support) never appeared during the tour; only its caption did. It now comes out where the tour can show it, then goes back to its own place when the tour ends.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.18 — December 1, 2026
 
 A welcome tour for new installs.
