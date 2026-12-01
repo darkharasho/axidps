@@ -3,6 +3,24 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.15 — November 30, 2026
+
+Commander tags that stay put, and a choice of log folder.
+
+## Fixed
+
+- **Commander tags no longer vanish.** Plugins like Tag Compass lost the commander a few seconds after they tagged up, and squad mates standing still dropped out of the position feed. Both now stay until you actually change maps.
+- **Marking the commander no longer untags them.** Putting another marker on the commander kept the marker but forgot they were the commander.
+
+## Improved
+
+- **No log when you only fought what you don't count.** In WvW and Armistice Bastion, if your squad only hit gadgets or NPCs you've switched off, no log is saved. A fight with an enemy player in it is saved in full, as before.
+- **Choose where logs go.** **Options → Counting and logs** has a Logs section: copy a folder's path, then press **Paste folder**. AxiDPS makes the folder if needed and uses it straight away. **Use default** goes back to the arcdps.cbtlogs folder. On Windows, the tray's **Open fight logs folder** opens the folder in use.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.14 — November 30, 2026
 
 Change AxiDPS's own keys.
