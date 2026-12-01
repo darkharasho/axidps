@@ -494,6 +494,18 @@ impl Registry {
                     self.assign_addr(id);
                 }
             }
+            // The roster's subgroup for players out of range: an agent in range gets it on its
+            // `AgentAdd`, so only removed ones change here (their next add brings it again).
+            Event::SquadGroup { guid, subgroup } => {
+                for (id, a) in &mut self.agents {
+                    if a.kind == AgentKind::Player
+                        && a.account_guid == Some(guid)
+                        && self.removed.contains_key(id)
+                    {
+                        a.subgroup = (subgroup != 0).then_some(subgroup);
+                    }
+                }
+            }
             Event::CastEnd { agent, .. }
             | Event::WeaponSwap { id: agent, .. }
             | Event::Glider { id: agent, .. }
@@ -921,6 +933,51 @@ pub(crate) mod tests {
             Some(axidps_protocol::v2::AgentState::Down)
         );
         assert_eq!(r.agent(5).unwrap().subgroup, Some(2));
+    }
+
+    #[test]
+    fn squad_group_moves_only_players_out_of_range() {
+        let mut r = Registry::new();
+        let g = [0xa7u8; 16];
+        for id in [5, 6] {
+            r.apply(0, &add(id, 1));
+        }
+        r.apply(0, &Event::AgentGuid { id: 5, guid: g });
+        r.apply(0, &Event::AgentGuid { id: 6, guid: g });
+        r.apply(0, &Event::AgentRemove { id: 5 });
+        r.apply(
+            0,
+            &Event::SquadGroup {
+                guid: g,
+                subgroup: 4,
+            },
+        );
+        assert_eq!(
+            r.agent(5).unwrap().subgroup,
+            Some(4),
+            "away: the roster's group"
+        );
+        assert_eq!(
+            r.agent(6).unwrap().subgroup,
+            Some(1),
+            "in range: its AgentAdd decides"
+        );
+        r.apply(
+            0,
+            &Event::SquadGroup {
+                guid: g,
+                subgroup: 0,
+            },
+        );
+        assert_eq!(r.agent(5).unwrap().subgroup, None, "left the squad");
+        r.apply(
+            0,
+            &Event::SquadGroup {
+                guid: [1; 16],
+                subgroup: 3,
+            },
+        );
+        assert_eq!(r.agent(5).unwrap().subgroup, None, "another account");
     }
 
     #[test]

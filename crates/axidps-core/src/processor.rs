@@ -193,6 +193,7 @@ fn named_ids(ev: &Event) -> [Option<u32>; 2] {
         | Event::SquadMember { .. }
         | Event::ReadyCheck { .. }
         | Event::Target { .. }
+        | Event::SquadGroup { .. }
         | Event::RelayCombat { .. }
         | Event::WvwWorld { .. } => [None, None],
     }
@@ -453,7 +454,8 @@ impl Processor {
             | Event::MissileCreate { .. }
             | Event::MissileLaunch { .. }
             | Event::MissileRemove { .. }
-            | Event::MissileEffect { .. } => self.registry.apply(time_ms, ev),
+            | Event::MissileEffect { .. }
+            | Event::SquadGroup { .. } => self.registry.apply(time_ms, ev),
             Event::Strike { .. }
             | Event::ServerTick { .. }
             | Event::CoreStats { .. }

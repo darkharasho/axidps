@@ -98,6 +98,7 @@ impl Squad {
             | Event::AgentName { .. }
             | Event::Team { .. }
             | Event::Pov { .. }
+            | Event::SquadGroup { .. }
             | Event::State { .. } => self.generation += 1,
             _ => {}
         }
@@ -262,6 +263,51 @@ mod tests {
         assert_eq!(v["commander"], Value::Null);
         // Never a position.
         assert!(me.get("x").is_none() && me.get("pos").is_none());
+    }
+
+    /// The poll re-sends `AgentAdd` when someone moves subgroup: the feed follows.
+    #[test]
+    fn a_subgroup_move_shows() {
+        let (mut p, mut s) = world();
+        let g = s.generation();
+        push(&mut p, &mut s, add(1, 3));
+        assert!(s.generation() > g);
+        let v = s.value(&p);
+        let me = v["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["me"] == true)
+            .unwrap()
+            .clone();
+        assert_eq!(me["group"], 3);
+    }
+
+    /// A squad mate out of range moves group (`SquadGroup`) or leaves the squad: the feed follows.
+    #[test]
+    fn an_away_squad_mate_moves_and_leaves() {
+        let (mut p, mut s) = world();
+        let guid = [4u8; 16];
+        push(&mut p, &mut s, Event::AgentGuid { id: 4, guid });
+        push(&mut p, &mut s, Event::AgentRemove { id: 4 });
+        let row = |s: &Squad, p: &Processor| {
+            s.value(p)["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["account"] == ":Alpha.0004")
+                .cloned()
+        };
+        let g = s.generation();
+        push(&mut p, &mut s, Event::SquadGroup { guid, subgroup: 5 });
+        assert!(s.generation() > g);
+        let r = row(&s, &p).unwrap();
+        assert_eq!(
+            (r["group"].clone(), r["here"].clone()),
+            (json!(5), json!(false))
+        );
+        push(&mut p, &mut s, Event::SquadGroup { guid, subgroup: 0 });
+        assert!(row(&s, &p).is_none(), "left the squad: no row");
     }
 
     #[test]
