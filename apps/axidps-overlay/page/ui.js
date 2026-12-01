@@ -294,7 +294,7 @@ const ui = {
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", corners: "theme", width: {}, noFight: {}, names: {},
-  win: {}, dragFree: false, dragDetails: false, detailAt: "beside", profiles: [], profile: "",
+  win: {}, dragFree: false, dragDetails: false, mapHide: true, detailAt: "beside", profiles: [], profile: "",
   clashOk: []};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
@@ -766,8 +766,12 @@ function report() {
   // A popped hub is not modal: the game isn't dimmed, and Esc and clicks outside go to it. It keeps
   // its own rounded, blurred backdrop.
   const modalNow = w => !!w.def.modal && !(w === hub && ui.popout);
+  // The world map open (Options: Hide with the world map): only the hub and Arrange stay, so the
+  // map is clear and takes the clicks.
+  const mapHides = mapHidden();
   for (const w of wins) {
     if (!isOpen(w) || w.inGroup) continue;
+    if (mapHides && w !== hub && !w.def.editOnly) continue;
     const r = w.el.getBoundingClientRect();
     const [sx, sy] = posOf(w);
     // Bare windows, and plugin windows set transparent, get no rounded blurred backdrop.
@@ -792,7 +796,7 @@ function report() {
       ax: entry.ax + p.x, ay: entry.ay + p.y, w: p.w, h: p.h, sx: entry.sx + p.x, sy: entry.sy + p.y, r: 0})));
   }
   // The world markers' sprite sheet: never drawn as a window (FLAG_WORLD), so off screen.
-  if (worldEl && !worldEl.classList.contains("closed")) {
+  if (worldEl && !worldEl.classList.contains("closed") && !mapHides) {
     const r = worldEl.getBoundingClientRect();
     windows.push({name: "world", ax: Math.floor(r.left), ay: Math.floor(r.top), w: Math.ceil(r.width),
       h: Math.ceil(r.height), sx: -30000, sy: -30000, drag: [0, 0, 0, 0], r: 0, blur: 0, flags: FLAG_WORLD});
@@ -808,6 +812,9 @@ function report() {
     text_focus: !!ui.text && isOpen(hub), snap_gap: snapGap()});
   if (msg !== lastReport) { lastReport = msg; toHost(msg); }
 }
+
+// The world map is open and Options hides the windows with it (not while arranging them).
+const mapHidden = () => ui.mapOpen && saved.mapHide !== false && !ui.editing;
 
 // Outside Arrange a window drags by its title bar when Options says so (Drag windows; Details also
 // with Drag Details). The bar's buttons stay clickable: the zone stops where they start.
@@ -3897,6 +3904,8 @@ const hub = defineWindow({
       `<span class="tog"><i></i></span></div>` +
       `<div class="opt" data-dragfree><div>Drag windows by their title bar<small>Move a window any time, without ` +
       `Move windows on screen. Needs window names shown.</small></div><span class="tog"><i></i></span></div>` +
+      `<div class="opt" data-maphide><div>Hide with the world map<small>Windows go while the world map is ` +
+      `open and come back when you close it. The hub stays if it's open.</small></div><span class="tog"><i></i></span></div>` +
       `<h3 class="gap">Details</h3>` +
       `<div class="opt" data-dragdetails><div>Drag Details by its title bar<small>Just the breakdown that opens ` +
       `when you click a player. It stays where you drop it until you close it.</small></div><span class="tog"><i></i></span></div>` +
@@ -4258,6 +4267,7 @@ const hub = defineWindow({
         return;
       }
       if (e.target.closest("[data-dragfree]")) { saved.dragFree = !saved.dragFree; save(); renderAll(); return; }
+      if (e.target.closest("[data-maphide]")) { saved.mapHide = saved.mapHide === false; save(); renderAll(); return; }
       if (e.target.closest("[data-dragdetails]")) { saved.dragDetails = !saved.dragDetails; save(); renderAll(); return; }
       if (e.target.closest("[data-dev]")) { setDev(!saved.dev); return; }
       const o = e.target.closest("[data-opt]");
@@ -4378,6 +4388,7 @@ const hub = defineWindow({
       `<div>${esc(r.label)}${r.note ? `<small>${esc(r.note)}</small>` : ""}</div>` +
       `<span class="tog${r.want ? " on" : ""}"><i></i></span></div>`).join(""));
     w.body.querySelector("[data-dragdetails] .tog").classList.toggle("on", !!(saved.dragDetails || saved.dragFree));
+    w.body.querySelector("[data-maphide] .tog").classList.toggle("on", saved.mapHide !== false);
     w.body.querySelectorAll('.seg[data-look="detailAt"] button').forEach(b =>
       b.classList.toggle("on", b.dataset.v === (saved.detailAt || "beside")));
     w.body.querySelector("[data-dev] .tog").classList.toggle("on", saved.dev === true);
@@ -4405,7 +4416,7 @@ window.axidps = {
   game(g) {
     pluginHost.game(g);
     const m = !!(g && g.map_open);
-    if (m !== ui.mapOpen) { ui.mapOpen = m; if (wins.some(w => w.def.popup)) renderAll(); }
+    if (m !== ui.mapOpen) { ui.mapOpen = m; renderAll(); }
   },
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
@@ -4452,6 +4463,7 @@ window.axidps = {
         noFight: s.noFight && typeof s.noFight === "object" && !Array.isArray(s.noFight) ? s.noFight : {},
         names: axidpsCustom.normalizeNames(s.names, k => renamable(wins.find(x => x.key === k))),
         win: normalizeWin(s.win), dragFree: s.dragFree === true, dragDetails: s.dragDetails === true,
+        mapHide: s.mapHide !== false,
         detailAt: DETAIL_AT.some(([k]) => k === s.detailAt) ? s.detailAt : "beside",
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
