@@ -126,3 +126,21 @@ test("on a small screen the logo moves off the windows", () => {
   assert.ok(p.wins.every(w => !hit(sq, w)), `logo at ${p.centre} clear of every window`);
   assert.ok(p.centre[0] + p.halo <= 1600 && p.centre[1] + p.halo <= 900, "and on screen");
 });
+
+test("on an ultrawide screen a window past the atlas is shown where the intro can reach, then folds back", () => {
+  // The tester's layout: 3440x1440, Support on the right at x 2467 (the atlas ends at 2048).
+  const p = plan([3440, 1440], [
+    {id: "meter", x: 553, y: 1213, w: 520, h: 200, stays: true, cap: [300, 80]},
+    {id: "support", x: 2467, y: 1210, w: 420, h: 200, stays: true, cap: [300, 80]},
+    {id: "fight", x: 1079, y: 1213, w: 300, h: 200, stays: false, cap: [300, 80]},
+    {id: "timeline", x: 553, y: 1000, w: 430, h: 190, stays: false, cap: [300, 80]}]);
+  const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const s = p.wins[1], logo = {x: p.centre[0] - p.big * 0.6, y: p.centre[1] - p.big * 0.6, w: p.big * 1.2, h: p.big * 1.2};
+  assert.ok(inside(s, p.stage), `support at ${s.x},${s.y} is inside the intro window ${p.stage.w}x${p.stage.h}`);
+  assert.ok(s.moved && !s.stays, "moved, so it folds back");
+  assert.ok(!hit(s, logo), "clear of the logo");
+  for (const o of p.wins) if (o !== s) assert.ok(!hit(s, o), "clear of " + o.id);
+  assert.ok(inside({x: s.capAt[0], y: s.capAt[1], w: 300, h: 80}, p.stage), "its caption too");
+  assert.strictEqual(p.wins[0].x, 553, "the Meter stays where it is");
+  assert.ok(I.schedule(p).wins[1].back > 0);
+});

@@ -51,12 +51,32 @@ const axidpsIntro = (() => {
     // when a window would be under the logo.
     const fit = ([x, y]) => [Math.round(Math.min(x, maxW - halo - 8)), Math.round(Math.min(y, maxH - halo - 8))];
     const square = ([x, y]) => ({x: x - big * 0.6, y: y - big * 0.6, w: big * 1.2, h: big * 1.2});
-    const winsRight = Math.max(0, ...wins.map(w => w.x + w.w)), winsBelow = Math.max(0, ...wins.map(w => w.y + w.h));
+    // The intro window can't reach past the atlas (2048 px from the top left): a window placed
+    // beyond it (the right of an ultrawide screen) is shown at the nearest free spot it can reach,
+    // and folds back like one that isn't open, its real self coming back where it is at the end.
+    const reach = w => w.x >= 0 && w.y >= 0 && w.x + w.w <= maxW && w.y + w.h <= maxH;
+    const near = wins.filter(reach);
+    const winsRight = Math.max(0, ...near.map(w => w.x + w.w)), winsBelow = Math.max(0, ...near.map(w => w.y + w.h));
     const spots = [[sw / 2, sh / 2], [Math.max(sw / 2, winsRight + big * 0.75), sh / 2], [sw / 2, Math.max(sh / 2, winsBelow + big * 0.75)]].map(fit);
-    const centre = spots.find(c => !wins.some(w => overlaps(square(c), w))) || spots[0];
+    const centre = spots.find(c => !near.some(w => overlaps(square(c), w))) || spots[0];
     const u = big / 32, x0 = centre[0] - big / 2, y0 = centre[1] - big / 2;
     const bars = BARS.map(([l, t, r, b]) => ({x: x0 + l * u, y: y0 + t * u, w: (r - l) * u, h: (b - t) * u}));
     const logo = {x: x0 - big * 0.1, y: y0 - big * 0.1, w: big * 1.2, h: big * 1.2};
+    const taken = [logo, {x: centre[0] - 160, y: centre[1] + big * 0.62 + 70, w: 320, h: 40},
+      {x: slot[0] - 10, y: 0, w: button[0] + 20, h: slot[1] + slot[2] + 14 + button[1]}].concat(near.map(w => ({x: w.x, y: w.y, w: w.w, h: w.h})));
+    wins = wins.map(w => {
+      if (reach(w)) return w;
+      const W = Math.min(w.w, maxW - 16), H = Math.min(w.h, maxH - 16);
+      const tx = clamp(w.x, 8, maxW - W - 8), ty = clamp(w.y, 8, maxH - H - 8);
+      let best = null, bd = Infinity;
+      for (let y = 8; y <= maxH - H - 8; y += 8) for (let x = 8; x <= maxW - W - 8; x += 8) {
+        const d = (x - tx) ** 2 + (y - ty) ** 2;
+        if (d < bd && !taken.some(o => overlaps({x, y, w: W, h: H}, o, 12))) { bd = d; best = [x, y]; }
+      }
+      const [x, y] = best || [tx, ty];
+      taken.push({x, y, w: W, h: H});
+      return Object.assign({}, w, {x, y, stays: false, moved: true});
+    });
     const placed = wins.map((w, i) => {
       // Clear of the logo and of the windows already out when this caption shows.
       const avoid = [logo].concat(wins.slice(0, i + 1).map(o => ({x: o.x, y: o.y, w: o.w, h: o.h})).filter(o => o.x !== w.x || o.y !== w.y));
