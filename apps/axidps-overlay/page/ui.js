@@ -1430,9 +1430,13 @@ const partial = (st, p) => !!st && ((st.heal && !p.heal_full) || (st.condi && (p
 const statText = (k, v) => (STATS[k].count ? int : fmt)(v);
 // The columns a table shows: the player's choice from the old Tables tab (cfg.cols; the hub can
 // only reset it now), else its defaults.
+// A built-in table's columns: its own, then the optional ones (def.extra) switched on in its
+// settings (cfg.extra). Old saved columns (cfg.cols) replace both.
 function colsOf(w) {
   const c = (w.cfg.cols || []).filter(k => STATS[k]);
-  return c.length ? c : w.def.cols;
+  if (c.length) return c;
+  const on = Array.isArray(w.cfg.extra) ? w.cfg.extra : [];
+  return w.def.cols.concat((w.def.extra || []).filter(k => on.includes(k) && STATS[k]));
 }
 
 // A row's bar behind the name, `frac` percent long in its profession colour (theme rows style).
@@ -1575,6 +1579,8 @@ tableWindow({
   cfg: {sortKey: "healing", sortAsc: false, groupOnly: false},
   at: () => besideMeter(["support", "fight"], 0),
   cols: ["healing", "barrier", "hps"],
+  // Optional: barrier per second (a switch in the window's settings).
+  extra: ["bps"],
   rows: ps => healingRows(ps, ui.live && ui.live.relay),
   sum: ps => `${fmt(sumOf(ps, "healing"))} healing · ${fmt(sumOf(ps, "barrier"))} barrier · ${ps.length} player${ps.length === 1 ? "" : "s"}`,
   // Who in the group runs axidps (hover: names, and who is sending right now).
@@ -1674,7 +1680,7 @@ const DETAIL_VIEWS = [
 // Which view a stat opens (boon stats: "boons"; anything else: damage).
 const STAT_VIEW = {damage: "damage", dps: "damage", down_contrib: "damage", downs: "damage", kills: "damage",
   power: "power", condi: "condi", taken: "taken", deaths: "taken", downed: "taken",
-  healing: "healing", barrier: "healing", hps: "healing", healing_in: "healing_in", barrier_in: "healing_in",
+  healing: "healing", barrier: "healing", hps: "healing", bps: "healing", healing_in: "healing_in", barrier_in: "healing_in",
   strips: "strips", cleanses: "cleanses"};
 function viewOfStat(k) {
   if (STAT_VIEW[k]) return STAT_VIEW[k];
@@ -2532,7 +2538,7 @@ function addCustom(from) {
     const src = JSON.parse(JSON.stringify(from.def.spec));
     spec = C.normalizeSpec(Object.assign(src, {name: ("Copy of " + src.name).slice(0, C.NAME_MAX)}), id);
   } else if (from && from.def.table) {
-    spec = C.specFromBuiltin({title: from.def.blurb[0], cols: from.def.cols, cfg: from.cfg}, id);
+    spec = C.specFromBuiltin({title: from.def.blurb[0], cols: colsOf(from), cfg: from.cfg}, id);
   } else spec = C.blankSpec(id);
   delete saved.pos[id]; delete saved.cfg[id]; saved.open[id] = true;
   list.push(spec);
@@ -2928,7 +2934,7 @@ function filterChoices(spec) {
 const seg = (f, cur, only) => `<div class="seg" data-f="${f}">` + SEG_TEXT[f].filter(([v]) => !only || only.includes(v)).map(([v, t]) =>
   `<button data-cact="set" data-v="${v}"${v === cur ? ' class="on"' : ""}>${t}</button>`).join("") + `</div>`;
 const crow = (label, body) => `<div class="crow"><span>${label}</span><div>${body}</div></div>`;
-const HEAL_KEY = k => /^heal/.test(k) || k === "hps" || k === "barrier";
+const HEAL_KEY = k => /^heal/.test(k) || k === "hps" || k === "bps" || k === "barrier";
 
 // Column or subgroup choices a built-in table kept from before custom windows (they can no longer
 // be made, only reset).
@@ -3210,9 +3216,12 @@ function renderWindows(w) {
       const sec = p ? pluginHost.panelModel(p, saved).filter(sc => sc.fullId === x.key) : [];
       body = show + (sec.length ? plugPanel(sec) : "");
     } else if (x.def.table) {
+      const extra = Array.isArray(x.cfg.cols) ? [] : (x.def.extra || []).filter(k => STATS[k]);
       body = show + `<h3>Tracked stats</h3>` + x.def.cols.filter(k => STATS[k]).map(k =>
         `<div class="col"><span>${esc(STATS[k].label)}</span></div>`).join("") +
-        `<p class="note">A built-in window's tracked stats can't be changed. Make a copy to change them.</p>` +
+        extra.map(k => toggleHtml(`data-extra="${k}"`, STATS[k].name, `Adds a ${STATS[k].label} column: ${STATS[k].tip}.`,
+          colsOf(x).includes(k))).join("") +
+        `<p class="note">A built-in window's ${extra.length ? "other " : ""}tracked stats can't be changed. Make a copy to change them.</p>` +
         (builtinChanged(x) ? `<div class="acts"><button data-cact="defaults" data-tip="its default stats, for the whole squad">Use the defaults</button></div>` : "");
     } else if (x.id === "fights") {
       const o = winSet(x);
@@ -4157,6 +4166,12 @@ const hub = defineWindow({
       }
       const wd = t.closest("[data-wd]");
       if (wd) { if (!wd.disabled) widthAct(x, wd.dataset.wd); return; }
+      const ex = t.closest("[data-extra]");
+      if (ex) {
+        const k = ex.dataset.extra, on = Array.isArray(x.cfg.extra) ? x.cfg.extra : [];
+        x.cfg.extra = on.includes(k) ? on.filter(v => v !== k) : on.concat(k);
+        save(); renderAll(); return;
+      }
       if (t.closest('[data-tog="fight"]')) {
         saved.noFight = Object.assign({}, saved.noFight);
         if (fightOn(x.key)) saved.noFight[x.key] = true; else delete saved.noFight[x.key];
@@ -4924,8 +4939,8 @@ if (DEMO.includes("demo")) {
     "Scourge", "Vindicator"];
   const ps = names.map((n, i) => ({name: n, spec: SPECS[i % 9], account: n.split(" ")[0] + "." + (1000 + i),
     prof: 1 + i % 9, elite: 0, group: 1 + (i % 3), me: i === 3, power: 0, condi: 0, damage: 0, dps: 0,
-    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, cleanses_self: 0, strips_npc: 0, cleanses_npc: 0, down_contrib: 0, cc: 0, breakbar: 0,
-    healing: 0, barrier: 0, hps: 0, healing_in: 0, barrier_in: 0, heal_full: i === 3, boons: {}}));
+    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, cleanses_self: 0, strips_npc: 0, cleanses_npc: 0, down_contrib: 0, cc: 0, breakbar: 0, blocked: 0, evaded: 0, missed: 0, invulned: 0, interrupted: 0,
+    healing: 0, barrier: 0, hps: 0, bps: 0, healing_in: 0, barrier_in: 0, heal_full: i === 3, boons: {}}));
   let ms = 0;
   const tl = {out: [], in: []};
   const step = () => {
@@ -4954,6 +4969,7 @@ if (DEMO.includes("demo")) {
         const hv = Math.round((p.me ? 2400 : 300) * Math.random());
         p.healing += hv; p.barrier += Math.round(hv * 0.3 * Math.random());
         p.hps = (p.healing + p.barrier) / (ms / 1000);
+        p.bps = p.barrier / (ms / 1000);
         p.healing_in += Math.round(500 * Math.random());
       }
     });
