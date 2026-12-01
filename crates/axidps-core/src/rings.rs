@@ -368,6 +368,7 @@ mod tests {
         App {
             processor: Processor::new(WvwRules::default()),
             dir: dir.to_path_buf(),
+            default_dir: None,
             clock: None,
             writer: Rc::new(RefCell::new(LogWriter::start())),
             saved: crate::SavedLogs::new(),

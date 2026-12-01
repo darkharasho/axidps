@@ -481,6 +481,9 @@ impl Drop for LogWriter {
 struct App {
     processor: Processor,
     dir: PathBuf,
+    /// The log folder without the hub's choice (`--log-dir`, else the game's), to go back to
+    /// when the hub's is cleared; `None` if there is none.
+    default_dir: Option<PathBuf>,
     /// Last event time seen (game ms) and when it was read, to estimate "now" for `tick`.
     clock: Option<(u64, Instant)>,
     /// Writes finished fights' logs off the reading thread; one for every game client's ring, so
@@ -507,6 +510,7 @@ impl App {
         App {
             processor: Processor::new(rules),
             dir: self.dir.clone(),
+            default_dir: self.default_dir.clone(),
             clock: None,
             writer: Rc::clone(&self.writer),
             saved: self.saved.clone(),
@@ -674,6 +678,19 @@ impl App {
                     l.stats.set_counting(counting);
                     // A WvW fight with only switched-off targets saves no log.
                     self.processor.set_counting(counting);
+                    // The hub's log folder (cleared: back to the default one).
+                    if let Some(want) = hub_log_dir(&v).or_else(|| self.default_dir.clone())
+                        && want != self.dir
+                    {
+                        out(format_args!("log folder: {}", want.display()));
+                        self.dir = want;
+                        if let Some(index) = self.fights.clone() {
+                            let dir = self.dir.clone();
+                            let _ = std::thread::Builder::new()
+                                .name("past-fights".into())
+                                .spawn(move || index.scan(&dir));
+                        }
+                    }
                     // The overlay's details window: whose breakdown the feed carries.
                     l.stats.set_detail(
                         v.get("detail")
@@ -944,7 +961,7 @@ fn wait_for_log_dir(args: &Args) -> Option<PathBuf> {
         }
         if now >= next {
             next = now + LOG_DIR_RETRY;
-            if let Some(dir) = resolve_log_dir(None) {
+            if let Some(dir) = hub_log_dir_now(args).or_else(|| resolve_log_dir(None)) {
                 return Some(dir);
             }
         }
@@ -953,7 +970,13 @@ fn wait_for_log_dir(args: &Args) -> Option<PathBuf> {
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let dir = match resolve_log_dir(args.log_dir.clone()) {
+    // The hub's folder wins over `--log-dir` (the launcher passes the game's folder there).
+    let default_dir = resolve_log_dir(args.log_dir.clone());
+    let hub_dir = hub_log_dir_now(&args);
+    if let Some(d) = &hub_dir {
+        out(format_args!("log folder (set in the hub): {}", d.display()));
+    }
+    let dir = match hub_dir.or_else(|| default_dir.clone()) {
         Some(dir) => dir,
         None if args.wait_for_log_dir => {
             err(format_args!(
@@ -992,6 +1015,7 @@ fn main() -> ExitCode {
     let mut app = App {
         processor: Processor::new(rules),
         dir,
+        default_dir,
         clock: None,
         writer: Rc::new(RefCell::new(LogWriter::start())),
         saved: SavedLogs::new(),
@@ -1089,6 +1113,19 @@ fn finish(writer: Rc<RefCell<LogWriter>>) -> ExitCode {
 
 /// ui.json as a value: a missing file is the defaults (`Null`); an existing file that cannot
 /// be read or parsed is `None`.
+/// The log folder chosen in the hub (`core.log_dir` in ui.json), if one is set: a non-empty
+/// absolute path. Anything else means the default folder.
+fn hub_log_dir(v: &serde_json::Value) -> Option<PathBuf> {
+    let s = v["core"]["log_dir"].as_str()?.trim();
+    Some(PathBuf::from(s)).filter(|p| !s.is_empty() && p.is_absolute())
+}
+
+/// The hub's log folder, read from ui.json now (live mode only: tools and replays ignore it).
+fn hub_log_dir_now(args: &Args) -> Option<PathBuf> {
+    live_out_of(&args.live_out)?;
+    hub_log_dir(&read_ui_json(&ui_json_path()?)?)
+}
+
 fn read_ui_json(path: &std::path::Path) -> Option<serde_json::Value> {
     match std::fs::read_to_string(path) {
         Ok(s) => serde_json::from_str(&s).ok(),
@@ -1254,6 +1291,19 @@ mod stop_file_tests {
 #[cfg(test)]
 mod ui_json_tests {
     use super::*;
+
+    #[test]
+    fn hub_log_dir_reads() {
+        let j = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        let abs = if cfg!(windows) { r"D:\\Logs" } else { "/data/logs" };
+        let v = j(&format!(r#"{{"core":{{"log_dir":" {abs} "}}}}"#));
+        assert_eq!(hub_log_dir(&v), Some(PathBuf::from(abs.replace("\\\\", "\\"))));
+        // Blank, relative, missing or not a string: the default folder.
+        for s in [r#"{"core":{"log_dir":""}}"#, r#"{"core":{"log_dir":"logs"}}"#, r#"{"core":{}}"#,
+            r#"{"core":{"log_dir":5}}"#, "null"] {
+            assert_eq!(hub_log_dir(&j(s)), None, "{s}");
+        }
+    }
 
     #[test]
     fn relay_setting_reads() {

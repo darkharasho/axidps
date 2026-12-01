@@ -15,7 +15,12 @@ uploaders already look.
 On Linux, axidps never writes logs to your own `~/Documents`. If it finds no prefix, it writes
 no logs and waits for one (see [Troubleshooting](troubleshooting.md#no-logs-on-linux)).
 
-On Windows, the tray icon's **Open fight logs folder** opens this folder.
+To save logs somewhere else, copy the folder's path, then in the hub go to Options > Counting and
+logs and press **Paste folder** (typing doesn't work in the overlay). AxiDPS makes the folder if
+it's missing and switches to it right away, with no restart. **Use default** goes back to the
+folder above. Point your log uploader or Elite Insights at the new folder too.
+
+On Windows, the tray icon's **Open fight logs folder** opens the folder logs go to.
 
 Each log is named after the local time the fight ended, with `_axidps` at the end:
 `20261128-203015_axidps.zevtc`. A name already taken gets `_2`, `_3` and so on. A log only
@@ -38,7 +43,7 @@ It ends when:
 A fight is kept only if it lasted at least **10 s** and at least **5 squad members** were seen
 in it. Shorter fights, and fights with fewer squad members, are discarded.
 
-The options in the hub's Options > What gets counted (**WvW: count siege, gates and walls**,
+The options in the hub's Options > Counting and logs (**WvW: count siege, gates and walls**,
 **WvW: count NPCs**) change what the meter shows, not what a saved log holds. They do decide
 whether a WvW fight is saved at all: with one switched off, a fight in which your squad only
 hit (and was only hit by) those targets saves no log. Hitting a gate with gadgets off, or

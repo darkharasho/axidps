@@ -3908,7 +3908,11 @@ const hub = defineWindow({
       `<div class="profs"></div></div>` +
       `<div class="opage" data-op="counted"><h3>What gets counted</h3>` +
       CORE_OPTS.map(([k, label, detail]) => `<div class="opt" data-opt="${k}"><div>${esc(label)}<small>${esc(detail)}</small></div>` +
-        `<span class="tog"><i></i></span></div>`).join("") + `</div>` +
+        `<span class="tog"><i></i></span></div>`).join("") +
+      `<h3 class="gap">Logs</h3><p class="odesc">Where AxiDPS saves fight logs. Copy a folder's path, then press ` +
+      `Paste folder. Log uploaders and Elite Insights need to look in the same folder.</p>` +
+      `<div class="opt"><div class="logdir-state"></div><div class="step"><button class="wide" data-logdir="paste">Paste folder</button>` +
+      `<button class="wide" data-logdir="default">Use default</button></div></div><p class="note logdir-msg"></p></div>` +
       `<div class="opage" data-op="hotkeys"><h3>Hotkeys</h3><p class="odesc">Keys for AxiDPS and your plugins: click Set, ` +
       `then press the key, or Esc to keep the one it has. A key you give one hotkey is taken off any other, ` +
       `but the hub's key always has one and stays its own. The game doesn't see these keys. Plugin keys, and ` +
@@ -4190,6 +4194,13 @@ const hub = defineWindow({
         if (w.opt === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
         renderAll(); scheduleReport(); return;
       }
+      const ld = e.target.closest("[data-logdir]");
+      if (ld) {
+        ui.logDirMsg = "";
+        if (ld.dataset.logdir === "paste") send({logDir: "paste"});
+        else { saved.core = Object.assign({}, saved.core, {log_dir: ""}); save(); }
+        renderAll(); return;
+      }
       const gk = e.target.closest("[data-gw2]");
       if (gk) { ui.gw2busy = true; renderAll(); send({gw2api: gk.dataset.gw2}); return; }
       const hk = e.target.closest("[data-hkset], [data-hkclear]");
@@ -4347,6 +4358,14 @@ const hub = defineWindow({
       : "No key saved<small>Plugins that use the GW2 API can't read your account.</small>");
     w.body.querySelector('[data-gw2="clear"]').style.display = gk && gk.set ? "" : "none";
     w.body.querySelectorAll("[data-gw2]").forEach(b => { b.disabled = !!ui.gw2busy; });
+    const logDir = (saved.core || {}).log_dir || "";
+    putHtml(w.body.querySelector(".logdir-state"), logDir
+      ? `Logs go to <b>${esc(logDir)}</b><small>Set here. Use default goes back to the arcdps.cbtlogs folder.</small>`
+      : "Default folder<small>The arcdps.cbtlogs folder, where arcdps saves its logs and log uploaders look.</small>");
+    w.body.querySelector('[data-logdir="default"]').style.display = logDir ? "" : "none";
+    const lm = w.body.querySelector(".logdir-msg");
+    lm.textContent = ui.logDirMsg || "";
+    lm.style.display = ui.logDirMsg ? "" : "none";
     const gm = w.body.querySelector(".gw2-msg");
     gm.textContent = gk && gk.error ? gk.error : "";
     gm.style.display = gk && gk.error ? "" : "none";
@@ -4570,6 +4589,15 @@ window.axidps = {
   // The GW2 API key's state (never the key), and the answer to a plugin's token ask.
   gw2key(st) { ui.gw2key = st && typeof st === "object" ? st : null; ui.gw2busy = false; renderAll(); },
   gw2token(n, token, error) { pluginHost.gw2token(n, token, error); },
+  // The host's answer to Paste folder: the folder for logs, or why the clipboard's isn't one.
+  logDirPasted(dir, why) {
+    if (typeof dir === "string" && dir) {
+      saved.core = Object.assign({}, saved.core, {log_dir: dir});
+      ui.logDirMsg = "";
+      save();
+    } else ui.logDirMsg = typeof why === "string" && why ? why : "That isn't a folder AxiDPS can use.";
+    renderAll();
+  },
   // The host's answer to a plugin's copy to the clipboard.
   copied(n, ok) { pluginHost.copied(n, ok); },
   // The v1 meter position from the DLL's ini, used only if the layout has none yet.
