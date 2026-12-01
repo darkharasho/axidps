@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.17 — November 30, 2026
+
+AxiDPS gets out of the way of your map.
+
+## Fixed
+
+- **Windows hide when you open the world map.** AxiDPS windows stayed on top of the map and caught your clicks. They now hide while the map is open and come back when you close it. The hub stays if it's open, and nothing hides while you're arranging windows. Turn it off in **Options → Hide with the world map** if you'd rather keep them.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.16 — November 30, 2026
 
 Squad mates out of range keep their subgroup.
