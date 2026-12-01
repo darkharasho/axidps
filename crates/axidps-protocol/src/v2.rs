@@ -631,6 +631,10 @@ pub enum Event {
     ReadyCheck { active: bool },
     /// Kind 66. The local player's current target, as the game's target frame shows it (0 = none).
     Target { id: u32 },
+    /// Kind 67. An account's subgroup from the squad roster (1-15; 0 = no longer in the squad
+    /// or party), by account GUID (as `AgentGuid`), sent on change for every account the DLL has
+    /// named, near or not: `AgentAdd` carries the subgroup only for agents in range.
+    SquadGroup { guid: [u8; 16], subgroup: u8 },
     /// Kind 47. A player's guild changed: the 16-byte guild GUID as the game keeps it
     /// (client byte order; all zero = none). Sent on change, so a first read of zero sends
     /// nothing. Core writes it as the EVTC GUILD rows (sc 29) for the squad at log start.
@@ -953,6 +957,7 @@ impl Event {
             Event::SquadMember { .. } => 64,
             Event::ReadyCheck { .. } => 65,
             Event::Target { .. } => 66,
+            Event::SquadGroup { .. } => 67,
         }
     }
 
@@ -1425,6 +1430,9 @@ impl Event {
             Event::Target { id } => {
                 p.u32(id);
             }
+            Event::SquadGroup { guid, subgroup } => {
+                p.bytes(&guid).u8(subgroup);
+            }
             Event::RelayHeal {
                 sender,
                 src,
@@ -1786,6 +1794,13 @@ impl Event {
                 },
             },
             66 => Event::Target { id: t.u32()? },
+            67 => Event::SquadGroup {
+                guid: t.arr()?,
+                subgroup: match t.u8()? {
+                    g @ 0..=15 => g,
+                    _ => return None,
+                },
+            },
             61 => Event::RelayHeal {
                 sender: t.u32()?,
                 src: t.u32()?,
@@ -2415,9 +2430,17 @@ mod tests {
             Event::GroupKey {
                 key: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
             },
-            Event::SquadMember { id: 7, role: 5, ready: true },
+            Event::SquadMember {
+                id: 7,
+                role: 5,
+                ready: true,
+            },
             Event::ReadyCheck { active: true },
             Event::Target { id: u32::MAX },
+            Event::SquadGroup {
+                guid: [0xff; 16],
+                subgroup: 15,
+            },
             Event::RelayHeal {
                 sender: u32::MAX,
                 src: u32::MAX,
@@ -2506,7 +2529,7 @@ mod tests {
         }
         assert_eq!(
             kinds.into_iter().collect::<Vec<_>>(),
-            (1..=66).collect::<Vec<u16>>()
+            (1..=67).collect::<Vec<u16>>()
         );
     }
 
