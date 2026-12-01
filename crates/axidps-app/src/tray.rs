@@ -144,8 +144,17 @@ impl Tray {
     }
 }
 
-/// Where core writes its logs: `<Documents>/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`.
+/// Where core writes its logs: the folder set in the hub (`core.log_dir` in ui.json), else
+/// `<Documents>/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`.
 fn logs_dir() -> Option<PathBuf> {
+    let hub = axidps_protocol::paths::config_dir()
+        .and_then(|d| std::fs::read_to_string(d.join("ui.json")).ok())
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v["core"]["log_dir"].as_str().map(|s| PathBuf::from(s.trim())))
+        .filter(|p| p.is_absolute());
+    if hub.is_some() {
+        return hub;
+    }
     dirs::document_dir().map(|d| {
         d.join("Guild Wars 2")
             .join("addons")

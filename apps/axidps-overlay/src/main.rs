@@ -220,6 +220,24 @@ fn hotkeys_of(v: &serde_json::Value) -> fmt::Hotkeys {
 
 /// axidps's own keys from the page (`{"hub": "Shift+Alt+M", "hide": "", "edit": "F7"}`): a key
 /// name each, "" (or one axidps doesn't know) for none.
+/// The folder in pasted text, for the hub's log folder: one absolute path (quotes around it, as
+/// Windows' Copy as path adds, are dropped).
+fn log_dir_of(text: Option<&str>) -> Result<std::path::PathBuf, &'static str> {
+    let t = text.unwrap_or("").trim();
+    let t = t.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(t).trim();
+    if t.is_empty() {
+        return Err("The clipboard has no folder in it. Copy the folder's path first.");
+    }
+    if t.contains('\n') {
+        return Err("Copy just one folder's path.");
+    }
+    let p = std::path::PathBuf::from(t);
+    if !p.is_absolute() {
+        return Err("That isn't a full folder path. Copy the whole path, from the drive or /.");
+    }
+    Ok(p)
+}
+
 fn own_keys_of(v: &serde_json::Value) -> fmt::OwnKeys {
     let k = |f: &str| {
         v.get(f)
@@ -623,6 +641,8 @@ struct Delegate {
     copies: RefCell<Vec<(u64, String)>>,
     /// The GW2 API key page's asks and plugins' token asks (`{"gw2api": ...}`).
     gw2: RefCell<Vec<serde_json::Value>>,
+    /// The hub's Paste folder for the log folder (`{"logDir": "paste"}`).
+    log_dir_paste: Cell<bool>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
     /// run anything, so the host restarts.
     crashed: Cell<bool>,
@@ -743,6 +763,9 @@ impl WebViewDelegate for Delegate {
             if q.len() < 8 {
                 q.push((id.to_string(), name.to_string(), volume));
             }
+        }
+        if v.get("logDir").and_then(|x| x.as_str()) == Some("paste") {
+            self.log_dir_paste.set(true);
         }
         if let Some(g) = v.get("gw2api") {
             let mut q = self.gw2.borrow_mut();
@@ -1321,6 +1344,18 @@ impl App {
                 }
             }
             // The GW2 API key (the hub's page) and plugins' subtokens.
+            // The hub's Paste folder: the clipboard's folder for logs, or why it can't be one.
+            if st.delegate.log_dir_paste.take() {
+                let r = log_dir_of(notify::paste().as_deref()).and_then(|p| {
+                    std::fs::create_dir_all(&p).map_err(|_| "AxiDPS can't make or open that folder.")?;
+                    Ok(p)
+                });
+                let (dir, why) = match r {
+                    Ok(p) => (serde_json::to_string(&p.to_string_lossy()).unwrap_or_default(), "null".to_string()),
+                    Err(e) => ("null".to_string(), serde_json::to_string(e).unwrap_or_default()),
+                };
+                Self::js(st, format!("window.axidps && window.axidps.logDirPasted && window.axidps.logDirPasted({dir}, {why})"));
+            }
             let asks = std::mem::take(&mut *st.delegate.gw2.borrow_mut());
             if !asks.is_empty() && self.gw2.is_none() {
                 let config = axidps_protocol::paths::config_dir().unwrap_or_else(std::env::temp_dir);
@@ -1865,6 +1900,17 @@ mod tests {
         assert_eq!(axidps_plugins::hotkey::CTRL, fmt::HK_CTRL);
         assert_eq!(axidps_plugins::hotkey::SHIFT, fmt::HK_SHIFT);
         assert_eq!(axidps_plugins::hotkey::ALT, fmt::HK_ALT);
+    }
+
+    #[test]
+    fn log_dir_of_takes_one_absolute_path() {
+        let abs = if cfg!(windows) { r"D:\Logs\GW2" } else { "/data/gw2 logs" };
+        assert_eq!(log_dir_of(Some(&format!("  \"{abs}\"\n"))), Ok(std::path::PathBuf::from(abs)));
+        assert_eq!(log_dir_of(Some(abs)), Ok(std::path::PathBuf::from(abs)));
+        for bad in [None, Some(""), Some("  "), Some("logs"), Some("\"\"")] {
+            assert!(log_dir_of(bad).is_err(), "{bad:?}");
+        }
+        assert!(log_dir_of(Some(&format!("{abs}\n{abs}"))).is_err());
     }
 
     #[test]

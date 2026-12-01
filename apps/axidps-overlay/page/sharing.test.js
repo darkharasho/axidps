@@ -45,7 +45,7 @@ test("off", () => {
   const l = sharingLine({ state: "off", peers: [] }, players);
   assert.strictEqual(l.who, "Sharing off");
   assert.strictEqual(l.light, "off");
-  assert.match(l.tip, /Options > What gets counted/);
+  assert.match(l.tip, /Options > Counting and logs/);
 });
 
 test("names are text, not markup", () => {
