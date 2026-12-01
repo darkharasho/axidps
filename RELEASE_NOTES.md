@@ -3,6 +3,20 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.20 — December 1, 2026
+
+New columns for custom windows, and barrier per second in the Healing window.
+
+## New
+
+- **Avoided strikes as columns.** Custom windows can now show **Block**, **Evade**, **Miss**, **Invuln** and **Intr'd** columns: how many strikes on each player were blocked, evaded, missed (the attacker was blinded) or hit invulnerability, and how many times the player was interrupted. Before, these were only in Details. Find them under **+ Add a column**.
+- **Barrier per second.** The Healing window has a new **Barrier per second** switch in its settings (hub, Windows tab) that adds a **BPS** column after HPS. BPS can also be added to custom windows.
+- Plugins get the new stats as `blocked`, `evaded`, `missed`, `invulned`, `interrupted` and `bps`.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.19 — December 1, 2026
 
 A fix for the welcome tour on wide screens.
