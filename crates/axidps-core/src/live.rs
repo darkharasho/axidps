@@ -60,12 +60,13 @@ const WVW_LOUNGE: u32 = 18;
 
 /// Whether the WvW counting settings apply on a map type: the WvW maps and the Armistice
 /// Bastion lounge (its training golems are where players try the settings out).
-fn counts_as_wvw(map_type: u32) -> bool {
+pub(crate) fn counts_as_wvw(map_type: u32) -> bool {
     crate::names::is_wvw_map(map_type) || map_type == WVW_LOUNGE
 }
 
 /// What the meter counts: the hub's Settings, saved by the overlay as `core` in its ui.json.
-/// Saved logs always keep everything.
+/// A saved log keeps everything, but a WvW fight with only switched-off targets saves no log
+/// (see [`crate::processor::Processor::set_counting`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Counting {
     /// In WvW (and Armistice Bastion), damage to gadgets (siege, gates, walls).
