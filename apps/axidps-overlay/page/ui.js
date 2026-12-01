@@ -4489,7 +4489,6 @@ function startIntro() {
   intro.el.style.width = Math.min(sw, ATLAS) + "px";
   intro.el.style.height = Math.min(sh, ATLAS) + "px";
   const parts = tour.map(t => {
-    t.el.style.left = t.x + "px"; t.el.style.top = t.y + "px";
     const ghost = document.createElement("div"); ghost.className = "ighost";
     const cap = introCap(axidpsIntro.CAPTIONS[t.id]);
     box.append(t.el, ghost, cap);
@@ -4505,6 +4504,7 @@ function startIntro() {
   const sched = axidpsIntro.schedule(plan);
   intro.el.style.width = plan.stage.w + "px";
   intro.el.style.height = plan.stage.h + "px";
+  plan.wins.forEach((w, i) => { parts[i].el.style.left = w.x + "px"; parts[i].el.style.top = w.y + "px"; });
   plan.wins.forEach((w, i) => { parts[i].cap.style.left = w.capAt[0] + "px"; parts[i].cap.style.top = w.capAt[1] + "px"; });
   button.style.left = plan.buttonAt[0] + "px"; button.style.top = plan.buttonAt[1] + "px";
   const accent = root.querySelector(".logo.accent"), rest = root.querySelector(".logo.rest");
