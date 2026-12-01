@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.18 — December 1, 2026
+
+A welcome tour for new installs.
+
+## New
+
+- **Welcome tour.** The first time you're in the world after installing AxiDPS, the AxiDPS logo opens in the middle of the screen and the main windows come out of it one at a time, each with a line on what it shows. The logo then moves to the AxiDPS button's place at the top left. **Esc** or a click skips it. It plays once; to see it again, open the hub's **Options → Windows** and click **Show it again** next to Welcome tour.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.17 — November 30, 2026
 
 AxiDPS gets out of the way of your map.
