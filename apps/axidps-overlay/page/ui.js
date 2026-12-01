@@ -286,6 +286,7 @@ const ui = {
   addonsAsked: false,  // the host has been asked for them
   capRefused: false,   // a Show was turned down at the cap (the note stays until there is room)
   text: null,          // the hub's focused name field: {id, value, caret, orig}; keys come from the DLL
+  intro: null,         // the first-run intro while it runs: {timer, t0, at (held on that ms)}
 };
 // Persisted by the host in ~/.config/axidps/ui.json.
 // pos/open/cfg are keyed by window key (w.key: a plugin window's full id `<plugin>/<window>`,
@@ -295,7 +296,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", corners: "theme", width: {}, noFight: {}, names: {},
   win: {}, dragFree: false, dragDetails: false, mapHide: true, detailAt: "beside", profiles: [], profile: "",
-  clashOk: []};
+  clashOk: [], introSeen: true};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
@@ -499,6 +500,8 @@ function removeWindow(w) {
 
 // Open by the player's choice or the window's default, before the window cap.
 function wantsOpen(w) {
+  // The first-run intro (intro.js) is the only window while it runs, and only then.
+  if (ui.intro || w.id === "intro") return !!ui.intro && w.id === "intro";
   if (w.def.editOnly) return ui.editing;
   // A plugin pop-up: its plugin shows it; the player's switch (saved.open) only allows it.
   if (w.def.popup) return pluginHost.popupOpen({shown: !!ui.popShown[w.key], on: saved.open[w.key] !== false,
@@ -566,6 +569,7 @@ function hubRoom() {
 }
 const hubSizeNow = sc => { const [w, h] = axidpsHub.hubSize(sc); return [w, hubFitH ? Math.min(h, hubFitH) : h]; };
 function setOpen(w, on) {
+  if (on && ui.intro) endIntro();
   if (on && capped(w) && !isOpen(w) && wins.filter(x => capped(x) && isOpen(x)).length >= CAP) {
     ui.capRefused = true;
     renderAll();
@@ -796,7 +800,7 @@ function report() {
       ax: entry.ax + p.x, ay: entry.ay + p.y, w: p.w, h: p.h, sx: entry.sx + p.x, sy: entry.sy + p.y, r: 0})));
   }
   // The world markers' sprite sheet: never drawn as a window (FLAG_WORLD), so off screen.
-  if (worldEl && !worldEl.classList.contains("closed") && !mapHides) {
+  if (worldEl && !worldEl.classList.contains("closed") && !mapHides && !ui.intro) {
     const r = worldEl.getBoundingClientRect();
     windows.push({name: "world", ax: Math.floor(r.left), ay: Math.floor(r.top), w: Math.ceil(r.width),
       h: Math.ceil(r.height), sx: -30000, sy: -30000, drag: [0, 0, 0, 0], r: 0, blur: 0, flags: FLAG_WORLD});
@@ -2718,9 +2722,13 @@ defineWindow({
 // beside them at the top left by default; moved in edit mode. A click opens the hub.
 // How opaque the button's glyph is at rest (GW2's own menu icons are dimmed until hovered).
 const LAUNCHER_REST_ALPHA = 0.6;
-function paintLauncher(cv, hot, live) {
+// Drawn in a 32x32 space, scaled to the canvas. `colors` [top, bottom]: the glyph's gradient in
+// place of the game-icon cream (the first-run intro's big logo).
+function paintLauncher(cv, hot, live, colors) {
   const g = cv.getContext("2d"), W = cv.width;
+  g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, W, W);
+  g.setTransform(W / 32, 0, 0, W / 32, 0, 0);
   // Meter bars: an axis and three horizontal bars (x, top, right; height 5).
   const bars = [[6.5, 5, 21], [6.5, 13, 28], [6.5, 21, 16]];
   const meter = (dx, dy) => {
@@ -2749,7 +2757,7 @@ function paintLauncher(cv, hot, live) {
     grad.addColorStop(0, top); grad.addColorStop(1, bottom);
     return grad;
   };
-  const light = ink(hot ? "#fffbf0" : "#eee6d2", hot ? "#d9cfb6" : "#aaa089");
+  const light = colors ? ink(colors[0], colors[1]) : ink(hot ? "#fffbf0" : "#eee6d2", hot ? "#d9cfb6" : "#aaa089");
   // At rest the glyph is as faint as the game's menu icons; hovered (or the hub open) it lights
   // up as they do. The cut below and the live dot ignore this.
   const glyph = hot ? 1 : LAUNCHER_REST_ALPHA;
@@ -3906,6 +3914,8 @@ const hub = defineWindow({
       `Move windows on screen. Needs window names shown.</small></div><span class="tog"><i></i></span></div>` +
       `<div class="opt" data-maphide><div>Hide with the world map<small>Windows go while the world map is ` +
       `open and come back when you close it. The hub stays if it's open.</small></div><span class="tog"><i></i></span></div>` +
+      `<div class="opt"><div>Welcome tour<small>The intro from your first start: the main windows, ` +
+      `what each one shows, and where the axidps button is.</small></div><button data-act="intro">Show it again</button></div>` +
       `<h3 class="gap">Details</h3>` +
       `<div class="opt" data-dragdetails><div>Drag Details by its title bar<small>Just the breakdown that opens ` +
       `when you click a player. It stays where you drop it until you close it.</small></div><span class="tog"><i></i></span></div>` +
@@ -4016,6 +4026,7 @@ const hub = defineWindow({
     q('[data-act="close"]').onclick = () => setOpen(w, false);
     q('[data-act="unpop"]').onclick = popIn;
     q('[data-act="recentre"]').onclick = () => { ui.hubMoved = null; renderAll(); };
+    q('[data-act="intro"]').onclick = () => startIntro();
     q(".clash").onclick = e => {
       const off = e.target.closest("[data-clashoff]");
       if (off) {
@@ -4403,6 +4414,169 @@ const hub = defineWindow({
   },
 });
 
+// ---- first-run intro (intro.js) ----------------------------------------------------------
+
+// Shown once on a fresh install, the first time the player is in the world: the game dims, the
+// logo blooms in the middle, and the main windows peel off it one at a time with a line each (with
+// a made-up fight in them); those that aren't open fold back, and the logo flies to the axidps
+// button. Esc or a click skips it; Options > Windows shows it again. While it runs it is the only
+// window, so it has the atlas to itself.
+const INTRO_TOUR = ["meter", "support", "fight", "timeline"];
+const intro = defineWindow({
+  id: "intro", title: "Welcome", session: true, bare: true, modal: true, fixed: true,
+  at: () => [0, 0],
+  mount(w) {
+    w.clear = true; // flat: no rounded, blurred backdrop (the DLL dims the whole game for it)
+    w.body.innerHTML = `<div class="intro"><div class="halo"></div><div class="word">axidps<small>Welcome. Here's what you get.</small></div>` +
+      `<div class="iwins"></div><canvas class="logo accent"></canvas><canvas class="logo rest" width="32" height="32"></canvas>` +
+      `<div class="ring"></div><div class="skip">Esc or click to skip</div></div>`;
+    w.body.onclick = () => endIntro();
+  },
+});
+const introCap = ([title, text]) => {
+  const c = document.createElement("div");
+  c.className = "icap";
+  c.innerHTML = `<h4>${esc(title)}</h4><p>${esc(text).replace("%KEY%", `<kbd>${esc(hubKeyText())}</kbd>`)}</p>`;
+  return c;
+};
+// The hub's hotkey as the player has it (as the hub's own note says it).
+function hubKeyText() {
+  const row = pluginHost.canOwnKeys === true && pluginHost.bindings().rows.find(r => r.fullId === "axidps:hub");
+  return axidpsHub.keyLabel(row ? row.key : "") || "Alt+Shift+M";
+}
+// The tour's windows as they look with the made-up fight in them, copied (canvases too) for the
+// intro to move, each where it opens: all drawn at once first, so a window placed beside another
+// (besideMeter) is placed by that one's real width even when neither is open. One that isn't open
+// and still lands on another moves beside it (as on opening it).
+function introCopies(tour) {
+  const keep = {live: ui.live, cleared: ui.cleared}, closed = tour.map(w => w.el.classList.contains("closed"));
+  ui.live = axidpsIntro.feed(); ui.cleared = false;
+  try {
+    for (const w of tour) {
+      w.el.classList.remove("closed");
+      w.drawn = undefined;
+      w.def.render(w); fitWidth(w); paintIcons(w.el);
+    }
+    const placed = [];
+    return tour.map(w => {
+      const stays = isOpen(w);
+      let r = rectOf(w);
+      const moved = !stays && axidpsHub.openSpot(r, placed, ui.zones, ui.screen);
+      if (moved) r = Object.assign({}, r, {x: moved[0], y: moved[1]});
+      placed.push(r);
+      const c = w.el.cloneNode(true);
+      const from = w.el.querySelectorAll("canvas"), to = c.querySelectorAll("canvas");
+      from.forEach((cv, i) => { if (to[i] && cv.width && cv.height) to[i].getContext("2d").drawImage(cv, 0, 0); });
+      c.classList.add("iwin");
+      c.removeAttribute("data-id");
+      return {id: w.id, el: c, x: Math.round(r.x), y: Math.round(r.y), w: Math.ceil(r.w), h: Math.ceil(r.h), stays};
+    });
+  } finally {
+    tour.forEach((w, i) => { if (closed[i]) w.el.classList.add("closed"); w.drawn = undefined; });
+    ui.live = keep.live; ui.cleared = keep.cleared;
+  }
+}
+function startIntro() {
+  if (ui.intro || ui.editing) return;
+  if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
+  if (isOpen(hub)) setOpen(hub, false);
+  const tour = introCopies(INTRO_TOUR.map(id => wins.find(w => w.id === id)).filter(Boolean));
+  ui.intro = {timer: 0, t0: 0, at: null};
+  renderAll();
+  const root = intro.body.querySelector(".intro"), box = root.querySelector(".iwins");
+  box.innerHTML = "";
+  const [sw, sh] = ui.screen;
+  intro.el.style.width = Math.min(sw, ATLAS) + "px";
+  intro.el.style.height = Math.min(sh, ATLAS) + "px";
+  const parts = tour.map(t => {
+    t.el.style.left = t.x + "px"; t.el.style.top = t.y + "px";
+    const ghost = document.createElement("div"); ghost.className = "ighost";
+    const cap = introCap(axidpsIntro.CAPTIONS[t.id]);
+    box.append(t.el, ghost, cap);
+    t.cap = [Math.ceil(cap.offsetWidth), Math.ceil(cap.offsetHeight)];
+    return {el: t.el, ghost, cap};
+  });
+  const button = introCap(axidpsIntro.BUTTON);
+  box.append(button);
+  const slot = launcher.def.at();
+  const plan = axidpsIntro.layout({screen: ui.screen, slot: [slot[0], slot[1], 32],
+    button: [Math.ceil(button.offsetWidth), Math.ceil(button.offsetHeight)],
+    wins: tour.map(t => ({id: t.id, x: t.x, y: t.y, w: t.w, h: t.h, stays: t.stays, cap: t.cap}))});
+  const sched = axidpsIntro.schedule(plan);
+  intro.el.style.width = plan.stage.w + "px";
+  intro.el.style.height = plan.stage.h + "px";
+  plan.wins.forEach((w, i) => { parts[i].cap.style.left = w.capAt[0] + "px"; parts[i].cap.style.top = w.capAt[1] + "px"; });
+  button.style.left = plan.buttonAt[0] + "px"; button.style.top = plan.buttonAt[1] + "px";
+  const accent = root.querySelector(".logo.accent"), rest = root.querySelector(".logo.rest");
+  accent.width = accent.height = plan.big;
+  paintLauncher(accent, true, false, [T("accent-hi"), T("accent")]);
+  paintLauncher(rest, false, false);
+  const halo = root.querySelector(".halo"), word = root.querySelector(".word"), ring = root.querySelector(".ring"), skip = root.querySelector(".skip");
+  const H = plan.halo * 2;
+  Object.assign(halo.style, {width: H + "px", height: H + "px", left: plan.centre[0] - plan.halo + "px", top: plan.centre[1] - plan.halo + "px"});
+  Object.assign(word.style, {left: plan.centre[0] - 300 + "px", top: plan.centre[1] + plan.big * 0.62 + "px"});
+  Object.assign(ring.style, {left: plan.slot.c[0] - 16 + "px", top: plan.slot.c[1] - 16 + "px"});
+  Object.assign(skip.style, {left: plan.centre[0] - 300 + "px", top: plan.centre[1] + plan.big * 0.62 + 80 + "px"});
+  const px = n => Math.round(n * 10) / 10 + "px";
+  const put = (el, st) => { for (const k in st) if (el.style[k] !== st[k]) el.style[k] = st[k]; };
+  const apply = f => {
+    const {logo} = f;
+    const at = n => `translate(${px(logo.x - logo.size / 2)}, ${px(logo.y - logo.size / 2)}) scale(${(logo.size / n).toFixed(4)})`;
+    put(accent, {transform: at(plan.big), opacity: (logo.opacity * logo.accent).toFixed(3)});
+    put(rest, {transform: at(32), opacity: (logo.opacity * (1 - logo.accent)).toFixed(3)});
+    put(halo, {opacity: f.halo.opacity.toFixed(3), transform: `scale(${f.halo.scale.toFixed(4)})`});
+    put(word, {opacity: f.word.opacity.toFixed(3), transform: `translateY(${px(f.word.dy)})`});
+    f.wins.forEach((m, i) => {
+      const p = parts[i], g = m.ghost;
+      put(p.ghost, g ? {display: "block", left: px(g.x), top: px(g.y), width: px(g.w), height: px(g.h), borderRadius: px(g.r),
+        opacity: g.opacity.toFixed(3)} : {display: "none"});
+      put(p.el, {opacity: m.win.opacity.toFixed(3), transform: m.win.scale === 1 ? "none" : `scale(${m.win.scale.toFixed(4)})`,
+        filter: m.win.blur > 0.05 ? `blur(${m.win.blur.toFixed(2)}px)` : "none", visibility: m.win.opacity > 0 ? "visible" : "hidden"});
+      put(p.cap, {opacity: f.caps[i].opacity.toFixed(3), transform: `translateY(${px(f.caps[i].dy)})`,
+        visibility: f.caps[i].opacity > 0 ? "visible" : "hidden"});
+    });
+    put(skip, {opacity: f.skip.opacity.toFixed(3)});
+    put(ring, {opacity: f.ring.opacity.toFixed(3), transform: `scale(${f.ring.scale.toFixed(4)})`});
+    put(button, {opacity: f.button.opacity.toFixed(3), transform: `translateY(${px(f.button.dy)})`,
+      visibility: f.button.opacity > 0 ? "visible" : "hidden"});
+  };
+  apply(axidpsIntro.frame(plan, sched, 0));
+  // ~60 frames a second, on a timer: each one is a big window read back and sent to the game, so
+  // not as fast as the host can go (and Servo slows requestAnimationFrame down for callbacks that
+  // skip a frame).
+  const step = () => {
+    if (!ui.intro) return;
+    const now = performance.now();
+    if (!ui.intro.t0) ui.intro.t0 = now;
+    // `at`: held on one moment (screenshots, tools/overlay-fake-dll.py).
+    const f = axidpsIntro.frame(plan, sched, ui.intro.at != null ? ui.intro.at : now - ui.intro.t0);
+    apply(f);
+    if (f.done) { endIntro(); return; }
+    ui.intro.timer = setTimeout(step, Math.max(1, 16 - (performance.now() - now)));
+  };
+  ui.intro.timer = setTimeout(step, 0);
+}
+// Over (or skipped): the windows come back as they were, and it isn't shown again by itself.
+function endIntro() {
+  if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
+  if (!saved.introSeen) { saved.introSeen = true; save(); }
+  if (!ui.intro) return;
+  clearTimeout(ui.intro.timer);
+  ui.intro = null;
+  intro.body.querySelector(".iwins").innerHTML = "";
+  for (const w of wins) if (INTRO_TOUR.includes(w.id)) w.drawn = undefined;
+  renderAll();
+}
+// Due (a fresh install): starts a moment after the player is first in the world, map closed.
+let introTimer = 0;
+function introWhenReady(inWorld) {
+  if (saved.introSeen || ui.intro || !inWorld || ui.mapOpen || ui.editing) {
+    if (introTimer && (!inWorld || ui.mapOpen)) { clearTimeout(introTimer); introTimer = 0; }
+    return;
+  }
+  if (!introTimer) introTimer = setTimeout(() => { introTimer = 0; if (!saved.introSeen && !ui.mapOpen) startIntro(); }, 2500);
+}
+
 // ---- host calls ----------------------------------------------------------------------------
 
 applyTheme();
@@ -4416,7 +4590,8 @@ window.axidps = {
   game(g) {
     pluginHost.game(g);
     const m = !!(g && g.map_open);
-    if (m !== ui.mapOpen) { ui.mapOpen = m; renderAll(); }
+    if (m !== ui.mapOpen) { ui.mapOpen = m; if (m && ui.intro) endIntro(); renderAll(); }
+    introWhenReady(!!(g && g.in_world));
   },
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
@@ -4468,8 +4643,13 @@ window.axidps = {
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
         clashOk: Array.isArray(s.clashOk) ? s.clashOk.filter(k => typeof k === "string") : [],
+        // The first-run intro: due only on a fresh install (false is written then), never for a
+        // settings file from before it.
+        introSeen: s.introSeen !== false,
         rows: s.rows ?? Math.max(15, ...Object.values(s.cfg || {}).map(c => (c && c.maxRows) || 0))};
     }
+    // A fresh install (nothing saved): the intro is due, and stays due until it has run.
+    if (!(s && s.v === 1)) { saved.introSeen = false; migrated = true; }
     // Details was a window of its own, saved open and placed: now it opens only from a click.
     if (saved.open.details !== undefined || saved.pos.details) {
       delete saved.open.details; delete saved.pos.details; migrated = true;
@@ -4539,6 +4719,7 @@ window.axidps = {
     renderAll();
   },
   edit(on) {
+    if (on && ui.intro) endIntro();
     ui.editing = !!on;
     if (!on) {
       if (mdrag) endPreview();
@@ -4581,6 +4762,7 @@ window.axidps = {
   // A click outside the hub, or Esc (the DLL's modal handling). While the name field has focus Esc
   // arrives as a key instead; a click outside then only ends the typing.
   dismiss() {
+    if (ui.intro) { endIntro(); return; }
     if (ui.text) { endText(true); return; }
     if (hub.ask) { hub.ask = null; renderAll(); return; }
     // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).
@@ -4847,6 +5029,13 @@ if (DEMO.includes("demo")) {
     .map(([name, ago, duration_ms, map], i) => ({id: 20261129120000 - i * 100, name, end: Date.now() - ago * 60000, duration_ms, map}));
   // ?demo&details: the Details window open on the fourth player.
   if (DEMO.includes("details")) { saved.detail = ps[3].account; ui.session.details = true; }
+  // ?demo&intro: the first-run intro, from the start; intro=ms: held on that moment.
+  if (DEMO.includes("intro")) {
+    // As on a first start: only the Meter open, so the others fold back.
+    for (const k of INTRO_TOUR) if (k !== "meter") saved.open[k] = false;
+    const at = /intro=(\d+)/.exec(DEMO);
+    setTimeout(() => { startIntro(); if (at && ui.intro) ui.intro.at = +at[1]; }, 300);
+  }
   for (let i = 0; i < 240; i++) step();
   setInterval(step, 500);
   setInterval(() => axidps.perf({fps: 55 + Math.round(Math.random() * 10), ping: 90 + Math.round(Math.random() * 40),

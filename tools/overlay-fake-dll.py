@@ -12,6 +12,8 @@ what the game would show to a PNG.
                                                    # (behind a local leak proxy), sandbox and CSP
                                                    # checks the backstop can't mask, file: and
                                                    # never-enabled plugins refused, the window cap
+    python3 tools/overlay-fake-dll.py --intro      # the first-run intro: shown once on a fresh
+                                                   # install in the world, its frame rate, then never again
     python3 tools/overlay-fake-dll.py --parity-save DIR   # crop Fight, Timeline and Healing in
     python3 tools/overlay-fake-dll.py --parity-check DIR  # every theme x compact; compare to DIR's
 
@@ -28,6 +30,7 @@ import argparse, atexit, json, mmap, os, re, shutil, socket, struct, subprocess,
 MAGIC, VERSION, MAX_W, MAX_H = 0x56454F41, 3, 2048, 2048  # public-check:ok
 SEQ, IN_WRITE, IN_READ, RING_OFF, RING, INPUT_LEN = 16, 48, 56, 64, 256, 48
 DLL_HB, SCREEN, EDIT = 12352, 12360, 12368
+GAME_STATE = 14668  # crates/axidps-overlay-shm GAME_STATE_OFF: known (bit 31), in the world (bit 30), map type
 TABLES, WIN_LEN, FRAME_OFF = (12416, 13504), 64, 16384
 FRAME_LEN = MAX_W * MAX_H * 4
 SCREEN_W, SCREEN_H = 1600, 900
@@ -85,16 +88,29 @@ def png(path, w, h, rgba):
                 + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
 
 
-def composite(shm, path, dim=False):
-    """What the DLL would draw: each window's atlas rect at its screen position."""
+def snapshot(shm):
+    """The window table and the frame it goes with, copied at once (composite() later, off the
+    clock: compositing a big translucent window takes long enough to stall the heartbeat)."""
     seq, b, _, wins = shm.table()
+    base = FRAME_OFF + b * FRAME_LEN
+    return wins, bytes(shm.m[base:base + FRAME_LEN])
+
+
+def composite(shm, path, dim=False, snap=None):
+    """What the DLL would draw: each window's atlas rect at its screen position (from `snap`, a
+    snapshot(), when given)."""
+    if snap:
+        wins, frame = snap
+        base = 0
+    else:
+        seq, b, _, wins = shm.table()
+        frame, base = shm.m, FRAME_OFF + b * FRAME_LEN
     scr = bytearray()
     for y in range(SCREEN_H):  # a stand-in for the game: a dull gradient
         c = 40 + y * 60 // SCREEN_H
         scr += bytes((c, c + 10, c + 20, 255)) * SCREEN_W
     if dim:
         scr = bytearray(v // 2 if i % 4 != 3 else 255 for i, v in enumerate(scr))
-    base = FRAME_OFF + b * FRAME_LEN
     dimmed = False
     for w in sorted(wins, key=lambda w: bool(w["flags"] & 2)):  # the DLL draws modal windows on top
         if w["flags"] & 2 and not dimmed:  # ... over the dimmed game and other windows
@@ -109,7 +125,7 @@ def composite(shm, path, dim=False):
             if x0 >= x1:
                 continue
             src = base + (ay + row) * MAX_W * 4 + (ax + x0 - w["sx"]) * 4
-            px = shm.m[src:src + (x1 - x0) * 4]
+            px = frame[src:src + (x1 - x0) * 4]
             o = (y * SCREEN_W + x0) * 4
             if all(px[i] == 255 for i in range(3, len(px), 4)):
                 scr[o:o + len(px)] = px
@@ -855,6 +871,91 @@ def popup_check(a, d):
         r.stop()
 
 
+def intro_check(a, d):
+    """--intro: a fresh install (no ui.json) shows the first-run intro once the player is in the
+    world: one flat modal window at the screen's top left, the only one in the table, drawn frame by
+    frame; then the default windows come back and ui.json says it was seen. A second start doesn't
+    show it again, and neither does a settings file from before it."""
+    d = os.path.join(d, "intro")
+    os.makedirs(d, exist_ok=True)
+    user_plugins = os.path.join(d, "user-plugins")
+    os.makedirs(user_plugins, exist_ok=True)
+    ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
+    demo_live(live, 30)
+
+    def saved_ui():
+        try:
+            return json.load(open(ui))
+        except (OSError, ValueError):
+            return {}
+
+    def start(n, in_world=True):
+        shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-intro{n}"
+        host = start_host(a, d, shm_path, ui, live, user_plugins, log=f"host{n}.log")
+        shm = wait_shm(shm_path)
+        dll = Dll(shm)
+        if in_world:
+            shm.put("<I", GAME_STATE, (1 << 31) | (1 << 30) | 5)
+        return host, shm_path, shm, dll
+
+    def names(shm):
+        return sorted(w["name"] for w in shm.table()[3])
+
+    host, shm_path, shm, dll = start(1)
+    shots = []
+    try:
+        dll.run(30, lambda: shm.table()[3])
+        ok = dll.run(12, lambda: names(shm) == ["intro"])
+        check(ok, f"a fresh install in the world shows the intro, alone in the table ({names(shm)})")
+        w = next((w for w in shm.table()[3] if w["name"] == "intro"), None)
+        if w:
+            check(w["flags"] & 2 and (w["sx"], w["sy"]) == (0, 0) and w["radius"] == 0 and w["blur"] == 0,
+                  f"the intro is a flat modal window at the top left ({w})")
+            check(w["atlas"][2] <= SCREEN_W and w["atlas"][3] <= SCREEN_H, f"the intro fits the screen ({w['atlas']})")
+        # Frames while the first window morphs out of the logo (2.8 s .. 4 s into it).
+        dll.run(2.5)
+        seq0, t0 = shm.u64(SEQ), time.time()
+        dll.run(3)
+        fps = (shm.u64(SEQ) - seq0) / (time.time() - t0)
+        print(f"     intro frames published: {fps:.1f} per second (software rendering)")
+        check(fps >= 10, f"the intro animates: at least 10 frames a second published ({fps:.1f})")
+        shots = [("1-intro-meter.png", snapshot(shm))]
+        dll.run(6)
+        shots.append(("2-intro-fight.png", snapshot(shm)))
+        dll.run(5)
+        shots.append(("3-intro-tuck.png", snapshot(shm)))
+        ok = dll.run(20, lambda: names(shm) == ["launcher", "meter"])
+        check(ok, f"after the intro the meter and the axidps button are back ({names(shm)})")
+        ok = dll.run(5, lambda: saved_ui().get("introSeen") is True)
+        check(ok, f"ui.json says the intro was seen ({saved_ui().get('introSeen')})")
+        shots.append(("4-after.png", snapshot(shm)))
+    finally:
+        if "game gone" in open(os.path.join(d, "host1.log"), errors="replace").read():
+            print(f"     the host exited with 'game gone'; the harness heartbeat's longest gap was {dll.longest * 1000:.0f} ms")
+        stop_host(host, shm_path)
+    for name, snap in shots:
+        composite(None, os.path.join(d, name), snap=snap)
+
+    host, shm_path, shm, dll = start(2)
+    try:
+        dll.run(30, lambda: shm.table()[3])
+        shown = dll.run(6, lambda: "intro" in names(shm))
+        check(not shown, f"a second start doesn't show the intro again ({names(shm)})")
+    finally:
+        stop_host(host, shm_path)
+
+    with open(ui, "w") as f:
+        json.dump({"v": 1, "pos": {}, "open": {}}, f)
+    host, shm_path, shm, dll = start(3)
+    try:
+        dll.run(30, lambda: shm.table()[3])
+        shown = dll.run(6, lambda: "intro" in names(shm))
+        check(not shown, f"settings from before the intro don't show it ({names(shm)})")
+    finally:
+        stop_host(host, shm_path)
+
+
+
 def plugins_check(a, d):
     """--plugins: the test plugins in tools/plugin-tests against the real host."""
     enable = ["t.escape", "t.hang", "t.flood", "t.input", "t.navigate", "t.deeper", "t.bad"]
@@ -1207,6 +1308,7 @@ def main():
     ap.add_argument("--popup", action="store_true", help="only the plugin pop-up check (tools/plugin-tests/t.popup)")
     ap.add_argument("--plugins", action="store_true",
                     help="only the plugin isolation and robustness checks (tools/plugin-tests)")
+    ap.add_argument("--intro", action="store_true", help="only the first-run intro check")
     ap.add_argument("--headless", action="store_true",
                     help="run the host in a private headless Wayland compositor (cage)")
     ap.add_argument("--parity-save", metavar="DIR",
@@ -1221,6 +1323,10 @@ def main():
         sys.exit(1 if FAILED else 0)
     if a.popup:
         popup_check(a, d)
+        print(f"output in {d}")
+        sys.exit(1 if FAILED else 0)
+    if a.intro:
+        intro_check(a, d)
         print(f"output in {d}")
         sys.exit(1 if FAILED else 0)
     if a.plugins:
