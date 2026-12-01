@@ -764,6 +764,28 @@
   .dside .cbl { color: var(--faint); font-size: calc(11px * var(--ts, 1)); margin-top: 5px; }
   .dside .cb { height: 5px; background: var(--raise); border-radius: 3px; overflow: hidden; margin-top: 2px; }
   .dside .cb div { height: 100%; background: var(--cls, var(--accent)); }
+  /* The first-run intro (intro.js): one flat window over the dimmed game, drawn frame by frame. */
+  .win[data-id="intro"] { overflow: hidden; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+  .win[data-id="intro"] > .body { position: absolute; inset: 0; }
+  .intro { position: absolute; inset: 0; overflow: hidden; }
+  .intro .halo { position: absolute; border-radius: 50%; opacity: 0;
+    background: radial-gradient(circle, var(--accent-line) 0%, var(--accent-soft) 42%, transparent 70%); }
+  .intro .logo { position: absolute; left: 0; top: 0; transform-origin: 0 0; opacity: 0; }
+  .intro .logo.accent { filter: drop-shadow(0 0 5px var(--accent)); }
+  .intro .word { position: absolute; width: 600px; text-align: center; opacity: 0; color: var(--title);
+    font-size: 32px; font-weight: 600; letter-spacing: .06em; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+  .intro .word small { display: block; margin-top: 6px; font-size: 14px; font-weight: 400; letter-spacing: .02em; color: var(--dim); }
+  .intro .iwin { position: absolute; margin: 0; visibility: hidden; }
+  .intro .ighost { position: absolute; display: none; background: linear-gradient(var(--accent-hi), var(--accent));
+    box-shadow: 0 0 18px var(--accent); }
+  .intro .icap { position: absolute; width: 300px; padding: 10px 13px; border-radius: var(--r); visibility: hidden;
+    background: var(--bg); border: 1px solid var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft), 0 10px 30px rgba(0,0,0,.5); }
+  .intro .icap h4 { margin: 0 0 4px; font-size: 14px; color: var(--accent-hi); }
+  .intro .icap p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text); }
+  .intro .icap kbd { font: inherit; font-size: 12px; padding: 0 5px; border: 1px solid var(--line-hi); border-radius: var(--rs); color: var(--title); }
+  .intro .ring { position: absolute; width: 32px; height: 32px; box-sizing: border-box; border-radius: 50%;
+    border: 2px solid var(--accent-hi); opacity: 0; }
+  .intro .skip { position: absolute; width: 600px; opacity: 0; text-align: center; font-size: 12px; color: var(--faint); }
 </style>
 </head>
 <body>
@@ -782,6 +804,7 @@
 <script src="profiles.js"></script>
 <script src="fights.js"></script>
 <script src="hold.js"></script>
+<script src="intro.js"></script>
 <script src="ui.js"></script>
 </body>
 </html>

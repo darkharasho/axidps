@@ -3,6 +3,11 @@
 The overlay draws axidps's windows over the game. You open them, move them and style them from
 the **hub**.
 
+The first time you're in the world after installing axidps, a short welcome tour plays: the
+main windows come out of the axidps logo one at a time, each with a line on what it shows, and
+the logo then moves to the axidps button's place. <kbd>Esc</kbd> or a click skips it. To see it
+again, open the hub's Options, then Windows, and click **Show it again** next to Welcome tour.
+
 ## Keys and the axidps button
 
 | Key | What it does |
