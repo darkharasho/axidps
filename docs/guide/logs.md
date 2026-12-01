@@ -39,7 +39,11 @@ A fight is kept only if it lasted at least **10 s** and at least **5 squad membe
 in it. Shorter fights, and fights with fewer squad members, are discarded.
 
 The options in the hub's Options > What gets counted (**WvW: count siege, gates and walls**,
-**WvW: count NPCs**) change what the meter shows, not what the logs hold.
+**WvW: count NPCs**) change what the meter shows, not what a saved log holds. They do decide
+whether a WvW fight is saved at all: with one switched off, a fight in which your squad only
+hit (and was only hit by) those targets saves no log. Hitting a gate with gadgets off, or
+guards with NPCs off, leaves nothing behind; a fight with an enemy player in it is kept whole,
+gates and guards included.
 
 ## WvW and PvE
 

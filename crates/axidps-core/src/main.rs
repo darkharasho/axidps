@@ -670,7 +670,10 @@ impl App {
                 // Unreadable right now: keep the current settings and retry next check.
                 if let Some(v) = read_ui_json(path) {
                     l.settings_mtime = mtime;
-                    l.stats.set_counting(live::Counting::from_ui_json(&v));
+                    let counting = live::Counting::from_ui_json(&v);
+                    l.stats.set_counting(counting);
+                    // A WvW fight with only switched-off targets saves no log.
+                    self.processor.set_counting(counting);
                     // The overlay's details window: whose breakdown the feed carries.
                     l.stats.set_detail(
                         v.get("detail")

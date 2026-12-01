@@ -2,12 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use axidps_protocol::v2::{Event, LogAction};
+use axidps_protocol::v2::{AgentKind, Event, LogAction};
 
 use crate::buffs::Stacks;
 use crate::casts::Casts;
 use crate::condi::Known;
 use crate::effects::Effects;
+use crate::live::{Counting, counts_as_wvw};
 use crate::registry::{AgentInfo, Registry};
 use crate::rules::{Trigger, WvwRules};
 use crate::server::Server;
@@ -63,6 +64,8 @@ pub struct Fight {
 pub enum DiscardReason {
     TooShort,
     SmallSquad,
+    /// In WvW, every hit was on (or from) NPCs or gadgets the counting settings switch off.
+    OnlySkippedTargets,
 }
 
 // Exact shape fixed by the plan (Task 6 destructures `Ended { fight, registry }`); one per fight.
@@ -82,6 +85,9 @@ struct Active {
     last_activity_ms: u64,
     /// Squad members currently in combat.
     in_combat: BTreeSet<u32>,
+    /// A hit between the squad and something the counting settings count was seen (or the
+    /// settings skipped nothing when it landed).
+    counted: bool,
 }
 
 pub struct Processor {
@@ -112,6 +118,8 @@ pub struct Processor {
     pending_dropped: u64,
     /// `(group_state, dll_version)` from the ring header, used when no `Status` was seen.
     header_status: Option<([u8; 16], u32)>,
+    /// The hub's counting settings: a WvW fight with only switched-off targets saves no log.
+    counting: Counting,
 }
 
 fn nonzero(id: u32) -> Option<u32> {
@@ -211,7 +219,42 @@ impl Processor {
             blocked: false,
             pending_dropped: 0,
             header_status: None,
+            counting: Counting::default(),
         }
+    }
+
+    /// Follow the hub's counting settings: in WvW, a fight whose every hit was on (or from) an
+    /// NPC or gadget they switch off is discarded instead of saved.
+    pub fn set_counting(&mut self, c: Counting) {
+        self.counting = c;
+    }
+
+    /// The counting settings skip some targets on this map.
+    fn skipping(&self) -> bool {
+        let c = self.counting;
+        !(c.wvw_gadgets && c.wvw_npcs) && self.map_type().is_some_and(counts_as_wvw)
+    }
+
+    /// The agent that owns `id` (a pet's or gadget's master), or `id`.
+    fn owner_of(&self, id: u32) -> u32 {
+        self.registry
+            .agent(id)
+            .and_then(|a| a.master)
+            .filter(|&m| m != 0)
+            .unwrap_or(id)
+    }
+
+    /// A hit from `src` on `dst` counts: it's between the squad and something the counting
+    /// settings keep (a player, or an NPC or gadget whose setting is on; unknown agents count).
+    fn counts_hit(&self, src: u32, dst: u32) -> bool {
+        let (s, d) = (self.owner_of(src), self.owner_of(dst));
+        let kept = |id: u32| match self.registry.agent(id).map(|a| a.kind) {
+            Some(AgentKind::Gadget) => self.counting.wvw_gadgets,
+            Some(AgentKind::Npc) => self.counting.wvw_npcs,
+            _ => true,
+        };
+        let (ss, ds) = (self.squad(s), self.squad(d));
+        (ss && !ds && kept(d)) || (ds && !ss && kept(s))
     }
 
     /// True if `ev` is a `Map` for a different map or shard than the current one. The first
@@ -596,6 +639,7 @@ impl Processor {
             },
             last_activity_ms: time_ms,
             in_combat,
+            counted: false,
         });
         if let Some(ev) = trigger {
             // Cannot end the fight: it only adds to the in-combat set.
@@ -622,7 +666,16 @@ impl Processor {
             .filter(|&id| self.registry.agent(id).is_some_and(|x| x.in_combat))
             .collect();
         let (mut activity, mut empties) = (false, false);
+        let counted = match *ev {
+            Event::Strike { src, dst, value, .. } | Event::BuffDamage { src, dst, value, .. }
+                if value != 0 =>
+            {
+                !self.skipping() || self.counts_hit(src, dst)
+            }
+            _ => false,
+        };
         let a = self.active.as_mut()?;
+        a.counted |= counted;
         a.in_combat.extend(fighting);
         a.fight.events.push((time_ms, *ev));
         if let Event::Pov { id } = *ev {
@@ -650,7 +703,10 @@ impl Processor {
     }
 
     fn end_at(&mut self, end_ms: u64) -> Option<FightOutcome> {
-        let mut fight = self.active.take()?.fight;
+        let skipping = self.skipping();
+        let active = self.active.take()?;
+        let counted = active.counted;
+        let mut fight = active.fight;
         fight.end_ms = end_ms.max(fight.start_ms);
         let duration_ms = fight.end_ms - fight.start_ms;
         if duration_ms < self.rules.min_duration_ms {
@@ -662,6 +718,12 @@ impl Processor {
         if fight.squad_seen.len() < self.rules.min_squad {
             return Some(FightOutcome::Discarded {
                 reason: DiscardReason::SmallSquad,
+                duration_ms,
+            });
+        }
+        if skipping && !counted {
+            return Some(FightOutcome::Discarded {
+                reason: DiscardReason::OnlySkippedTargets,
                 duration_ms,
             });
         }
@@ -1086,6 +1148,106 @@ mod tests {
     fn ten_seconds_kept() {
         let (f, _) = ended(short_long(10_000));
         assert_eq!(f.end_ms - f.start_ms, 10_000);
+    }
+
+    fn agent(p: &mut Processor, id: u32, kind: AgentKind) {
+        p.push(
+            0,
+            &Event::AgentAdd {
+                id,
+                kind,
+                prof: 0,
+                elite: 0,
+                species: 7,
+                team: 2,
+                subgroup: 0,
+                wvw_rank: 0,
+                wvw_rank_def: 0,
+            },
+        );
+    }
+
+    /// A 15 s fight on map type `map_type` where the squad (6) and `foe` (ids 50+) trade hits,
+    /// with the counting settings `c`.
+    fn skipped_fight(map_type: u32, c: Counting, foes: &[(u32, AgentKind)]) -> Option<FightOutcome> {
+        let mut p = p();
+        p.set_counting(c);
+        p.push(
+            0,
+            &Event::Map {
+                map_id: 38,
+                map_type,
+                shard: 1,
+                gw2_build: 1,
+            },
+        );
+        squad(&mut p, 6);
+        for &(id, kind) in foes {
+            agent(&mut p, id, kind);
+        }
+        p.push(0, &combat(1, true));
+        for (i, &(id, _)) in foes.iter().enumerate() {
+            p.push(1000 + i as u64, &strike(1, id));
+            p.push(2000 + i as u64, &strike(id, 2));
+        }
+        p.push(15_000, &combat(1, false))
+    }
+
+    const OFF: Counting = Counting {
+        wvw_gadgets: false,
+        wvw_npcs: false,
+    };
+
+    fn skipped(o: &Option<FightOutcome>) -> bool {
+        matches!(
+            o,
+            Some(FightOutcome::Discarded {
+                reason: DiscardReason::OnlySkippedTargets,
+                ..
+            })
+        )
+    }
+
+    /// In WvW with NPCs and gadgets switched off, hitting only a gate and a guard saves no log.
+    #[test]
+    fn only_skipped_targets_saves_no_log() {
+        let o = skipped_fight(9, OFF, &[(50, AgentKind::Gadget), (51, AgentKind::Npc)]);
+        assert!(skipped(&o), "{o:?}");
+        // Only gadgets off: the guard still counts.
+        let gadgets_off = Counting {
+            wvw_gadgets: false,
+            wvw_npcs: true,
+        };
+        let o = skipped_fight(9, gadgets_off, &[(50, AgentKind::Gadget), (51, AgentKind::Npc)]);
+        ended(o);
+        let o = skipped_fight(9, gadgets_off, &[(50, AgentKind::Gadget)]);
+        assert!(skipped(&o), "{o:?}");
+    }
+
+    /// An enemy player in the fight keeps the log; so does the same fight outside WvW, or with
+    /// the settings on.
+    #[test]
+    fn players_other_maps_and_default_settings_keep_the_log() {
+        ended(skipped_fight(9, OFF, &[(50, AgentKind::Gadget), (51, AgentKind::Player)]));
+        ended(skipped_fight(5, OFF, &[(50, AgentKind::Gadget), (51, AgentKind::Npc)]));
+        ended(skipped_fight(9, Counting::default(), &[(50, AgentKind::Gadget)]));
+        // Armistice Bastion's golems follow the settings too.
+        assert!(skipped(&skipped_fight(18, OFF, &[(51, AgentKind::Npc)])));
+    }
+
+    /// A player's pet or a gadget a player owns is the player's: hits on it count.
+    #[test]
+    fn hits_on_an_enemy_players_pet_count() {
+        let mut p = p();
+        p.set_counting(OFF);
+        p.push(0, &Event::Map { map_id: 38, map_type: 9, shard: 1, gw2_build: 1 });
+        squad(&mut p, 6);
+        enemy(&mut p, 60);
+        agent(&mut p, 61, AgentKind::Npc);
+        p.push(0, &Event::AgentMaster { id: 61, master: 60 });
+        p.push(0, &combat(1, true));
+        p.push(1000, &strike(1, 61));
+        ended(p.push(15_000, &combat(1, false)));
     }
 
     #[test]
