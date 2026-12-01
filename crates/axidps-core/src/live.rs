@@ -120,6 +120,13 @@ struct Acc {
     cc: u64,
     /// Defiance bar damage, in tenths.
     breakbar: u64,
+    /// Strikes on this agent that were blocked, evaded, missed (blind), hit invulnerability
+    /// (absorbed) or interrupted it, as Elite Insights' defenses count them.
+    blocked: u64,
+    evaded: u64,
+    missed: u64,
+    invulned: u64,
+    interrupted: u64,
 }
 
 impl Acc {
@@ -139,6 +146,11 @@ impl Acc {
         self.down_contrib = self.down_contrib.saturating_add(o.down_contrib);
         self.cc += o.cc;
         self.breakbar = self.breakbar.saturating_add(o.breakbar);
+        self.blocked += o.blocked;
+        self.evaded += o.evaded;
+        self.missed += o.missed;
+        self.invulned += o.invulned;
+        self.interrupted += o.interrupted;
     }
 }
 
@@ -1045,6 +1057,17 @@ impl LiveStats {
                 let own = by == self.owner(dst);
                 let self_hit = src == dst;
                 let (by, dst) = (self.key(by), self.key(dst));
+                if (3..=7).contains(&result) && !own {
+                    // What the target negated, from any source (Elite Insights' defenses).
+                    let d = self.acc.entry(dst).or_default();
+                    match result {
+                        3 => d.blocked += 1,
+                        4 => d.evaded += 1,
+                        5 => d.interrupted += 1,
+                        6 => d.invulned += 1,
+                        _ => d.missed += 1,
+                    }
+                }
                 if DAMAGE_RESULTS.contains(&result) && value <= 0 && result >= 3 {
                     // A strike avoided: no damage, but the skill panel counts it.
                     if own || src == 0 {
@@ -2167,6 +2190,11 @@ impl LiveStats {
                     "down_contrib": n.down_contrib,
                     "cc": n.cc,
                     "breakbar": n.breakbar as f64 / 10.0,
+                    "blocked": n.blocked,
+                    "evaded": n.evaded,
+                    "missed": n.missed,
+                    "invulned": n.invulned,
+                    "interrupted": n.interrupted,
                     "healing": given.healing,
                     "barrier": given.barrier,
                     "hps": per_s(given.healing.saturating_add(given.barrier)),
@@ -3906,6 +3934,38 @@ mod tests {
         assert!(names.contains(&"Char 1") && names.contains(&"Char 4"));
     }
 
+    /// Strikes a player negated count for that player, from any source, as Elite Insights'
+    /// defenses do: blocked, evaded, missed (blind), invulned (absorbed) and interrupted. A
+    /// player's own strike on itself doesn't count, nor does a hit that landed.
+    #[test]
+    fn negated_strikes_count_for_the_target() {
+        let r = world();
+        let mut l = LiveStats::new();
+        l.begin(0, 38);
+        feed(
+            &mut l,
+            &r,
+            &[
+                (100, strike(ENEMY, 1, 0, 3)),
+                (110, strike(ENEMY, 1, 0, 3)),
+                (120, strike(NPC, 1, 0, 4)),
+                (130, strike(ENEMY, 1, 0, 7)),
+                (140, strike(ENEMY, 1, 0, 6)),
+                // An interrupt can carry damage; it still counts.
+                (150, strike(ENEMY, 1, 120, 5)),
+                (160, strike(ENEMY, 1, 300, 0)),
+                (170, strike(1, 1, 0, 4)),
+                // Player 1's strike evaded by the foe is the foe's, not player 1's.
+                (180, strike(1, ENEMY, 0, 4)),
+            ],
+        );
+        let v = l.snapshot(&r, 1);
+        let p = player(&v, "Char 1").unwrap();
+        let got = ["blocked", "evaded", "missed", "invulned", "interrupted"].map(|k| p[k].as_u64());
+        assert_eq!(got, [Some(2), Some(1), Some(1), Some(1), Some(1)]);
+        assert_eq!(p["taken"], 420);
+    }
+
     #[test]
     fn downs_kills_deaths_downed_and_taken() {
         let r = world();
@@ -4036,6 +4096,11 @@ mod tests {
             "down_contrib",
             "cc",
             "breakbar",
+            "blocked",
+            "evaded",
+            "missed",
+            "invulned",
+            "interrupted",
             "healing",
             "barrier",
             "hps",
@@ -4095,13 +4160,18 @@ mod tests {
             "cleanses_npc",
             "strips",
             "strips_npc",
+            "blocked",
+            "evaded",
+            "missed",
+            "invulned",
+            "interrupted",
             "healing",
             "barrier",
             "hps",
             "healing_in",
             "barrier_in",
         ];
-        assert_eq!(catalog.len(), 22);
+        assert_eq!(catalog.len(), 27);
         let mut want: Vec<String> = identity
             .iter()
             .chain(catalog.iter())

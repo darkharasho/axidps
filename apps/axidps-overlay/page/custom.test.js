@@ -4,10 +4,10 @@ const C = require("./custom.js");
 const { filterWho, computeRows, statValue, normalizeSpec, normalizeAll, migrateTables, specFromBuiltin, blankSpec } = C;
 
 test("catalog shape", () => {
-  // 22 fight stats, 2 pairs, 13 boons x 4 measures, and the boons windows' 4 measures.
-  assert.strictEqual(Object.keys(C.STATS).length, 22 + 2 + 52 + 4);
-  assert.strictEqual(C.BASE_KEYS.length, 20 + 52);
-  assert.strictEqual(C.FIGHT_KEYS.length, 20);
+  // 27 fight stats, 2 pairs, 13 boons x 4 measures, and the boons windows' 4 measures.
+  assert.strictEqual(Object.keys(C.STATS).length, 27 + 2 + 52 + 4);
+  assert.strictEqual(C.BASE_KEYS.length, 25 + 52);
+  assert.strictEqual(C.FIGHT_KEYS.length, 25);
   assert.strictEqual(C.STATS.strips_npc.head, "PStr");
   assert.strictEqual(C.STATS.cleanses_npc.name, "Pet and minion cleanses");
   assert.ok(!C.BASE_KEYS.includes("dps") && !C.BASE_KEYS.includes("hps"));

@@ -371,6 +371,7 @@ Each player row:
 | `strips_npc`, `cleanses_npc` | The strips and cleanses the player's pets and minions made, counted the same way and credited to the master apart from `strips` and `cleanses` (the arcdps meter's "from npcs"). |
 | `cc` | Crowd control the player landed on others (stuns, knockdowns, pulls, fears and the like), one per hit. |
 | `breakbar` | Defiance bar (breakbar) damage the player did, with one decimal. |
+| `blocked`, `evaded`, `missed`, `invulned`, `interrupted` | Strikes on the player, from anyone, that were blocked, evaded, missed (the attacker was blinded) or hit invulnerability, and times the player was interrupted, as Elite Insights counts defenses. |
 | `healing`, `barrier`, `hps` | Healing and barrier given, and both per second. |
 | `healing_in`, `barrier_in` | Healing and barrier received. |
 | `heal_full` | `true` if the healing numbers are complete (you, and players sharing their heals). Otherwise they only count what passed between that player and you. |

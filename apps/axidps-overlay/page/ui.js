@@ -4924,7 +4924,7 @@ if (DEMO.includes("demo")) {
     "Scourge", "Vindicator"];
   const ps = names.map((n, i) => ({name: n, spec: SPECS[i % 9], account: n.split(" ")[0] + "." + (1000 + i),
     prof: 1 + i % 9, elite: 0, group: 1 + (i % 3), me: i === 3, power: 0, condi: 0, damage: 0, dps: 0,
-    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, cleanses_self: 0, strips_npc: 0, cleanses_npc: 0, down_contrib: 0, cc: 0, breakbar: 0,
+    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, cleanses_self: 0, strips_npc: 0, cleanses_npc: 0, down_contrib: 0, cc: 0, breakbar: 0, blocked: 0, evaded: 0, missed: 0, invulned: 0, interrupted: 0,
     healing: 0, barrier: 0, hps: 0, healing_in: 0, barrier_in: 0, heal_full: i === 3, boons: {}}));
   let ms = 0;
   const tl = {out: [], in: []};

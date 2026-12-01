@@ -182,6 +182,8 @@ const axidpsIntro = (() => {
         taken: Math.round(90000 + rnd() * 120000), strips: Math.round(rnd() * 30 + (i === 1 || i === 4 ? 40 : 0)),
         cleanses: Math.round(rnd() * 25 + (i === 0 || i === 3 || i === 7 ? 90 : 0)), cleanses_self: 0, strips_npc: 0, cleanses_npc: 0,
         down_contrib: Math.round(dmg * 0.18), cc: Math.round(rnd() * 12), breakbar: 0,
+        blocked: Math.round(rnd() * 8), evaded: Math.round(rnd() * 10), missed: Math.round(rnd() * 3),
+        invulned: Math.round(rnd() * 5), interrupted: Math.round(rnd() * 2),
         healing, barrier: Math.round(healing * 0.25), hps: Math.round(healing * 1.25 / secs), healing_in: Math.round(rnd() * 30000),
         barrier_in: 0, heal_full: i === 3, boons: {}};
     }).sort((a, b) => b.damage - a.damage);

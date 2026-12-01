@@ -23,6 +23,11 @@ Each stat is one number per player. A window can list players, show a single tot
 | `strips_npc` | Boons stripped from enemies by the player's pets and minions. Not in `strips`; add the two for what the arcdps meter shows with "from npcs" on | players, total | fight outcome, as the arcdps meter reports it |
 | `cc` | Crowd control landed on others (stuns, knockdowns, pulls, fears and the like), one per hit | players, total | fight outcome, as Elite Insights counts applied crowd control |
 | `breakbar` | Defiance bar (breakbar) damage | players, total | fight outcome, as the arcdps meter reports it |
+| `blocked` | Strikes on the player that were blocked | players, total | fight outcome, as Elite Insights counts defenses |
+| `evaded` | Strikes on the player that were evaded | players, total | fight outcome, as Elite Insights counts defenses |
+| `missed` | Strikes on the player that missed because the attacker was blinded | players, total | fight outcome, as Elite Insights counts defenses |
+| `invulned` | Strikes on the player that hit invulnerability. Live, condition ticks aren't counted; in a past fight's log they are, as Elite Insights does | players, total | fight outcome, as Elite Insights counts defenses |
+| `interrupted` | Times the player was interrupted | players, total | fight outcome, as Elite Insights counts defenses |
 | `healing` | Healing given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `barrier` | Barrier given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `hps` | Healing and barrier given per second (per second only; for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
