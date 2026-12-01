@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.16 — November 30, 2026
+
+Squad mates out of range keep their subgroup.
+
+## Fixed
+
+- **Subgroup moves reach plugins even when you're far away.** If a squad mate out of range moved to another subgroup or left the squad, plugins like Stab Watch kept them in their old group. They now follow the move wherever they are.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.15 — November 30, 2026
 
 Commander tags that stay put, and a choice of log folder.
