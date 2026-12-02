@@ -35,7 +35,7 @@ const chartPads = () => [Math.round(40 * textScale()), Math.round(16 * textScale
 //   s.bar: title bar "fill" | "flat" (window colour) | "line" (accent underline)
 //   s.rows: meter row bars "fill" (behind the name) | "line" (thin bar under it)
 //   s.caps: uppercase titles and headers
-//   look: [opacity 0.5-1, backdrop blur 0-3]
+//   look: [opacity 0.2-1, backdrop blur 0-3]
 const TOKENS = ["bg", "bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi", "text", "title",
   "dim", "faint", "accent", "accent-hi", "accent-line", "accent-soft", "good", "bad", "tip"];
 // The tokens that are window surfaces: the opacity setting applies to them.
@@ -77,7 +77,8 @@ const THEMES = [
     "rgba(255,212,0,.18)", "#3dff7a", "#ff4d6a", "#000000"],
   s: {font: SYS, fs: 13, r: 0, rs: 0, bw: 2, rh: 21, bh: 30, bar: "fill", rows: "fill"}, look: [1, 0]},
 ];
-const OPACITY = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
+const OPACITY = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2];
+const STEP = 100 / (OPACITY.length - 1); // each step's share of the slider width
 const BLUR = ["Off", "Soft", "Medium", "Strong"];
 let theme = THEMES[0];
 // The token values applyTheme last set on :root (opacity applied); plugin frames get the same.
@@ -93,7 +94,7 @@ function alpha(hex, a) {
 // Apply the saved theme and look (saved.theme, saved.opacity, saved.blur).
 function applyTheme() {
   theme = THEMES.find(t => t.id === saved.theme) || THEMES[0];
-  const op = Math.max(0.5, Math.min(1, Number(saved.opacity) || 1));
+  const op = Math.max(0.2, Math.min(1, Number(saved.opacity) || 1));
   const root = document.documentElement.style;
   lookTokens = {};
   TOKENS.forEach((k, i) => {
@@ -716,7 +717,7 @@ function feedView() {
 // The theme and display settings (plugin `look`).
 function lookOf() {
   return {theme: theme.id, tokens: Object.assign({}, lookTokens), style: Object.assign({}, theme.s),
-    opacity: Math.max(0.5, Math.min(1, Number(saved.opacity) || 1)), compact: !!saved.compact, rows: maxRows(),
+    opacity: Math.max(0.2, Math.min(1, Number(saved.opacity) || 1)), compact: !!saved.compact, rows: maxRows(),
     textScale: textScale()};
 }
 const sentToPlugins = {look: "", edit: false, live: undefined, cleared: false};
@@ -4046,7 +4047,7 @@ const hub = defineWindow({
       `<section data-tab="options" class="psec"><div class="pfcol"><div class="onav"></div></div>` +
       `<div class="opane"><div class="optpage"><div class="opage" data-op="look"><h3>Look</h3><div class="themes">${THEMES.map(themeCard).join("")}</div>` +
       `<div class="opt"><div>How see-through<small>Lower is more see-through. Picking a theme brings its own look.</small></div>` +
-      `<div class="slide" data-slide="opacity">${OPACITY.map((o, i) => `<i data-v="${o}" style="left:${i * 20}%"></i>`).join("")}` +
+      `<div class="slide" data-slide="opacity">${OPACITY.map((o, i) => `<i data-v="${o}" style="left:${i * STEP}%"></i>`).join("")}` +
       `<u></u><em></em></div><b class="slide-n"></b></div>` +
       `<div class="opt"><div>Blur<small>Softens the game behind see-through windows.</small></div>` +
       `<div class="seg" data-look="blur">${BLUR.map((b, i) => `<button data-v="${i}">${b}</button>`).join("")}</div></div>` +
@@ -4545,8 +4546,8 @@ const hub = defineWindow({
     const near = OPACITY.reduce((x, y) => Math.abs(y - op) < Math.abs(x - op) ? y : x);
     const oi = OPACITY.indexOf(near);
     const sl = w.body.querySelector(".slide");
-    sl.querySelector("em").style.width = oi * 20 + "%";
-    sl.querySelector("u").style.left = oi * 20 + "%";
+    sl.querySelector("em").style.width = oi * STEP + "%";
+    sl.querySelector("u").style.left = oi * STEP + "%";
     w.body.querySelector(".slide-n").textContent = Math.round(near * 100) + "%";
     w.body.querySelectorAll('.seg[data-look="blur"] button').forEach(b =>
       b.classList.toggle("on", Number(b.dataset.v) === (saved.blur | 0)));
