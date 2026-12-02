@@ -31,6 +31,13 @@
     outline: "Outlines your character", cursors: "Changes your mouse cursor"};
   // What permissions give together, beyond each alone: a line of its own on the card.
   const COMBO_TEXT = [{all: ["squad", "position"], text: "Sees where your squad mates are"}];
+  // 1500 -> "1.5 KB", 12300000 -> "12.3 MB".
+  const fileSize = n => {
+    const u = ["B", "KB", "MB", "GB"];
+    let i = 0, v = n;
+    while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
+    return `${i ? v.toFixed(1) : v} ${u[i]}`;
+  };
   const combosOf = perms => COMBO_TEXT.filter(c => c.all.every(k => perms.includes(k)));
   const MAX_TEXTURE_RULES = 64;
   // World markers (axidps.world): at most this many per plugin, in these shapes.
@@ -985,10 +992,18 @@
         env.confirm(`Replace the plugin you added yourself with the store version of ${m.title}? ` +
           "Your copy is kept in the store's replaced folder.", "Replace", () => go("replace"));
       } else if (act === "uninstall" && ["installed", "update", "revoked"].includes(m.action)) {
-        env.confirm(`Uninstall ${m.title}? Its windows and settings go with it.`, "Uninstall", () => {
+        const card = this.store.plugins.find(x => x && x.id === id);
+        const size = card && Number.isFinite(card.filesSize) && card.filesSize >= 0 ? card.filesSize : null;
+        const out = del => {
           if (!this.uninstalling) this.uninstalling = new Set();
           this.uninstalling.add(id);
-          go("uninstall");
+          env.toHost(JSON.stringify({store: del ? {uninstall: id, deleteFiles: true} : {uninstall: id}}));
+        };
+        env.confirm(`Uninstall ${m.title}? Its windows and settings go with it.`, "Uninstall", () => {
+          // No folder: nothing to ask. An empty one goes without asking.
+          if (size === null) { out(false); return; }
+          if (size === 0) { out(true); return; }
+          env.confirm(`Also delete its files (${fileSize(size)})?`, "Delete files", () => out(true), () => out(false), "Keep files");
         });
       }
     },

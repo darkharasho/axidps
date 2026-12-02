@@ -2715,8 +2715,10 @@ function textKey(k) {
 }
 // The hub's question before something that can't be taken back: `text`, a `ok` button that runs
 // `yes`, and Cancel (or Esc, or a click outside the question).
-function hubConfirm(text, ok, yes) {
-  hub.ask = {text: String(text), ok: String(ok), yes};
+// `no` (with its button label `noLabel`) makes the second button an answer of its own; Esc and a
+// click outside still cancel everything.
+function hubConfirm(text, ok, yes, no, noLabel) {
+  hub.ask = {text: String(text), ok: String(ok), yes, no: typeof no === "function" ? no : null, noLabel: String(noLabel || "Cancel")};
   renderAll();
 }
 const nameField = spec => {
@@ -4096,6 +4098,7 @@ const hub = defineWindow({
       w.ask = null;
       renderAll();
       if (a && b && b.dataset.ask === "yes") a.yes();
+      else if (a && b && a.no) a.no();
     };
     q('section[data-tab="plugins"]').onclick = e => {
       if (e.target.closest("[data-search]")) { startText(STORE_SEARCH); return; }
@@ -4442,6 +4445,7 @@ const hub = defineWindow({
     if (w.ask) {
       ask.querySelector("p").textContent = w.ask.text;
       ask.querySelector('[data-ask="yes"]').textContent = w.ask.ok;
+      ask.querySelector('[data-ask="no"]').textContent = w.ask.noLabel;
     }
     w.body.querySelectorAll(".th").forEach(t => t.classList.toggle("on", t.dataset.theme === theme.id));
     // A theme's own opacity may sit between the buttons (Midnight's 94%): light the nearest.

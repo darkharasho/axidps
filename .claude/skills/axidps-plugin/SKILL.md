@@ -49,6 +49,7 @@ From the request, decide before writing files:
 | `world` | deeper | Draw markers over the game world (over you, a point, the commander or a squad mate with `squad`). |
 | `enemies` | deeper | Anonymous team and spec of everyone around you. |
 | `gw2api` | deeper | The player's account from the GW2 API through a limited one-hour subtoken (`axidps.gw2api.token()`); list the API permissions in `gw2api` and `api.guildwars2.com` in `network`. |
+| `files` | deeper | A folder on the player's PC for the plugin, up to 1 GB (`axidps.files`: download from `network` hosts, import, list, read, write, remove; `.taco`/`.zip` read like folders). List every host a download goes through, redirects included. Window URLs `/_files/<path>` load them. |
 | `textures` | deeper | Restyle the game's commander tags, markers and target icons. |
 
 `cursors` and `outline` are for built-in plugins only; never use them. Any other name makes
@@ -106,7 +107,7 @@ Manifest rules that `axidps plugin check` enforces:
   `axidps.window.show()`; one per plugin; axidps 1.0.12+), `settings` (at most 16).
 - A setting is `{key, type, label, default}`, plus `options` for `choice` and `min`/`max`
   (and optional `step`) for `number`. Keys are `a-z 0-9 -`.
-- The manifest is at most 64 KB. The folder may not have a top-level `_sdk` folder.
+- The manifest is at most 64 KB. The folder may not have a top-level `_sdk` folder (`_logs` and `_files` are served by axidps too).
 
 ## 3. Write the window
 

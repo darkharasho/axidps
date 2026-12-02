@@ -974,6 +974,24 @@ test("uninstall asks first; nothing is sent or forgotten without a yes", () => {
   assert.deepStrictEqual(keep, uninstallSaved());
 });
 
+test("uninstall of a plugin with files asks whether to delete them too", () => {
+  const s = storePayload([listing("i.have", { installed: "1.0.0", filesSize: 12300000 })]);
+  const yes = storeHost(s, uninstallSaved(), true);
+  yes.h.storeAct("i.have", "uninstall");
+  assert.match(yes.asked[1].text, /Also delete its files \(12\.3 MB\)\?/);
+  assert.deepStrictEqual(yes.sent.map(t => JSON.parse(t)), [{ store: { uninstall: "i.have", deleteFiles: true } }]);
+  // An empty folder goes without a question; no folder sends the plain uninstall.
+  const empty = storeHost(storePayload([listing("i.have", { installed: "1.0.0", filesSize: 0 })]), uninstallSaved(), true);
+  empty.h.storeAct("i.have", "uninstall");
+  assert.strictEqual(empty.asked.length, 1);
+  assert.deepStrictEqual(empty.sent.map(t => JSON.parse(t)), [{ store: { uninstall: "i.have", deleteFiles: true } }]);
+  // Keep files: still uninstalls, the old message.
+  const keep = storeHost(s, uninstallSaved(), false);
+  keep.h.env.confirm = (text, ok, y, n) => { if (n) n(); else y(); };
+  keep.h.storeAct("i.have", "uninstall");
+  assert.deepStrictEqual(keep.sent.map(t => JSON.parse(t)), [{ store: { uninstall: "i.have" } }]);
+});
+
 const uninstallSaved = () => ({ plugins: { "i.have": { enabled: true, granted: ["fight"] }, "o.p": { enabled: true, granted: [] } },
   pos: {}, open: {}, cfg: { "i.have/w": { n: 1 }, "i.haveX/w": { n: 2 }, "o.p/w": { n: 3 } } });
 

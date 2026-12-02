@@ -116,6 +116,14 @@ impl Stores {
         Stores { root: Arc::new(root), quota, map: Arc::default() }
     }
 
+    /// The folder of `plugin` (it may not exist); the id must be one safe path segment.
+    pub fn folder(&self, plugin: &str) -> io::Result<PathBuf> {
+        if plugin.contains(['/', '\\']) || safe_rel(plugin).is_none() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad path"));
+        }
+        Ok(self.root.join(plugin))
+    }
+
     /// The store of `plugin`; the id must be one safe path segment so it can't leave the root.
     pub fn get(&self, plugin: &str) -> io::Result<Arc<Store>> {
         let one = !plugin.contains('/') && safe_rel(plugin).is_some();

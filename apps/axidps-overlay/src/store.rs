@@ -80,7 +80,8 @@ enum Job {
     Install(String),
     /// Install over a folder the player added, keeping theirs in `<store>/replaced/`.
     Replace(String),
-    Uninstall(String),
+    /// Uninstall; true also deletes the plugin's files folder.
+    Uninstall(String, bool),
 }
 
 struct Reply {
@@ -150,6 +151,18 @@ impl Store {
     /// The store with its plugin folder, saved UI file and network given. Loads the cached
     /// index (`<config>/store/index.json`, `.sig`, `revoked-seq`) and starts the worker.
     pub fn open(config: &Path, plugins: &Path, ui: &Path, keys: Keys, fetch: Box<dyn Fetch>) -> Store {
+        Store::open_with_files(config, plugins, ui, keys, fetch, crate::files::default_root())
+    }
+
+    /// As `open`, with the folder plugin files live under given.
+    pub fn open_with_files(
+        config: &Path,
+        plugins: &Path,
+        ui: &Path,
+        keys: Keys,
+        fetch: Box<dyn Fetch>,
+        files_root: Option<PathBuf>,
+    ) -> Store {
         let fetch: Arc<dyn Fetch> = Arc::from(fetch);
         let mut core = Core {
             fetch: fetch.clone(),
@@ -166,6 +179,7 @@ impl Store {
             error: None,
             errors: HashMap::new(),
             owned: HashSet::new(),
+            files_root,
         };
         core.load();
         core.refresh_owned();
@@ -261,7 +275,9 @@ impl Store {
                 } else if let Some(id) = job("replace") {
                     (id.clone(), Job::Replace(id))
                 } else if let Some(id) = job("uninstall") {
-                    (id.clone(), Job::Uninstall(id))
+                    // Old pages send only the id: their files stay.
+                    let files = o.get("deleteFiles").and_then(Value::as_bool) == Some(true);
+                    (id.clone(), Job::Uninstall(id, files))
                 } else {
                     return;
                 };
@@ -288,7 +304,7 @@ impl Store {
             self.pending.set(self.pending.get().saturating_sub(1));
             match &r.job {
                 Job::Fetch => self.fetching.set(false),
-                Job::Install(id) | Job::Replace(id) | Job::Uninstall(id) => {
+                Job::Install(id) | Job::Replace(id) | Job::Uninstall(id, _) => {
                     self.busy.borrow_mut().remove(id);
                 }
                 Job::Show => {}
@@ -392,6 +408,8 @@ struct Core {
     errors: HashMap<String, String>,
     /// Record ids whose folder is byte for byte what the store installed (`Record::owns`).
     owned: HashSet<String>,
+    /// `<data>/plugin-files`, where plugins keep downloaded files.
+    files_root: Option<PathBuf>,
 }
 
 impl Core {
@@ -433,11 +451,47 @@ impl Core {
                 let r = self.replace(id);
                 self.done(id, "replace", r)
             }
-            Job::Uninstall(id) => {
+            Job::Uninstall(id, files) => {
                 let r = install::uninstall(&self.plugins_dir, &self.store_dir, id);
+                if r.is_ok() && *files {
+                    self.delete_files(id);
+                }
                 self.done(id, "uninstall", r)
             }
         }
+    }
+
+    /// Removes the plugin's files folder; the id is checked as one safe segment first.
+    fn delete_files(&self, id: &str) {
+        let Some(root) = &self.files_root else { return };
+        match crate::files::Stores::new(root.clone(), 0).folder(id) {
+            Ok(dir) => {
+                if let Err(e) = std::fs::remove_dir_all(&dir) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        println!("store: files of {} not deleted: {e}", crate::log_id(id));
+                    }
+                }
+            }
+            Err(_) => println!("store: files of {} not deleted: bad id", crate::log_id(id)),
+        }
+    }
+
+    /// Bytes in the plugin's files folder, None when there is none.
+    fn files_size(&self, id: &str) -> Option<u64> {
+        let dir = crate::files::Stores::new(self.files_root.clone()?, 0).folder(id).ok()?;
+        fn walk(d: &Path) -> u64 {
+            std::fs::read_dir(d)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| match e.file_type() {
+                    Ok(t) if t.is_dir() => walk(&e.path()),
+                    Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+                    _ => 0,
+                })
+                .sum()
+        }
+        dir.is_dir().then(|| walk(&dir))
     }
 
     fn done(&mut self, id: &str, what: &str, r: Result<(), String>) -> bool {
@@ -673,6 +727,9 @@ impl Core {
                 "network": shown.map(|s| s.network.clone()).unwrap_or_default(),
                 "installed": installed, "handInstalled": hand, "update": update, "busy": false,
             });
+            if installed.is_some() || hand {
+                v["filesSize"] = self.files_size(id).into();
+            }
             let error = self.errors.get(id).cloned().or_else(|| {
                 if l.versions.is_empty() { Some(unsupported_reason(raw).to_owned()) } else { None }
             });
@@ -938,7 +995,14 @@ mod tests {
 
     impl T {
         fn store(&self) -> Store {
-            Store::open(&self.config, &self.plugins, &self.ui, keys(), Box::new(self.net.clone()))
+            Store::open_with_files(
+                &self.config,
+                &self.plugins,
+                &self.ui,
+                keys(),
+                Box::new(self.net.clone()),
+                Some(self.config.join("plugin-files")),
+            )
         }
 
         /// A package for `ID` `version` asking for `network`, downloadable; its index entry.
@@ -1200,6 +1264,48 @@ mod tests {
         assert_eq!(rescans(&ev), 1);
         assert!(!t.plugins.join(ID).exists());
         assert_eq!(page(&ev)["plugins"], json!([]), "pulled and not installed: not listed");
+    }
+
+    #[test]
+    fn uninstall_deletes_files_only_when_asked() {
+        for (msg, kept) in [
+            (json!({"uninstall": ID, "deleteFiles": true}), false),
+            (json!({"uninstall": ID, "deleteFiles": false}), true),
+            (json!({"uninstall": ID}), true),
+        ] {
+            let t = t();
+            let v = t.publish("1.0.0", &[]);
+            t.serve(vec![v], json!({}));
+            let mut s = t.store();
+            ask(&mut s, json!("refresh"));
+            let ev = ask(&mut s, json!({"install": ID}));
+            assert_eq!(card(&page(&ev))["filesSize"], json!(null), "no folder: no size");
+            let dir = t.config.join("plugin-files").join(ID);
+            std::fs::create_dir_all(dir.join("sub")).unwrap();
+            std::fs::write(dir.join("sub/a.bin"), [0u8; 1500]).unwrap();
+            std::fs::write(dir.join("b.bin"), [0u8; 20]).unwrap();
+            let other = t.config.join("plugin-files").join("other.plugin");
+            std::fs::create_dir_all(&other).unwrap();
+            let ev = ask(&mut s, json!("refresh"));
+            assert_eq!(card(&page(&ev))["filesSize"], json!(1520));
+            ask(&mut s, msg);
+            assert!(!t.plugins.join(ID).exists());
+            assert_eq!(dir.exists(), kept);
+            assert!(other.exists(), "another plugin's files stay");
+        }
+    }
+
+    #[test]
+    fn uninstall_never_deletes_outside_the_files_folder() {
+        let t = t();
+        let outside = t.config.join("plugin-files").join("keep");
+        std::fs::create_dir_all(&outside).unwrap();
+        let mut s = t.store();
+        for id in ["..", "a/../keep", "..\\keep", ""] {
+            ask(&mut s, json!({"uninstall": id, "deleteFiles": true}));
+        }
+        assert!(outside.exists());
+        assert!(t.config.join("plugin-files").exists());
     }
 
     #[test]
