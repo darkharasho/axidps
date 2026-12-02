@@ -120,6 +120,20 @@ const HK_CAPTURE: u32 = 1 << 31;
 pub const CAP_OWN_KEYS: u32 = 16;
 /// axidps's own keys (`OwnKeys`).
 pub const OWN_KEYS_OFF: usize = 15880;
+/// DLL capability: it writes your character and shard to `IDENTITY_OFF`.
+pub const CAP_IDENTITY: u32 = 64;
+/// DLL capability: it lets a hotkey flagged `HK_PASS` reach the game too.
+pub const CAP_PASS_THROUGH: u32 = 128;
+/// Hotkey word flag: the game gets the key too.
+pub const HK_PASS: u32 = 1 << 11;
+/// The key part of a hotkey word: the virtual key and its modifiers, without flags.
+pub const HK_KEY_MASK: u32 = 0x7ff;
+/// Your character and shard (`Identity`).
+pub const IDENTITY_OFF: usize = 15904;
+/// The longest character name stored, in bytes.
+pub const IDENTITY_NAME_MAX: usize = 64;
+pub const IDENTITY_LEN: usize = 12 + IDENTITY_NAME_MAX;
+pub const IDENTITY_WORDS: usize = IDENTITY_LEN / 4;
 const OWN_KEYS_SET: u32 = 1 << 31;
 pub const MAX_WINDOWS: usize = 16;
 pub const WIN_LEN: usize = 64;
@@ -551,8 +565,14 @@ impl Hotkeys {
     }
     /// Whether the press of `vk` with these modifiers is one of the keys.
     pub fn matches(b: &[u8], word: u32) -> bool {
+        Self::find(b, word).is_some()
+    }
+    /// The stored word (flags included) for the key of `word`, ignoring flags on both sides.
+    pub fn find(b: &[u8], word: u32) -> Option<u32> {
         let n = ((u32_at(b, HOTKEYS_OFF) & 0xff) as usize).min(MAX_HOTKEYS);
-        (0..n).any(|i| u32_at(b, HOTKEYS_OFF + 4 + 4 * i) == word)
+        (0..n)
+            .map(|i| u32_at(b, HOTKEYS_OFF + 4 + 4 * i))
+            .find(|w| w & HK_KEY_MASK == word & HK_KEY_MASK)
     }
 }
 
@@ -717,6 +737,53 @@ impl Pose {
             .chain(std::iter::once(&self.fov));
         for (o, v) in out[2..].iter_mut().zip(floats) {
             *o = v.to_bits();
+        }
+        out
+    }
+}
+
+/// Your own character's name and MumbleLink's shard id; values first, seq last, as `Pose`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Identity {
+    /// Bumped by every write; 0 = never written (or an older DLL).
+    pub seq: u32,
+    pub shard: u32,
+    pub name: String,
+}
+
+impl Identity {
+    /// The identity in `b`, or `None` before the DLL wrote one or when it is malformed.
+    pub fn read(b: &[u8]) -> Option<Self> {
+        let seq = u32_at(b, IDENTITY_OFF);
+        let len = u32_at(b, IDENTITY_OFF + 8) as usize;
+        if seq == 0 || len > IDENTITY_NAME_MAX {
+            return None;
+        }
+        let start = IDENTITY_OFF + 12;
+        let name = std::str::from_utf8(&b[start..start + len])
+            .ok()?
+            .to_string();
+        Some(Identity {
+            seq,
+            shard: u32_at(b, IDENTITY_OFF + 4),
+            name,
+        })
+    }
+
+    /// The words to write at `IDENTITY_OFF`, `seq` first.
+    pub fn encode(&self) -> [u32; IDENTITY_WORDS] {
+        let mut cut = self.name.len().min(IDENTITY_NAME_MAX);
+        while !self.name.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let mut bytes = [0u8; IDENTITY_NAME_MAX];
+        bytes[..cut].copy_from_slice(&self.name.as_bytes()[..cut]);
+        let mut out = [0u32; IDENTITY_WORDS];
+        out[0] = self.seq;
+        out[1] = self.shard;
+        out[2] = cut as u32;
+        for (o, c) in out[3..].iter_mut().zip(bytes.chunks(4)) {
+            *o = u32::from_le_bytes(c.try_into().unwrap());
         }
         out
     }
@@ -1240,6 +1307,90 @@ mod tests {
         assert!(!Hotkeys::matches(&shm, HK_SHIFT | 0x76));
         let many = Hotkeys { keys: (0..100).collect(), capture: false };
         assert_eq!(many.encode().len(), 1 + MAX_HOTKEYS);
+    }
+
+    fn put(shm: &mut [u8], off: usize, words: &[u32]) {
+        for (i, w) in words.iter().enumerate() {
+            shm[off + 4 * i..off + 4 * i + 4].copy_from_slice(&w.to_le_bytes());
+        }
+    }
+
+    #[test]
+    fn hotkeys_find_ignores_flags() {
+        let mut shm = vec![0u8; FRAME_OFF];
+        let h = Hotkeys {
+            keys: vec![0x46 | HK_PASS, HK_CTRL | 0x4B],
+            capture: false,
+        };
+        put(&mut shm, HOTKEYS_OFF, &h.encode());
+        assert_eq!(Hotkeys::find(&shm, 0x46), Some(0x46 | HK_PASS));
+        assert_eq!(Hotkeys::find(&shm, HK_CTRL | 0x4B), Some(HK_CTRL | 0x4B));
+        assert_eq!(Hotkeys::find(&shm, 0x47), None);
+        assert!(Hotkeys::matches(&shm, 0x46));
+    }
+
+    #[test]
+    fn identity_round_trip() {
+        let mut shm = vec![0u8; FRAME_OFF];
+        assert_eq!(Identity::read(&shm), None);
+        let id = Identity {
+            seq: 3,
+            shard: 1234,
+            name: "Zo\u{eb} \u{c6}ther".into(),
+        };
+        put(&mut shm, IDENTITY_OFF, &id.encode());
+        assert_eq!(Identity::read(&shm), Some(id));
+        put(&mut shm, IDENTITY_OFF + 8, &[65]);
+        assert_eq!(Identity::read(&shm), None);
+        put(&mut shm, IDENTITY_OFF + 8, &[2, 0xfeff]);
+        assert_eq!(Identity::read(&shm), None);
+    }
+
+    #[test]
+    fn identity_name_is_cut_at_a_char_boundary() {
+        let mut shm = vec![0u8; FRAME_OFF];
+        let id = Identity {
+            seq: 1,
+            shard: 0,
+            name: "\u{e9}".repeat(35),
+        };
+        assert_eq!(id.name.len(), 70);
+        put(&mut shm, IDENTITY_OFF, &id.encode());
+        let back = Identity::read(&shm).unwrap();
+        assert_eq!(back.name.len(), 64);
+        assert_eq!(back.name.chars().count(), 32);
+        let odd = Identity {
+            seq: 1,
+            shard: 0,
+            name: format!("a{}", "\u{e9}".repeat(35)),
+        };
+        put(&mut shm, IDENTITY_OFF, &odd.encode());
+        assert_eq!(Identity::read(&shm).unwrap().name.len(), 63);
+    }
+
+    #[test]
+    fn identity_layout() {
+        assert!(OWN_KEYS_OFF + 16 <= IDENTITY_OFF);
+        assert!(IDENTITY_OFF + IDENTITY_LEN <= FRAME_OFF);
+        assert_eq!(IDENTITY_OFF % 4, 0);
+        let caps = [
+            CAP_WORLD,
+            CAP_ADDON_OFF,
+            CAP_ADDON_SWITCHES,
+            CAP_HOTKEYS,
+            CAP_OWN_KEYS,
+            CAP_LAYERS,
+            CAP_IDENTITY,
+            CAP_PASS_THROUGH,
+        ];
+        for (i, a) in caps.iter().enumerate() {
+            assert!(a.is_power_of_two());
+            for b in &caps[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        assert_eq!(HK_PASS & HK_KEY_MASK, 0);
+        assert_eq!(HK_KEY_MASK, 0x7ff);
     }
 
     #[test]
