@@ -2630,6 +2630,16 @@ function startText(id) {
     renderAll();
     return;
   }
+  if (id === GK_NEW || id.startsWith(GK_TEXT)) {
+    if (ui.text && ui.text.id === id) return;
+    if (ui.text) endText(true);
+    const k = id === GK_NEW ? null : axidpsHub.gw2Keys(ui.gw2key).rows.find(r => GK_TEXT + r.id === id);
+    if (id !== GK_NEW && !k) return;
+    const v = k ? k.name : ui.gw2name || "";
+    ui.text = {id, value: v, caret: v.length, orig: v};
+    renderAll();
+    return;
+  }
   if (id.startsWith(WD_TEXT)) {
     if (ui.text && ui.text.id === id) return;
     if (ui.text) endText(true);
@@ -2655,6 +2665,18 @@ function endText(commit) {
   }
   if (t.id.startsWith(WD_TEXT)) {
     if (commit && t.value !== t.orig) typedWidth(t.id.slice(WD_TEXT.length), t.value);
+    renderAll();
+    return;
+  }
+  if (t.id === GK_NEW) {
+    if (commit) ui.gw2name = t.value.trim().slice(0, 40);
+    renderAll();
+    return;
+  }
+  if (t.id.startsWith(GK_TEXT)) {
+    // The host saves the name (empty: the account's) and answers with the list.
+    const ask = commit && t.value.trim() !== t.orig ? axidpsHub.gw2Ask("rename", Number(t.id.slice(GK_TEXT.length)), t.value) : null;
+    if (ask) send(ask);
     renderAll();
     return;
   }
@@ -3146,6 +3168,27 @@ function profilesHtml() {
   return (list.length ? rows : `<p class="note">No profiles yet. Every change to your windows is just your layout.</p>`) +
     `<div class="acts"><button class="primary" data-pfnew${list.length >= PF.MAX ? ` disabled data-tip="You can have ${PF.MAX} profiles."` : ""}>` +
     `+ New profile from these windows</button></div>`;
+}
+// The GW2 API keys page: the name for the next key and Paste key at the top, then one row per
+// saved key (its name to click and rename, account, masked key, whether plugins use it, Remove).
+const GK_TEXT = "gk:", GK_NEW = "gk-new";
+function gw2KeysHtml() {
+  const m = axidpsHub.gw2Keys(ui.gw2key);
+  const typing = (id, attrs) => {
+    const t = ui.text && ui.text.id === id ? ui.text : null;
+    return t ? `<span class="field focus" ${attrs}>${esc(t.value.slice(0, t.caret))}<i class="caret"></i>${esc(t.value.slice(t.caret))}</span>` : null;
+  };
+  const add = `<div class="prow">` + (typing(GK_NEW, "data-gw2new") ||
+      `<span class="field search${ui.gw2name ? "" : " empty"}" data-gw2new data-tip="click to name the key you paste">` +
+      `${esc(ui.gw2name || "Name (optional)")}</span>`) +
+    `<span class="grow"></span><button class="primary" data-gw2add${ui.gw2busy ? " disabled" : ""}>+ Paste key</button></div>`;
+  if (m.loading) return add + `<p class="note">Looking…</p>`;
+  const rows = m.rows.map(r => `<div class="prow${r.used ? " on" : ""}">` +
+    (typing(GK_TEXT + r.id, `data-gw2name="${r.id}"`) || `<span class="field" data-gw2name="${r.id}" data-tip="click to rename">${esc(r.name)}</span>`) +
+    `<small data-tip="${esc("It can read: " + r.reads)}">${esc(r.detail)}</small><span class="grow"></span>` +
+    (r.used ? `<b class="pact">Plugins use this</b>` : "") +
+    `<button class="quiet" data-gw2del="${r.id}"${ui.gw2busy ? " disabled" : ""}>Remove</button></div>`).join("");
+  return add + rows + `<p class="note">${esc(m.note)}</p>`;
 }
 // The width's number: a click types one in (Enter keeps it, Esc puts the old one back).
 const WD_TEXT = "wd:";
@@ -4027,12 +4070,13 @@ const hub = defineWindow({
       `but the hub's key always has one and stays its own. The game doesn't see these keys. Plugin keys, and ` +
       `AxiDPS's keys without Ctrl or Alt, don't work while you type in the game's chat.</p>` +
       `<p class="note hk-msg"></p><div class="hks"></div></div>` +
-      `<div class="opage" data-op="gw2api"><h3>GW2 API key</h3><p class="odesc">Plugins that read your account ` +
-      `from the GW2 API (wallet, inventories, achievements, …) use this key. They never get the key itself: each gets ` +
-      `a limited key that lasts an hour and can do only what its card says. Make a key on the ArenaNet account page, ` +
-      `copy it, then press Paste key.</p>` +
-      `<div class="opt"><div class="gw2-state"></div><div class="step"><button class="wide" data-gw2="paste">Paste key</button>` +
-      `<button class="wide" data-gw2="clear">Remove key</button></div></div><p class="note gw2-msg"></p></div>` +
+      `<div class="opage" data-op="gw2api"><h3>GW2 API keys</h3><p class="odesc">Plugins that read your account ` +
+      `from the GW2 API (wallet, inventories, achievements, …) use one of these keys. They never get the key itself: each gets ` +
+      `a limited key that lasts an hour and can do only what its card says. Plugins get the key for the account you're ` +
+      `playing; if none is for it, or AxiDPS hasn't seen which account that is yet, they get the first key. ` +
+      `Make a key with the account permission on the ArenaNet account page, copy it, then press Paste key. ` +
+      `A key without a name is named after its account. Click a name to change it.</p>` +
+      `<p class="note gw2-msg"></p><div class="gw2keys"></div></div>` +
       `<div class="opage" data-op="addons"><h3>arcdps &amp; Nexus</h3><p class="odesc">Switch arcdps, Nexus, or any arcdps plugin, ` +
       `off without deleting anything. Nexus's own addons are switched in Nexus. A switch takes effect the next time the game starts.</p>` +
       `<p class="note addons-msg"></p><div class="addons"></div></div>` +
@@ -4064,7 +4108,9 @@ const hub = defineWindow({
       const search = ui.text && e.target.closest && (ui.text.id === STORE_SEARCH ? e.target.closest("[data-search]")
         : ui.text.id === COL_SEARCH && e.target.closest(".cpick") && !e.target.closest('[data-cact="addopen"]'));
       const wdf = ui.text && e.target.closest && (ui.text.id.startsWith(WD_TEXT) ? e.target.closest("[data-wdtext]")
-        : ui.text.id.startsWith(PF_TEXT) && e.target.closest(`[data-pfname="${ui.text.id.slice(PF_TEXT.length)}"]`));
+        : ui.text.id.startsWith(PF_TEXT) ? e.target.closest(`[data-pfname="${ui.text.id.slice(PF_TEXT.length)}"]`)
+        : ui.text.id === GK_NEW ? e.target.closest("[data-gw2new]")
+        : ui.text.id.startsWith(GK_TEXT) && e.target.closest(`[data-gw2name="${ui.text.id.slice(GK_TEXT.length)}"]`));
       if (ui.text && !search && !wdf && !(card && card.dataset.c === ui.text.id)) endText(true);
     }, true);
     q("nav").onclick = e => {
@@ -4319,8 +4365,19 @@ const hub = defineWindow({
         else { saved.core = Object.assign({}, saved.core, {log_dir: ""}); save(); }
         renderAll(); return;
       }
-      const gk = e.target.closest("[data-gw2]");
-      if (gk) { ui.gw2busy = true; renderAll(); send({gw2api: gk.dataset.gw2}); return; }
+      const gk = e.target.closest("[data-gw2new],[data-gw2name],[data-gw2add],[data-gw2del]");
+      if (gk) {
+        const d = gk.dataset;
+        if (gk.hasAttribute("data-gw2new")) return startText(GK_NEW);
+        if (d.gw2name) return startText(GK_TEXT + d.gw2name);
+        if (gk.disabled) return;
+        if (gk.hasAttribute("data-gw2add")) { ui.gw2busy = true; renderAll(); send(axidpsHub.gw2Ask("add", null, ui.gw2name)); return; }
+        const k = axidpsHub.gw2Keys(ui.gw2key).rows.find(r => String(r.id) === d.gw2del);
+        if (k) hubConfirm(`Remove the key ${k.name}? Plugins that use it lose access until you add it again.`, "Remove", () => {
+          ui.gw2busy = true; renderAll(); send(axidpsHub.gw2Ask("remove", k.id));
+        });
+        return;
+      }
       const hk = e.target.closest("[data-hkset], [data-hkclear]");
       if (hk) {
         if (hk.dataset.hkclear) pluginHost.bind(hk.dataset.hkclear, "");
@@ -4476,12 +4533,7 @@ const hub = defineWindow({
           (r.key && !r.keep ? `<button class="wide" data-hkclear="${esc(r.fullId)}">Clear</button>` : "")) +
         `</div></div>`).join("")).join(""));
     if (w.opt === "gw2api" && !ui.gw2asked) { ui.gw2asked = true; send({gw2api: "state"}); }
-    const gk = ui.gw2key;
-    putHtml(w.body.querySelector(".gw2-state"), !gk ? "Looking…" : gk.set
-      ? `Key saved${gk.name ? ` for <b>${esc(gk.name)}</b>` : ""}<small>It can read: ${esc((gk.permissions || []).join(", ") || "nothing")}</small>`
-      : "No key saved<small>Plugins that use the GW2 API can't read your account.</small>");
-    w.body.querySelector('[data-gw2="clear"]').style.display = gk && gk.set ? "" : "none";
-    w.body.querySelectorAll("[data-gw2]").forEach(b => { b.disabled = !!ui.gw2busy; });
+    putHtml(w.body.querySelector(".gw2keys"), gw2KeysHtml());
     const logDir = (saved.core || {}).log_dir || "";
     putHtml(w.body.querySelector(".logdir-state"), logDir
       ? `Logs go to <b>${esc(logDir)}</b><small>Set here. Use default goes back to the arcdps.cbtlogs folder.</small>`
@@ -4490,9 +4542,9 @@ const hub = defineWindow({
     const lm = w.body.querySelector(".logdir-msg");
     lm.textContent = ui.logDirMsg || "";
     lm.style.display = ui.logDirMsg ? "" : "none";
-    const gm = w.body.querySelector(".gw2-msg");
-    gm.textContent = gk && gk.error ? gk.error : "";
-    gm.style.display = gk && gk.error ? "" : "none";
+    const gm = w.body.querySelector(".gw2-msg"), gmsg = axidpsHub.gw2Keys(ui.gw2key).msg;
+    gm.textContent = gmsg;
+    gm.style.display = gmsg ? "" : "none";
     const ad = axidpsHub.addonRows(ui.addons);
     const am = w.body.querySelector(".addons-msg");
     am.textContent = ad.msg;
@@ -4885,8 +4937,13 @@ window.axidps = {
   hotkeysCan(can) { pluginHost.hotkeysCan(can); },
   // Whether the DLL takes axidps's own keys (hub, hide, move) from the Hotkeys page.
   ownKeysCan(can) { pluginHost.ownKeysCan(can); },
-  // The GW2 API key's state (never the key), and the answer to a plugin's token ask.
-  gw2key(st) { ui.gw2key = st && typeof st === "object" ? st : null; ui.gw2busy = false; renderAll(); },
+  // The GW2 API keys' state (never a key), and the answer to a plugin's token ask. A key just
+  // added takes the typed name with it.
+  gw2key(st) {
+    ui.gw2key = st && typeof st === "object" ? st : null;
+    if (ui.gw2key && ui.gw2key.added != null) ui.gw2name = "";
+    ui.gw2busy = false; renderAll();
+  },
   gw2token(n, token, error) { pluginHost.gw2token(n, token, error); },
   // The host's answer to Paste folder: the folder for logs, or why the clipboard's isn't one.
   logDirPasted(dir, why) {

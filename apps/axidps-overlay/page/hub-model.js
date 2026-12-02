@@ -240,7 +240,7 @@ const axidpsHub = (() => {
   // The Options tab's left list: the built-in pages, then one per plugin hub page (hubPages) under
   // "Plugins". sel: the chosen id if it is still listed, else Look.
   const OPTION_PAGES = [["look", "Look"], ["windows", "Windows"], ["profiles", "Profiles"], ["counted", "Counting and logs"],
-    ["hotkeys", "Hotkeys"], ["gw2api", "GW2 API key"], ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
+    ["hotkeys", "Hotkeys"], ["gw2api", "GW2 API keys"], ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
   function optionNav(pages, sel) {
     const items = OPTION_PAGES.map(([id, label]) => ({id, label}))
       .concat((Array.isArray(pages) ? pages : []).map(p => ({id: "p:" + p.fullId, label: p.title, group: "Plugins",
@@ -308,7 +308,38 @@ const axidpsHub = (() => {
     return {msg, rows};
   }
 
-  return {TABS, tabFor, addonRows, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
+  // The GW2 API keys page from the host's state (null before it answers): one row per saved key
+  // (never the key itself, only its first and last four characters), which one plugins get and why,
+  // and the host's last error. The host picks the key: the account being played's, else the first.
+  function gw2Keys(st) {
+    if (!st || typeof st !== "object") return {loading: true, rows: [], note: "", msg: ""};
+    const str = v => typeof v === "string" ? v : "";
+    const rows = (Array.isArray(st.keys) ? st.keys : [])
+      .filter(k => k && typeof k === "object" && Number.isInteger(k.id))
+      .map(k => {
+        const perms = Array.isArray(k.permissions) ? k.permissions.filter(p => typeof p === "string") : [];
+        return {id: k.id, name: str(k.name), account: str(k.account), used: k.used === true,
+          detail: [str(k.account), str(k.masked)].filter(Boolean).join(" · "), reads: perms.join(", ") || "nothing"};
+      });
+    const used = rows.find(r => r.used), me = str(st.account);
+    const note = !rows.length ? "No keys yet. Plugins that use the GW2 API can't read your account."
+      : rows.length === 1 ? "Plugins use this key, whichever account you play."
+      : used && me && used.account.toLowerCase() === me.toLowerCase() ? `Plugins use the key for ${me}, the account you're playing.`
+      : me ? `None of these keys is for ${me}, the account you're playing, so plugins use the first key.`
+      : "Plugins use the first key until AxiDPS sees which account you play.";
+    return {loading: false, rows, note, msg: str(st.error)};
+  }
+  // The host ask for adding a key (the clipboard's, named `name`), renaming key `id` or removing it.
+  function gw2Ask(what, id, name) {
+    const n = String(name == null ? "" : name).trim();
+    if (what === "add") return {gw2api: {add: {name: n}}};
+    if (!Number.isInteger(id)) return null;
+    if (what === "rename") return {gw2api: {rename: {id, name: n}}};
+    if (what === "remove") return {gw2api: {remove: {id}}};
+    return null;
+  }
+
+  return {TABS, tabFor, addonRows, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;
