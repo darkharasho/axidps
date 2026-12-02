@@ -662,3 +662,10 @@ test("world.layer: set posts and resolves with the page's answer; hide, show and
   await assert.rejects(layer.set({ map: 0 }), /map/);
   await assert.rejects(layer.set({ map: 5, icons: 3 }), /icons/);
 });
+
+test("world.layer: a post that throws leaves nothing pending", async () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  w.parent.postMessage = () => { throw new Error("gone"); };
+  await assert.rejects(sdk.world.layer("x").set({ map: 5 }), /can't be reached/);
+});

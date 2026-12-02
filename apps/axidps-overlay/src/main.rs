@@ -649,6 +649,8 @@ struct Delegate {
     files: RefCell<Vec<serde_json::Value>>,
     /// Plugins' world layer messages (`{"layer": ...}`), in order.
     layers: RefCell<Vec<serde_json::Value>>,
+    /// Layers (plugin, name) whose set lost a chunk to a full queue: their commit fails "busy".
+    layers_poisoned: RefCell<std::collections::HashSet<(String, String)>>,
     /// The hub's Paste folder for the log folder (`{"logDir": "paste"}`).
     log_dir_paste: Cell<bool>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
@@ -794,14 +796,7 @@ impl WebViewDelegate for Delegate {
             }
         }
         if let Some(l) = v.get("layer") {
-            // Chunks of one set must stay together, so past the cap everything but a commit is
-            // dropped, and the commit is answered "busy" (the page also limits each plugin).
-            let mut q = self.layers.borrow_mut();
-            if q.len() < 4096 {
-                q.push(l.clone());
-            } else if l.get("op").and_then(|x| x.as_str()) == Some("commit") {
-                q.push(serde_json::json!({"op": "busy", "n": l.get("n")}));
-            }
+            queue_layer(&mut self.layers.borrow_mut(), &mut self.layers_poisoned.borrow_mut(), l);
         }
         if let Some(o) = v.get("clipboard")
             && let (Some(n), Some(text)) = (
@@ -1120,6 +1115,44 @@ fn layer_job(a: &serde_json::Value, m: Option<Manifest>) -> Result<layers::Layer
     })
 }
 
+/// Most layer messages waiting for the main thread at once.
+const LAYER_QUEUE: usize = 4096;
+
+/// Queue one layer message. A `drop` always gets in. Past `LAYER_QUEUE` a set's begin/icons/trails
+/// are dropped and poison that layer, so its commit becomes a `busy` marker (answered, and the
+/// worker's half-collected set is aborted): a set is never committed with chunks missing.
+/// hide/show/clear past the cap are dropped (the page sends them once a tick).
+fn queue_layer(q: &mut Vec<serde_json::Value>, poisoned: &mut std::collections::HashSet<(String, String)>, l: &serde_json::Value) {
+    let text = |k: &str| l.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let key = (text("plugin"), text("name"));
+    let full = q.len() >= LAYER_QUEUE;
+    match l.get("op").and_then(|x| x.as_str()) {
+        Some("drop") => q.push(l.clone()),
+        Some("begin") if full => {
+            poisoned.insert(key);
+        }
+        Some("begin") => {
+            poisoned.remove(&key);
+            q.push(l.clone());
+        }
+        Some("icons" | "trails") if full => {
+            poisoned.insert(key);
+        }
+        Some("commit") => {
+            if poisoned.remove(&key) {
+                let mut m = l.clone();
+                m["op"] = "busy".into();
+                q.push(m);
+            } else {
+                q.push(l.clone());
+            }
+        }
+        Some("hide" | "show" | "clear") if full => {}
+        Some(_) => q.push(l.clone()),
+        None => {}
+    }
+}
+
 /// The page call that carries one layer set's answer.
 fn layer_call_js(done: &layers::LayerDone) -> String {
     let safe = |j: String| j.replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
@@ -1294,18 +1327,25 @@ impl App {
     /// One plugin's world layer message from the page. Only a commit is answered when refused (the
     /// page's set waits on it); the rest of a refused set's messages are dropped silently.
     fn layer_ask(&self, st: &Running, a: &serde_json::Value) {
-        let commit_n = (a.get("op").and_then(|x| x.as_str()) == Some("commit")).then(|| a.get("n").and_then(|x| x.as_u64())).flatten();
-        let busy = a.get("op").and_then(|x| x.as_str()) == Some("busy");
-        let job = if busy {
-            Err("busy".to_string())
-        } else {
-            let m = a.get("plugin").and_then(|x| x.as_str()).and_then(|id| self.plugins.state.manifest(id));
-            layer_job(a, m)
-        };
-        match (job, &self.layers) {
+        let op = a.get("op").and_then(|x| x.as_str());
+        let commit_n = (op == Some("commit") || op == Some("busy")).then(|| a.get("n").and_then(|x| x.as_u64())).flatten();
+        if op == Some("busy") {
+            // The set lost chunks: abort what the worker holds for it (a begin with no map makes
+            // its commit fail), and answer now.
+            if let (Some(l), Some(n), Some(p), Some(name)) = (&self.layers, commit_n, a.get("plugin").and_then(|x| x.as_str()), a.get("name").and_then(|x| x.as_str())) {
+                l.ask(layers::LayerJob::Begin { plugin: p.into(), name: name.into(), map: 0, n, files: false });
+                l.ask(layers::LayerJob::Commit { n, plugin: p.into(), name: name.into() });
+            }
+            if let Some(n) = commit_n {
+                Self::js(st, layer_call_js(&layers::LayerDone { n, result: Err("busy".into()) }));
+            }
+            return;
+        }
+        let m = a.get("plugin").and_then(|x| x.as_str()).and_then(|id| self.plugins.state.manifest(id));
+        match (layer_job(a, m), &self.layers) {
             (Ok(job), Some(l)) => l.ask(job),
             (Err(e), _) => {
-                if let Some(n) = if busy { a.get("n").and_then(|x| x.as_u64()) } else { commit_n } {
+                if let Some(n) = commit_n {
                     Self::js(st, layer_call_js(&layers::LayerDone { n, result: Err(e) }));
                 }
             }
@@ -2193,6 +2233,42 @@ mod tests {
         let drop = json!({"op": "drop", "plugin": "a.a"});
         assert!(matches!(layer_job(&drop, None), Ok(LayerJob::Drop { plugin }) if plugin == "a.a"));
         assert_eq!(layer_job(&json!({"op": "bogus", "plugin": "a.a", "name": "p"}), with("\"world\"")).err().as_deref(), Some("bad request"));
+    }
+
+    #[test]
+    fn a_full_queue_never_commits_a_set_with_chunks_missing() {
+        use serde_json::json;
+        let mut q = Vec::new();
+        let mut poisoned = Default::default();
+        let msg = |op: &str, plugin: &str| json!({"op": op, "plugin": plugin, "name": "p", "n": 5});
+        queue_layer(&mut q, &mut poisoned, &msg("begin", "a.a"));
+        queue_layer(&mut q, &mut poisoned, &msg("begin", "b.b"));
+        while q.len() < LAYER_QUEUE {
+            queue_layer(&mut q, &mut poisoned, &msg("hide", "c.c"));
+        }
+        // Full: a's chunk is lost, b's set had no chunk to lose; hide/show/clear are dropped.
+        queue_layer(&mut q, &mut poisoned, &msg("icons", "a.a"));
+        queue_layer(&mut q, &mut poisoned, &msg("hide", "c.c"));
+        assert_eq!(q.len(), LAYER_QUEUE);
+        queue_layer(&mut q, &mut poisoned, &msg("commit", "a.a"));
+        queue_layer(&mut q, &mut poisoned, &msg("commit", "b.b"));
+        let ops: Vec<_> = q[LAYER_QUEUE..].iter().map(|m| m["op"].as_str().unwrap()).collect();
+        assert_eq!(ops, ["busy", "commit"]);
+        assert_eq!(q[LAYER_QUEUE]["plugin"], "a.a");
+        assert_eq!(q[LAYER_QUEUE]["n"], 5);
+        // A begin lost to the cap poisons too, and a later clean set is not poisoned.
+        let mut q2 = vec![json!({"op": "hide"}); LAYER_QUEUE];
+        queue_layer(&mut q2, &mut poisoned, &msg("begin", "d.d"));
+        queue_layer(&mut q2, &mut poisoned, &msg("commit", "d.d"));
+        assert_eq!(q2[LAYER_QUEUE]["op"], "busy");
+        q2.clear();
+        queue_layer(&mut q2, &mut poisoned, &msg("begin", "d.d"));
+        queue_layer(&mut q2, &mut poisoned, &msg("commit", "d.d"));
+        assert_eq!(q2[1]["op"], "commit");
+        // A drop is never lost.
+        let mut full = vec![json!({"op": "hide"}); LAYER_QUEUE];
+        queue_layer(&mut full, &mut poisoned, &json!({"op": "drop", "plugin": "a.a"}));
+        assert_eq!(full.last().unwrap()["op"], "drop");
     }
 
     #[test]

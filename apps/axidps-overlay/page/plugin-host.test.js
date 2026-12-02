@@ -2346,9 +2346,12 @@ test("layer: hide, show and clear are single fire-and-forget messages; a plugin 
   const a = ent("a.a", ["world"]);
   h.handle(a, layerMsg({ n: 1, op: "hide", ids: [1, 2] }));
   h.handle(a, layerMsg({ n: 2, op: "show", ids: [1] }));
+  assert.strictEqual(sent.length, 0, "held until the tick");
+  h.flushLayerOps();
   h.handle(a, layerMsg({ n: 3, op: "clear" }));
+  h.flushLayerOps();
   assert.deepStrictEqual(layerSent(sent).map(x => [x.op, x.plugin, x.name, x.ids]),
-    [["hide", "a.a", "packs", [1, 2]], ["show", "a.a", "packs", [1]], ["clear", "a.a", "packs", undefined]]);
+    [["hide", "a.a", "packs", [2]], ["show", "a.a", "packs", [1]], ["clear", "a.a", "packs", undefined]]);
   assert.strictEqual(a.posted.filter(m => m.type === "layer").length, 0);
   sent.length = 0;
   for (let i = 0; i < 16; i++) h.handle(a, layerMsg({ n: 100 + i }));
@@ -2368,4 +2371,40 @@ test("layer: a plugin's last frame going away drops its layers", () => {
   assert.strictEqual(layerSent(sent).length, 0, "another window of the plugin is still there");
   h.drop(a2);
   assert.deepStrictEqual(layerSent(sent), [{ op: "drop", plugin: "a.a" }]);
+});
+
+test("layer: a loop of hide() is one message a tick; clear supersedes; a set flushes its layer first", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  for (let i = 0; i < 5000; i++) h.handle(a, layerMsg({ n: i, op: "hide", ids: [i] }));
+  h.handle(a, layerMsg({ op: "show", ids: [7, 8] }));
+  assert.strictEqual(sent.length, 0);
+  h.flushLayerOps();
+  const l = layerSent(sent);
+  assert.deepStrictEqual(l.map(x => x.op), ["hide", "show"]);
+  assert.strictEqual(l[0].ids.length, 4998);
+  assert.ok(!l[0].ids.includes(7));
+  sent.length = 0;
+  h.handle(a, layerMsg({ op: "hide", ids: [1] }));
+  h.handle(a, layerMsg({ op: "clear" }));
+  h.flushLayerOps();
+  assert.deepStrictEqual(layerSent(sent).map(x => x.op), ["clear"]);
+  sent.length = 0;
+  h.handle(a, layerMsg({ op: "hide", ids: [1] }));
+  h.handle(a, layerMsg({ n: 9 }));
+  assert.deepStrictEqual(layerSent(sent).map(x => x.op), ["hide", "begin", "commit"]);
+  h.flushLayerOps();
+  clearTimeout(h.layerTimer);
+});
+
+test("layer: a map past 32 bits is refused like any bad map", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  h.handle(a, layerMsg({ n: 5, map: 4294967296 }));
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[5, "bad map"]]);
+  assert.strictEqual(sent.length, 0);
 });

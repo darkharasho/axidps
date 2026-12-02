@@ -627,12 +627,14 @@
   const LAYER_OPS = ["set", "hide", "show", "clear"], LAYER_NAME = /^[a-z0-9_-]{1,32}$/;
   const LAYER_ICON_CHUNK = 4096, LAYER_TRAIL_CHUNK = 256, LAYER_POINT_CHUNK = 65536, LAYER_CHUNK_BYTES = 900 * 1024;
   // `items` cut into runs of at most `max` items, `pointsOf(item)` points and LAYER_CHUNK_BYTES of
-  // JSON each (an item bigger than a run's room goes alone).
+  // JSON each. An item bigger than a run's room goes alone, in a run of its own: a single inline
+  // trail (up to its 65,536-point cap) may so exceed LAYER_CHUNK_BYTES in one message; there is
+  // no continuation protocol, by design.
   function layerChunks(items, max, pointsOf) {
     const out = [];
     let cur = [], bytes = 0, points = 0;
     for (const it of items) {
-      const b = JSON.stringify(it).length + 1, p = pointsOf ? pointsOf(it) : 0;
+      const b = utf8Len(JSON.stringify(it)) + 1, p = pointsOf ? pointsOf(it) : 0;
       if (cur.length && (cur.length >= max || bytes + b > LAYER_CHUNK_BYTES || (pointsOf && points + p > LAYER_POINT_CHUNK))) {
         out.push(cur); cur = []; bytes = 0; points = 0;
       }
@@ -862,6 +864,8 @@
     tokens: new Map(),
     filing: new Map(),
     layering: new Map(),
+    layerOps: new Map(),
+    layerTimer: 0,
     layered: new Set(),
 
     init(env) {
@@ -1273,6 +1277,7 @@
       }
       if (!this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         for (const [g, f] of this.layering) if (f.ent.plugin.id === ent.plugin.id) this.layering.delete(g);
+        for (const [k, q] of [...this.layerOps]) if (q.plugin === ent.plugin.id) this.layerOps.delete(k);
         if (this.layered.delete(ent.plugin.id)) this.env.toHost(JSON.stringify({layer: {op: "drop", plugin: ent.plugin.id}}));
       }
       if (this.world && this.world[ent.plugin.id] && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
@@ -1437,6 +1442,34 @@
       this.filing.delete(g);
       if (typeof error === "string") this.post(f.ent, "files", {n: f.n, error});
       else this.post(f.ent, "files", {n: f.n, ok: result === undefined ? null : result});
+    },
+    // Pending hide/show/clear per layer, by plugin and name: {plugin, name, clear, hide, show}.
+    // A later show of an id cancels a pending hide of it and the other way round; a clear
+    // supersedes what is pending for the layer.
+    queueLayerOp(plugin, name, op, ids) {
+      const key = plugin + "\0" + name;
+      let q = this.layerOps.get(key);
+      if (!q) this.layerOps.set(key, q = {plugin, name, clear: false, hide: new Set(), show: new Set()});
+      if (op === "clear") { q.clear = true; q.hide.clear(); q.show.clear(); }
+      else {
+        const [add, drop] = op === "hide" ? [q.hide, q.show] : [q.show, q.hide];
+        for (const i of ids) { add.add(i); drop.delete(i); }
+      }
+      if (!this.layerTimer) this.layerTimer = setTimeout(() => this.flushLayerOps(), 16);
+    },
+    // Send the pending hide/show/clear (of one layer, or of all): a clear, then one message per op.
+    flushLayerOps(plugin, name) {
+      if (plugin === undefined) { clearTimeout(this.layerTimer); this.layerTimer = 0; }
+      for (const [key, q] of [...this.layerOps]) {
+        if (plugin !== undefined && (q.plugin !== plugin || q.name !== name)) continue;
+        this.layerOps.delete(key);
+        const send = o => this.env.toHost(JSON.stringify({layer: Object.assign({plugin: q.plugin, name: q.name}, o)}));
+        if (q.clear) send({op: "clear"});
+        for (const op of ["hide", "show"]) {
+          const ids = [...q[op]];
+          for (let i = 0; i < ids.length; i += 16384) send({op, ids: ids.slice(i, i + 16384)});
+        }
+      }
     },
     // The host's answer to a layer set (axidps.layer): the result, or the error.
     layer(g, result, error) {
@@ -1717,11 +1750,13 @@
           const plugin = ent.plugin.id, name = m.name;
           const toHost = o => env.toHost(JSON.stringify({layer: Object.assign({plugin, name}, o)}));
           if (m.op !== "set") {
-            // No answer; the host ignores a layer it doesn't have.
-            toHost(m.op === "clear" ? {op: "clear"} : {op: m.op, ids: m.ids});
+            // No answer; the host ignores a layer it doesn't have. Kept and sent at most once per
+            // tick per layer, so a plugin looping on hide() can't flood the host.
+            this.queueLayerOp(plugin, name, m.op, m.ids);
             break;
           }
-          if (!Number.isInteger(m.map) || m.map < 1) { this.post(ent, "layer", {n: m.n, error: "bad map"}); break; }
+          this.flushLayerOps(plugin, name);
+          if (!Number.isInteger(m.map) || m.map < 1 || m.map > 4294967295) { this.post(ent, "layer", {n: m.n, error: "bad map"}); break; }
           const icons = m.icons || [], trails = m.trails || [];
           let pending = 0;
           for (const f of this.layering.values()) if (f.ent.plugin.id === plugin) pending++;

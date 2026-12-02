@@ -143,7 +143,7 @@ b, strong { font-weight: 600; }
   function makeSdk(win) {
     const parent = win.parent;
     const post = (type, body) => {
-      try { parent.postMessage(Object.assign({axidps: 1, type}, body || {}), "*"); } catch (e) { /* page gone */ }
+      try { parent.postMessage(Object.assign({axidps: 1, type}, body || {}), "*"); return true; } catch (e) { return false; /* page gone */ }
     };
     const log = (level, msg) => post("log", {level, msg: String(msg).slice(0, 1000)});
     const handlers = {fight: [], players: [], squad: [], combat: [], logs: [], position: [], build: [], game: [], hotkey: [], channel: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: [], popup: []};
@@ -343,7 +343,10 @@ b, strong { font-weight: 600; }
           const n = ++layerN;
           return new Promise((resolve, reject) => {
             layering.set(n, {resolve, reject});
-            post("layer", {n, op: "set", name, map: c.map, icons, trails});
+            if (!post("layer", {n, op: "set", name, map: c.map, icons, trails})) {
+              layering.delete(n);
+              reject(new Error("layer.set: the page can't be reached"));
+            }
           });
         },
         hide(list) { post("layer", {n: ++layerN, op: "hide", name, ids: clean(list)}); },
