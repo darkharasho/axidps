@@ -726,7 +726,8 @@ the world map, or to ignore your hotkeys while the player types.
 {
   "map": 1099, "type": 11, "mode": "wvw", "in_world": true,
   "map_open": false, "typing": false, "combat": true, "mount": 0,
-  "ui_size": "normal", "ui_scale": 1.5, "screen": {"w": 2560, "h": 1440}
+  "ui_size": "normal", "ui_scale": 1.5, "screen": {"w": 2560, "h": 1440},
+  "character": "Zoë Æther", "shard": 77
 }
 ```
 
@@ -743,8 +744,10 @@ the world map, or to ignore your hotkeys while the player types.
 | `ui_size` | The game's interface size: `"small"`, `"normal"`, `"large"` or `"larger"`. `null` before the game has shown a map. |
 | `ui_scale` | How much larger than "normal" the game draws its UI: the interface size times the game's own DPI scaling (`1.5` is "normal" with DPI scaling at 144 dpi). Use it to size a window to sit beside the game's UI. `null` with `ui_size`. |
 | `screen` | The game's screen size in pixels, `{w, h}`. `null` before the first frame. |
+| `character` | Your character's name, or `null` before the game has said. |
+| `shard` | MumbleLink's shard id: changes when you move to another instance of the map. `null` before the game has said. |
 
-`type`, `mode` and `mount` are `null` with an axidps DLL older than the overlay. The feed needs
+`type`, `mode`, `mount`, `character` and `shard` are `null` with an axidps DLL older than the overlay. The feed needs
 axidps 1.0.7 or later: check `(axidps.events || []).includes("game")`.
 
 ## Hotkeys
@@ -755,7 +758,8 @@ hub's Options → Hotkeys page:
 ```json
 "hotkeys": [
   {"id": "start", "name": "Start or stop the timer", "default": "Ctrl+Shift+T"},
-  {"id": "reset", "name": "Reset the timer"}
+  {"id": "reset", "name": "Reset the timer"},
+  {"id": "interact", "name": "Note the NPC", "default": "F", "passThrough": true}
 ]
 ```
 
@@ -766,16 +770,19 @@ axidps.on("hotkey", h => {
 });
 ```
 
-- A hotkey starts on its `default` unless another plugin already has that key; without one it
-  starts unbound. The player can change or clear any of them, and a key is on one hotkey at a
-  time.
+- A hotkey starts on its `default` unless another plugin already has that key; then it stays
+  unbound until the player binds it to another key. Without a `default` it starts unbound. The
+  player can change or clear any of them, and a key belongs to one hotkey at a time.
+- `passThrough: true`: the game gets the key too; use it for a key that means something in the
+  game, like F for interact. It belongs to the hotkey, so it follows the key the player binds.
 - Keys are written like `Ctrl+Shift+K`: any of `Ctrl`, `Shift`, `Alt`, then `A`–`Z`, `0`–`9`,
   `F1`–`F24`, `Num0`–`Num9`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Up`,
   `Down`, `Left`, `Right`, `Space`, `Backspace`, `Tab`, `Enter`, `Pause` or one of
   ``- = [ ] \ ; ' , . / ` `` (a US keyboard's names). A `default` can't be `Alt+Shift+M`, `H` or `L`, which axidps's own
   keys start on (the player can move those, and then bind them to plugins).
-- The game doesn't see a key that is bound, and hotkeys don't fire while the player types in
-  the game's chat. You get only your own hotkeys, never other keys.
+- The game sees a bound key only when its hotkey is `passThrough`. Hotkeys don't fire while the
+  player types in the game's chat. An older axidps keeps the key from the game even with
+  `passThrough`. You get only your own hotkeys, never other keys.
 - Hotkeys need axidps 1.0.7 or later (`(axidps.events || []).includes("hotkey")`); an older one
   loads the plugin without them.
 

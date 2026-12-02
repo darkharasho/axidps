@@ -221,8 +221,8 @@ key itself, only a limited key that lasts an hour and can read just what their c
 
 **Options → Hotkeys** lists axidps's own keys and the hotkeys plugins offer: click **Set** and
 press the key, or **Clear** to unbind one. A key belongs to one hotkey at a time, so giving it to
-one takes it off another. The hub's key can move but can't be cleared. A bound key doesn't
-reach the game. Plugin hotkeys, and axidps keys without <kbd>Ctrl</kbd> or <kbd>Alt</kbd>,
+one takes it off another. The hub's key can move but can't be cleared. A bound key reaches
+the game only when the plugin made its hotkey pass-through (like F for interact). Plugin hotkeys, and axidps keys without <kbd>Ctrl</kbd> or <kbd>Alt</kbd>,
 don't fire while you type in chat.
 
 Plugins can show a short notice at the top of the screen, with their name on it, and play a

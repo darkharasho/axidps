@@ -601,7 +601,7 @@ test("game: the game state to game frames only, once per change, and on hello", 
 });
 
 test("game is a basic permission", () => {
-  assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["game"] })), ["Knows your map and game mode"]);
+  assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["game"] })), ["Knows your map, game mode, character name and instance"]);
 });
 
 test("position_feed is on while a plugin with position and squad runs", () => {
@@ -1908,14 +1908,14 @@ test("own keys: the host gets them apart from the plugins', and the hub's key is
   h.list = [plugin("a.a", {preview: true, hotkeys: [{id: "go", name: "Go", default: "F7"}]})];
   const a = ent("a.a", []);
   h.sendHotkeys();
-  assert.deepStrictEqual(sent.splice(0), [{hotkeys: {keys: ["F7"], capture: false}}], "the defaults aren't sent");
+  assert.deepStrictEqual(sent.splice(0), [{hotkeys: {keys: ["F7"], pass: [], capture: false}}], "the defaults aren't sent");
   // The move key onto F7: the plugin loses it, and the host hears both.
   h.bindStart("axidps:edit");
   sent.splice(0);
   h.hotkeySet("F7");
   assert.deepStrictEqual(saved.hotkeys, {"a.a/go": "", "axidps:edit": "F7"});
-  assert.deepStrictEqual(sent.splice(0), [{hotkeys: {keys: [], capture: true}},
-    {ownKeys: {hub: "Shift+Alt+M", hide: "Shift+Alt+H", edit: "F7"}}, {hotkeys: {keys: [], capture: false}}]);
+  assert.deepStrictEqual(sent.splice(0), [{hotkeys: {keys: [], pass: [], capture: true}},
+    {ownKeys: {hub: "Shift+Alt+M", hide: "Shift+Alt+H", edit: "F7"}}, {hotkeys: {keys: [], pass: [], capture: false}}]);
   h.hotkey("F7");
   assert.deepStrictEqual(a.posted.filter(m => m.type === "hotkey"), [], "an own key's press isn't a plugin's");
   // Hide cleared; the hub can't be cleared, nor its key given away.
@@ -1928,7 +1928,7 @@ test("own keys: the host gets them apart from the plugins', and the hub's key is
   h.bind("axidps:hub", "F2");
   h.bind("a.a/go", "Shift+Alt+M");
   assert.deepStrictEqual(sent.splice(0), [{ownKeys: {hub: "F2", hide: "", edit: "F7"}},
-    {hotkeys: {keys: ["Shift+Alt+M"], capture: false}}]);
+    {hotkeys: {keys: ["Shift+Alt+M"], pass: [], capture: false}}]);
   clearTimeout(h.bindTimer);
 });
 
@@ -1943,7 +1943,7 @@ test("hotkeys: the host gets the keys, a press reaches only its plugin, binding 
     plugin("b.b", {preview: true, hotkeys: [{id: "x", name: "X"}]})];
   const a = ent("a.a", []), b = ent("b.b", []);
   h.sendHotkeys();
-  assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], capture: false}});
+  assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], pass: [], capture: false}});
   h.sendHotkeys();
   assert.strictEqual(sent.length, 0, "unchanged: not sent again");
   h.hotkey("F7");
@@ -1952,10 +1952,10 @@ test("hotkeys: the host gets the keys, a press reaches only its plugin, binding 
   assert.deepStrictEqual(kinds(b), []);
   // Bind b's hotkey to F7: the hub waits, the DLL sends the key, a loses it.
   h.bindStart("b.b/x");
-  assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], capture: true}});
+  assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], pass: [], capture: true}});
   h.hotkeySet("F7");
   assert.deepStrictEqual(saved.hotkeys, {"a.a/go": "", "b.b/x": "F7"});
-  assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], capture: false}});
+  assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], pass: [], capture: false}});
   h.hotkey("F7");
   assert.deepStrictEqual(kinds(b), ["hotkey"]);
   // Esc while waiting changes nothing.
@@ -1965,6 +1965,43 @@ test("hotkeys: the host gets the keys, a press reaches only its plugin, binding 
   h.hotkeySet("F2");
   assert.strictEqual(saved.hotkeys["a.a/go"], "", "a key after the wait ended is ignored");
   clearTimeout(h.bindTimer);
+});
+
+// A host whose sent hotkeys messages are collected; list: the plugins (previewed, so they run).
+function passHost(list) {
+  const { h } = feedHost();
+  const sent = [];
+  h.env.toHost = t => { const m = JSON.parse(t); if (m.hotkeys) sent.push(m.hotkeys); };
+  h.env.renderAll = () => {};
+  h.env.hosted = false;
+  h.list = list;
+  return { h, sent, saved: h.env.saved() };
+}
+
+test("pass_only_when_every_binding_passes", () => {
+  // B holds F (listed first), so A's interact stays unbound and F is B's plain hotkey.
+  const b = plugin("b.b", {preview: true, hotkeys: [{id: "x", name: "X", default: "F"}]});
+  const a = plugin("a.a", {preview: true, hotkeys: [{id: "interact", name: "Interact", default: "F", passThrough: true}]});
+  const { h, sent } = passHost([b, a]);
+  h.sendHotkeys();
+  assert.deepStrictEqual(sent.pop(), {keys: ["F"], pass: [], capture: false});
+  const rows = h.bindings().rows.filter(r => !r.own);
+  assert.deepStrictEqual(rows.map(r => [r.fullId, r.key, r.pass]), [["b.b/x", "F", false], ["a.a/interact", "", true]]);
+  // B disabled: A gets F, and F passes.
+  b.preview = false;
+  h.sendHotkeys();
+  assert.deepStrictEqual(sent.pop(), {keys: ["F"], pass: ["F"], capture: false});
+  assert.strictEqual(h.bindings().byKey.F.pass, true);
+});
+
+test("rebound_pass_key_keeps_pass", () => {
+  const a = plugin("a.a", {preview: true, hotkeys: [{id: "interact", name: "Interact", default: "F", passThrough: true}]});
+  const { h, sent, saved } = passHost([a]);
+  saved.hotkeys = {"a.a/interact": "Ctrl+K"};
+  h.sendHotkeys();
+  const m = sent.pop();
+  assert.deepStrictEqual(m, {keys: ["Ctrl+K"], pass: ["Ctrl+K"], capture: false});
+  assert.ok(!m.keys.includes("F") && !m.pass.includes("F"));
 });
 
 test("toast, sound and copy: checked, rate-limited per plugin, and switched off by the player", () => {

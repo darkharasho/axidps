@@ -20,7 +20,7 @@
     "download", "columns", "plus"];
   const PERMISSION_TEXT = {fight: "Reads your fight data", world: "Draws over the game world",
     position: "Reads your position and camera", squad: "Reads your squad and party",
-    game: "Knows your map and game mode",
+    game: "Knows your map, game mode, character name and instance",
     gw2api: "Uses your GW2 API key, through a limited key that lasts an hour",
     combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
     logs: "Reads the fight logs axidps saves",
@@ -286,7 +286,7 @@
   const MAX_PLUGIN_HOTKEYS = 8;
   // How long the hub waits for a key to bind.
   const BIND_MS = 15000;
-  const NO_HOTKEYS = JSON.stringify({hotkeys: {keys: [], capture: false}});
+  const NO_HOTKEYS = JSON.stringify({hotkeys: {keys: [], pass: [], capture: false}});
   // What the host and DLL go by until told otherwise: Alt+Shift+M, H and L.
   const OWN_DEFAULT = JSON.stringify({ownKeys: Object.fromEntries(OWN_HOTKEYS.map(h => [h.id, h.def]))});
   function hotkeyBindings(list, saved, on) {
@@ -295,7 +295,7 @@
     const rows = OWN_HOTKEYS.map(h => {
       const fullId = "axidps:" + h.id;
       return {fullId, plugin: "", pluginName: "AxiDPS", id: h.id, name: h.name, def: h.def,
-        key: own(s, fullId) && typeof s[fullId] === "string" ? s[fullId] : null, own: true};
+        key: own(s, fullId) && typeof s[fullId] === "string" ? s[fullId] : null, own: true, pass: false};
     });
     for (const p of Array.isArray(list) ? list : []) {
       if (!p || typeof p.id !== "string" || !PLUGIN_ID.test(p.id) || !Array.isArray(p.hotkeys) || (on && !on(p))) continue;
@@ -305,7 +305,7 @@
         if (rows.some(r => r.fullId === fullId)) continue;
         rows.push({fullId, plugin: p.id, pluginName: str(p.name) || p.id, id: h.id, name: str(h.name),
           def: typeof h.default === "string" ? h.default : "", key: own(s, fullId) && typeof s[fullId] === "string" ? s[fullId] : null,
-          own: false});
+          own: false, pass: h.passThrough === true});
       }
     }
     const taken = new Set(rows.filter(r => r.key).map(r => r.key));
@@ -319,6 +319,12 @@
       if (!r.key) continue;
       if (own(byKey, r.key)) r.key = "";
       else byKey[r.key] = r;
+    }
+    // A key reaches the game too only if every hotkey bound to it is pass-through (a key has one
+    // hotkey today, so that is its own flag).
+    for (const k of Object.keys(byKey)) {
+      const pass = rows.every(r => r.key !== k || r.pass);
+      if (pass !== byKey[k].pass) byKey[k] = Object.assign({}, byKey[k], {pass});
     }
     return {rows, byKey};
   }
@@ -1362,12 +1368,13 @@
       const saved = env.saved();
       return hotkeyBindings(this.list, saved, p => framed(p, saved, env.hosted));
     },
-    // Tell the host the keys to watch for, and whether the hub waits for a key, when that changes;
-    // and axidps's own keys (`ownKeys`: a key name each, "" for none) when they change.
+    // Tell the host the keys to watch for, the ones the game gets too (`pass`), and whether the hub
+    // waits for a key, when that changes; and axidps's own keys (`ownKeys`: a key name each, "" for none) when they change.
     sendHotkeys() {
       if (!this.env) return;
       const b = this.bindings();
-      const msg = JSON.stringify({hotkeys: {keys: Object.keys(b.byKey).filter(k => !b.byKey[k].own), capture: !!this.binding}});
+      const keys = Object.keys(b.byKey).filter(k => !b.byKey[k].own);
+      const msg = JSON.stringify({hotkeys: {keys, pass: keys.filter(k => b.byKey[k].pass), capture: !!this.binding}});
       // The host starts with none: no need to say so.
       if (msg !== (this.sentHotkeys || NO_HOTKEYS)) {
         this.sentHotkeys = msg;

@@ -25,7 +25,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | `fight` | basic | The [live feed](api.md#the-live-feed): your squad's damage, support, defense, healing and boons, the timeline and Details. | "Reads your fight data" |
 | `squad` | basic | The [squad feed](api.md#the-squad-feed): who is in your squad or party, between fights too, with groups, commander tag and up/down/dead. No positions. | "Reads your squad and party" |
-| `game` | basic | The [game feed](api.md#the-game-feed): your map and game mode, whether you're in the world or on a loading screen, whether the map or the chat box is open, whether you're in combat, and your mount. No positions. | "Knows your map and game mode" |
+| `game` | basic | The [game feed](api.md#the-game-feed): your map and game mode, whether you're in the world or on a loading screen, whether the map or the chat box is open, whether you're in combat, your mount, and your character's name and instance. No positions. | "Knows your map, game mode, character name and instance" |
 | `enemies` | deeper | The [players feed](api.md#the-players-feed): anonymous team and spec of everyone around you, enemies included. | "Reads players around you, enemies included" |
 | `textures` | deeper | [`axidps.textures`](api.md#axidpstextures): restyle the game's commander tags, markers and target icons. | "Changes how the game's icons look (commander tags, markers, targets)" |
 | `combat` | deeper | The [combat feed](api.md#the-combat-feed): hits, condition damage, heals, boons, casts and downs as they happen, where your squad is involved. Never events between players outside your squad, never positions. | "Reads combat events involving your squad (hits, heals, boons, casts)" |

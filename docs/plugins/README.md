@@ -169,7 +169,7 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `windows` | yes | 1 to 4 windows. |
 | `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api.md#channels). Shown on the plugin's card. |
 | `gw2api` | with the `gw2api` permission | The GW2 API permissions your tokens may use: any of `account`, `builds`, `characters`, `guilds`, `inventories`, `progression`, `pvp`, `tradingpost`, `unlocks`, `wallet`, `wvw`. See [The GW2 API](api.md#the-gw2-api). |
-| `hotkeys` | no | Up to 8 keys the player can bind for your plugin, each `{"id", "name", "default"}`: `id` is `a-z 0-9 -` (at most 32), `name` says what it does in the hub's Hotkeys page, and `default` (optional) is the key it starts on, like `"Ctrl+Shift+K"` or `"F7"`, when no other plugin has that key. Your windows get a [`hotkey` event](api.md#hotkeys) when it's pressed. Needs no permission. |
+| `hotkeys` | no | Up to 8 keys the player can bind for your plugin, each `{"id", "name", "default", "passThrough"}`: `id` is `a-z 0-9 -` (at most 32), `name` says what it does in the hub's Hotkeys page, `default` (optional) is the key it starts on, like `"Ctrl+Shift+K"` or `"F7"`, when no other plugin has that key, and `passThrough` (optional, `true` or `false`) lets the game get the key too. The game sees a bound key only when its hotkey is `passThrough`. Your windows get a [`hotkey` event](api.md#hotkeys) when it's pressed. Needs no permission. |
 
 Each window:
 
