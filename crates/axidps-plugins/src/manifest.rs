@@ -88,6 +88,8 @@ pub struct HotkeyDef {
     pub name: String,
     /// The key it starts on when no other plugin has it, as `hotkey::name` gives it.
     pub default: Option<String>,
+    /// The game gets the key too (manifest `passThrough`), as for F to interact.
+    pub pass_through: bool,
 }
 
 /// At most this many hotkeys per plugin.
@@ -452,11 +454,19 @@ fn parse_hotkeys(v: Option<&Value>, out: &mut Vec<String>) -> Vec<HotkeyDef> {
                 None
             }
         };
+        let pass_through = match o.get("passThrough") {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => {
+                out.push(format!("{ctx}passThrough: must be true or false"));
+                false
+            }
+        };
         if let (Some(id), Some(name)) = (id, name) {
             if list.iter().any(|x| x.id == id) {
                 out.push(format!("{ctx}id: \"{id}\" is used twice"));
             }
-            list.push(HotkeyDef { id, name, default });
+            list.push(HotkeyDef { id, name, default, pass_through });
         }
     }
     list
@@ -832,6 +842,28 @@ mod tests {
         ] {
             assert!(parse(&with(|v| v["hotkeys"] = bad.clone()), &tmp()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn reads_pass_through() {
+        let m = parse(
+            &with(|v| {
+                v["hotkeys"] = serde_json::json!([
+                    {"id": "interact", "name": "Interact", "default": "F", "passThrough": true},
+                    {"id": "reset", "name": "Reset"}
+                ])
+            }),
+            &tmp(),
+        )
+        .unwrap();
+        assert!(m.hotkeys[0].pass_through);
+        assert!(!m.hotkeys[1].pass_through, "off unless asked for");
+        let e = parse(
+            &with(|v| v["hotkeys"] = serde_json::json!([{"id": "a", "name": "n", "passThrough": "yes"}])),
+            &tmp(),
+        )
+        .unwrap_err();
+        assert!(e.contains("hotkeys[0].passThrough: must be true or false"), "{e}");
     }
 
     #[test]

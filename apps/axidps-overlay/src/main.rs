@@ -203,15 +203,22 @@ fn input_js(i: &fmt::Input) -> Option<String> {
     })
 }
 
-/// The page's hotkeys (`{"keys": ["Ctrl+Shift+K", ...], "capture": bool}`) as the DLL reads
-/// them: names axidps doesn't know are dropped.
+/// The page's hotkeys (`{"keys": ["Ctrl+Shift+K", ...], "pass": ["F", ...], "capture": bool}`)
+/// as the DLL reads them: names axidps doesn't know are dropped; a key also in `pass` carries
+/// `HK_PASS` (the game gets it too).
 fn hotkeys_of(v: &serde_json::Value) -> fmt::Hotkeys {
-    let mut keys: Vec<u32> = v
-        .get("keys")
-        .and_then(|k| k.as_array())
+    let names = |k: &str| {
+        v.get(k)
+            .and_then(|k| k.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|k| axidps_plugins::hotkey::parse(k.as_str()?))
+            .collect::<Vec<u32>>()
+    };
+    let pass = names("pass");
+    let mut keys: Vec<u32> = names("keys")
         .into_iter()
-        .flatten()
-        .filter_map(|k| axidps_plugins::hotkey::parse(k.as_str()?))
+        .map(|w| if pass.contains(&w) { w | fmt::HK_PASS } else { w })
         .collect();
     keys.sort_unstable();
     keys.dedup();
@@ -219,6 +226,18 @@ fn hotkeys_of(v: &serde_json::Value) -> fmt::Hotkeys {
     fmt::Hotkeys {
         keys,
         capture: v.get("capture").and_then(|c| c.as_bool()) == Some(true),
+    }
+}
+
+/// The hotkeys to write for a DLL with capabilities `caps`: one without `CAP_PASS_THROUGH`
+/// compares whole words, so `HK_PASS` comes off (the key is then swallowed, as before).
+fn hotkeys_for_dll(h: &fmt::Hotkeys, caps: u32) -> fmt::Hotkeys {
+    if caps & fmt::CAP_PASS_THROUGH != 0 {
+        return h.clone();
+    }
+    fmt::Hotkeys {
+        keys: h.keys.iter().map(|w| w & !fmt::HK_PASS).collect(),
+        capture: h.capture,
     }
 }
 
@@ -1670,8 +1689,9 @@ impl App {
             if let Some(h) = st.delegate.hotkeys.take() {
                 self.hotkeys = h;
             }
-            if fmt::Hotkeys::read(&shm.borrow().map) != self.hotkeys {
-                let words = self.hotkeys.encode();
+            let for_dll = hotkeys_for_dll(&self.hotkeys, shm.borrow().u32_at(fmt::DLL_CAPS_OFF));
+            if fmt::Hotkeys::read(&shm.borrow().map) != for_dll {
+                let words = for_dll.encode();
                 let mut m = shm.borrow_mut();
                 for (i, w) in words.iter().enumerate().skip(1) {
                     m.put_u32(fmt::HOTKEYS_OFF + 4 * i, *w);
@@ -2367,6 +2387,25 @@ mod tests {
         assert_eq!(axidps_plugins::hotkey::CTRL, fmt::HK_CTRL);
         assert_eq!(axidps_plugins::hotkey::SHIFT, fmt::HK_SHIFT);
         assert_eq!(axidps_plugins::hotkey::ALT, fmt::HK_ALT);
+    }
+
+    #[test]
+    fn hotkeys_of_reads_pass() {
+        let h = hotkeys_of(&serde_json::json!({"keys": ["F", "Ctrl+K"], "pass": ["F"]}));
+        assert!(h.keys.contains(&(0x46 | fmt::HK_PASS)), "{:x?}", h.keys);
+        assert!(h.keys.contains(&(fmt::HK_CTRL | 0x4B)), "{:x?}", h.keys);
+        assert_eq!(h.keys.len(), 2);
+        let h = hotkeys_of(&serde_json::json!({"keys": ["Ctrl+K"], "pass": ["F", "Ctrl+K"]}));
+        assert_eq!(h.keys, vec![fmt::HK_CTRL | 0x4B | fmt::HK_PASS], "a pass name not in keys adds nothing");
+    }
+
+    #[test]
+    fn pass_bit_only_for_a_dll_that_knows_it() {
+        let h = fmt::Hotkeys { keys: vec![0x46 | fmt::HK_PASS, fmt::HK_CTRL | 0x4B], capture: true };
+        let old = hotkeys_for_dll(&h, fmt::CAP_HOTKEYS);
+        assert_eq!(old.keys, vec![0x46, fmt::HK_CTRL | 0x4B]);
+        assert!(old.capture);
+        assert_eq!(hotkeys_for_dll(&h, fmt::CAP_HOTKEYS | fmt::CAP_PASS_THROUGH), h);
     }
 
     #[test]

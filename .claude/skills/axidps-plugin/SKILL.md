@@ -59,8 +59,10 @@ the manifest invalid.
   (`"dps.report"`, `"*.example.com"`), HTTPS on 443 only. Redirects are not followed, so use the
   final URL.
 - **Hotkeys**, if the player should be able to trigger something by key: `hotkeys` in the
-  manifest (`[{"id", "name", "default"}]`, up to 8, `default` like `"Ctrl+Shift+T"`); the player
-  binds them in the hub, and the windows get `axidps.on("hotkey", h => h.id)`. No permission.
+  manifest (`[{"id", "name", "default", "passThrough"}]`, up to 8, `default` like `"Ctrl+Shift+T"`);
+  the player binds them in the hub, and the windows get `axidps.on("hotkey", h => h.id)`. No
+  permission. The game sees a bound key only when its hotkey is `passThrough: true` (for a key
+  that means something in the game, like F for interact).
 - **Talking to other plugins**: list channel names in `channels` (`["yourname.timers"]`); then
   `axidps.send(name, data)` and `axidps.on("channel", m => m.channel/m.from/m.data)`. Only
   plugins naming the same channel hear it; never relay deeper-permission data on one.

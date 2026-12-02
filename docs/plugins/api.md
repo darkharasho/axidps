@@ -755,7 +755,8 @@ hub's Options → Hotkeys page:
 ```json
 "hotkeys": [
   {"id": "start", "name": "Start or stop the timer", "default": "Ctrl+Shift+T"},
-  {"id": "reset", "name": "Reset the timer"}
+  {"id": "reset", "name": "Reset the timer"},
+  {"id": "interact", "name": "Note the NPC", "default": "F", "passThrough": true}
 ]
 ```
 
@@ -766,16 +767,19 @@ axidps.on("hotkey", h => {
 });
 ```
 
-- A hotkey starts on its `default` unless another plugin already has that key; without one it
-  starts unbound. The player can change or clear any of them, and a key is on one hotkey at a
-  time.
+- A hotkey starts on its `default` unless another plugin already has that key; then it stays
+  unbound until the player binds it to another key. Without a `default` it starts unbound. The
+  player can change or clear any of them, and a key belongs to one hotkey at a time.
+- `passThrough: true`: the game gets the key too; use it for a key that means something in the
+  game, like F for interact. It belongs to the hotkey, so it follows the key the player binds.
 - Keys are written like `Ctrl+Shift+K`: any of `Ctrl`, `Shift`, `Alt`, then `A`–`Z`, `0`–`9`,
   `F1`–`F24`, `Num0`–`Num9`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `Up`,
   `Down`, `Left`, `Right`, `Space`, `Backspace`, `Tab`, `Enter`, `Pause` or one of
   ``- = [ ] \ ; ' , . / ` `` (a US keyboard's names). A `default` can't be `Alt+Shift+M`, `H` or `L`, which axidps's own
   keys start on (the player can move those, and then bind them to plugins).
-- The game doesn't see a key that is bound, and hotkeys don't fire while the player types in
-  the game's chat. You get only your own hotkeys, never other keys.
+- The game sees a bound key only when its hotkey is `passThrough`. Hotkeys don't fire while the
+  player types in the game's chat. An older axidps keeps the key from the game even with
+  `passThrough`. You get only your own hotkeys, never other keys.
 - Hotkeys need axidps 1.0.7 or later (`(axidps.events || []).includes("hotkey")`); an older one
   loads the plugin without them.
 
