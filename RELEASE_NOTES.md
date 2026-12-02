@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.26 — December 2, 2026
+
+Plugins can read their own files and your logs again.
+
+## Fixed
+
+- **Plugins reading files and logs.** Plugins couldn't read files they had saved or fetch your arcdps logs, so features built on them quietly did nothing, such as the Install button in Marker Packs. Both work now. (#75)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.25 — December 2, 2026
 
 Plugins that use your GW2 API key load without review, and plugins can follow WvW objectives live.

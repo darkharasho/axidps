@@ -507,6 +507,15 @@ impl ProtocolHandler for PluginScheme {
     fn is_secure(&self) -> bool {
         true
     }
+
+    /// A plugin's `fetch` of its own `_files/` and `_logs/` (`axidps.files.read`,
+    /// `axidps.logs.fetch`). `axidps-plugin:` isn't a special scheme, so a plugin frame's origin is
+    /// opaque and never "same origin" with its own URLs: without this Servo refuses every such
+    /// fetch ("Unsupported scheme"). The plugin's CSP `connect-src` still limits a frame to its
+    /// own origin and its `network` hosts.
+    fn is_fetchable(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
@@ -514,6 +523,15 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+
+    /// `files.read` and `logs.fetch` are `fetch`es from an opaque origin: Servo answers them only
+    /// for a fetchable scheme.
+    #[test]
+    fn plugin_scheme_is_fetchable() {
+        let (_dir, scheme) = setup();
+        assert!(scheme.is_fetchable());
+        assert!(scheme.is_secure());
+    }
 
     /// A bundled plugin `axidps.b` and two player plugins, `p.on` (declares on.example.com) and
     /// `p.off` (declares off.example.com), each with an index.html; the SDK folder with axidps.js.
