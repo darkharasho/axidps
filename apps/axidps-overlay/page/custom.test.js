@@ -989,3 +989,29 @@ test("colId, shortName and icon header widths", () => {
   assert.ok(C.colWidth(s, "icons") <= C.colWidth(s, "text"));
   assert.strictEqual(C.colWidth({ key: "damage", as: "total" }, "icons"), C.colWidth({ key: "damage", as: "total" }, "text"));
 });
+
+test("copyState copies display settings as copies", () => {
+  const saved = {win: {meter: {foot: false, compact: {head: true}}}, width: {meter: 400}, noFight: {meter: true}, cfg: {meter: {a: 1}}};
+  C.copyState(saved, "meter", "c2", {cfg: false});
+  assert.deepStrictEqual(saved.win.c2, saved.win.meter);
+  assert.notStrictEqual(saved.win.c2, saved.win.meter);
+  assert.notStrictEqual(saved.win.c2.compact, saved.win.meter.compact);
+  assert.strictEqual(saved.width.c2, 400);
+  assert.strictEqual(saved.noFight.c2, true);
+  assert.strictEqual(saved.cfg.c2, undefined);
+});
+
+test("copyState with cfg copies a custom window's view", () => {
+  const saved = {cfg: {c1: {view: "bars"}}};
+  C.copyState(saved, "c1", "c2", {cfg: true});
+  assert.deepStrictEqual(saved.cfg.c2, {view: "bars"});
+  assert.notStrictEqual(saved.cfg.c2, saved.cfg.c1);
+});
+
+test("dropState clears everything so a reused id starts fresh", () => {
+  const saved = {pos: {c2: {x: 1}, c1: {x: 2}}, cfg: {c2: {}}, open: {c2: true}, win: {c2: {foot: false}}, width: {c2: 300}, noFight: {c2: true}};
+  C.dropState(saved, "c2");
+  for (const k of ["pos", "cfg", "open", "win", "width", "noFight"]) assert.ok(!("c2" in saved[k]), k);
+  assert.deepStrictEqual(saved.pos, {c1: {x: 2}});
+  C.dropState({}, "c9");
+});

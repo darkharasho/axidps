@@ -2610,15 +2610,17 @@ function addCustom(from) {
     const src = JSON.parse(JSON.stringify(from.def.spec));
     spec = C.normalizeSpec(Object.assign(src, {name: ("Copy of " + src.name).slice(0, C.NAME_MAX)}), id);
   } else if (from && from.def.table) {
-    spec = C.specFromBuiltin({title: from.def.blurb[0], cols: colsOf(from), cfg: from.cfg}, id);
+    spec = C.specFromBuiltin({title: nameOf(from), cols: colsOf(from), cfg: from.cfg}, id);
   } else spec = C.blankSpec(id);
-  delete saved.pos[id]; delete saved.cfg[id]; saved.open[id] = true;
+  C.dropState(saved, id);
+  if (from) C.copyState(saved, from.key, id, {cfg: !!from.def.custom});
+  saved.open[id] = true;
   list.push(spec);
   refit(); syncCustom(); save(); renderAll();
 }
 function removeCustom(id) {
   saved.custom = saved.custom.filter(s => s.id !== id);
-  delete saved.pos[id]; delete saved.cfg[id]; delete saved.open[id];
+  axidpsCustom.dropState(saved, id);
   refit(); syncCustom(); save(); renderAll();
 }
 // Change a custom window's spec: patch is merged, then checked like a saved one.

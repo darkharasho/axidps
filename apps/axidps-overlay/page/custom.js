@@ -767,7 +767,30 @@ const axidpsCustom = (() => {
     return out;
   }
 
-  return {STATS, BASE_KEYS, FIGHT_KEYS, BOON_MEASURE_KEYS, CHART_KEYS, MAX_CUSTOM, MAX_STATS, NAME_MAX, SPANS, LOOKS, SQUAD_BOONS,
+  // Copy window `fromKey`'s display settings (header/footer, width, fight state, and its view when
+  // `cfg`) to window `toId` in saved. Deep copies; maps are replaced, not mutated, like the page does.
+  function copyState(saved, fromKey, toId, opts) {
+    const clone = v => JSON.parse(JSON.stringify(v));
+    const maps = ["win", "width", "noFight"];
+    if (opts && opts.cfg) maps.push("cfg");
+    for (const m of maps) {
+      const src = saved[m];
+      if (!src || src[fromKey] === undefined) continue;
+      saved[m] = Object.assign({}, src, {[toId]: clone(src[fromKey])});
+    }
+  }
+  // Forget everything kept for window `id`, so a later window reusing the id starts fresh.
+  function dropState(saved, id) {
+    for (const m of ["pos", "cfg", "open", "win", "width", "noFight"]) {
+      const src = saved[m];
+      if (!src || !(id in src)) continue;
+      const n = Object.assign({}, src);
+      delete n[id];
+      saved[m] = n;
+    }
+  }
+
+  return {copyState, dropState, STATS, BASE_KEYS, FIGHT_KEYS, BOON_MEASURE_KEYS, CHART_KEYS, MAX_CUSTOM, MAX_STATS, NAME_MAX, SPANS, LOOKS, SQUAD_BOONS,
     MIN_COL, MAX_COL, colId, shortName,
     filterWho, statValue, computeRows, pageRows, normalizeSpec, normalizeAll, normalizeNames, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
     boonRate, formatBoon, boonBar, headText, headWidth, colWidth};
