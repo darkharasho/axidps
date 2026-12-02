@@ -811,8 +811,9 @@ axidps.on("channel", m => {
 ## The GW2 API
 
 With the `gw2api` permission your plugin can read the player's account from the
-[GW2 API](https://wiki.guildwars2.com/wiki/API:Main). The player saves their API key once, in the
-hub's Options → GW2 API key; your plugin never sees it. It asks for a token instead:
+[GW2 API](https://wiki.guildwars2.com/wiki/API:Main). The player saves their API keys, one per
+account if they play several, in the hub's Options → GW2 API keys; your plugin never sees one. It
+asks for a token instead:
 
 ```json
 "permissions": ["gw2api"],
@@ -822,11 +823,15 @@ hub's Options → GW2 API key; your plugin never sees it. It asks for a token in
 
 ```js
 const t = await axidps.gw2api.token();
-if (!t.token) return showNote("Save a GW2 API key in the hub (Options → GW2 API key) to see your wallet.");
+if (!t.token) return showNote("Add a GW2 API key in the hub (Options → GW2 API keys) to see your wallet.");
 const wallet = await fetch("https://api.guildwars2.com/v2/account/wallet?access_token=" + t.token).then(r => r.json());
 ```
 
-- `token()` resolves to `{token, permissions, expires}`: a subtoken of the player's key, limited
+- Which key: the one for the account the player is logged into (the account of the live feed's
+  own player, the one with `me`). If none of the keys is for that account, or axidps hasn't seen
+  which account it is yet (it learns it from the squad or party list), it is the first key in the
+  list. Every key has the `account` permission (the hub refuses keys without it).
+- `token()` resolves to `{token, permissions, expires}`: a subtoken of that key, limited
   to the permissions in your manifest's `gw2api` that the key has (`permissions` says which),
   good until `expires` (an hour; ask again after). axidps hands back the same token while it has
   10 minutes left. Without a key, or when the key has none of them, it resolves to
