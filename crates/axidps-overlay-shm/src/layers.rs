@@ -401,7 +401,7 @@ mod tests {
             max_px: 64.0,
             fade_near: 10.0,
             fade_far: -1.0,
-            color: 0xff80_40c0,
+            color: 0xff80_40c0, // public-check:ok
             cell: 3,
             flags: FIXED,
             rot: [10.0, 20.0, 30.0],
@@ -416,7 +416,7 @@ mod tests {
             width: 0.8,
             cell: 2,
             flags: WALL | BREAKS,
-            color: 0x80ff_ffff,
+            color: 0x80ff_ffff, // public-check:ok
             anim: 0.5,
             fade_near: -1.0,
             fade_far: 300.0,

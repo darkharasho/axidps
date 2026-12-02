@@ -35,6 +35,8 @@ struct Img {
 type Key = (usize, String, u64, u64);
 
 struct Cached {
+    /// Keeps the store alive so its pointer in the key is never reused by another store.
+    _store: Arc<Store>,
     img: Option<Arc<Img>>,
     used: u64,
 }
@@ -102,7 +104,7 @@ impl Atlas {
             let key = match store.stat(path) {
                 Ok(info) if !info.dir => (Arc::as_ptr(store) as usize, norm, info.size, info.modified),
                 _ => {
-                    built.missing.push(path.clone());
+                    note_missing(&mut built.missing, path);
                     built.cells.insert(i, 0);
                     continue;
                 }
@@ -112,11 +114,11 @@ impl Atlas {
                 if let Some(im) = &img {
                     self.cache_bytes += im.rgba.len();
                 }
-                self.cache.insert(key.clone(), Cached { img, used: 0 });
+                self.cache.insert(key.clone(), Cached { _store: store.clone(), img, used: 0 });
             }
             self.cache.get_mut(&key).unwrap().used = self.tick;
             if self.cache[&key].img.is_none() {
-                built.missing.push(path.clone());
+                note_missing(&mut built.missing, path);
                 built.cells.insert(i, 0);
                 continue;
             }
@@ -207,6 +209,12 @@ impl Atlas {
     }
 }
 
+fn note_missing(missing: &mut Vec<String>, path: &str) {
+    if !missing.iter().any(|m| m == path) {
+        missing.push(path.to_string());
+    }
+}
+
 fn default_cell() -> [u16; 4] {
     [GUTTER as u16, GUTTER as u16, DEFAULT_SIDE as u16, DEFAULT_SIDE as u16]
 }
@@ -243,13 +251,15 @@ fn blit(sheet: &mut [u8], im: &Img, rect: [u16; 4]) {
 /// Decodes a PNG of any kind to RGBA8 and scales it to at most `MAX_SIDE` on its longest side.
 fn decode(bytes: &[u8]) -> Option<Img> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+    dec.set_limits(png::Limits { bytes: MAX_DECODED });
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = dec.read_info().ok()?;
     let (w, h) = (reader.info().width, reader.info().height);
-    if w == 0 || h == 0 || w > MAX_DIM || h > MAX_DIM || reader.output_buffer_size() > MAX_DECODED {
+    let size = reader.output_buffer_size()?;
+    if w == 0 || h == 0 || w > MAX_DIM || h > MAX_DIM || size > MAX_DECODED {
         return None;
     }
-    let mut buf = vec![0; reader.output_buffer_size()];
+    let mut buf = vec![0; size];
     let info = reader.next_frame(&mut buf).ok()?;
     let (w, h) = (w as usize, h as usize);
     if info.bit_depth != png::BitDepth::Eight {
@@ -385,6 +395,70 @@ mod tests {
         assert_eq!(px(&a, ca[0] as usize, ca[1] as usize), [255, 0, 0, 255]);
         assert_eq!(px(&a, ca[0] as usize - 2, ca[1] as usize - 2), [255, 0, 0, 255], "gutter");
         assert_eq!(px(&a, cb[0] as usize + 5, cb[1] as usize + 5), [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn downsampling_averages_a_checkerboard() {
+        let (_d, s) = store();
+        let data: Vec<u8> = (0..128u32)
+            .flat_map(|y| (0..256u32).map(move |x| if (x + y) % 2 == 0 { 0u8 } else { 255 }))
+            .collect();
+        s.write("check.png", &encode(256, 128, png::ColorType::Grayscale, png::BitDepth::Eight, &data))
+            .unwrap();
+        let mut a = Atlas::new();
+        let b = a.build(&[(s.clone(), "check.png".into())]);
+        let c = a.cells()[b.cells[&0] as usize];
+        assert_eq!([c[2], c[3]], [128, 64]);
+        for (dx, dy) in [(0, 0), (60, 30), (127, 63)] {
+            let p = px(&a, c[0] as usize + dx, c[1] as usize + dy);
+            assert!((p[0] as i32 - 128).abs() <= 3 && p[0] == p[1] && p[3] == 255, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn transparent_pixels_do_not_darken_colour() {
+        let (_d, s) = store();
+        // Left half opaque white, right half fully transparent black; 2:1 scale to one pixel
+        // wide columns pair up a white and a transparent pixel only in the middle, so use
+        // alternating columns: white opaque / black transparent.
+        let data: Vec<u8> = (0..128u32)
+            .flat_map(|_| (0..256u32).flat_map(|x| if x % 2 == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 0] }))
+            .collect();
+        s.write("half.png", &encode(256, 128, png::ColorType::Rgba, png::BitDepth::Eight, &data))
+            .unwrap();
+        let mut a = Atlas::new();
+        let b = a.build(&[(s.clone(), "half.png".into())]);
+        let c = a.cells()[b.cells[&0] as usize];
+        let p = px(&a, c[0] as usize + 40, c[1] as usize + 20);
+        assert_eq!(&p[..3], &[255, 255, 255], "colour is not darkened: {p:?}");
+        assert!((p[3] as i32 - 128).abs() <= 3, "alpha is the average: {p:?}");
+    }
+
+    #[test]
+    fn hostile_pngs_are_refused() {
+        let (_d, s) = store();
+        // Truncated image data.
+        let mut t = rgba(64, 64, [1, 2, 3, 255]);
+        let cut = t.len() - 40;
+        t.truncate(cut);
+        s.write("trunc.png", &t).unwrap();
+        // 4096 wide is allowed, 4097 is refused.
+        s.write("limit.png", &rgba(4096, 4, [5, 5, 5, 255])).unwrap();
+        s.write("over.png", &rgba(4097, 4, [5, 5, 5, 255])).unwrap();
+        // The largest allowed picture: 4096 x 4096 RGBA (16-bit input is stripped to 8-bit, so
+        // no PNG within 4096 a side decodes to more than MAX_DECODED; the limit is a backstop).
+        s.write("huge.png", &encode(4096, 4096, png::ColorType::Rgba, png::BitDepth::Sixteen, &vec![0u8; 4096 * 4096 * 8])).unwrap();
+        let mut a = Atlas::new();
+        let names = ["trunc.png", "limit.png", "over.png", "huge.png", "trunc.png"];
+        let wants: Vec<_> = names.iter().map(|n| (s.clone(), n.to_string())).collect();
+        let b = a.build(&wants);
+        assert_eq!((b.cells[&0], b.cells[&2], b.cells[&4]), (0, 0, 0));
+        let c = a.cells()[b.cells[&3] as usize];
+        assert_eq!([c[2], c[3]], [128, 128], "4096 square is the boundary and decodes");
+        assert_ne!(b.cells[&1], 0, "4096 wide is fine");
+        let c = a.cells()[b.cells[&1] as usize];
+        assert_eq!([c[2], c[3]], [128, 1]);
+        assert_eq!(b.missing, ["trunc.png", "over.png"], "one entry per path");
     }
 
     #[test]
