@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.25 — December 2, 2026
+
+Plugins that use your GW2 API key load without review, and plugins can follow WvW objectives live.
+
+## New
+
+- **GW2 API plugins without the wait.** A plugin that reads your account through the GW2 API now works as soon as you enable it, without waiting for verification. It still only gets a limited key that lasts an hour, with just the API permissions shown on its card, never your key itself. (#70)
+- **For plugin authors:** a new basic `wvw` permission and event, with who owns each WvW objective on your map and when it flipped, straight from the game with no GW2 API delay. Pop-up windows can also place themselves anywhere on screen (`axidps.window.place`). See the plugin docs. (#70, #72)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.24 — December 2, 2026
 
 arcdps-style damage % and boon bars, commanders in your logs, and several API keys.
