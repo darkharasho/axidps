@@ -244,6 +244,8 @@ pub enum LayerJob {
     Drop { plugin: String },
     /// The enabled plugins, in cap priority order; the others' layers go.
     Enabled(Vec<String>),
+    /// The player's map (from the pose; 0 is ignored): the table holds that map's layers.
+    Map(u32),
 }
 
 /// A commit's answer: `{"icons", "trails", "points", "dropped", "missing"}` or the error.
@@ -302,9 +304,11 @@ impl Layers {
             pending: HashMap::new(),
             enabled: None,
             map: 0,
+            pose_map: 0,
             next_seq: 0,
             // Wall-clock seeded: a restarted host never repeats a geom gen the DLL still holds.
             geom_gen: now,
+            geom: (Vec::new(), Vec::new()),
             placed: Vec::new(),
         };
         let q = queued.clone();
@@ -441,9 +445,16 @@ struct Model {
     layers: Vec<Layer>,
     pending: HashMap<(String, String), Pending>,
     enabled: Option<Vec<String>>,
+    /// The table's map: the player's (`pose_map`), or before the pose has one, the newest
+    /// commit's.
     map: u32,
+    /// The player's map from the pose, 0 until known.
+    pose_map: u32,
     next_seq: u32,
     geom_gen: u64,
+    /// The trails (HIDDEN cleared: it is read per frame) and points last written under
+    /// `geom_gen`; the gen moves only when these do.
+    geom: (Vec<wire::Trail>, Vec<[f32; 3]>),
     placed: Vec<Placed>,
 }
 
@@ -544,6 +555,15 @@ impl Model {
                     self.flush();
                 }
             }
+            LayerJob::Map(m) => {
+                if m != 0 && m != self.pose_map {
+                    self.pose_map = m;
+                    if self.map != m {
+                        self.map = m;
+                        self.flush();
+                    }
+                }
+            }
         }
         None
     }
@@ -632,7 +652,10 @@ impl Model {
                 self.next_seq
             }
         };
-        self.map = p.map;
+        if self.pose_map == 0 {
+            self.map = p.map;
+        }
+        let here = p.map == self.map;
         self.layers.push(Layer {
             plugin: plugin.to_string(),
             name: name.to_string(),
@@ -642,9 +665,15 @@ impl Model {
             trails,
         });
         let at = self.layers.len() - 1;
-        let atlas_missing = self.flush();
-        let me = self.placed.iter().find(|pl| pl.layer == at);
-        let (ik, tk, pk) = me.map_or((0, 0, 0), |m| (m.icon_kept, m.trail_kept, m.points));
+        // A layer for another map is kept for when the player gets there; the table stays, and
+        // the answer counts what it will draw there.
+        let (atlas_missing, me) = if here {
+            let m = self.flush();
+            (m, self.placed.iter().find(|pl| pl.layer == at).map(|m| (m.icon_kept, m.trail_kept, m.points)))
+        } else {
+            (Vec::new(), self.place(p.map).iter().find(|pl| pl.layer == at).map(|m| (m.icon_kept, m.trail_kept, m.points)))
+        };
+        let (ik, tk, pk) = me.unwrap_or((0, 0, 0));
         let l = &self.layers[at];
         let used: HashSet<&str> = l.icons[..ik]
             .iter()
@@ -689,9 +718,9 @@ impl Model {
         wire::set_flags(&mut f.layers, &icons, &trails, crate::textures::now_ms());
     }
 
-    /// Merges the current map's layers within the caps and writes the atlas (if it changed), then
-    /// the table. Returns the texture paths the atlas could not read.
-    fn flush(&mut self) -> Vec<String> {
+    /// Where each of `map`'s layers' kept records go, within the caps, in cap priority order
+    /// (the enabled list's plugin order, then layer creation order).
+    fn place(&self, map: u32) -> Vec<Placed> {
         let rank = |p: &str| match &self.enabled {
             Some(list) => list.iter().position(|x| x == p),
             None => Some(0),
@@ -700,11 +729,11 @@ impl Model {
             .layers
             .iter()
             .enumerate()
-            .filter(|(_, l)| l.map == self.map)
+            .filter(|(_, l)| l.map == map)
             .filter_map(|(i, l)| Some((rank(&l.plugin)?, l.seq, i)))
             .collect();
         order.sort();
-        self.placed.clear();
+        let mut placed = Vec::new();
         let (mut ni, mut nt, mut np) = (0, 0, 0);
         for &(_, _, at) in &order {
             let l = &self.layers[at];
@@ -718,9 +747,16 @@ impl Model {
                 points += t.pts.len();
                 trail_kept += 1;
             }
-            self.placed.push(Placed { layer: at, icon_off: ni, icon_kept, trail_off: nt, trail_kept, points });
+            placed.push(Placed { layer: at, icon_off: ni, icon_kept, trail_off: nt, trail_kept, points });
             (ni, nt, np) = (ni + icon_kept, nt + trail_kept, np + points);
         }
+        placed
+    }
+
+    /// Merges the current map's layers within the caps and writes the atlas (if it changed), then
+    /// the table. Returns the texture paths the atlas could not read.
+    fn flush(&mut self) -> Vec<String> {
+        self.placed = self.place(self.map);
 
         // Textures of everything kept, one want per distinct store and path.
         let mut wants: Vec<(Arc<Store>, String)> = Vec::new();
@@ -746,10 +782,8 @@ impl Model {
         let built = self.atlas.build(&wants);
         let cell = |w: Option<usize>| w.and_then(|w| built.cells.get(&w)).copied().unwrap_or(0);
 
-        self.geom_gen += 1;
         let mut table = wire::Table {
             map: self.map,
-            geom_gen: self.geom_gen,
             atlas_gen: self.atlas.generation(),
             ..Default::default()
         };
@@ -791,6 +825,16 @@ impl Model {
                 table.points.extend_from_slice(&t.pts);
             }
         }
+        // The DLL re-reads the points and re-meshes (then uploads the mesh at Present) on a new geom
+        // gen, so it moves only when what the mesh is built from does: the trails (but their
+        // HIDDEN flag, read per frame) and the points.
+        let unhidden: Vec<wire::Trail> =
+            table.trails.iter().map(|t| wire::Trail { flags: t.flags & !wire::HIDDEN, ..*t }).collect();
+        if unhidden != self.geom.0 || table.points != self.geom.1 {
+            self.geom_gen += 1;
+            self.geom = (unhidden, table.points.clone());
+        }
+        table.geom_gen = self.geom_gen;
         {
             let mut f = self.files.lock().unwrap_or_else(|e| e.into_inner());
             let now = crate::textures::now_ms();
@@ -1086,6 +1130,63 @@ mod tests {
         let mut ids: Vec<u32> = t.icons.iter().map(|i| i.id).collect();
         ids.sort();
         assert_eq!(ids, vec![1, 2, 4]);
+    }
+
+    #[test]
+    fn geom_gen_moves_only_when_trails_or_points_do() {
+        let mut e = env();
+        e.l.ask(LayerJob::Enabled(vec!["a".into(), "b".into()]));
+        e.l.ask(LayerJob::Map(5));
+        let tr = |y: f64, hidden: bool| json!({"id": 9, "points": [[1, y, 1], [2, y, 2]], "hidden": hidden});
+        e.set("a", "l", 5, vec![], vec![tr(1.0, false)]).unwrap();
+        let g = e.table().geom_gen;
+        // Icon-only commits, of this plugin or another, leave the geometry alone.
+        e.set("b", "x", 5, vec![ic(1)], vec![]).unwrap();
+        e.set("a", "l", 5, vec![ic(2)], vec![tr(1.0, false)]).unwrap();
+        assert_eq!(e.table().geom_gen, g, "icon-only commits");
+        // So do a trail's hidden flag (read per frame), a clear of an icon layer, a layer on another
+        // map and a new enabled list.
+        e.set("a", "l", 5, vec![ic(2)], vec![tr(1.0, true)]).unwrap();
+        e.set("b", "y", 6, vec![], vec![tr(4.0, false)]).unwrap();
+        e.l.ask(LayerJob::Clear { plugin: "b".into(), name: "x".into() });
+        e.l.ask(LayerJob::Enabled(vec!["a".into(), "b".into(), "c".into()]));
+        e.wait();
+        let t = e.table();
+        assert_eq!((t.map, t.geom_gen), (5, g), "nothing the mesh is built from changed");
+        assert_eq!(t.trails[0].flags, wire::HIDDEN);
+        // A trail change bumps it.
+        e.set("a", "l", 5, vec![ic(2)], vec![tr(3.0, false)]).unwrap();
+        let g2 = e.table().geom_gen;
+        assert!(g2 > g);
+        // Removing the trail bumps it too.
+        e.l.ask(LayerJob::Clear { plugin: "a".into(), name: "l".into() });
+        e.wait();
+        assert!(e.table().geom_gen > g2);
+    }
+
+    #[test]
+    fn the_players_map_picks_the_table() {
+        let mut e = env();
+        e.l.ask(LayerJob::Map(1));
+        e.set("a", "l", 1, vec![ic(1)], vec![]).unwrap();
+        // Another plugin's layer for map 2 while the player is on map 1: a's layer stays drawn.
+        let r = e.set("b", "l", 2, vec![ic(2), ic(3)], vec![]).unwrap();
+        assert_eq!((r["icons"].clone(), r["dropped"].clone()), (json!(2), json!(0)), "counted as it will draw");
+        let t = e.table();
+        assert_eq!((t.map, t.icons.iter().map(|i| i.id).collect::<Vec<_>>()), (1, vec![1]));
+        // The player moves to map 2: b's layer draws, no new set needed.
+        e.l.ask(LayerJob::Map(2));
+        e.wait();
+        let t = e.table();
+        assert_eq!((t.map, t.icons.iter().map(|i| i.id).collect::<Vec<_>>()), (2, vec![2, 3]));
+        // Map 0 (a loading screen, no game) is ignored; back on map 1, a's layer is back.
+        e.l.ask(LayerJob::Map(0));
+        e.wait();
+        assert_eq!(e.table().map, 2);
+        e.l.ask(LayerJob::Map(1));
+        e.wait();
+        let t = e.table();
+        assert_eq!((t.map, t.icons.iter().map(|i| i.id).collect::<Vec<_>>()), (1, vec![1]));
     }
 
     #[test]
