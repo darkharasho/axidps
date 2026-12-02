@@ -113,6 +113,35 @@ pub fn config_dir_from(
     Some(base.join("axidps"))
 }
 
+/// axidps's data folder (plugin file storage): `%LOCALAPPDATA%\axidps` on Windows, else
+/// `$XDG_DATA_HOME/axidps` or `$HOME/.local/share/axidps`.
+pub fn data_dir() -> Option<PathBuf> {
+    data_dir_from(
+        cfg!(windows),
+        std::env::var_os("LOCALAPPDATA"),
+        std::env::var_os("XDG_DATA_HOME"),
+        std::env::var_os("HOME").map(PathBuf::from),
+    )
+}
+
+/// [`data_dir`] with its inputs passed in.
+pub fn data_dir_from(
+    windows: bool,
+    localappdata: Option<OsString>,
+    xdg_data: Option<OsString>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let base = if windows {
+        PathBuf::from(localappdata.filter(|v| !v.is_empty())?)
+    } else {
+        match xdg_data.filter(|v| !v.is_empty()) {
+            Some(x) => PathBuf::from(x),
+            None => home.filter(|v| !v.as_os_str().is_empty())?.join(".local/share"),
+        }
+    };
+    Some(base.join("axidps"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,5 +199,21 @@ mod tests {
             Some("/h/.config/axidps".into())
         );
         assert_eq!(config_dir_from(None, None, None, false), None);
+    }
+    #[test]
+    fn data_dir_rules() {
+        assert_eq!(
+            data_dir_from(true, Some("C:\\U\\AppData\\Local".into()), None, None),
+            Some(PathBuf::from("C:\\U\\AppData\\Local").join("axidps"))
+        );
+        assert_eq!(
+            data_dir_from(false, None, Some("/x".into()), Some("/h".into())),
+            Some("/x/axidps".into())
+        );
+        assert_eq!(
+            data_dir_from(false, None, Some("".into()), Some("/h".into())),
+            Some("/h/.local/share/axidps".into())
+        );
+        assert_eq!(data_dir_from(false, None, None, None), None);
     }
 }
