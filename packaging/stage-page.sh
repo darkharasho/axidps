@@ -25,6 +25,9 @@ rm -f "$SIDE/sdk/.gitkeep" "$SIDE/plugins/.gitkeep" "$SIDE/sdk/"*.test.js
 echo "window.AXIDPS_BUILD = \"$VERSION\";" > "$DEST/version.js"
 [ -d "$ICONS" ] || (cd "$ROOT" && npm install --no-audit --no-fund >/dev/null)
 cp "$ICONS/"*.png "$DEST/icons/"
+# Boon and condition SVGs (the Details window), at icons/buffs/<name>.svg.
+mkdir -p "$DEST/icons/buffs"
+cp "$ROOT/node_modules/gw2-class-icons/boons/svg/"*.svg "$ROOT/node_modules/gw2-class-icons/conditions/svg/"*.svg "$DEST/icons/buffs/"
 # The same icons for plugins, at /_sdk/icons/ (axidps.specIcon).
 mkdir -p "$SIDE/sdk/icons"
 cp "$ICONS/"*.png "$SIDE/sdk/icons/"

@@ -1770,24 +1770,23 @@ function besideWin(src, w, [sw, sh], full, side) {
 // for this, and render.guildwars2.com for the images). Conditions and boons are not skills there:
 // their icons are listed here (as the API's skill facts give them).
 const RENDER = "https://render.guildwars2.com/file/";
+// Boons and conditions use the gw2-class-icons SVGs, shipped beside the page in icons/buffs/ (the
+// packaging scripts copy them); anything else (Superspeed) stays on ArenaNet's render server.
+const BUFF_SVGS = {
+  720: "blind", 721: "crippled", 722: "chilled", 723: "poison", 725: "fury", 726: "vigor",
+  727: "immobile", 736: "bleeding", 737: "burning", 738: "vulnerability", 740: "might", 742: "weakness",
+  743: "aegis", 791: "fear", 861: "confusion", 19426: "torment", 26766: "slow", 27705: "taunt",
+  1187: "quickness", 30328: "alacrity", 717: "protection", 718: "regeneration", 1122: "stability", 719: "swiftness",
+  26980: "resistance", 873: "resolution",
+};
 const BUFF_ICONS = {
-  720: "09770136BB76FD0DBE1CC4267DEED54774CB20F6/102837.png", 721: "070325E519C178D502A8160523766070D30C0C19/102838.png",
-  722: "28C4EC547A3516AF0242E826772DA43A5EAC3DF3/102839.png", 723: "559B0AF9FB5E1243D2649FAAE660CCB338AACC19/102840.png",
-  727: "397A613651BFCA2832B6469CE34735580A2C120E/102844.png", 736: "79FF0046A5F9ADA3B4C4EC19ADB4CB124D5F0021/102848.png",
-  737: "B47BF5803FED2718D7474EAF9617629AD068EE10/102849.png", 738: "3A394C1A0A3257EB27A44842DDEEF0DF000E1241/102850.png",
-  742: "6CB0E64AF9AA292E332A38C1770CE577E2CDE0E8/102853.png", 791: "30307A6E766D74B6EB09EDA12A4A2DE50E4D76F4/102869.png",
-  861: "289AA0A4644F0E044DED3D3F39CED958E1DDFF53/102880.png", 19426: "10BABF2708CA3575730AC662A2E72EC292565B08/598887.png",
-  26766: "F60D1EF5271D7B9319610855676D320CD25F01C6/961397.png", 27705: "02EED459AD65FAF7DF32A260E479C625070841B9/1228472.png",
-  740: "2FA9DF9D6BC17839BBEA14723F1C53D645DDB5E1/102852.png", 725: "96D90DF84CAFE008233DD1C2606A12C1A0E68048/102842.png",
-  1187: "D4AB6401A6D6917C3D4F230764452BCCE1035B0D/1012835.png", 30328: "4FDAC2113B500104121753EF7E026E45C141E94D/1938787.png",
-  717: "CD77D1FAB7B270223538A8F8ECDA1CFB044D65F4/102834.png", 718: "F69996772B9E18FD18AD0AABAB25D7E3FC42F261/102835.png",
-  726: "58E92EBAF0DB4DA7C4AC04D9B22BCA5ECF0100DE/102843.png", 743: "DFB4D1B50AE4D6A275B349E15B179261EE3EB0AF/102854.png",
-  1122: "3D3A1C2D6D791C05179AB871902D28782C65C244/415959.png", 719: "20CFC14967E67F7A3FD4A4B8722B4CF5B8565E11/102836.png",
-  26980: "50BAC1B8E10CFAB9E749A5D910D4A9DCF29EBB7C/961398.png", 873: "D104A6B9344A2E2096424A3C300E46BC2926E4D7/2440718.png",
   5974: "E04392C3D8ED985125973AEB99D8460C483263F9/103458.png",
 };
 // id -> icon URL, or "" (none known); missing: not asked yet. Asked in batches.
-const skillIcons = new Map(Object.entries(BUFF_ICONS).map(([id, f]) => [Number(id), RENDER + f]));
+const skillIcons = new Map([
+  ...Object.entries(BUFF_ICONS).map(([id, f]) => [Number(id), RENDER + f]),
+  ...Object.entries(BUFF_SVGS).map(([id, n]) => [Number(id), `icons/buffs/${n}.svg`]),
+]);
 const iconWanted = new Set();
 let iconTimer = 0, iconFails = 0;
 function skillIcon(id) {
