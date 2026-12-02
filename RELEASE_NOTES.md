@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.21 — December 1, 2026
+
+Fixes for the Cursors plugin and for a crash at login on some computers.
+
+## Fixed
+
+- **Cursors no longer flicker back to the game's.** With the Cursors plugin on, the cursor you picked kept switching back to the game's own cursor for a moment, often while moving the mouse or when the game rebuilt its cursor. AxiDPS now also swaps the cursor the game gives its window, and never lets the game's cursor through while it works out which cursor is which. (#56)
+- **No more launcher crash at login.** On some computers the Guild Wars 2 launcher loads `d3d11.dll` and unloads it again a moment later. AxiDPS was still starting up inside it, so the launcher crashed as soon as AxiDPS was installed. AxiDPS now stays loaded until the game closes.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.20 — December 1, 2026
 
 New columns for custom windows, and barrier per second in the Healing window.
