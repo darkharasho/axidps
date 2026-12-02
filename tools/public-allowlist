@@ -40,6 +40,7 @@ tools/wiki-sync
 packaging
 docs/plugins
 .claude/skills/axidps-plugin
+.claude/skills/axidps-release
 docs/assets
 docs/RELEASING.md
 docs/custom-windows-stats.md
