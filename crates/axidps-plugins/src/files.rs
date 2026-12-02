@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -25,6 +26,12 @@ const PART: &str = ".part";
 const MAX_SEGMENTS: usize = 8;
 const MAX_SEGMENT: usize = 100;
 const MAX_PATH: usize = 240;
+/// A request path that reaches into an archive: at most this long, with at most
+/// `MAX_ENTRY_SEGMENTS` entry segments of `MAX_ENTRY_SEGMENT` bytes (the disk part keeps the
+/// strict limits above).
+const MAX_ARCHIVE_PATH: usize = 1024;
+const MAX_ENTRY_SEGMENTS: usize = 16;
+const MAX_ENTRY_SEGMENT: usize = 255;
 
 /// One entry of a listing.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
@@ -58,22 +65,45 @@ fn reserved(seg: &str) -> bool {
         })
 }
 
+/// Whether `name` is an unfinished-file name (case-insensitive `.part`).
+fn is_part(name: &str) -> bool {
+    name.len() >= PART.len()
+        && name.as_bytes()[name.len() - PART.len()..].eq_ignore_ascii_case(PART.as_bytes())
+}
+
+/// Whether `name` is a file used as a read-only folder of entries.
+fn is_archive_name(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    l.ends_with(".taco") || l.ends_with(".zip")
+}
+
+/// The strict rule for one on-disk segment.
+fn disk_seg_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= MAX_SEGMENT
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" ._-()+".contains(&b))
+        && !matches!(s, "." | "..")
+        && !s.ends_with(['.', ' '])
+        && !reserved(s)
+        && !is_part(s)
+}
+
+/// The looser rule for a segment naming an entry inside an archive: real packs hold names
+/// with quotes, ampersands and non-ASCII letters.
+fn entry_seg_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= MAX_ENTRY_SEGMENT
+        && !matches!(s, "." | "..")
+        && !s.chars().any(|c| c.is_control() || c == '\\' || c == '/')
+}
+
 fn segments(path: &str) -> Option<Vec<&str>> {
     if path.is_empty() || path.len() > MAX_PATH {
         return None;
     }
     let segs: Vec<&str> = path.split('/').collect();
-    let ok = segs.len() <= MAX_SEGMENTS
-        && segs.iter().all(|s| {
-            !s.is_empty()
-                && s.len() <= MAX_SEGMENT
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b" ._-()+".contains(&b))
-                && !matches!(*s, "." | "..")
-                && !s.ends_with(['.', ' '])
-                && !reserved(s)
-        });
-    ok.then_some(segs)
+    (segs.len() <= MAX_SEGMENTS && segs.iter().all(|s| disk_seg_ok(s))).then_some(segs)
 }
 
 /// The path as a relative [`PathBuf`], or `None` unless it is 1 to 8 `/`-separated segments of
@@ -248,21 +278,36 @@ fn sweep_parts(dir: &Path) {
         let Ok(t) = e.file_type() else { continue };
         if t.is_dir() {
             sweep_parts(&e.path());
-        } else if e.file_name().to_string_lossy().ends_with(PART) {
+        } else if is_part(&e.file_name().to_string_lossy()) {
             let _ = fs::remove_file(e.path());
         }
     }
 }
 
+/// Bytes under `dir`. Entries that vanish mid-walk (a rename or remove racing this) count 0.
 fn dir_size(dir: &Path) -> io::Result<u64> {
+    let rd = match fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        r => r?,
+    };
     let mut total = 0;
-    for e in fs::read_dir(dir)? {
-        let e = e?;
-        let t = e.file_type()?;
+    for e in rd {
+        let e = match e {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            e => e?,
+        };
+        let t = match e.file_type() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            t => t?,
+        };
         if t.is_dir() {
             total += dir_size(&e.path())?;
         } else if t.is_file() {
-            total += e.metadata()?.len();
+            match e.metadata() {
+                Ok(m) => total += m.len(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
         }
     }
     Ok(total)
@@ -301,28 +346,38 @@ impl Store {
         if path.is_empty() && allow_root {
             return Ok(Target::Fs(self.root.clone()));
         }
-        let segs = segments(path).ok_or_else(bad_path)?;
-        if segs.last().is_some_and(|s| s.ends_with(PART)) {
+        if path.is_empty() || path.len() > MAX_ARCHIVE_PATH {
             return Err(bad_path());
         }
+        let segs: Vec<&str> = path.split('/').collect();
         let mut cur = self.root.clone();
         for (i, seg) in segs.iter().enumerate() {
+            if !disk_seg_ok(seg) {
+                return Err(bad_path());
+            }
             cur.push(seg);
             match fs::symlink_metadata(&cur) {
                 Ok(m) if m.is_file() && i + 1 < segs.len() => {
+                    if !is_archive_name(seg) {
+                        return Err(not_found());
+                    }
+                    let inner = &segs[i + 1..];
+                    if inner.len() > MAX_ENTRY_SEGMENTS || !inner.iter().all(|s| entry_seg_ok(s)) {
+                        return Err(bad_path());
+                    }
                     return Ok(Target::Archive {
                         file: cur,
-                        inner: segs[i + 1..].join("/"),
+                        inner: inner.join("/"),
                     });
                 }
                 Ok(m) if m.file_type().is_symlink() => return Err(bad_path()),
                 Ok(_) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                    cur.extend(&segs[i + 1..]);
-                    break;
-                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
             }
+        }
+        if segs.len() > MAX_SEGMENTS || path.len() > MAX_PATH {
+            return Err(bad_path());
         }
         Ok(Target::Fs(cur))
     }
@@ -373,7 +428,13 @@ impl Store {
             Target::Archive { file, inner } => self.with_archive(&file, |a| a.list(&inner)),
             // An archive file named as a folder lists its top level.
             Target::Fs(p) if fs::metadata(&p).is_ok_and(|m| m.is_file()) => {
-                self.with_archive(&p, |a| a.list(""))
+                if p.file_name()
+                    .is_some_and(|n| is_archive_name(&n.to_string_lossy()))
+                {
+                    self.with_archive(&p, |a| a.list(""))
+                } else {
+                    Err(io::Error::other("not a folder"))
+                }
             }
             Target::Fs(p) => {
                 let mut out = Vec::new();
@@ -381,7 +442,7 @@ impl Store {
                     let e = e?;
                     let name = e.file_name().to_string_lossy().into_owned();
                     let t = e.file_type()?;
-                    if name.ends_with(PART) || !(t.is_dir() || t.is_file()) {
+                    if is_part(&name) || !(t.is_dir() || t.is_file()) {
                         continue;
                     }
                     let m = e.metadata()?;
@@ -441,8 +502,14 @@ impl Store {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
         }
+        // Not `part_path`'s name: a download to the same path must not be truncated.
+        static SEQ: AtomicU64 = AtomicU64::new(0);
         let mut tmp = dest.clone().into_os_string();
-        tmp.push(PART);
+        tmp.push(format!(
+            ".{}-{}{PART}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
         let tmp = PathBuf::from(tmp);
         let r = fs::write(&tmp, data).and_then(|_| fs::rename(&tmp, &dest));
         if r.is_err() {
@@ -692,6 +759,82 @@ mod tests {
         z.write_all(b"<new-and-longer/>").unwrap();
         z.finish().unwrap();
         assert_eq!(s.read("p5.taco/pack.xml").unwrap(), b"<new-and-longer/>");
+    }
+
+    #[test]
+    fn non_archive_file_is_not_a_folder() {
+        let (_t, s) = store(FILES_QUOTA);
+        s.write("state/x.json", b"{}").unwrap();
+        assert_eq!(kind(s.read("state/x.json/y")), std::io::ErrorKind::NotFound);
+        assert_eq!(kind(s.stat("state/x.json/y")), std::io::ErrorKind::NotFound);
+        assert!(s.list("state/x.json").is_err());
+        assert_eq!(s.cached_archives(), 0);
+        // The extension check ignores case.
+        let (fin, _) = s.part_path("a.ZIP").unwrap();
+        make_zip(&fin);
+        assert_eq!(s.read("a.ZIP/pack.xml").unwrap(), b"<xml/>");
+    }
+
+    #[test]
+    fn usage_ignores_vanished_files_and_folders() {
+        let (_t, s) = store(FILES_QUOTA);
+        s.write("a/b", b"123").unwrap();
+        assert_eq!(dir_size(&s.root.join("a/b")).unwrap_or(0), 0);
+        assert_eq!(dir_size(&s.root.join("gone")).unwrap(), 0);
+        assert_eq!(s.usage().unwrap(), 3);
+    }
+
+    #[test]
+    fn part_names_are_refused_in_any_segment_any_case() {
+        let (_t, s) = store(FILES_QUOTA);
+        assert_eq!(
+            kind(s.write("x.part/y", b"1")),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(kind(s.read("foo.PART")), std::io::ErrorKind::InvalidInput);
+        assert!(safe_rel("a.Part/b").is_none());
+        std::fs::write(s.root.join("zz.PART"), b"1").unwrap();
+        assert!(s.list("").unwrap().is_empty());
+        let t = Store::open(s.root.clone()).unwrap();
+        assert_eq!(t.usage().unwrap(), 0);
+    }
+
+    #[test]
+    fn write_temp_does_not_touch_the_download_part() {
+        let (_t, s) = store(FILES_QUOTA);
+        let (_fin, part) = s.part_path("p.taco").unwrap();
+        std::fs::write(&part, b"download").unwrap();
+        s.write("p.taco", b"new").unwrap();
+        assert_eq!(std::fs::read(&part).unwrap(), b"download");
+        assert_eq!(s.read("p.taco").unwrap(), b"new");
+    }
+
+    #[test]
+    fn archive_entries_may_have_loose_names() {
+        let (_t, s) = store(FILES_QUOTA);
+        let (fin, _) = s.part_path("p.taco").unwrap();
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&fin).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("Data/H\u{e9}ros' & co.png", o).unwrap();
+        z.write_all(b"x").unwrap();
+        z.finish().unwrap();
+        assert_eq!(s.read("p.taco/data/h\u{e9}ros' & co.png").unwrap(), b"x");
+        assert_eq!(
+            s.list("p.taco/Data").unwrap()[0].name,
+            "H\u{e9}ros' & co.png"
+        );
+        assert_eq!(
+            kind(s.read("p.taco/data/a\\b")),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            kind(s.read("p.taco/../x")),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            kind(s.read("p.taco/a\0b")),
+            std::io::ErrorKind::InvalidInput
+        );
     }
 
     #[test]
