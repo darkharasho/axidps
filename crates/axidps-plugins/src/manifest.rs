@@ -115,14 +115,13 @@ pub enum Level {
     Privileged,
 }
 
-/// The permission table: `fight`, `squad` and `game` are basic; most of the rest need verification;
+/// The permission table: `fight`, `squad`, `game` and `gw2api` are basic; most of the rest need verification;
 /// `outline` and `cursors` are privileged (built-in plugins only).
 pub fn level(name: &str) -> Option<Level> {
     match name {
-        "fight" | "squad" | "game" => Some(Level::Basic),
-        "world" | "position" | "enemies" | "textures" | "combat" | "logs" | "build" | "gw2api" | "files" => {
-            Some(Level::Deeper)
-        }
+        // gw2api: a one-hour, read-only subtoken limited to the scopes on the plugin's card.
+        "fight" | "squad" | "game" | "gw2api" => Some(Level::Basic),
+        "world" | "position" | "enemies" | "textures" | "combat" | "logs" | "build" | "files" => Some(Level::Deeper),
         "outline" | "cursors" => Some(Level::Privileged),
         _ => None,
     }
@@ -787,7 +786,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(m.gw2api, vec!["account", "wallet"]);
-        assert_eq!(m.deeper(), vec!["gw2api"]);
+        assert!(m.deeper().is_empty(), "gw2api is basic");
         for (perms, scopes) in [
             (serde_json::json!(["gw2api"]), serde_json::json!([])),
             (serde_json::json!(["gw2api"]), serde_json::json!(["everything"])),
