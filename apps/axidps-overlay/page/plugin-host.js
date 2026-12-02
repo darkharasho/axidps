@@ -612,6 +612,8 @@
   // Notices, sounds and copies from plugins: their limits, and how often each plugin may send one
   // (ms; more in that time are dropped).
   const CHANNEL_RATE = 20;
+  const FILE_OPS = ["download", "import", "list", "stat", "usage", "write", "remove"];
+  const MAX_FILE = 8 << 20;
   const MAX_TOAST = 140, MAX_COPY = 4096, TOAST_KINDS = ["info", "good", "bad"];
   const NOTIFY_GAP = {toast: 2000, sound: 1000, copy: 500};
   // A pop-up shows at most once a second; a show sooner waits for its turn (window.show).
@@ -658,6 +660,12 @@
         && (m.kind === undefined || TOAST_KINDS.includes(m.kind));
       case "sound": return typeof m.name === "string" && m.name.length > 0 && m.name.length <= 120;
       case "gw2token": return num(m.n);
+      case "files": {
+        const bin = v => { const t = Object.prototype.toString.call(v); return t === "[object ArrayBuffer]" || t === "[object Uint8Array]"; };
+        return num(m.n) && FILE_OPS.includes(m.op) && (m.path === undefined || (typeof m.path === "string" && m.path.length <= 1024))
+          && (m.url === undefined || (typeof m.url === "string" && m.url.length <= 2048))
+          && (m.data === undefined || typeof m.data === "string" || bin(m.data));
+      }
       case "copy": return num(m.n) && typeof m.text === "string" && m.text.length <= MAX_COPY;
       case "channel": {
         if (typeof m.channel !== "string" || !CHANNEL.test(m.channel)) return false;
@@ -816,6 +824,7 @@
     copying: new Map(),
     channelAt: new Map(),
     tokens: new Map(),
+    filing: new Map(),
 
     init(env) {
       this.env = env;
@@ -1353,6 +1362,19 @@
       this.post(t.ent, "gw2token", {n: t.n, token: token && typeof token === "object" ? token : null,
         error: typeof error === "string" ? error : null});
     },
+    // The host's answer to a files ask (axidps.files): the result, or the error.
+    files(g, result, error) {
+      const f = this.filing.get(g);
+      if (!f) return;
+      this.filing.delete(g);
+      if (typeof error === "string") this.post(f.ent, "files", {n: f.n, error});
+      else this.post(f.ent, "files", {n: f.n, ok: result === undefined ? null : result});
+    },
+    // A download's progress (axidps.filesProgress).
+    filesProgress(g, got, total) {
+      const f = this.filing.get(g);
+      if (f) this.post(f.ent, "files", {n: f.n, progress: [got, Number.isFinite(total) ? total : null]});
+    },
     // The host's answer to a copy (axidps.copied): ok when the text is on the clipboard.
     copied(g, ok) {
       const c = this.copying.get(g);
@@ -1586,6 +1608,27 @@
           this.tokens.set(g, {ent, n: m.n});
           for (const k of this.tokens.keys()) if (this.tokens.size > 16) this.tokens.delete(k);
           env.toHost(JSON.stringify({gw2api: {token: {n: g, plugin: ent.plugin.id}}}));
+          break;
+        }
+        case "files": {
+          if (!Array.isArray(ent.plugin.permissions) || !ent.plugin.permissions.includes("files")) {
+            this.post(ent, "files", {n: m.n, error: "no files permission"});
+            break;
+          }
+          let data = m.data;
+          if (data !== undefined) {
+            const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
+            if (bytes.length > MAX_FILE) { this.post(ent, "files", {n: m.n, error: "too big"}); break; }
+            let bin = "";
+            for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+            data = btoa(bin);
+          }
+          const g = this.fileN = (this.fileN || 0) + 1;
+          this.filing.set(g, {ent, n: m.n});
+          // Forget asks the host never answers: a download or an import may take long, so many are kept.
+          for (const k of this.filing.keys()) if (this.filing.size > 64) this.filing.delete(k);
+          env.toHost(JSON.stringify({files: {n: g, plugin: ent.plugin.id, op: m.op, path: m.path, url: m.url,
+            network: Array.isArray(ent.plugin.network) ? ent.plugin.network : [], data}}));
           break;
         }
         case "channel": {

@@ -2146,3 +2146,40 @@ test("hubStatus: a sideloaded hub page says so, under trouble", () => {
     { text: "Sideloaded with a developer pass · ready", bad: false, dev: true, tip: "" });
   assert.strictEqual(ph.hubStatus(Object.assign({}, ent, { stalled: true }), false).text, "Not responding");
 });
+
+test("files: asks go to the host only with the permission, with the plugin and network, and answers reach only the asker", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["files"]), b = ent("b.b", ["files"]), c = ent("c.c", ["fight"]);
+  a.plugin.network = ["github.com"];
+  const msg = o => Object.assign({ axidps: 1, type: "files", n: 3, op: "list", path: "" }, o);
+  assert.ok(ph.accept(msg()));
+  assert.ok(!ph.accept(msg({ op: "bogus" })));
+  h.handle(c, msg());
+  assert.deepStrictEqual(c.posted.filter(m => m.type === "files").map(m => m.error), ["no files permission"]);
+  assert.strictEqual(sent.length, 0);
+  h.handle(a, msg({ op: "download", url: "https://github.com/x.zip", path: "x.zip" }));
+  h.handle(b, msg());
+  const ask = sent[0].files, other = sent[1].files;
+  assert.deepStrictEqual([ask.plugin, ask.op, ask.network, ask.url, ask.path], ["a.a", "download", ["github.com"], "https://github.com/x.zip", "x.zip"]);
+  h.filesProgress(ask.n, 5, 10);
+  h.files(ask.n, { path: "x.zip" }, null);
+  h.files(ask.n, { path: "again" }, null);
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "files").map(m => m.progress || m.ok || m.error), [[5, 10], { path: "x.zip" }]);
+  assert.strictEqual(b.posted.filter(m => m.type === "files").length, 0);
+  h.files(other.n, null, "not found");
+  assert.deepStrictEqual(b.posted.filter(m => m.type === "files").map(m => m.error), ["not found"]);
+});
+
+test("files: a write over 8 MB is refused in the page; base64 goes to the host", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["files"]);
+  h.handle(a, { axidps: 1, type: "files", n: 1, op: "write", path: "big", data: "x".repeat(9 << 20) });
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "files").map(m => m.error), ["too big"]);
+  assert.strictEqual(sent.length, 0);
+  h.handle(a, { axidps: 1, type: "files", n: 2, op: "write", path: "s", data: "hi" });
+  assert.strictEqual(sent[0].files.data, "aGk=");
+});

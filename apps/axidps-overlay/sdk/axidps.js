@@ -251,6 +251,20 @@ b, strong { font-weight: 600; }
           }
           break;
         }
+        case "files": {
+          const f = filing.get(m.n);
+          if (!f) break;
+          if (Array.isArray(m.progress)) {
+            if (f.onProgress) { try { f.onProgress(m.progress[0], m.progress[1]); } catch (e) { log("error", str(e)); } }
+          } else if (typeof m.error === "string") {
+            filing.delete(m.n);
+            f.reject(new Error(m.error));
+          } else if ("ok" in m) {
+            filing.delete(m.n);
+            f.resolve(m.ok);
+          }
+          break;
+        }
         case "copied": {
           const done = copies.get(m.n);
           if (done) { copies.delete(m.n); done(m.ok === true); }
@@ -304,8 +318,20 @@ b, strong { font-weight: 600; }
     }
 
     // Copies and GW2 API token asks waiting for the page's answer, by number.
-    const copies = new Map(), tokens = new Map();
-    let copyN = 0, tokenN = 0;
+    const copies = new Map(), tokens = new Map(), filing = new Map();
+    let copyN = 0, tokenN = 0, fileN = 0;
+    // One files call: resolves with the page's answer. download and import wait as long as they
+    // take; the rest give up after 20 s.
+    const fileAsk = (op, fields, onProgress) => {
+      const n = ++fileN;
+      return new Promise((resolve, reject) => {
+        filing.set(n, {resolve, reject, onProgress});
+        post("files", Object.assign({n, op}, fields));
+        if (op !== "download" && op !== "import") {
+          setTimeout(() => { if (filing.delete(n)) reject(new Error("no answer")); }, 20000);
+        }
+      });
+    };
     const sdk = Object.assign({}, kit, {
       api: 1,
       // A short notice at the top of the screen, with your plugin's name on it: kind "info"
@@ -330,6 +356,33 @@ b, strong { font-weight: 600; }
             setTimeout(() => { if (tokens.delete(n)) resolve({token: null, error: "no answer"}); }, 20000);
           });
         },
+      },
+      // Files kept for this plugin, with the `files` permission (the player sees and clears them
+      // in the hub). Paths are relative, like "packs/a.taco". All calls return Promises that
+      // reject with an Error(message). A FileInfo is {name, size, dir, modified}.
+      files: {
+        // Download a URL on the manifest's `network` list into `path`; onProgress(got, total)
+        // runs as it goes (total may be null).
+        download(url, path, opts) {
+          const onProgress = opts && typeof opts.onProgress === "function" ? opts.onProgress : null;
+          return fileAsk("download", {url: String(url), path: String(path)}, onProgress);
+        },
+        // The player picks a file on their computer; it is copied to `path`.
+        import(path) { return fileAsk("import", {path: String(path)}); },
+        list(dir) { return fileAsk("list", {path: String(dir ?? "")}); },
+        stat(path) { return fileAsk("stat", {path: String(path)}); },
+        usage() { return fileAsk("usage", {}); },
+        // The file as "text" or (default) "bytes" (an ArrayBuffer).
+        read(path, as) {
+          const enc = String(path).split("/").map(encodeURIComponent).join("/");
+          return win.fetch("/_files/" + enc).then(r => {
+            if (!r.ok) throw new Error("not found");
+            return as === "text" ? r.text() : r.arrayBuffer();
+          });
+        },
+        // A string or an ArrayBuffer, at most 8 MB.
+        write(path, data) { return fileAsk("write", {path: String(path), data}); },
+        remove(path) { return fileAsk("remove", {path: String(path)}); },
       },
       // Send data (anything JSON, at most 16 KB) on one of the manifest's `channels`, to every
       // other window of the plugins that name the same channel. At most 20 a second.

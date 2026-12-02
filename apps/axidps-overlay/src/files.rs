@@ -884,4 +884,83 @@ mod tests {
         }
         assert!(Arc::ptr_eq(&s.get("a.a").unwrap(), &s.clone().get("a.a").unwrap()));
     }
+
+    /// Logs every URL asked, so the hosts a real download goes through can be listed.
+    struct Logged(UreqHttp, Arc<Mutex<Vec<String>>>);
+    impl Http for Logged {
+        fn get(&self, url: &str) -> Result<HttpResp, String> {
+            let r = self.0.get(url)?;
+            lock(&self.1).push(format!("{} {}", r.status, url));
+            Ok(r)
+        }
+    }
+
+    /// Real network: the smallest GitHub-hosted pack of the BlishHUD marker repository, downloaded
+    /// with the list a plugin would declare. Run with `--ignored --nocapture` to see the hops.
+    #[test]
+    #[ignore]
+    fn live_download_of_a_real_pack() {
+        let net: Vec<String> = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "mp-repo.blishhud.com"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let hops = Arc::new(Mutex::new(Vec::new()));
+        let http = Logged(UreqHttp::new(), hops.clone());
+        let mut body = String::new();
+        fetch(&http, &net, "https://mp-repo.blishhud.com/repo-latest.json").unwrap().body.read_to_string(&mut body).unwrap();
+        let repo: Value = serde_json::from_str(&body).unwrap();
+        let mut hosts: Vec<String> = Vec::new();
+        let mut best: Option<(f64, String)> = None;
+        for e in repo.as_array().unwrap() {
+            let (Some(url), Some(size)) = (e["Download"].as_str(), e["Size"].as_f64()) else { continue };
+            let Ok(u) = url::Url::parse(url) else { continue };
+            let host = u.host_str().unwrap_or("").to_string();
+            if !hosts.contains(&host) {
+                hosts.push(host.clone());
+            }
+            if host == "github.com" && size > 0.0 && best.as_ref().is_none_or(|(b, _)| size < *b) {
+                best = Some((size, url.to_string()));
+            }
+        }
+        println!("download hosts in the repository: {hosts:?}");
+        let (size, url) = best.expect("a github.com pack");
+        println!("smallest github pack: {size} MB {url}");
+        lock(&hops).clear();
+        let d = tempfile::tempdir().unwrap();
+        let mut f = Files::new(d.path().join("files"), Box::new(Logged(UreqHttp::new(), hops.clone())), Box::new(Pk(None)));
+        let p = "live.a".to_string();
+        f.ask(Job::Download { n: 1, plugin: p.clone(), network: net, url, path: "packs/pack.taco".into() });
+        let mut done = None;
+        for _ in 0..24000 {
+            if let Some(Call::Done { result, .. }) = f.poll().into_iter().find(|c| matches!(c, Call::Done { .. })) {
+                done = Some(result);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for h in lock(&hops).iter() {
+            println!("hop: {h}");
+        }
+        let info = done.expect("no answer in 120 s").expect("download failed");
+        println!("downloaded: {info}");
+        let store = f.stores().get(&p).unwrap();
+        let top = store.list("packs/pack.taco").unwrap();
+        println!("top-level entries: {}", top.len());
+        let mut todo = vec!["packs/pack.taco".to_string()];
+        let mut xml = None;
+        while let (None, Some(dir)) = (&xml, todo.pop()) {
+            for e in store.list(&dir).unwrap() {
+                let path = format!("{dir}/{}", e.name);
+                if e.dir {
+                    todo.push(path);
+                } else if e.name.to_lowercase().ends_with(".xml") && xml.is_none() {
+                    xml = Some(path);
+                }
+            }
+        }
+        let xml = xml.expect("an .xml entry");
+        let bytes = store.read(&xml).unwrap();
+        println!("read {xml}: {} bytes", bytes.len());
+        assert!(!bytes.is_empty());
+    }
 }

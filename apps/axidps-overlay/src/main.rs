@@ -12,7 +12,6 @@
 //! While the DLL heartbeat is stale (no game) nothing is painted.
 
 mod addons;
-#[allow(dead_code)] // wired in by the files SDK task
 mod files;
 mod gw2api;
 mod notify;
@@ -643,6 +642,8 @@ struct Delegate {
     copies: RefCell<Vec<(u64, String)>>,
     /// The GW2 API key page's asks and plugins' token asks (`{"gw2api": ...}`).
     gw2: RefCell<Vec<serde_json::Value>>,
+    /// Plugins' file asks (`{"files": ...}`).
+    files: RefCell<Vec<serde_json::Value>>,
     /// The hub's Paste folder for the log folder (`{"logDir": "paste"}`).
     log_dir_paste: Cell<bool>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
@@ -773,6 +774,12 @@ impl WebViewDelegate for Delegate {
             let mut q = self.gw2.borrow_mut();
             if q.len() < 16 {
                 q.push(g.clone());
+            }
+        }
+        if let Some(f) = v.get("files") {
+            let mut q = self.files.borrow_mut();
+            if q.len() < 64 {
+                q.push(f.clone());
             }
         }
         if let Some(o) = v.get("clipboard")
@@ -1003,6 +1010,8 @@ struct App {
     last_click: Option<Instant>,
     /// The player's GW2 API key and plugins' subtokens (started with the first ask).
     gw2: Option<gw2api::Gw2Api>,
+    /// Plugins' stored files and downloads; None when there is no data folder.
+    files: Option<files::Files>,
     /// Whether the DLL watches for plugin hotkeys, as last told to the page.
     told_hotkeys_can: Option<bool>,
     /// Whether the DLL takes its own keys from the page, as last told to it.
@@ -1013,6 +1022,23 @@ struct App {
     told_game: Option<String>,
     /// The build seq last given to the page, and when (at most 10 a second).
     told_build: Option<(u32, Instant)>,
+}
+
+/// The page call that carries one files answer or progress report.
+fn files_call_js(call: &files::Call) -> String {
+    match call {
+        files::Call::Progress { n, got, total } => {
+            let total = total.map_or("null".to_string(), |t| t.to_string());
+            format!("window.axidps && window.axidps.filesProgress && window.axidps.filesProgress({n}, {got}, {total})")
+        }
+        files::Call::Done { n, result } => {
+            let (ok, err) = match result {
+                Ok(v) => (serde_json::to_string(v).unwrap_or_else(|_| "null".into()), "null".to_string()),
+                Err(e) => ("null".to_string(), serde_json::to_string(e).unwrap_or_else(|_| "\"failed\"".into())),
+            };
+            format!("window.axidps && window.axidps.files && window.axidps.files({n}, {ok}, {err})")
+        }
+    }
 }
 
 impl App {
@@ -1130,6 +1156,47 @@ impl App {
                 println!("page call failed: {e:?}");
             }
         });
+    }
+
+    /// One plugin's file ask from the page. The permission and the `network` list come from the
+    /// plugin's manifest on disk, never from the page's message.
+    fn files_ask(&self, st: &Running, a: &serde_json::Value) {
+        use base64::Engine;
+        let Some(n) = a.get("n").and_then(|x| x.as_u64()) else { return };
+        let fail = |e: &str| Self::js(st, files_call_js(&files::Call::Done { n, result: Err(e.to_string()) }));
+        let Some(id) = a.get("plugin").and_then(|x| x.as_str()) else { return fail("bad request") };
+        let Some(m) = self.plugins.state.manifest(id).filter(|m| m.permissions.iter().any(|p| p == "files")) else {
+            return fail("no files permission");
+        };
+        let Some(f) = &self.files else { return fail("no storage") };
+        let plugin = id.to_string();
+        let text = |k: &str| a.get(k).and_then(|x| x.as_str()).map(str::to_string);
+        let path = text("path");
+        let job = match (a.get("op").and_then(|x| x.as_str()), path) {
+            (Some("download"), Some(path)) => match text("url") {
+                Some(url) => files::Job::Download { n, plugin, network: m.network, url, path },
+                None => return fail("bad request"),
+            },
+            (Some("import"), Some(path)) => files::Job::Import { n, plugin, path },
+            (Some("list"), Some(path)) => files::Job::List { n, plugin, path },
+            (Some("stat"), Some(path)) => files::Job::Stat { n, plugin, path },
+            (Some("remove"), Some(path)) => files::Job::Remove { n, plugin, path },
+            (Some("usage"), _) => files::Job::Usage { n, plugin },
+            (Some("write"), Some(path)) => {
+                let Some(b64) = text("data") else { return fail("bad request") };
+                // Base64 is 4/3 the size: refuse an oversized one before decoding it.
+                if b64.len() / 4 * 3 > axidps_plugins::files::MAX_WRITE + 3 {
+                    return fail("too big");
+                }
+                let Ok(data) = base64::engine::general_purpose::STANDARD.decode(b64) else { return fail("bad request") };
+                if data.len() > axidps_plugins::files::MAX_WRITE {
+                    return fail("too big");
+                }
+                files::Job::Write { n, plugin, path, data }
+            }
+            _ => return fail("bad request"),
+        };
+        f.ask(job);
     }
 
     fn tick(&mut self) {
@@ -1383,6 +1450,14 @@ impl App {
             if let Some(g) = &self.gw2 {
                 for call in g.poll() {
                     Self::js(st, call);
+                }
+            }
+            for a in std::mem::take(&mut *st.delegate.files.borrow_mut()) {
+                self.files_ask(st, &a);
+            }
+            if let Some(f) = &mut self.files {
+                for call in f.poll() {
+                    Self::js(st, files_call_js(&call));
                 }
             }
             let copies = std::mem::take(&mut *st.delegate.copies.borrow_mut());
@@ -1814,6 +1889,12 @@ fn main() -> anyhow::Result<()> {
     });
     // A heartbeat left over from an earlier game session must not count as a live game.
     let hb0 = shm.atomic(fmt::DLL_HB_OFF).load(Ordering::Relaxed);
+    let files = files::default_root().map(|root| {
+        files::Files::new(root, Box::new(files::UreqHttp::new()), Box::new(files::RfdPick))
+    });
+    if let Some(f) = &files {
+        plugins.state.set_files(f.stores());
+    }
     let mut app = App {
         url,
         software,
@@ -1873,6 +1954,7 @@ fn main() -> anyhow::Result<()> {
         own_keys: None,
         last_click: None,
         gw2: None,
+        files,
         told_hotkeys_can: None,
         told_own_keys_can: None,
         told_pose: None,
