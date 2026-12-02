@@ -380,8 +380,15 @@ b, strong { font-weight: 600; }
             return as === "text" ? r.text() : r.arrayBuffer();
           });
         },
-        // A string or an ArrayBuffer, at most 8 MB.
-        write(path, data) { return fileAsk("write", {path: String(path), data}); },
+        // A string, an ArrayBuffer or a typed array/view, at most 8 MB; anything else rejects "bad data".
+        write(path, data) {
+          const tag = Object.prototype.toString.call(data);
+          if (typeof data !== "string" && tag !== "[object ArrayBuffer]") {
+            if (!(win.ArrayBuffer && win.ArrayBuffer.isView(data) || ArrayBuffer.isView(data))) return Promise.reject(new Error("bad data"));
+            data = new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+          }
+          return fileAsk("write", {path: String(path), data});
+        },
         remove(path) { return fileAsk("remove", {path: String(path)}); },
       },
       // Send data (anything JSON, at most 16 KB) on one of the manifest's `channels`, to every

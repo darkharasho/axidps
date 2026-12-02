@@ -613,7 +613,7 @@
   // (ms; more in that time are dropped).
   const CHANNEL_RATE = 20;
   const FILE_OPS = ["download", "import", "list", "stat", "usage", "write", "remove"];
-  const MAX_FILE = 8 << 20;
+  const MAX_FILE = 8 << 20, MAX_FILES_PENDING = 64;
   const MAX_TOAST = 140, MAX_COPY = 4096, TOAST_KINDS = ["info", "good", "bad"];
   const NOTIFY_GAP = {toast: 2000, sound: 1000, copy: 500};
   // A pop-up shows at most once a second; a show sooner waits for its turn (window.show).
@@ -1615,6 +1615,10 @@
             this.post(ent, "files", {n: m.n, error: "no files permission"});
             break;
           }
+          // At most MAX_FILES_PENDING asks per plugin; more are refused, and nobody else's is dropped.
+          let pending = 0;
+          for (const f of this.filing.values()) if (f.ent.plugin.id === ent.plugin.id) pending++;
+          if (pending >= MAX_FILES_PENDING) { this.post(ent, "files", {n: m.n, error: "busy"}); break; }
           let data = m.data;
           if (data !== undefined) {
             const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
@@ -1625,8 +1629,6 @@
           }
           const g = this.fileN = (this.fileN || 0) + 1;
           this.filing.set(g, {ent, n: m.n});
-          // Forget asks the host never answers: a download or an import may take long, so many are kept.
-          for (const k of this.filing.keys()) if (this.filing.size > 64) this.filing.delete(k);
           env.toHost(JSON.stringify({files: {n: g, plugin: ent.plugin.id, op: m.op, path: m.path, url: m.url,
             network: Array.isArray(ent.plugin.network) ? ent.plugin.network : [], data}}));
           break;

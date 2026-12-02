@@ -622,3 +622,18 @@ test("files.download reports progress and resolves on ok", async () => {
   assert.deepStrictEqual(got, [[5, 10]]);
   assert.deepStrictEqual(await p, { path: "a.zip", size: 10 });
 });
+
+test("files.write takes strings, ArrayBuffers and views, and rejects other data at once", async () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const ps = [sdk.files.write("a", "hi"), sdk.files.write("b", new ArrayBuffer(2)),
+    sdk.files.write("c", new Uint8Array([1, 2, 3, 4]).subarray(1, 3))];
+  const sent = msgs(w, "files");
+  for (const m of sent) w.fromPage({ axidps: 1, type: "files", n: m.n, ok: true });
+  assert.deepStrictEqual(await Promise.all(ps), [true, true, true]);
+  assert.strictEqual(sent.length, 3);
+  assert.deepStrictEqual(Array.from(sent[2].data), [2, 3]);
+  await assert.rejects(sdk.files.write("d", { x: 1 }), /bad data/);
+  await assert.rejects(sdk.files.write("e", undefined), /bad data/);
+  assert.strictEqual(msgs(w, "files").length, 3);
+});

@@ -2183,3 +2183,22 @@ test("files: a write over 8 MB is refused in the page; base64 goes to the host",
   h.handle(a, { axidps: 1, type: "files", n: 2, op: "write", path: "s", data: "hi" });
   assert.strictEqual(sent[0].files.data, "aGk=");
 });
+
+test("files: a plugin filling its cap is told busy and doesn't evict another plugin's ask", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["files"]), b = ent("b.b", ["files"]);
+  h.handle(b, { axidps: 1, type: "files", n: 1, op: "download", url: "https://github.com/x", path: "x" });
+  const dl = sent[0].files;
+  for (let i = 0; i < 64; i++) h.handle(a, { axidps: 1, type: "files", n: 100 + i, op: "stat", path: "p" });
+  assert.strictEqual(sent.length, 65);
+  h.handle(a, { axidps: 1, type: "files", n: 999, op: "stat", path: "p" });
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "files").map(m => [m.n, m.error]), [[999, "busy"]]);
+  assert.strictEqual(sent.length, 65);
+  h.files(dl.n, { name: "x" }, null);
+  assert.deepStrictEqual(b.posted.filter(m => m.type === "files").map(m => m.ok), [{ name: "x" }]);
+  h.files(sent[1].files.n, true, null);
+  h.handle(a, { axidps: 1, type: "files", n: 1000, op: "stat", path: "p" });
+  assert.strictEqual(sent.length, 66, "room again after an answer");
+});
