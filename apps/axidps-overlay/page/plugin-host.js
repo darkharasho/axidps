@@ -24,6 +24,7 @@
     gw2api: "Uses your GW2 API key, through a limited key that lasts an hour",
     combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
     logs: "Reads the fight logs axidps saves",
+    files: "Downloads and keeps files on your PC (up to 1 GB)",
     build: "Sees your gear and build",
     enemies: "Reads players around you, enemies included",
     textures: "Changes how the game's icons look (commander tags, markers, targets)",
@@ -378,7 +379,7 @@
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
   // Permissions that need verification (`fight`, `squad` and `game` are basic): marked in the Store.
-  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build", "gw2api"];
+  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build", "gw2api", "files"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
   // The same, while a search is on: the filter isn't empty, the search just has no hits in it.

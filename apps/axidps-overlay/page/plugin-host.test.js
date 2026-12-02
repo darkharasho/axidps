@@ -621,6 +621,12 @@ test("usesOf adds a line for squad with position", () => {
     ["Reads your squad and party.", "Reads your position and camera.", "Sees where your squad mates are."]);
 });
 
+test("usesOf: files says it keeps files on the PC, marked deep", () => {
+  const s = storePayload([listing("s.files", { permissions: ["files"] })]);
+  assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses,
+    [{ text: "Downloads and keeps files on your PC (up to 1 GB).", deep: true }]);
+});
+
 test("build: only to build frames, on change only, null without a character", () => {
   const { h, ent } = feedHost();
   const b = ent("a.build", ["build"]), other = ent("a.pos", ["position", "fight"]);
