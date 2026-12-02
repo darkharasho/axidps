@@ -261,6 +261,8 @@
     if (!p || p.bundled === true || p.trust === "bundled") return null;
     return own(TRUST_LABEL, p.trust) ? TRUST_LABEL[p.trust] : "Unverified";
   }
+  // Loaded with a developer pass (sideloaded, developer mode only): marked loudly everywhere it shows.
+  const sideloaded = p => !!p && p.bundled !== true && p.trust === "dev";
 
   // The plugin hotkeys of the plugins `on` accepts (in list order, at most 8 each), with the key
   // each is on: the player's choice (saved.hotkeys[pluginId + "/" + hotkeyId]: a key name like
@@ -580,12 +582,14 @@
   }
 
   // A hub page's line under its header: not responding, developer mode's error count (tip: the
-  // last messages), or the plugin's own status; null when there's nothing to say.
+  // last messages), or the plugin's own status (after "Sideloaded…" for a sideloaded plugin, dev:
+  // true); null when there's nothing to say.
   function hubStatus(ent, dev) {
     if (ent.stalled) return {text: "Not responding", bad: true, tip: ""};
     const n = ent.badge && ent.badge.count;
     if (dev && n > 0) return {text: n === 1 ? "1 error" : n + " errors", bad: true, tip: ent.badge.last.join("\n")};
     const t = ent.status && typeof ent.status.text === "string" ? ent.status.text.slice(0, MAX_TEXT) : "";
+    if (sideloaded(ent.plugin)) return {text: "Sideloaded with a developer pass" + (t ? " · " + t : ""), bad: false, dev: true, tip: ""};
     return t ? {text: t, bad: false, tip: ""} : null;
   }
 
@@ -1100,6 +1104,8 @@
         mount: win => this.mount(ent, win),
       });
       this.applyOpts(ent);
+      // Sideloaded: the whole window is marked (index.html .win.dev), not only its title bar.
+      if (sideloaded(w.plugin) && ent.w.el && ent.w.el.classList) ent.w.el.classList.toggle("dev", true);
       const label = trustLabel(w.plugin);
       if (label) {
         const b = ent.w.el.querySelector(".bar b");
@@ -1109,8 +1115,8 @@
         if (label === "DEV" && bar && typeof bar.querySelector === "function" && !bar.querySelector(".badge.dev")) {
           const d = document.createElement("span");
           d.className = "badge dev";
-          d.textContent = "DEV";
-          d.dataset.tip = "loaded with a developer pass";
+          d.textContent = "DEV · SIDELOADED";
+          d.dataset.tip = "loaded with a developer pass: not a store build";
           if (b && b.nextSibling) bar.insertBefore(d, b.nextSibling); else bar.appendChild(d);
         }
       }
@@ -1894,7 +1900,7 @@
 
   const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, channelsOf, apiScopesOf, popupOpen, popupAt};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, channelsOf, apiScopesOf, popupOpen, popupAt};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);
