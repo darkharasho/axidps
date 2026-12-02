@@ -45,7 +45,7 @@ test("normalizeSpec defaults", () => {
   assert.deepStrictEqual(normalizeSpec({}, "c1"), {
     id: "c1", name: "Window 1", rows: "players", stats: [{ key: "damage", as: "total" }],
     who: { base: "squad", filters: [] }, span: "fight", look: "table",
-    sort: { key: "damage", asc: false }, limit: null, heads: "text", nameMax: null, widths: {},
+    sort: { key: "damage", asc: false }, limit: null, heads: "text", cells: "plain", nameMax: null, widths: {},
   });
   assert.deepStrictEqual(blankSpec("c3"), normalizeSpec({}, "c3"));
 });
@@ -95,7 +95,7 @@ test("migrateTables", () => {
   assert.deepStrictEqual(saved.custom, [{
     id: "c1", name: "Stab", rows: "players", stats: [{ key: "cleanses", as: "total" }],
     who: { base: "group", filters: [] }, span: "fight", look: "table",
-    sort: { key: "cleanses", asc: true }, limit: null, heads: "text", nameMax: null, widths: {},
+    sort: { key: "cleanses", asc: true }, limit: null, heads: "text", cells: "plain", nameMax: null, widths: {},
   }]);
   assert.deepStrictEqual(saved.pos.c1, [5, 6]);
   assert.strictEqual(saved.open.c1, false);
@@ -930,6 +930,24 @@ test("normalizeSpec: heads, nameMax and widths", () => {
   assert.deepStrictEqual(spec.widths, { name: 41, "damage|total": C.MIN_COL, "boon:1187:up|total": 30 });
   assert.deepStrictEqual(mk({ widths: "x" }).widths, {});
   assert.deepStrictEqual(mk({ widths: { name: 9999 } }).widths, { name: C.MAX_COL });
+});
+
+test("normalizeSpec: cells", () => {
+  assert.strictEqual(mk({}).cells, "plain");
+  assert.strictEqual(mk({ cells: "bars" }).cells, "bars");
+  assert.strictEqual(mk({ cells: "x" }).cells, "plain");
+});
+
+test("boonBar: width by uptime (stacks out of 25), hue red to green", () => {
+  assert.deepStrictEqual(C.boonBar("boon:1187:up", 100), { frac: 1, hue: 120 });
+  assert.deepStrictEqual(C.boonBar("boon:1187:up", 50), { frac: 0.5, hue: 60 });
+  assert.deepStrictEqual(C.boonBar("boon:1187:up", 0), { frac: 0, hue: 0 });
+  assert.deepStrictEqual(C.boonBar("boon:740:up", 12.5), { frac: 0.5, hue: 60 });
+  assert.deepStrictEqual(C.boonBar("boon:740:up", 40), { frac: 1, hue: 120 });
+  assert.deepStrictEqual(C.boonBar("boon:717:squad", 130), { frac: 1, hue: 120 });
+  assert.strictEqual(C.boonBar("boon:717:up", null), null);
+  assert.strictEqual(C.boonBar("boon:717:up", NaN), null);
+  assert.strictEqual(C.boonBar("damage", 50), null);
 });
 
 test("normalizeSpec keeps up to MAX_STATS stats (every boon fits)", () => {
