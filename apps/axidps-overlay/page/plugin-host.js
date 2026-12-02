@@ -392,7 +392,7 @@
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
   // Permissions that need verification (`fight`, `squad` and `game` are basic): marked in the Store.
-  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build", "gw2api", "files"];
+  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build", "files"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
   // The same, while a search is on: the filter isn't empty, the search just has no hits in it.
@@ -412,7 +412,7 @@
       .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k)}));
     for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k))});
     if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false});
-    if (perms.includes("gw2api") && apiScopesOf(x).length) out.push({text: `GW2 API: ${apiScopesOf(x).join(", ")}.`, deep: true});
+    if (perms.includes("gw2api") && apiScopesOf(x).length) out.push({text: `GW2 API: ${apiScopesOf(x).join(", ")}.`, deep: false});
     if (channelsOf(x).length) out.push({text: `Shares messages with other plugins on ${andList(channelsOf(x))}.`, deep: false});
     return out;
   }

@@ -27,7 +27,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
 | | [Manifest `settings`](#settings-in-the-hub) (options in the hub) | manifest | |
 | Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`, `close`, `show`, `hide`](#axidpswindow) | call | |
-| GW2 API | [`gw2api.token()`](#the-gw2-api) | call | `gw2api` (verified) |
+| GW2 API | [`gw2api.token()`](#the-gw2-api) | call | `gw2api` |
 | Notices | [`toast(text, kind)`, `sound(name)`, `copy(text)`](#notices-sounds-and-the-clipboard) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
 | World | [`world.set(markers)`, `world.clear()`, `world.shapes`](#axidpsworld) | call | `world` (verified); squad anchors also need `squad` |
@@ -844,9 +844,9 @@ const wallet = await fetch("https://api.guildwars2.com/v2/account/wallet?access_
   10 minutes left. Without a key, or when the key has none of them, it resolves to
   `{token: null, error}`.
 - List `api.guildwars2.com` in `network`, or your `fetch` is refused.
-- `gw2api` is a deeper permission: the plugin loads once the registry has reviewed it. The
-  player sees the GW2 API permissions on its card, and adding one in an update needs their OK
-  again.
+- `gw2api` is a basic permission (since axidps 1.0.25; before that it needed the registry's
+  review). The player sees the GW2 API permissions on its card, and adding one in an update needs
+  their OK again.
 - Needs axidps 1.0.7 or later: check `typeof axidps.gw2api === "object"`.
 
 ## The build feed

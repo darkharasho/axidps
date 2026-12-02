@@ -42,13 +42,13 @@ From the request, decide before writing files:
 | `fight` | basic | The live meter feed: squad damage, DPS, support, healing, boons, timeline, Details. Most plugins need only this. |
 | `squad` | basic | Who is in the squad or party, groups, commander, up/down/dead, between fights too. No positions. |
 | `game` | basic | What the game is doing: map and mode (WvW, PvP, PvE), loading screen, map open, typing in chat, in combat, mount, UI size and scale, screen size, your character's name and instance (shard). No positions. |
+| `gw2api` | basic | The player's account from the GW2 API through a limited one-hour subtoken (`axidps.gw2api.token()`); list the API permissions in `gw2api` and `api.guildwars2.com` in `network`. |
 | `combat` | deeper | Raw event stream (strikes, condi ticks, heals, buffs, casts, downs) involving the squad. |
 | `logs` | deeper | The `.zevtc` logs saved this session, and their bytes (e.g. uploading to a log site). |
 | `position` | deeper | Your position, facing, camera, map, whether the map is open; with `squad`, squad mates and squad markers. |
 | `build` | deeper | Your own profession, specializations and traits, skill bar, weapon set and equipped gear, as GW2 API ids. |
 | `world` | deeper | Draw markers over the game world (over you, a point, the commander or a squad mate with `squad`), and layers of icons and trails (`axidps.world.layer(name)`; textures and `.trl` files from `files`). |
 | `enemies` | deeper | Anonymous team and spec of everyone around you. |
-| `gw2api` | deeper | The player's account from the GW2 API through a limited one-hour subtoken (`axidps.gw2api.token()`); list the API permissions in `gw2api` and `api.guildwars2.com` in `network`. |
 | `files` | deeper | A folder on the player's PC for the plugin, up to 1 GB (`axidps.files`: download from `network` hosts, import, list, read, write, remove; `.taco`/`.zip` read like folders). List every host a download goes through, redirects included. Window URLs `/_files/<path>` load them. |
 | `textures` | deeper | Restyle the game's commander tags, markers and target icons. |
 
