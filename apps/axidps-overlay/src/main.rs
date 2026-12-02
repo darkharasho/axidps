@@ -12,6 +12,8 @@
 //! While the DLL heartbeat is stale (no game) nothing is painted.
 
 mod addons;
+#[allow(dead_code)] // wired in by the files SDK task
+mod files;
 mod gw2api;
 mod notify;
 mod scheme;
