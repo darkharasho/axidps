@@ -4041,7 +4041,8 @@ const hub = defineWindow({
       `<button class="wide" data-logdir="default">Use default</button></div></div><p class="note logdir-msg"></p></div>` +
       `<div class="opage" data-op="hotkeys"><h3>Hotkeys</h3><p class="odesc">Keys for AxiDPS and your plugins: click Set, ` +
       `then press the key, or Esc to keep the one it has. A key you give one hotkey is taken off any other, ` +
-      `but the hub's key always has one and stays its own. A key reaches the game only when the plugin made its hotkey pass-through. Plugin keys, and ` +
+      `but the hub's key always has one and stays its own. A plugin's key reaches the game only if the plugin ` +
+      `made it pass-through. AxiDPS's own keys never do. Plugin keys, and ` +
       `AxiDPS's keys without Ctrl or Alt, don't work while you type in the game's chat.</p>` +
       `<p class="note hk-msg"></p><div class="hks"></div></div>` +
       `<div class="opage" data-op="gw2api"><h3>GW2 API key</h3><p class="odesc">Plugins that read your account ` +

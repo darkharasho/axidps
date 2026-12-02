@@ -35,10 +35,13 @@
 //!       0 = never written), then gear, specializations and traits and the skill bar as game
 //!       ids, `build::BUILD_LEN` bytes in all. Older DLLs leave it zero.
 //! 15616 host -> DLL: the plugin hotkeys (see `Hotkeys`): u32 bits 0..7 count, bit 31 capture
-//!       the next key, then `MAX_HOTKEYS` u32 key words (virtual-key code | `HK_*` modifiers)
+//!       the next key, then `MAX_HOTKEYS` u32 key words (virtual-key code | `HK_*` modifiers |
+//!       `HK_PASS`)
 //! 15880 host -> DLL: axidps's own keys (see `OwnKeys`): u32 bit 31 written, then the key words
 //!       of the hub, hide and move keys (0 = none). Older hosts leave it zero: the DLL keeps
 //!       Alt+Shift+M, H and L.
+//! 15904 DLL -> host: your character (see `Identity`): u32 seq (0 = none yet, written last),
+//!       u32 shard, u32 name length, 64 bytes UTF-8 name. Older DLLs leave it zero.
 //! 16384 frame buffers 0 and 1: max_w x max_h RGBA8 premultiplied, row stride max_w*4
 //! ```
 //!
@@ -132,7 +135,9 @@ pub const HK_KEY_MASK: u32 = 0x7ff;
 pub const IDENTITY_OFF: usize = 15904;
 /// The longest character name stored, in bytes.
 pub const IDENTITY_NAME_MAX: usize = 64;
+/// Bytes in the identity block: seq, shard and name length, then the name.
 pub const IDENTITY_LEN: usize = 12 + IDENTITY_NAME_MAX;
+/// The identity block as u32 words (`Identity::encode`).
 pub const IDENTITY_WORDS: usize = IDENTITY_LEN / 4;
 const OWN_KEYS_SET: u32 = 1 << 31;
 pub const MAX_WINDOWS: usize = 16;
@@ -742,10 +747,11 @@ impl Pose {
     }
 }
 
-/// Your own character's name and MumbleLink's shard id; values first, seq last, as `Pose`.
+/// Your own character's name and MumbleLink's shard id. `seq` is word 0; writers store it last.
+/// A writer sets `seq` to 0 while it rewrites the block, so a reader then gets `None`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Identity {
-    /// Bumped by every write; 0 = never written (or an older DLL).
+    /// Bumped by every change; 0 = never written, being rewritten or an older DLL.
     pub seq: u32,
     pub shard: u32,
     pub name: String,
