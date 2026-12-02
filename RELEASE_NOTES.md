@@ -3,6 +3,26 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.22 — December 1, 2026
+
+Custom windows can now be an arcdps-style boon table, and sideloaded plugins are marked so you can't miss them.
+
+## New
+
+- **Subgroup rows.** A custom window's **Each row is** setting has two new choices. **A subgroup** shows one row per subgroup: fight stats are added up, boon uptime is averaged over the subgroup's players and generation is summed. **Both** shows each subgroup's row with its players listed under it, ranked within their subgroup.
+- **Boon icons as headers.** The new **Boon headers** setting shows each boon column's icon in place of its short name (`Mgt`, `Qck`). Boons windows now show the icon beside each boon's name too.
+- **Shorter names.** **Name length** cuts player names to 1 to 12 letters, or leaves them in full.
+- **Column widths.** Drag the right edge of any column header in the window, Name included, to make it wider or narrower. The width scales with the text size and compact mode. **Reset widths** in the window's settings goes back to the usual sizes.
+- **Up to 16 columns.** A custom window can now have 16 columns, so all 13 squad boons fit. **+ Every boon's uptime** in the column picker adds the ones not shown yet.
+
+## Changed
+
+- **Sideloaded plugins are marked loudly.** A plugin loaded with a developer pass (developer mode only) now has an orange border, a striped title bar and a `DEV · SIDELOADED` badge. The hub shows it on the plugin's row and page and counts sideloaded plugins in its header, and the log notes it. Store plugins look as before.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.21 — December 1, 2026
 
 Fixes for the Cursors plugin and for a crash at login on some computers.
