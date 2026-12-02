@@ -392,8 +392,15 @@ fn pose_call(p: &fmt::Pose, map_open: bool) -> String {
 /// map_open, typing, combat, mount, ui_size, ui_scale, screen})`), for plugins with `game`. No
 /// positions. `type`, `mode` and `mount` are null from an older DLL, `map` before the first
 /// pose; `ui_size` and `ui_scale` before the link was read; `screen` ({w, h}, the game's
-/// backbuffer in pixels) before the first frame.
-fn game_call(g: Option<fmt::GameState>, map: Option<u32>, ui: &fmt::GameUi, screen: (u32, u32)) -> String {
+/// backbuffer in pixels) before the first frame. `character` and `shard` (your own, from
+/// `who`) are null before the DLL has reported them.
+fn game_call(
+    g: Option<fmt::GameState>,
+    map: Option<u32>,
+    ui: &fmt::GameUi,
+    screen: (u32, u32),
+    who: Option<&fmt::Identity>,
+) -> String {
     let bit = |b: u32| ui.known && ui.ui_state & b != 0;
     let scale = (f64::from(fmt::ui_scale(ui)) * 100.0).round() / 100.0;
     let j = serde_json::json!({
@@ -408,8 +415,27 @@ fn game_call(g: Option<fmt::GameState>, map: Option<u32>, ui: &fmt::GameUi, scre
         "ui_size": ui.known.then(|| fmt::ui_size_name(ui.uisz)),
         "ui_scale": ui.known.then_some(scale),
         "screen": (screen.0 > 0 && screen.1 > 0).then(|| serde_json::json!({"w": screen.0, "h": screen.1})),
+        "character": who.map(|w| &w.name),
+        "shard": who.map(|w| w.shard),
     });
     format!("window.axidps && window.axidps.game && window.axidps.game({j})")
+}
+
+/// The identity block, read twice: `Some` only when the DLL reports `CAP_IDENTITY` and both
+/// reads agree (so never a mix of two names while it is rewritten).
+fn identity_of(b: &[u8], caps: u32) -> Option<fmt::Identity> {
+    if caps & fmt::CAP_IDENTITY == 0 {
+        return None;
+    }
+    let first = fmt::Identity::read(b)?;
+    (fmt::Identity::read(b).as_ref() == Some(&first)).then_some(first)
+}
+
+/// Keeps the last identity read: a torn or missing read does not clear it.
+fn keep_identity(last: &mut Option<fmt::Identity>, now: Option<fmt::Identity>) {
+    if now.is_some() {
+        *last = now;
+    }
 }
 
 /// The player's build for the page, in GW2 API v2 names, or null without a character.
@@ -1059,6 +1085,8 @@ struct App {
     told_pose: Option<(u32, Instant)>,
     /// The game state (`game_call`) last given to the page.
     told_game: Option<String>,
+    /// The last identity the DLL gave (a torn read keeps it).
+    identity: Option<fmt::Identity>,
     /// The build seq last given to the page, and when (at most 10 a second).
     told_build: Option<(u32, Instant)>,
 }
@@ -1742,11 +1770,14 @@ impl App {
                 self.told_layers_map = m;
             }
             // What the game is doing, for plugins with `game`: on each change.
+            let who = identity_of(&shm.borrow().map, shm.borrow().u32_at(fmt::DLL_CAPS_OFF));
+            keep_identity(&mut self.identity, who);
             let game = game_call(
                 fmt::GameState::read(&shm.borrow().map),
                 pose_map,
                 &ui,
                 (now.0, now.1),
+                self.identity.as_ref(),
             );
             if self.told_game.as_ref() != Some(&game) {
                 Self::js(st, game.clone());
@@ -2199,6 +2230,7 @@ fn main() -> anyhow::Result<()> {
         told_own_keys_can: None,
         told_pose: None,
         told_game: None,
+        identity: None,
         told_build: None,
     };
     println!(
@@ -2441,21 +2473,62 @@ mod tests {
             mount: 0,
             in_world: true,
         };
-        let c = game_call(Some(g), Some(1099), &ui, (2560, 1440));
+        let c = game_call(Some(g), Some(1099), &ui, (2560, 1440), None);
         let j = c.split_once("game(").unwrap().1.trim_end_matches(')');
         let j: serde_json::Value = serde_json::from_str(j).unwrap();
         assert_eq!(
             j,
             serde_json::json!({"map": 1099, "type": 11, "mode": "wvw", "in_world": true,
                 "map_open": true, "typing": true, "combat": false, "mount": 0,
-                "ui_size": "large", "ui_scale": 1.66, "screen": {"w": 2560, "h": 1440}})
+                "ui_size": "large", "ui_scale": 1.66, "screen": {"w": 2560, "h": 1440},
+                "character": null, "shard": null})
         );
         // An older DLL: no state word, so no type, mode or mount; in the world as the UI says.
-        let old = game_call(None, None, &fmt::GameUi::default(), (0, 0));
+        let old = game_call(None, None, &fmt::GameUi::default(), (0, 0), None);
         assert!(old.contains(r#""mode":null"#), "{old}");
         assert!(old.contains(r#""in_world":false"#), "{old}");
         assert!(old.contains(r#""map_open":false"#) && old.contains(r#""map":null"#), "{old}");
         assert!(old.contains(r#""ui_scale":null"#) && old.contains(r#""screen":null"#), "{old}");
+    }
+
+    #[test]
+    fn game_call_has_character_and_shard() {
+        let who = fmt::Identity { seq: 1, shard: 77, name: "Zoë".into() };
+        let c = game_call(None, None, &fmt::GameUi::default(), (0, 0), Some(&who));
+        let j = c.split_once("game(").unwrap().1.trim_end_matches(')');
+        let j: serde_json::Value = serde_json::from_str(j).unwrap();
+        assert_eq!(j["character"], "Zoë");
+        assert_eq!(j["shard"], 77);
+        let none = game_call(None, None, &fmt::GameUi::default(), (0, 0), None);
+        assert!(none.contains(r#""character":null"#) && none.contains(r#""shard":null"#), "{none}");
+    }
+
+    #[test]
+    fn identity_read_keeps_an_agreeing_pair() {
+        let mut b = vec![0u8; fmt::IDENTITY_OFF + fmt::IDENTITY_LEN];
+        let who = fmt::Identity { seq: 3, shard: 9, name: "Zoë Æther".into() };
+        assert_eq!(identity_of(&b, fmt::CAP_IDENTITY), None, "seq 0");
+        for (i, w) in who.encode().iter().enumerate() {
+            let o = fmt::IDENTITY_OFF + i * 4;
+            b[o..o + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        assert_eq!(identity_of(&b, fmt::CAP_IDENTITY), Some(who));
+        assert_eq!(identity_of(&b, 0), None, "no capability bit");
+        assert_eq!(identity_of(&b, fmt::CAP_IDENTITY - 1), None);
+    }
+
+    #[test]
+    fn last_identity_survives_a_none_read() {
+        let a = fmt::Identity { seq: 1, shard: 2, name: "A".into() };
+        let mut last = None;
+        keep_identity(&mut last, None);
+        assert_eq!(last, None);
+        keep_identity(&mut last, Some(a.clone()));
+        keep_identity(&mut last, None);
+        assert_eq!(last, Some(a));
+        let b = fmt::Identity { seq: 2, shard: 3, name: "B".into() };
+        keep_identity(&mut last, Some(b.clone()));
+        assert_eq!(last, Some(b));
     }
 
     #[test]

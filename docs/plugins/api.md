@@ -726,7 +726,8 @@ the world map, or to ignore your hotkeys while the player types.
 {
   "map": 1099, "type": 11, "mode": "wvw", "in_world": true,
   "map_open": false, "typing": false, "combat": true, "mount": 0,
-  "ui_size": "normal", "ui_scale": 1.5, "screen": {"w": 2560, "h": 1440}
+  "ui_size": "normal", "ui_scale": 1.5, "screen": {"w": 2560, "h": 1440},
+  "character": "Zoë Æther", "shard": 77
 }
 ```
 
@@ -743,8 +744,10 @@ the world map, or to ignore your hotkeys while the player types.
 | `ui_size` | The game's interface size: `"small"`, `"normal"`, `"large"` or `"larger"`. `null` before the game has shown a map. |
 | `ui_scale` | How much larger than "normal" the game draws its UI: the interface size times the game's own DPI scaling (`1.5` is "normal" with DPI scaling at 144 dpi). Use it to size a window to sit beside the game's UI. `null` with `ui_size`. |
 | `screen` | The game's screen size in pixels, `{w, h}`. `null` before the first frame. |
+| `character` | Your character's name, or `null` before the game has said. |
+| `shard` | MumbleLink's shard id: changes when you move to another instance of the map. `null` before the game has said. |
 
-`type`, `mode` and `mount` are `null` with an axidps DLL older than the overlay. The feed needs
+`type`, `mode`, `mount`, `character` and `shard` are `null` with an axidps DLL older than the overlay. The feed needs
 axidps 1.0.7 or later: check `(axidps.events || []).includes("game")`.
 
 ## Hotkeys

@@ -477,7 +477,7 @@ b, strong { font-weight: 600; }
       // "position" (your position and camera, your squad's with `squad` too; needs `position`),
       // "build" (your gear, traits and skill bar in GW2 API ids, null without a character; needs
       // `build`), "game" ({map, type, mode, in_world, map_open, typing, combat, mount, ui_size,
-      // ui_scale, screen}; needs `game`), "hotkey" ({id}: one of the manifest's `hotkeys` was
+      // ui_scale, screen, character, shard}; needs `game`), "hotkey" ({id}: one of the manifest's `hotkeys` was
       // pressed), "channel" ({channel, from, data}: a message from another plugin on one of the
       // manifest's `channels`), "look" (theme and display), "edit" (bool),
       // "settings" (this window's settings), "perf" ({fps, ping, tick_rate}, once a second;

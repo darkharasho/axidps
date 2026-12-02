@@ -41,7 +41,7 @@ From the request, decide before writing files:
 | --- | --- | --- |
 | `fight` | basic | The live meter feed: squad damage, DPS, support, healing, boons, timeline, Details. Most plugins need only this. |
 | `squad` | basic | Who is in the squad or party, groups, commander, up/down/dead, between fights too. No positions. |
-| `game` | basic | What the game is doing: map and mode (WvW, PvP, PvE), loading screen, map open, typing in chat, in combat, mount, UI size and scale, screen size. No positions. |
+| `game` | basic | What the game is doing: map and mode (WvW, PvP, PvE), loading screen, map open, typing in chat, in combat, mount, UI size and scale, screen size, your character's name and instance (shard). No positions. |
 | `combat` | deeper | Raw event stream (strikes, condi ticks, heals, buffs, casts, downs) involving the squad. |
 | `logs` | deeper | The `.zevtc` logs saved this session, and their bytes (e.g. uploading to a log site). |
 | `position` | deeper | Your position, facing, camera, map, whether the map is open; with `squad`, squad mates and squad markers. |
@@ -134,7 +134,7 @@ Read the feed's section in `api.md` before using its fields; this is only a map:
   `api.guildwars2.com` (`/v2/skills`, `/v2/traits`, `/v2/items`, ...; needs that host in
   `network`). Empty skill and trait places are `null`. Only your own build.
 - `game`: `{map, type, mode, in_world, map_open, typing, combat, mount, ui_size, ui_scale,
-  screen: {w, h}}`, sent when any of it changes.
+  screen: {w, h}, character, shard}`, sent when any of it changes.
 - `combat`: batches of raw events (strikes, condi, heals, buffs, casts, states, and `target`
   when your target changes); `logs`: the saved logs and a way to read their bytes.
 

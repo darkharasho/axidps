@@ -601,7 +601,7 @@ test("game: the game state to game frames only, once per change, and on hello", 
 });
 
 test("game is a basic permission", () => {
-  assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["game"] })), ["Knows your map and game mode"]);
+  assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["game"] })), ["Knows your map, game mode, character name and instance"]);
 });
 
 test("position_feed is on while a plugin with position and squad runs", () => {
