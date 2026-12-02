@@ -637,3 +637,28 @@ test("files.write takes strings, ArrayBuffers and views, and rejects other data 
   await assert.rejects(sdk.files.write("e", undefined), /bad data/);
   assert.strictEqual(msgs(w, "files").length, 3);
 });
+
+test("world.layer: one object per name, bad names throw", () => {
+  const sdk = makeSdk(fakeWin());
+  assert.strictEqual(sdk.world.layer("packs"), sdk.world.layer("packs"));
+  assert.notStrictEqual(sdk.world.layer("packs"), sdk.world.layer("other"));
+  for (const bad of ["", "A", "a b", "x".repeat(33), 5, null]) assert.throws(() => sdk.world.layer(bad), /layer name/);
+});
+
+test("world.layer: set posts and resolves with the page's answer; hide, show and clear post", async () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const layer = sdk.world.layer("packs");
+  const p = layer.set({ map: 15, icons: [{ id: 1, pos: [0, 0, 0] }] });
+  const ask = msgs(w, "layer")[0];
+  assert.deepStrictEqual([ask.op, ask.name, ask.map, ask.icons.length, ask.trails], ["set", "packs", 15, 1, []]);
+  w.fromPage({ axidps: 1, type: "layer", n: ask.n, ok: { icons: 1, trails: 0, points: 0, dropped: 0, missing: [] } });
+  assert.strictEqual((await p).icons, 1);
+  const q = layer.set({ map: 15 });
+  w.fromPage({ axidps: 1, type: "layer", n: msgs(w, "layer")[1].n, error: "bad icon: pos" });
+  await assert.rejects(q, /bad icon: pos/);
+  layer.hide([1, 2]); layer.show([1]); layer.clear();
+  assert.deepStrictEqual(msgs(w, "layer").slice(2).map(m => [m.op, m.name, m.ids]), [["hide", "packs", [1, 2]], ["show", "packs", [1]], ["clear", "packs", undefined]]);
+  await assert.rejects(layer.set({ map: 0 }), /map/);
+  await assert.rejects(layer.set({ map: 5, icons: 3 }), /icons/);
+});

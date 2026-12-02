@@ -265,6 +265,14 @@ b, strong { font-weight: 600; }
           }
           break;
         }
+        case "layer": {
+          const f = layering.get(m.n);
+          if (!f) break;
+          layering.delete(m.n);
+          if (typeof m.error === "string") f.reject(new Error(m.error));
+          else f.resolve(m.ok === undefined ? null : m.ok);
+          break;
+        }
         case "copied": {
           const done = copies.get(m.n);
           if (done) { copies.delete(m.n); done(m.ok === true); }
@@ -318,8 +326,31 @@ b, strong { font-weight: 600; }
     }
 
     // Copies and GW2 API token asks waiting for the page's answer, by number.
-    const copies = new Map(), tokens = new Map(), filing = new Map();
-    let copyN = 0, tokenN = 0, fileN = 0;
+    const copies = new Map(), tokens = new Map(), filing = new Map(), layering = new Map();
+    let copyN = 0, tokenN = 0, fileN = 0, layerN = 0;
+    const layers = new Map();
+    const LAYER_NAME = /^[a-z0-9_-]{1,32}$/;
+    // One world layer: set() waits as long as the host takes (a big pack); the rest don't wait.
+    const makeLayer = name => {
+      const clean = list => Array.isArray(list) ? list.filter(i => Number.isInteger(i) && i >= 0 && i <= 4294967295) : [];
+      return {
+        set(contents) {
+          const c = contents && typeof contents === "object" ? contents : {};
+          if (!Number.isInteger(c.map) || c.map < 1) return Promise.reject(new Error("layer.set needs a map id"));
+          const icons = c.icons === undefined ? [] : c.icons, trails = c.trails === undefined ? [] : c.trails;
+          if (!Array.isArray(icons)) return Promise.reject(new Error("layer.set: icons must be an array"));
+          if (!Array.isArray(trails)) return Promise.reject(new Error("layer.set: trails must be an array"));
+          const n = ++layerN;
+          return new Promise((resolve, reject) => {
+            layering.set(n, {resolve, reject});
+            post("layer", {n, op: "set", name, map: c.map, icons, trails});
+          });
+        },
+        hide(list) { post("layer", {n: ++layerN, op: "hide", name, ids: clean(list)}); },
+        show(list) { post("layer", {n: ++layerN, op: "show", name, ids: clean(list)}); },
+        clear() { post("layer", {n: ++layerN, op: "clear", name}); },
+      };
+    };
     // One files call: resolves with the page's answer. download and import wait as long as they
     // take; the rest give up after 20 s.
     const fileAsk = (op, fields, onProgress) => {
@@ -506,6 +537,15 @@ b, strong { font-weight: 600; }
           post("world", {markers: copy});
         },
         clear() { post("world", {markers: []}); },
+        // A layer of icons and trails in the world (the `world` permission): `layer(name)` is the
+        // same object every time for a name (1-32 of a-z 0-9 _ -, at most 4 per plugin).
+        // set({map, icons, trails}) replaces what it shows and resolves to {icons, trails, points,
+        // dropped, missing}; hide(ids), show(ids) and clear() don't wait. See docs/plugins/api.md.
+        layer(name) {
+          if (typeof name !== "string" || !LAYER_NAME.test(name)) throw new Error("layer name: 1-32 of a-z 0-9 _ -");
+          if (!layers.has(name)) layers.set(name, makeLayer(name));
+          return layers.get(name);
+        },
       },
       // The player outline. Works only in plugins built into axidps (it needs the `outline`
       // permission and a bundled plugin; the page ignores it otherwise). set(obj) sends the

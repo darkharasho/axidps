@@ -12,14 +12,10 @@
 //! While the DLL heartbeat is stale (no game) nothing is painted.
 
 mod addons;
-// wired in by the layers task
-#[allow(dead_code)]
 mod atlas;
 mod files;
 use axidps_plugins::manifest::Manifest;
 mod gw2api;
-// wired in by the layers task
-#[allow(dead_code)]
 mod layers;
 mod notify;
 mod scheme;
@@ -651,6 +647,8 @@ struct Delegate {
     gw2: RefCell<Vec<serde_json::Value>>,
     /// Plugins' file asks (`{"files": ...}`).
     files: RefCell<Vec<serde_json::Value>>,
+    /// Plugins' world layer messages (`{"layer": ...}`), in order.
+    layers: RefCell<Vec<serde_json::Value>>,
     /// The hub's Paste folder for the log folder (`{"logDir": "paste"}`).
     log_dir_paste: Cell<bool>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
@@ -793,6 +791,16 @@ impl WebViewDelegate for Delegate {
                 && let Some(n) = f.get("n").and_then(|x| x.as_u64())
             {
                 q.push(serde_json::json!({"n": n, "busy": true}));
+            }
+        }
+        if let Some(l) = v.get("layer") {
+            // Chunks of one set must stay together, so past the cap everything but a commit is
+            // dropped, and the commit is answered "busy" (the page also limits each plugin).
+            let mut q = self.layers.borrow_mut();
+            if q.len() < 4096 {
+                q.push(l.clone());
+            } else if l.get("op").and_then(|x| x.as_str()) == Some("commit") {
+                q.push(serde_json::json!({"op": "busy", "n": l.get("n")}));
             }
         }
         if let Some(o) = v.get("clipboard")
@@ -1025,6 +1033,10 @@ struct App {
     gw2: Option<gw2api::Gw2Api>,
     /// Plugins' stored files and downloads; None when there is no data folder.
     files: Option<files::Files>,
+    /// World layers (icons and trails); None without a data folder or when the files can't be made.
+    layers: Option<layers::Layers>,
+    /// The `world` plugins last told to the layers worker.
+    told_layers: Option<Vec<String>>,
     /// Whether the DLL watches for plugin hotkeys, as last told to the page.
     told_hotkeys_can: Option<bool>,
     /// Whether the DLL takes its own keys from the page, as last told to it.
@@ -1070,6 +1082,52 @@ fn files_job(n: u64, a: &serde_json::Value, m: Option<Manifest>, storage: bool) 
         }
         _ => return Err(bad()),
     })
+}
+
+/// The job for one layer message from the page, or the error to answer with. The permission and
+/// `files` (may textures and trail files be named) come from the plugin's manifest (`m`, None if
+/// unknown), never from the page's message. A drop needs no permission.
+fn layer_job(a: &serde_json::Value, m: Option<Manifest>) -> Result<layers::LayerJob, String> {
+    use layers::LayerJob as J;
+    let bad = || "bad request".to_string();
+    let text = |k: &str| a.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    let plugin = text("plugin").ok_or_else(bad)?;
+    let op = a.get("op").and_then(|x| x.as_str()).unwrap_or("");
+    if op == "drop" {
+        return Ok(J::Drop { plugin });
+    }
+    let m = m.filter(|m| m.permissions.iter().any(|p| p == "world")).ok_or("no world permission")?;
+    let files = m.permissions.iter().any(|p| p == "files");
+    let name = text("name").ok_or_else(bad)?;
+    let items = || a.get("items").and_then(|x| x.as_array()).cloned().ok_or_else(bad);
+    let ids = || -> Result<Vec<u32>, String> {
+        let l = a.get("ids").and_then(|x| x.as_array()).ok_or_else(bad)?;
+        Ok(l.iter().filter_map(|x| x.as_u64().and_then(|i| u32::try_from(i).ok())).collect())
+    };
+    let n = || a.get("n").and_then(|x| x.as_u64()).ok_or_else(bad);
+    Ok(match op {
+        "begin" => {
+            let map = a.get("map").and_then(|x| x.as_u64()).and_then(|x| u32::try_from(x).ok()).ok_or_else(bad)?;
+            J::Begin { plugin, name, map, n: n()?, files }
+        }
+        "icons" => J::Icons { plugin, name, items: items()? },
+        "trails" => J::Trails { plugin, name, items: items()? },
+        "commit" => J::Commit { n: n()?, plugin, name },
+        "hide" => J::Hide { plugin, name, ids: ids()? },
+        "show" => J::Show { plugin, name, ids: ids()? },
+        "clear" => J::Clear { plugin, name },
+        _ => return Err(bad()),
+    })
+}
+
+/// The page call that carries one layer set's answer.
+fn layer_call_js(done: &layers::LayerDone) -> String {
+    let safe = |j: String| j.replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
+    let (ok, err) = match &done.result {
+        Ok(v) => (serde_json::to_string(v).unwrap_or_else(|_| "null".into()), "null".to_string()),
+        Err(e) => ("null".to_string(), serde_json::to_string(e).unwrap_or_else(|_| "\"failed\"".into())),
+    };
+    format!("window.axidps && window.axidps.layer && window.axidps.layer({}, {}, {})", done.n, safe(ok), safe(err))
 }
 
 /// An import opens a picker on the player's screen, so it only runs right after a click on the
@@ -1233,6 +1291,32 @@ impl App {
         }
     }
 
+    /// One plugin's world layer message from the page. Only a commit is answered when refused (the
+    /// page's set waits on it); the rest of a refused set's messages are dropped silently.
+    fn layer_ask(&self, st: &Running, a: &serde_json::Value) {
+        let commit_n = (a.get("op").and_then(|x| x.as_str()) == Some("commit")).then(|| a.get("n").and_then(|x| x.as_u64())).flatten();
+        let busy = a.get("op").and_then(|x| x.as_str()) == Some("busy");
+        let job = if busy {
+            Err("busy".to_string())
+        } else {
+            let m = a.get("plugin").and_then(|x| x.as_str()).and_then(|id| self.plugins.state.manifest(id));
+            layer_job(a, m)
+        };
+        match (job, &self.layers) {
+            (Ok(job), Some(l)) => l.ask(job),
+            (Err(e), _) => {
+                if let Some(n) = if busy { a.get("n").and_then(|x| x.as_u64()) } else { commit_n } {
+                    Self::js(st, layer_call_js(&layers::LayerDone { n, result: Err(e) }));
+                }
+            }
+            (Ok(_), None) => {
+                if let Some(n) = commit_n {
+                    Self::js(st, layer_call_js(&layers::LayerDone { n, result: Err("no layers".into()) }));
+                }
+            }
+        }
+    }
+
     fn tick(&mut self) {
         self.shm
             .borrow()
@@ -1243,6 +1327,9 @@ impl App {
         }
         if let Some(w) = &mut self.world {
             w.heartbeat();
+        }
+        if let Some(l) = &mut self.layers {
+            l.heartbeat();
         }
         if let Some(o) = &mut self.outline {
             o.heartbeat();
@@ -1492,6 +1579,22 @@ impl App {
             if let Some(f) = &mut self.files {
                 for call in f.poll() {
                     Self::js(st, files_call_js(&call));
+                }
+            }
+            // The layers worker is told which plugins may have layers whenever that list changes.
+            if let Some(l) = &self.layers {
+                let now = self.plugins.state.world_plugins();
+                if self.told_layers.as_ref() != Some(&now) {
+                    l.ask(layers::LayerJob::Enabled(now.clone()));
+                    self.told_layers = Some(now);
+                }
+            }
+            for a in std::mem::take(&mut *st.delegate.layers.borrow_mut()) {
+                self.layer_ask(st, &a);
+            }
+            if let Some(l) = &mut self.layers {
+                for done in l.poll() {
+                    Self::js(st, layer_call_js(&done));
                 }
             }
             let copies = std::mem::take(&mut *st.delegate.copies.borrow_mut());
@@ -1929,6 +2032,13 @@ fn main() -> anyhow::Result<()> {
     if let Some(f) = &files {
         plugins.state.set_files(f.stores());
     }
+    let layers_path = shm_path.with_file_name(axidps_protocol::paths::LAYERS_FILE);
+    let atlas_path = shm_path.with_file_name(axidps_protocol::paths::ATLAS_FILE);
+    let layers = files.as_ref().and_then(|f| {
+        layers::Layers::create(f.stores(), &layers_path, &atlas_path)
+            .inspect_err(|e| println!("layers files {}: {e:#}", layers_path.display()))
+            .ok()
+    });
     let mut app = App {
         url,
         software,
@@ -1989,6 +2099,8 @@ fn main() -> anyhow::Result<()> {
         last_click: None,
         gw2: None,
         files,
+        layers,
+        told_layers: None,
         told_hotkeys_can: None,
         told_own_keys_can: None,
         told_pose: None,
@@ -2052,6 +2164,47 @@ mod tests {
         assert_eq!(files_job(4, &w, with(), true).err().as_deref(), Some("too big"));
         let ok = ask(json!({"n": 5, "plugin": "a.a", "op": "write", "path": "p", "data": "aGk="}));
         assert!(matches!(files_job(5, &ok, with(), true), Ok(files::Job::Write { data, .. }) if data == b"hi"));
+    }
+
+    #[test]
+    fn layer_job_checks_the_manifest_not_the_page() {
+        use serde_json::json;
+        use layers::LayerJob;
+        let with = |p: &str| Some(files_manifest(p));
+        let begin = json!({"op": "begin", "plugin": "a.a", "name": "packs", "map": 15, "n": 4, "files": true});
+        // A plugin without world is refused; the page's own `files` claim means nothing.
+        assert_eq!(layer_job(&begin, with("\"fight\"")).err().as_deref(), Some("no world permission"));
+        assert_eq!(layer_job(&begin, None).err().as_deref(), Some("no world permission"));
+        match layer_job(&begin, with("\"world\"")) {
+            Ok(LayerJob::Begin { plugin, name, map, n, files }) => assert_eq!((plugin.as_str(), name.as_str(), map, n, files), ("a.a", "packs", 15, 4, false)),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(layer_job(&begin, with("\"world\",\"files\"")), Ok(LayerJob::Begin { files: true, .. })));
+        let bad_map = json!({"op": "begin", "plugin": "a.a", "name": "p", "map": -1, "n": 4});
+        assert_eq!(layer_job(&bad_map, with("\"world\"")).err().as_deref(), Some("bad request"));
+        let icons = json!({"op": "icons", "plugin": "a.a", "name": "p", "items": [{"id": 1}]});
+        assert!(matches!(layer_job(&icons, with("\"world\"")), Ok(LayerJob::Icons { items, .. }) if items.len() == 1));
+        let hide = json!({"op": "hide", "plugin": "a.a", "name": "p", "ids": [1, 2, "x", -3]});
+        assert!(matches!(layer_job(&hide, with("\"world\"")), Ok(LayerJob::Hide { ids, .. }) if ids == [1, 2]));
+        let commit = json!({"op": "commit", "plugin": "a.a", "name": "p", "n": 9});
+        assert!(matches!(layer_job(&commit, with("\"world\"")), Ok(LayerJob::Commit { n: 9, .. })));
+        assert_eq!(layer_job(&commit, None).err().as_deref(), Some("no world permission"));
+        // A plugin's layers go whatever its manifest says (it may have just been disabled).
+        let drop = json!({"op": "drop", "plugin": "a.a"});
+        assert!(matches!(layer_job(&drop, None), Ok(LayerJob::Drop { plugin }) if plugin == "a.a"));
+        assert_eq!(layer_job(&json!({"op": "bogus", "plugin": "a.a", "name": "p"}), with("\"world\"")).err().as_deref(), Some("bad request"));
+    }
+
+    #[test]
+    fn layer_call_js_is_one_safe_call() {
+        let evil = "bad \" </script> \u{2028} \u{2029} \\";
+        let js = layer_call_js(&layers::LayerDone { n: 7, result: Err(evil.into()) });
+        assert!(!js.contains('\u{2028}') && !js.contains('\u{2029}') && !js.contains("</script>"), "{js}");
+        assert_eq!(js.lines().count(), 1);
+        let arg = js.rsplit(", ").next().unwrap().trim_end_matches(')');
+        assert_eq!(serde_json::from_str::<String>(arg).unwrap(), evil);
+        let ok = layer_call_js(&layers::LayerDone { n: 8, result: Ok(serde_json::json!({"icons": 2})) });
+        assert!(ok.contains("layer(8, {\"icons\":2}, null)"), "{ok}");
     }
 
     #[test]

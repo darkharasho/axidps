@@ -621,6 +621,26 @@
   const CHANNEL_RATE = 20;
   const FILE_OPS = ["download", "import", "list", "stat", "usage", "write", "remove"];
   const MAX_FILE = 8 << 20, MAX_FILES_PENDING = 64;
+  // World layers: sets pending per plugin, what one set may carry, and how it is cut into messages
+  // for the host (icons per message, trails per message, inline trail points per message, bytes).
+  const MAX_LAYER_PENDING = 16, MAX_LAYER_ICONS = 131072, MAX_LAYER_TRAILS = 8192, MAX_LAYER_IDS = 65536;
+  const LAYER_OPS = ["set", "hide", "show", "clear"], LAYER_NAME = /^[a-z0-9_-]{1,32}$/;
+  const LAYER_ICON_CHUNK = 4096, LAYER_TRAIL_CHUNK = 256, LAYER_POINT_CHUNK = 65536, LAYER_CHUNK_BYTES = 900 * 1024;
+  // `items` cut into runs of at most `max` items, `pointsOf(item)` points and LAYER_CHUNK_BYTES of
+  // JSON each (an item bigger than a run's room goes alone).
+  function layerChunks(items, max, pointsOf) {
+    const out = [];
+    let cur = [], bytes = 0, points = 0;
+    for (const it of items) {
+      const b = JSON.stringify(it).length + 1, p = pointsOf ? pointsOf(it) : 0;
+      if (cur.length && (cur.length >= max || bytes + b > LAYER_CHUNK_BYTES || (pointsOf && points + p > LAYER_POINT_CHUNK))) {
+        out.push(cur); cur = []; bytes = 0; points = 0;
+      }
+      cur.push(it); bytes += b; points += p;
+    }
+    if (cur.length) out.push(cur);
+    return out;
+  }
   const MAX_TOAST = 140, MAX_COPY = 4096, TOAST_KINDS = ["info", "good", "bad"];
   const NOTIFY_GAP = {toast: 2000, sound: 1000, copy: 500};
   // A pop-up shows at most once a second; a show sooner waits for its turn (window.show).
@@ -672,6 +692,15 @@
         return num(m.n) && FILE_OPS.includes(m.op) && (m.path === undefined || (typeof m.path === "string" && m.path.length <= 1024))
           && (m.url === undefined || (typeof m.url === "string" && m.url.length <= 2048))
           && (m.data === undefined || typeof m.data === "string" || bin(m.data));
+      }
+      case "layer": {
+        if (!num(m.n) || !LAYER_OPS.includes(m.op) || typeof m.name !== "string" || !LAYER_NAME.test(m.name)) return false;
+        if (m.op === "set") {
+          return (m.icons === undefined || (Array.isArray(m.icons) && m.icons.length <= MAX_LAYER_ICONS))
+            && (m.trails === undefined || (Array.isArray(m.trails) && m.trails.length <= MAX_LAYER_TRAILS));
+        }
+        if (m.op === "hide" || m.op === "show") return Array.isArray(m.ids) && m.ids.length <= MAX_LAYER_IDS;
+        return true;
       }
       case "copy": return num(m.n) && typeof m.text === "string" && m.text.length <= MAX_COPY;
       case "channel": {
@@ -832,6 +861,8 @@
     channelAt: new Map(),
     tokens: new Map(),
     filing: new Map(),
+    layering: new Map(),
+    layered: new Set(),
 
     init(env) {
       this.env = env;
@@ -1240,6 +1271,10 @@
       if (this.textures && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.setTextures(ent.plugin.id, []);
       }
+      if (!this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
+        for (const [g, f] of this.layering) if (f.ent.plugin.id === ent.plugin.id) this.layering.delete(g);
+        if (this.layered.delete(ent.plugin.id)) this.env.toHost(JSON.stringify({layer: {op: "drop", plugin: ent.plugin.id}}));
+      }
       if (this.world && this.world[ent.plugin.id] && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.setWorld(ent.plugin.id, []);
       }
@@ -1402,6 +1437,14 @@
       this.filing.delete(g);
       if (typeof error === "string") this.post(f.ent, "files", {n: f.n, error});
       else this.post(f.ent, "files", {n: f.n, ok: result === undefined ? null : result});
+    },
+    // The host's answer to a layer set (axidps.layer): the result, or the error.
+    layer(g, result, error) {
+      const f = this.layering.get(g);
+      if (!f) return;
+      this.layering.delete(g);
+      if (typeof error === "string") this.post(f.ent, "layer", {n: f.n, error});
+      else this.post(f.ent, "layer", {n: f.n, ok: result === undefined ? null : result});
     },
     // A download's progress (axidps.filesProgress).
     filesProgress(g, got, total) {
@@ -1664,6 +1707,34 @@
           this.filing.set(g, {ent, n: m.n});
           env.toHost(JSON.stringify({files: {n: g, plugin: ent.plugin.id, op: m.op, path: m.path, url: m.url,
             network: Array.isArray(ent.plugin.network) ? ent.plugin.network : [], data}}));
+          break;
+        }
+        case "layer": {
+          if (!this.hasWorld(ent)) {
+            this.post(ent, "layer", {n: m.n, error: "no world permission"});
+            break;
+          }
+          const plugin = ent.plugin.id, name = m.name;
+          const toHost = o => env.toHost(JSON.stringify({layer: Object.assign({plugin, name}, o)}));
+          if (m.op !== "set") {
+            // No answer; the host ignores a layer it doesn't have.
+            toHost(m.op === "clear" ? {op: "clear"} : {op: m.op, ids: m.ids});
+            break;
+          }
+          if (!Number.isInteger(m.map) || m.map < 1) { this.post(ent, "layer", {n: m.n, error: "bad map"}); break; }
+          const icons = m.icons || [], trails = m.trails || [];
+          let pending = 0;
+          for (const f of this.layering.values()) if (f.ent.plugin.id === plugin) pending++;
+          if (pending >= MAX_LAYER_PENDING) { this.post(ent, "layer", {n: m.n, error: "busy"}); break; }
+          const g = this.layerN = (this.layerN || 0) + 1;
+          this.layering.set(g, {ent, n: m.n});
+          this.layered.add(plugin);
+          // One synchronous run: begin, the chunks, commit; the host answers on the commit.
+          toHost({op: "begin", map: m.map, n: g});
+          for (const items of layerChunks(icons, LAYER_ICON_CHUNK)) toHost({op: "icons", items});
+          const pts = t => t && Array.isArray(t.points) ? t.points.length : 0;
+          for (const items of layerChunks(trails, LAYER_TRAIL_CHUNK, pts)) toHost({op: "trails", items});
+          toHost({op: "commit", n: g});
           break;
         }
         case "channel": {
