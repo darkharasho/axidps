@@ -2679,6 +2679,7 @@ pub struct Extras<'a> {
     pub squad: &'a crate::squad::Squad,
     pub logs: &'a crate::saved_logs::SavedLogs,
     pub positions: &'a crate::position::Positions,
+    pub wvw: &'a crate::wvw_feed::WvwFeed,
 }
 
 impl Extras<'_> {
@@ -2688,6 +2689,7 @@ impl Extras<'_> {
             .wrapping_add(self.squad.generation())
             .wrapping_add(self.logs.generation())
             .wrapping_add(self.positions.generation())
+            .wrapping_add(self.wvw.generation())
     }
 }
 
@@ -2728,6 +2730,7 @@ pub fn write_feed(
         o.insert("squad".to_owned(), extras.squad.value(p));
         o.insert("logs".to_owned(), extras.logs.value());
         o.insert("positions".to_owned(), extras.positions.value(p));
+        o.insert("wvw".to_owned(), extras.wvw.value(p));
     }
     writer.write(now, generation, &json)?;
     Ok(true)
@@ -2756,7 +2759,9 @@ mod tests {
     fn extras(a: &crate::around::Around) -> Extras<'_> {
         static LOGS: std::sync::OnceLock<crate::saved_logs::SavedLogs> = std::sync::OnceLock::new();
         static POS: std::sync::OnceLock<crate::position::Positions> = std::sync::OnceLock::new();
+        static WVW: std::sync::OnceLock<crate::wvw_feed::WvwFeed> = std::sync::OnceLock::new();
         Extras {
+            wvw: WVW.get_or_init(crate::wvw_feed::WvwFeed::new),
             around: a,
             squad: &SQUAD,
             logs: LOGS.get_or_init(crate::saved_logs::SavedLogs::new),
@@ -5488,6 +5493,7 @@ mod tests {
         assert!(v.as_object_mut().unwrap().remove("squad").is_some());
         assert!(v.as_object_mut().unwrap().remove("logs").is_some());
         assert!(v.as_object_mut().unwrap().remove("positions").is_some());
+        assert!(v.as_object_mut().unwrap().remove("wvw").is_some());
         assert_eq!(v, l.snapshot(p.registry(), 7));
     }
 

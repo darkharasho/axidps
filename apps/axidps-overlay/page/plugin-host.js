@@ -21,6 +21,7 @@
   const PERMISSION_TEXT = {fight: "Reads your fight data", world: "Draws over the game world",
     position: "Reads your position and camera", squad: "Reads your squad and party",
     game: "Knows your map, game mode, character name and instance",
+    wvw: "Knows who owns each WvW objective on your map, and when it flipped",
     gw2api: "Uses your GW2 API key, through a limited key that lasts an hour",
     combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
     logs: "Reads the fight logs axidps saves",
@@ -665,6 +666,14 @@
     const w = el && el.offsetWidth ? el.offsetWidth : 0;
     return [Math.max(0, Math.round((sw - w) / 2)), Math.round(sh * 0.15)];
   }
+  // Where a pop-up that placed itself (window.place) sits: its top-left at `pos` (game pixels),
+  // kept whole on screen; popupAt without a place.
+  function popupPlaced(pos, sz, el) {
+    if (!pos) return popupAt(sz, el);
+    const [sw, sh] = sz, w = el && el.offsetWidth ? el.offsetWidth : 0, h = el && el.offsetHeight ? el.offsetHeight : 0;
+    const clamp = (v, max) => Math.round(Math.min(Math.max(0, v), Math.max(0, max)));
+    return [clamp(pos[0], sw - w), clamp(pos[1], sh - h)];
+  }
   function popupOpen(s) {
     return !!(s && s.shown && s.on && !s.hub && !s.editing && !s.mapOpen);
   }
@@ -682,6 +691,7 @@
     switch (m.type) {
       case "hello": case "close": case "show": case "hide": return true;
       case "resize": return num(m.w) && num(m.h);
+      case "place": return (num(m.x) && num(m.y)) || (m.x === null && m.y === null);
       case "title": return text(m.text);
       case "status": return text(m.text) && (m.live === undefined || typeof m.live === "boolean");
       case "settings": {
@@ -1184,10 +1194,11 @@
       ent.w = env.defineWindow({
         id: w.alias, key: w.fullId, title, plugin: true, open: w.win.open === true,
         blurb: [title, String(w.win.description || "").slice(0, MAX_TEXT), glyph],
-        // A pop-up: no title bar, always at popupAt (centred, above the game's death-screen
-        // buttons), shown by its plugin and passed through by clicks (FLAG_PASS).
+        // A pop-up: no title bar, at popupAt (centred, above the game's death-screen buttons)
+        // unless it placed itself (window.place), shown by its plugin and passed through by
+        // clicks (FLAG_PASS).
         ...(w.win.popup === true ? {popup: true, bare: true, fixed: true} : {}),
-        at: w.win.popup === true ? popupAt : this.at(ent),
+        at: w.win.popup === true ? (sz, el) => popupPlaced(ent.popPos, sz, el) : this.at(ent),
         beside: () => !!this.besideOf(ent),
         closed: () => this.letGo(ent),
         mount: win => this.mount(ent, win),
@@ -1571,13 +1582,16 @@
     // `squad` one and `logs` the saved logs without their paths on disk. Each is null when
     // there is none.
     split(feed) {
-      if (!feed || typeof feed !== "object") return {fight: null, players: null, squad: null, logs: null, positions: null};
-      const {around, squad, logs, positions, ...fight} = feed;
+      if (!feed || typeof feed !== "object") return {fight: null, players: null, squad: null, logs: null, positions: null, wvw: null};
+      const {around, squad, logs, positions, wvw, ...fight} = feed;
       const list = Array.isArray(logs) ? logs.filter(l => l && typeof l === "object")
         .map(({path, ...l}) => l) : null;
       return {fight, players: around === undefined ? null : around, squad: squad === undefined ? null : squad,
-        logs: list, positions: positions && typeof positions === "object" ? positions : null};
+        logs: list, positions: positions && typeof positions === "object" ? positions : null,
+        wvw: wvw && typeof wvw === "object" && !Array.isArray(wvw) ? wvw : null};
     },
+    // Whether a plugin may read WvW objective owners and flips (the feed's `wvw`).
+    hasWvw(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("wvw"); },
     hasFight(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("fight"); },
     // A window in trouble (not responding, or developer mode's error count) shows its title bar
     // even when the player hid it, so the warning isn't lost.
@@ -1661,7 +1675,7 @@
           this.post(ent, "edit", {on: !!env.ui.editing});
           this.postFrame(ent);
           // A pop-up's document starts hidden: a reload never leaves an old card up.
-          if (ent.win && ent.win.popup === true) this.popupShown(ent, false);
+          if (ent.win && ent.win.popup === true) { ent.popPos = null; this.popupShown(ent, false); }
           const sp = this.split(env.feed());
           if (this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
           if (this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
@@ -1669,12 +1683,13 @@
           if (this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
           if (this.hasBuild(ent)) this.post(ent, "build", {build: this.lastBuild || null});
           if (this.hasGame(ent) && this.lastGame) this.post(ent, "game", {game: this.lastGame});
+          if (this.hasWvw(ent)) this.post(ent, "wvw", {wvw: sp.wvw});
           if (this.hasLogs(ent)) { ent.logsSent = JSON.stringify(sp.logs); this.post(ent, "logs", {logs: sp.logs}); }
           if (this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
           if (ent.beside) this.post(ent, "opened", {from: ent.beside.from, data: ent.beside.data});
           if (this.lastCursors && this.hasCursors(ent)) this.post(ent, "cursors", {state: this.lastCursors});
           ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = ent.positionStale = false;
-          ent.buildStale = ent.gameStale = false;
+          ent.buildStale = ent.gameStale = ent.wvwStale = false;
           break;
         }
         case "resize": {
@@ -1840,6 +1855,21 @@
         case "toggle":
           this.toggleBeside(ent, m.window, m.data === undefined ? null : m.data);
           break;
+        case "place": {
+          // A pop-up puts itself where it likes (game pixels from the top-left), or back in the
+          // middle with null; any other window is placed by the player.
+          if (!ent.w || !ent.win || ent.win.popup !== true) {
+            env.toHost(JSON.stringify({log: {plugin: ent.plugin.id, level: "warn",
+              msg: 'window.place is only for a pop-up window ("popup": true); ignored'}}));
+            break;
+          }
+          const ok = Number.isFinite(m.x) && Number.isFinite(m.y);
+          const pos = ok ? [m.x, m.y] : null;
+          if (JSON.stringify(pos) === JSON.stringify(ent.popPos || null)) break;
+          ent.popPos = pos;
+          env.renderAll();
+          break;
+        }
         case "show":
         case "hide": {
           // Only a pop-up shows and hides itself; any other window opens from the hub.
@@ -2016,14 +2046,15 @@
       if (ent.positionStale && this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
       if (ent.buildStale && this.hasBuild(ent)) this.post(ent, "build", {build: this.lastBuild || null});
       if (ent.gameStale && this.hasGame(ent) && this.lastGame) this.post(ent, "game", {game: this.lastGame});
+      if (ent.wvwStale && this.hasWvw(ent)) this.post(ent, "wvw", {wvw: this.split(this.env.feed()).wvw});
       ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = ent.positionStale = false;
-      ent.buildStale = ent.gameStale = false;
+      ent.buildStale = ent.gameStale = ent.wvwStale = false;
     },
     // A window opened or closed (ui.js, after each render): frames that are fed again catch up.
     sync() {
       for (const ent of this.entries) {
         if (ent.lookStale || ent.feedStale || ent.perfStale || ent.playersStale || ent.squadStale || ent.positionStale
-          || ent.buildStale || ent.gameStale) this.catchUp(ent);
+          || ent.buildStale || ent.gameStale || ent.wvwStale) this.catchUp(ent);
       }
     },
     // Page state the frames follow (ui.js calls these when it changes).
@@ -2039,6 +2070,9 @@
         if (moved && this.lastPose) this.postPositions();
         if (this.world && Object.keys(this.world).length) this.syncWorld();
       }
+      // `wvw` only when it changed: the feed is rewritten for fight numbers many times a second.
+      const wvwKey = JSON.stringify(sp.wvw), wvwNew = wvwKey !== this.lastWvwKey;
+      this.lastWvwKey = wvwKey;
       for (const ent of this.entries) {
         if (!ent.hello) continue;
         if (this.hasFight(ent)) {
@@ -2049,6 +2083,9 @@
         }
         if (this.hasSquad(ent)) {
           if (this.fed(ent)) this.post(ent, "squad", {squad: sp.squad}); else ent.squadStale = true;
+        }
+        if (wvwNew && this.hasWvw(ent)) {
+          if (this.fed(ent)) this.post(ent, "wvw", {wvw: sp.wvw}); else ent.wvwStale = true;
         }
         // Only when the list changed, and to closed windows too: an uploader works unseen.
         if (this.hasLogs(ent) && !ent.stalled) {
@@ -2109,7 +2146,7 @@
 
   const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, channelsOf, apiScopesOf, popupOpen, popupAt};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);

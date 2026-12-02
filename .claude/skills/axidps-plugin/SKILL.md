@@ -43,6 +43,7 @@ From the request, decide before writing files:
 | `squad` | basic | Who is in the squad or party, groups, commander, up/down/dead, between fights too. No positions. |
 | `game` | basic | What the game is doing: map and mode (WvW, PvP, PvE), loading screen, map open, typing in chat, in combat, mount, UI size and scale, screen size, your character's name and instance (shard). No positions. |
 | `gw2api` | basic | The player's account from the GW2 API through a limited one-hour subtoken (`axidps.gw2api.token()`); list the API permissions in `gw2api` and `api.guildwars2.com` in `network`. |
+| `wvw` | basic | Who owns each WvW objective on your map and when it flipped, live from the game (no GW2 API lag). axidps 1.0.25+. |
 | `combat` | deeper | Raw event stream (strikes, condi ticks, heals, buffs, casts, downs) involving the squad. |
 | `logs` | deeper | The `.zevtc` logs saved this session, and their bytes (e.g. uploading to a log site). |
 | `position` | deeper | Your position, facing, camera, map, whether the map is open; with `squad`, squad mates and squad markers. |
@@ -106,7 +107,8 @@ Manifest rules that `axidps plugin check` enforces:
   `description`, `icon` (one of `chart users shield swords activity x grid layers sliders plug
   download columns plus`), `open`, `place` (`beside-meter` or `below-meter`), `in`
   (`overlay` or `hub`), `popout`, `popup` (a centred pop-up that clicks pass through, shown with
-  `axidps.window.show()`; one per plugin; axidps 1.0.12+), `settings` (at most 16).
+  `axidps.window.show()`; one per plugin; axidps 1.0.12+; `axidps.window.place(x, y)` moves
+  it to game-screen pixels, e.g. over the game's own UI, axidps 1.0.25+), `settings` (at most 16).
 - A setting is `{key, type, label, default}`, plus `options` for `choice` and `min`/`max`
   (and optional `step`) for `number`. Keys are `a-z 0-9 -`.
 - The manifest is at most 64 KB. The folder may not have a top-level `_sdk` folder (`_logs` and `_files` are served by axidps too).
@@ -135,6 +137,11 @@ Read the feed's section in `api.md` before using its fields; this is only a map:
   `network`). Empty skill and trait places are `null`. Only your own build.
 - `game`: `{map, type, mode, in_world, map_open, typing, combat, mount, ui_size, ui_scale,
   screen: {w, h}, character, shard}`, sent when any of it changes.
+- `wvw`: `{map, objectives: [{id, owner, team, progress, flipped_at}]}` or `null` off WvW. `id`
+  is the GW2 API's `"<map>-<objective>"`, `owner` `"red" | "blue" | "green" | null`,
+  `flipped_at` Unix ms of a flip seen live (null otherwise; use `/v2/wvw/matches`
+  `last_flipped` for older ones). Lists only objectives the game has mentioned since the map
+  loaded.
 - `combat`: batches of raw events (strikes, condi, heals, buffs, casts, states, and `target`
   when your target changes); `logs`: the saved logs and a way to read their bytes.
 
@@ -152,7 +159,7 @@ The things that trip plugins up, and why:
   once (except `combat` and `hotkey`, which are streams of new events). Feeds are `null` until core sends
   one, and `fight` has `cleared: true` with no players after Clear fight, so handle both.
 - **Check newer features before using them**, so the plugin still loads on an older axidps:
-  `(axidps.events || []).includes("squad" | "combat" | "logs" | "position" | "build" | "game" | "hotkey")` for events,
+  `(axidps.events || []).includes("squad" | "combat" | "logs" | "position" | "build" | "game" | "wvw" | "hotkey")` for events,
   `typeof axidps.world === "object"`, `typeof axidps.window.toggle === "function"`. Show a
   short "needs a newer axidps" message instead of failing.
 - **Style with the theme's CSS variables** (`--text`, `--title`, `--dim`, `--faint`, `--accent`,

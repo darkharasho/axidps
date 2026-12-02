@@ -18,6 +18,7 @@ use axidps_core::live::{self, LiveStats, LiveWriter};
 use axidps_core::output::{resolve_log_dir, write_fight};
 use axidps_core::past_fights::{self, PastFights};
 use axidps_core::position::Positions;
+use axidps_core::wvw_feed::WvwFeed;
 use axidps_core::processor::{FightOutcome, Processor};
 use axidps_core::relay::client::{Cmd, Relay};
 use axidps_core::relay::sharing::{Link, Sharing};
@@ -213,6 +214,8 @@ struct Live {
     squad: Squad,
     /// Squad mates' positions, while a `position` plugin that may see the squad runs.
     positions: Positions,
+    /// WvW objective owners and live flips, for `wvw` plugins.
+    wvw: WvwFeed,
     writer: LiveWriter,
     /// Raw combat events for `combat` plugins, beside the live feed (on while ui.json asks).
     combat: CombatFeed,
@@ -546,6 +549,7 @@ impl App {
             l.around.after_step(&self.processor, &s);
             l.squad.after_step(&self.processor, &s);
             l.positions.after_step(&self.processor, &s);
+            l.wvw.after_step(&s, now_unix_ms());
             l.combat.after_step(&self.processor, &s);
         }
         self.relay_after_step(&s);
@@ -749,6 +753,7 @@ impl App {
                 squad: &l.squad,
                 logs: &self.saved,
                 positions: &l.positions,
+                wvw: &l.wvw,
             },
             Some(&mut l.past),
             &self.processor,
@@ -1045,6 +1050,7 @@ fn main() -> ExitCode {
             around: Around::new(),
             squad: Squad::new(),
             positions: Positions::new(),
+            wvw: WvwFeed::new(),
             combat: CombatFeed::new(combat_feed::path_beside(&live_out)),
             writer: LiveWriter::new(live_out),
             failing: false,

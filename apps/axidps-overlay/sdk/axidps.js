@@ -116,7 +116,7 @@ b, strong { font-weight: 600; }
   border: 1px solid var(--line-hi); border-radius: var(--rs); white-space: nowrap; pointer-events: none;
   font-size: calc(11px * var(--text-scale)); z-index: 2147483647; }`;
 
-  const TYPES = ["fight", "players", "squad", "combat", "logs", "position", "build", "game", "hotkey", "channel", "look", "edit", "settings", "perf", "frame", "opened", "cursors", "popup"];
+  const TYPES = ["fight", "players", "squad", "combat", "logs", "position", "build", "game", "wvw", "hotkey", "channel", "look", "edit", "settings", "perf", "frame", "opened", "cursors", "popup"];
   const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
   function str(v) {
     if (typeof v === "string") return v;
@@ -146,7 +146,7 @@ b, strong { font-weight: 600; }
       try { parent.postMessage(Object.assign({axidps: 1, type}, body || {}), "*"); return true; } catch (e) { return false; /* page gone */ }
     };
     const log = (level, msg) => post("log", {level, msg: String(msg).slice(0, 1000)});
-    const handlers = {fight: [], players: [], squad: [], combat: [], logs: [], position: [], build: [], game: [], hotkey: [], channel: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: [], popup: []};
+    const handlers = {fight: [], players: [], squad: [], combat: [], logs: [], position: [], build: [], game: [], wvw: [], hotkey: [], channel: [], look: [], edit: [], settings: [], perf: [], frame: [], opened: [], cursors: [], popup: []};
     const last = {};
     let info = null;
     const readyQ = [];
@@ -211,6 +211,7 @@ b, strong { font-weight: 600; }
         case "position": emit("position", m.position); break;
         case "build": emit("build", m.build === undefined ? null : m.build); break;
         case "game": emit("game", m.game); break;
+        case "wvw": emit("wvw", m.wvw); break;
         case "hotkey": emit("hotkey", m.hotkey); break;
         case "channel": emit("channel", {channel: m.channel, from: m.from, data: m.data === undefined ? null : m.data}); break;
         case "look": {
@@ -477,7 +478,8 @@ b, strong { font-weight: 600; }
       // "position" (your position and camera, your squad's with `squad` too; needs `position`),
       // "build" (your gear, traits and skill bar in GW2 API ids, null without a character; needs
       // `build`), "game" ({map, type, mode, in_world, map_open, typing, combat, mount, ui_size,
-      // ui_scale, screen, character, shard}; needs `game`), "hotkey" ({id}: one of the manifest's
+      // ui_scale, screen, character, shard}; needs `game`), "wvw" ({map, objectives: [{id, owner,
+      // team, progress, flipped_at}]} or null off WvW; needs `wvw`), "hotkey" ({id}: one of the manifest's
       // `hotkeys` was pressed), "channel" ({channel, from, data}: a message from another plugin on
       // one of the manifest's `channels`), "look" (theme and display), "edit" (bool), "settings"
       // (this window's settings), "perf" ({fps, ping, tick_rate}, once a second; 0 = unknown),
@@ -602,6 +604,12 @@ b, strong { font-weight: 600; }
         // A pop-up window ("popup": true) shows or hides itself: centred over the game, clicks
         // passing through. Other windows ignore these (the log says so).
         show() { post("show", {}); },
+        // A pop-up puts its top-left corner at (x, y) in game pixels (game.screen's), kept on
+        // screen; place(null) puts it back in the middle. Other windows ignore it.
+        place(x, y) {
+          const ok = x !== null && Number.isFinite(Number(x)) && Number.isFinite(Number(y));
+          post("place", ok ? {x: Math.round(Number(x)), y: Math.round(Number(y))} : {x: null, y: null});
+        },
         hide() { post("hide", {}); },
         autoSize(on) { auto = on !== false; if (auto) { lastSize = ""; measure(); } },
         tip(el, text) { if (el && el.dataset) el.dataset.tip = String(text ?? ""); },

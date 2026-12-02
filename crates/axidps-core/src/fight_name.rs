@@ -25,6 +25,11 @@ const MAPS: &[Map] = &[
     Map { id: 899, name: "OS", rect: [17064.0, 26016.0, 27624.0, 35016.0], canvas: [750.0, 639.0], marks: &[] },
 ];
 
+/// Whether `map` is a WvW map (one with objectives).
+pub fn is_wvw_map(map: u32) -> bool {
+    MAPS.iter().any(|m| m.id == map)
+}
+
 /// The fight's name on `map` with its players around `pos` (game x, y), or `None` off WvW.
 pub fn name(map: u32, pos: Option<[f32; 2]>) -> Option<String> {
     let m = MAPS.iter().find(|m| m.id == map)?;

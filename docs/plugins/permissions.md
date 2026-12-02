@@ -28,6 +28,7 @@ flowchart LR
 | `game` | basic | The [game feed](api.md#the-game-feed): your map and game mode, whether you're in the world or on a loading screen, whether the map or the chat box is open, whether you're in combat, your mount, and your character's name and instance. No positions. | "Knows your map, game mode, character name and instance" |
 | `gw2api` | basic | A [GW2 API token](api.md#the-gw2-api): a subtoken of one of the player's API keys (the key for the account being played, else the first key in the list), limited to the GW2 API permissions the manifest's `gw2api` lists, good for an hour. Never the key itself. Also list `api.guildwars2.com` in `network`. | "Uses your GW2 API key, through a limited key that lasts an hour", plus "GW2 API: …" |
 | `enemies` | deeper | The [players feed](api.md#the-players-feed): anonymous team and spec of everyone around you, enemies included. | "Reads players around you, enemies included" |
+| `wvw` | basic | The [wvw feed](api.md#the-wvw-feed): who owns each WvW objective on your map, and when it flipped, as the game reports it. Nothing the world map doesn't already show. | "Knows who owns each WvW objective on your map, and when it flipped" |
 | `textures` | deeper | [`axidps.textures`](api.md#axidpstextures): restyle the game's commander tags, markers and target icons. | "Changes how the game's icons look (commander tags, markers, targets)" |
 | `combat` | deeper | The [combat feed](api.md#the-combat-feed): hits, condition damage, heals, boons, casts and downs as they happen, where your squad is involved. Never events between players outside your squad, never positions. | "Reads combat events involving your squad (hits, heals, boons, casts)" |
 | `logs` | deeper | The [logs](api.md#saved-logs) axidps saved this session: the list as they are written, and each file's bytes through `axidps.logs.fetch`. | "Reads the fight logs axidps saves" |
@@ -38,14 +39,14 @@ flowchart LR
 | `cursors` | privileged | Replaces the game's mouse cursors with the player's images. Built-in plugins only. | "Changes your mouse cursor" |
 | `outline` | privileged | The character outline. Built-in plugins only. | "Outlines your character" |
 
-- **Basic** permissions (`fight`, `squad` and `game`) load for any plugin once the player enables it.
+- **Basic** permissions (`fight`, `squad`, `game`, `gw2api` and `wvw`) load for any plugin once the player enables it.
 - **Deeper** permissions load only when the plugin's [trust](#trust) grants them. Until then the
   plugin is listed with "Needs verification" and none of it loads, not even its basic parts.
 - **Privileged** permissions are for plugins built into axidps. Any other plugin that names one
   doesn't load.
 - Any other name makes the manifest invalid. That includes a permission newer than the
-  player's axidps: `game` needs axidps 1.0.7 or later, and an older one doesn't load a plugin
-  that names it.
+  player's axidps: `game` needs axidps 1.0.7 or later and `wvw` 1.0.25, and an older one
+  doesn't load a plugin that names them.
 
 Everything else in the [API](api.md) (settings, the window, theming, the `perf` and `frame`
 events, the helpers) needs no permission.

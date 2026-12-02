@@ -600,6 +600,37 @@ test("game: the game state to game frames only, once per change, and on hello", 
   assert.strictEqual(games(g)[1].game.map_open, true);
 });
 
+test("wvw: objective owners to wvw frames only, once per change, never in the fight feed", () => {
+  const { h, state, ent } = feedHost();
+  const w = ent("a.w", ["wvw"]), f = ent("a.f", ["fight"]);
+  const wvw = { map: 38, objectives: [{ id: "38-6", owner: "red", team: 708, progress: 3, flipped_at: 1700000000000 }] };
+  state.feed = { n: 1, wvw };
+  h.fight(state.feed);
+  h.fight({ n: 2, wvw });
+  const sent = e => e.posted.filter(m => m.type === "wvw");
+  assert.strictEqual(sent(w).length, 1, "unchanged, not sent again");
+  assert.deepStrictEqual(sent(w)[0].wvw, wvw);
+  assert.ok(!kinds(f).includes("wvw"), "no wvw without the permission");
+  for (const m of f.posted) if (m.type === "fight") assert.ok(!("wvw" in m.feed), "never in the fight feed");
+  assert.ok(!kinds(w).includes("fight"));
+  // A closed frame catches up on the latest.
+  state.closed.add(w.w);
+  state.feed = { n: 3, wvw: { map: 95, objectives: [] } };
+  h.fight(state.feed);
+  state.closed.delete(w.w);
+  h.sync();
+  assert.strictEqual(sent(w).length, 2);
+  assert.strictEqual(sent(w)[1].wvw.map, 95);
+  // Off WvW: null.
+  h.fight({ n: 4, wvw: null });
+  assert.strictEqual(sent(w)[2].wvw, null);
+});
+
+test("wvw is a basic permission", () => {
+  assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["wvw"] })),
+    ["Knows who owns each WvW objective on your map, and when it flipped"]);
+});
+
 test("game is a basic permission", () => {
   assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["game"] })), ["Knows your map, game mode, character name and instance"]);
 });
@@ -2158,6 +2189,32 @@ test("popup_hidden_while_hub_open: shown only when nothing covers the game", () 
   assert.strictEqual(ph.popupOpen(Object.assign({}, base, { shown: false })), false);
   // The hub closing again brings it back without a new show: `shown` is the plugin's own state.
   assert.strictEqual(ph.popupOpen(base), true);
+});
+
+test("popup_place: a pop-up places itself, kept on screen; null puts it back", () => {
+  assert.ok(ph.accept({ axidps: 1, type: "place", x: 10, y: 20 }));
+  assert.ok(ph.accept({ axidps: 1, type: "place", x: null, y: null }));
+  assert.ok(!ph.accept({ axidps: 1, type: "place", x: "1", y: 2 }));
+  assert.ok(!ph.accept({ axidps: 1, type: "place", x: 1 }));
+  const { h, card, last } = popupHost();
+  let renders = 0;
+  h.env.renderAll = () => renders++;
+  const logs = [];
+  h.env.toHost = s => logs.push(JSON.parse(s));
+  h.handle(card, { axidps: 1, type: "place", x: 1200, y: 40 });
+  assert.deepStrictEqual(card.popPos, [1200, 40]);
+  assert.strictEqual(renders, 1);
+  h.handle(card, { axidps: 1, type: "place", x: 1200, y: 40 });
+  assert.strictEqual(renders, 1, "the same place again: no redraw");
+  h.handle(card, { axidps: 1, type: "place", x: null, y: null });
+  assert.strictEqual(card.popPos, null);
+  h.handle(last, { axidps: 1, type: "place", x: 5, y: 5 });
+  assert.ok(!last.popPos, "only a pop-up places itself");
+  assert.ok(logs.some(l => l.log && l.log.level === "warn" && /pop-up/.test(l.log.msg)));
+  const el = { offsetWidth: 200, offsetHeight: 100 };
+  assert.deepStrictEqual(ph.popupPlaced([1200, 40], [2560, 1440], el), [1200, 40]);
+  assert.deepStrictEqual(ph.popupPlaced([2500, -9], [2560, 1440], el), [2360, 0], "kept whole on screen");
+  assert.deepStrictEqual(ph.popupPlaced(null, [2560, 1440], { offsetWidth: 900 }), [830, 216], "popupAt without a place");
 });
 
 test("popupAt: centred, its top 15% down", () => {
