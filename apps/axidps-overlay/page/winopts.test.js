@@ -9,6 +9,10 @@ test("the Fights window's title bar and background survive a restart", () => {
   assert.deepStrictEqual(out, {fights: {bar: false, clear: true}});
 });
 
+test("the Meter's Damage % share survives a restart; only true is kept", () => {
+  assert.deepStrictEqual(W.normalize({meter: {share: true}, support: {share: 1}}), {meter: {share: true}});
+});
+
 test("every option kept, defaults and wrong types dropped", () => {
   const out = W.normalize({
     meter: {rank: false, foot: false, full: true, footKeys: ["players", 3, "dps"], compact: {head: true, rows: "x"}},

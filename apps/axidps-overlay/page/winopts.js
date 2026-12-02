@@ -10,6 +10,7 @@ const axidpsWinOpts = (() => {
     full: v => v === true ? true : undefined, // blank rows up to the row count
     bar: v => v === false ? false : undefined, // no title bar (Fights)
     clear: v => v === true ? true : undefined, // see-through background (Fights)
+    share: v => v === true ? true : undefined, // damage with its % share of the rows counted (tables with Dmg)
     footKeys: v => Array.isArray(v) ? v.filter(x => typeof x === "string").slice(0, 6) : undefined,
     compact: v => {
       if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;

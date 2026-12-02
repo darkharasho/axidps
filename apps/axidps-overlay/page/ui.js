@@ -303,7 +303,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
 // {head, foot, rows} (each true/false; absent: Settings' Compact windows), bar: false (no title
-// bar), clear: true (see-through)}}. Only what differs from the defaults is kept. Every option needs
+// bar), clear: true (see-through), share: true (Dmg cells add their % share of the players counted)}}. Only what differs from the defaults is kept. Every option needs
 // an entry in winopts.js too, or restore drops it.
 const winSet = w => (w && saved.win && saved.win[w.key]) || {};
 function setWin(w, patch) {
@@ -322,6 +322,9 @@ function compactOf(w) {
 const rankOn = w => winSet(w).rank !== false;
 const footOn = w => winSet(w).foot !== false;
 const fullOn = w => winSet(w).full === true;
+// Damage % share (tables with a Dmg column): `1.2M (9%)`, as arcdps's damage %.
+const SHARE_W = 40;
+const shareOn = w => !!(w && w.def && w.def.table && winSet(w).share === true && colsOf(w).includes("damage"));
 // Normalized saved.win (restore): winopts.js.
 const normalizeWin = axidpsWinOpts.normalize;
 // The gap the DLL keeps between snapped windows (Options), in px.
@@ -1436,7 +1439,7 @@ function nameCell(p, frac) {
 }
 
 // What a table's layout depends on: its columns, compact mode and the text size.
-const tableKey = w => colsOf(w).join() + "/" + sizeKey(w);
+const tableKey = w => colsOf(w).join() + "/" + sizeKey(w) + (shareOn(w) ? "/share" : "");
 // def: {cols: default column keys, nameW: name column width, sum(ps): footer, rows(ps): which
 // players it lists (default all), note(): an extra line under the footer ({who, state, warn,
 // tip} or null: none)}; the rank and
@@ -1445,7 +1448,8 @@ const tableKey = w => colsOf(w).join() + "/" + sizeKey(w);
 function tableWindow(def) {
   const build = w => {
     // The text size (Settings) widens or narrows every column with its text; compact trims padding.
-    const cols = colsOf(w).map(c => Object.assign({k: c}, STATS[c], {w: colW(STATS[c].w, w)}));
+    const share = shareOn(w);
+    const cols = colsOf(w).map(c => Object.assign({k: c}, STATS[c], {w: colW(STATS[c].w + (share && c === "damage" ? SHARE_W : 0), w)}));
     w.colKey = tableKey(w);
     const rk = rankOn(w);
     w.body.style.width = (boxW(def.nameW, w) + (rk ? colW(28, w) : 0) + cols.reduce((n, c) => n + c.w, 0)) + "px";
@@ -1489,10 +1493,14 @@ function tableWindow(def) {
       const top = Math.max(1, ...ps.map(p => p[k] || 0).filter(v => typeof v === "number"));
       const shown = ps.slice(w.offset, w.offset + rows);
       const rk = rankOn(w);
+      // Damage % share: of everyone the window lists (My subgroup only: the subgroup).
+      const dmgSum = shareOn(w) ? sumOf(ps, "damage") : 0;
+      const cellText = (key, p) => key === "damage" && dmgSum > 0
+        ? `${statText(key, p.damage)} (${fmt(Math.max(0, p.damage || 0) / dmgSum * 100)}%)` : statText(key, p[key]);
       w.body.querySelector("tbody").innerHTML = shown.map((p, i) => {
         const frac = (typeof p[k] === "number" ? Math.max(0, p[k]) / top * 100 : 0).toFixed(1);
         return `<tr class="p${p.me ? " me" : ""}" data-acct="${esc(p.account)}">${rk ? `<td>${w.offset + i + 1}</td>` : ""}${nameCell(p, frac)}` +
-          cols.map(cc => `<td data-k="${cc.k}"${partial(STATS[cc.k], p) ? ' class="part"' : ""}>${statText(cc.k, p[cc.k])}</td>`)
+          cols.map(cc => `<td data-k="${cc.k}"${partial(STATS[cc.k], p) ? ' class="part"' : ""}>${cellText(cc.k, p)}</td>`)
             .join("") + `</tr>`;
       }).join("") + blankRows(w, shown.length, rows, cols.length + (rk ? 2 : 1));
       const empty = w.body.querySelector(".empty");
@@ -3256,6 +3264,9 @@ function displayHtml(x) {
       toggleHtml('data-ws="full"', "Keep every row", "Blank rows up to How many players to show (Options), " +
         "so the window keeps its size with fewer players.", fullOn(x));
   }
+  if (x.def.table && colsOf(x).includes("damage"))
+    out += toggleHtml('data-ws="share"', "Damage % share", "Each Dmg cell adds its share of the damage of everyone the window lists, " +
+      "as arcdps's damage %: 1.2M (9%).", shareOn(x));
   const hasFoot = rowsWin(x) || ["timeline"].includes(x.id) || (x.def.custom && x.def.spec.look === "chart");
   if (hasFoot) {
     out += toggleHtml('data-ws="foot"', "Footer", "Squad totals, the scroll position and the fight light.", footOn(x));
@@ -4296,6 +4307,7 @@ const hub = defineWindow({
         else if (k === "foot") setWin(x, {foot: footOn(x) ? false : undefined});
         else if (k === "bar") setWin(x, {bar: winSet(x).bar === false ? undefined : false});
         else if (k === "clear") setWin(x, {clear: winSet(x).clear === true ? undefined : true});
+        else if (k === "share") setWin(x, {share: shareOn(x) ? undefined : true});
         return;
       }
       const fk = t.closest("[data-fk]");
