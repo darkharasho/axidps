@@ -107,9 +107,9 @@ const axidpsCustom = (() => {
     n + (" '.,()I1".includes(ch) ? 4.5 : "MW%".includes(ch) ? 10.5 : 8), 0);
   // A column's width (px) at Normal text: room for its numbers (per second and % take 8 px more)
   // and for its header (6 px padding a side and 2 to spare), so headers never run into each other.
-  // heads "icons": boon columns show the boon's icon (about 14 px) in place of the text.
+  // heads "icons": boon columns show the boon's icon (17 px) in place of the text.
   const colWidth = (s, heads) => Math.max(STATS[s.key].w + (s.as === "total" ? 0 : 8),
-    heads === "icons" && STATS[s.key].kind === "boon" ? 30 : Math.ceil(headWidth(headText(s)) + 14));
+    heads === "icons" && STATS[s.key].kind === "boon" ? 32 : Math.ceil(headWidth(headText(s)) + 14));
   // A column's id in spec.widths: its stat and how it shows (a stat can show twice, total and %).
   const colId = s => `${s.key}|${s.as}`;
   // A name cut to max characters (null: whole). By code point, so no half characters.

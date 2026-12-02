@@ -120,14 +120,19 @@
   /* Custom tables: boon icon headers, a drag grip on each header's right edge, subgroup rows
      (rows "groups" or "both") and the players listed under them. */
   table.ctab th { position: relative; }
-  th img.bh { width: calc(14px * var(--ts, 1)); height: calc(14px * var(--ts, 1)); vertical-align: -3px; }
+  th img.bh { width: calc(17px * var(--ts, 1)); height: calc(17px * var(--ts, 1)); vertical-align: -4px; }
   th img.bh + span { margin-left: 2px; }
-  .cgrip { position: absolute; top: 0; right: 0; width: 5px; height: 100%; cursor: col-resize; }
+  /* 10 px to grab, with a faint divider so the edge can be found; hidden while arranging, where a
+     press moves the whole window. */
+  .cgrip { position: absolute; top: 0; right: 0; width: 10px; height: 100%; cursor: col-resize; }
+  .cgrip::after { content: ""; position: absolute; top: 25%; bottom: 25%; right: 0; width: 1px; background: var(--line); }
   .cgrip:hover, .cgrip.drag { background: var(--accent-soft); }
+  .cgrip:hover::after, .cgrip.drag::after { background: var(--accent); }
+  body.editing .cgrip { display: none; }
   tr.grp td { color: var(--title); font-weight: 600; background: var(--accent-soft); }
   tr.grp td.name { border-left-color: var(--accent); }
   tr.in td.name { padding-left: 14px; }
-  .win.c-rows th img.bh { width: calc(11px * var(--ts, 1)); height: calc(11px * var(--ts, 1)); vertical-align: -2px; }
+  .win.c-rows th img.bh { width: calc(15px * var(--ts, 1)); height: calc(15px * var(--ts, 1)); vertical-align: -3px; }
   .win.c-rows tr.in td.name { padding-left: 9px; }
   .empty { padding: 22px 12px; color: var(--dim); text-align: center; }
   .foot { height: var(--fh, 22px); padding: 0 12px; color: var(--faint); display: flex; justify-content: space-between; gap: 10px;
