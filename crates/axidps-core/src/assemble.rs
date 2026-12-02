@@ -1299,6 +1299,18 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     let mut casts: Casts = f.casts.clone();
     let mut effects: Effects = f.effects.clone();
     let mut markers: BTreeSet<u32> = BTreeSet::new();
+    // Agent markers already up at the start (a commander tagged before the fight): one row each,
+    // as EVTC logs carry them at log start. Later changes come from the fight's own Tag events.
+    for a in &f.start_snapshot {
+        for &(tag, commander) in &a.tags {
+            markers.insert(tag);
+            events.extend(ctx.agent_row(f.start_ms, TAG, a.id).map(|mut e| {
+                e.value = tag as i32;
+                e.buff = u8::from(commander);
+                e
+            }));
+        }
+    }
     let mut effect_ids: BTreeSet<u32> = BTreeSet::new();
     // Each event's rows get their masters once the event is done (the next turn, or after the
     // loop): a branch may `continue`.
@@ -2031,6 +2043,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             model: None,
             shape: Vec::new(),
             attack_parent: None,
+            tags: Vec::new(),
             wvw_rank_id: None,
             master: None,
             guild: None,
@@ -2324,6 +2337,41 @@ mod tests {
 
     fn sc_rows(l: &Log, k: u8) -> Vec<&EvtcEvent> {
         l.events.iter().filter(|e| e.is_statechange == k).collect()
+    }
+
+    /// A commander tagged before the fight starts the log with its tag row (sc 37, buff 1), as
+    /// EVTC logs do; without it parsers see no commander in the fight.
+    #[test]
+    fn tags_up_before_the_fight_start_the_log() {
+        let mut r = world();
+        feed(
+            &mut r,
+            &[
+                Event::Tag {
+                    id: 1,
+                    tag: 0,
+                    commander: false,
+                },
+                Event::Tag {
+                    id: 1,
+                    tag: 3,
+                    commander: true,
+                },
+            ],
+        );
+        let mut f = fight(vec![(2000, strike(1, 3, 10))]);
+        f.start_snapshot = r.live_agents().cloned().collect();
+        let l = build_log(&f, &r);
+        let a1 = r.addr(1).unwrap();
+        let tags: Vec<_> = sc_rows(&l, TAG)
+            .iter()
+            .map(|e| (e.time, e.src_agent, e.value, e.buff))
+            .collect();
+        assert_eq!(tags, vec![(1000, a1, 3, 1)]);
+
+        // A despawn drops the tag: the next fight does not start with it.
+        feed(&mut r, &[Event::AgentRemove { id: 1 }]);
+        assert!(r.agent(1).unwrap().tags.is_empty());
     }
 
     #[test]
@@ -5371,6 +5419,7 @@ mod tests {
             model: None,
             shape: Vec::new(),
             attack_parent: None,
+            tags: Vec::new(),
             wvw_rank_id: None,
             master: None,
             guild: None,

@@ -52,6 +52,10 @@ pub struct AgentInfo {
     /// `AgentGuid`; the EVTC key for every player but the POV. Identity: kept after despawn,
     /// cleared when the id starts a new life (with the names).
     pub account_guid: Option<[u8; 16]>,
+    /// Markers over the agent `(tag id, commander)` (sc 37), as the poll last sent them; empty =
+    /// none. They seed each log's start rows, as EVTC logs carry the tags already up at log start
+    /// (a commander tagged before the fight). Cleared on despawn.
+    pub tags: Vec<(u32, bool)>,
 }
 
 impl AgentInfo {
@@ -76,6 +80,7 @@ impl AgentInfo {
             model: None,
             shape: Vec::new(),
             attack_parent: None,
+            tags: Vec::new(),
             wvw_rank_id: None,
             master: None,
             guild: None,
@@ -345,6 +350,7 @@ impl Registry {
                     a.model = None;
                     a.shape.clear();
                     a.attack_parent = None;
+                    a.tags.clear();
                     a.master = None;
                     a.guild = None;
                 }
@@ -476,6 +482,15 @@ impl Registry {
                 self.ensure(id).master = (master != 0).then_some(master);
                 self.assign_addr(id);
             }
+            // The poll sends a clear (0) and then each tag whenever an agent's set changes.
+            Event::Tag { id, tag, commander } => {
+                let tags = &mut self.ensure(id).tags;
+                if tag == 0 {
+                    tags.clear();
+                } else if !tags.iter().any(|&(t, _)| t == tag) {
+                    tags.push((tag, commander));
+                }
+            }
             Event::AttackTarget { id, parent } => {
                 let a = self.ensure(id);
                 a.master = Some(parent);
@@ -532,7 +547,6 @@ impl Registry {
             | Event::LogControl { .. }
             | Event::Motion { .. }
             | Event::Barrier { .. }
-            | Event::Tag { .. }
             | Event::BuffStack { .. }
             | Event::EffectGroundRemove { .. }
             | Event::ServerTick { .. }
