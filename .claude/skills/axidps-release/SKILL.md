@@ -95,7 +95,7 @@ If any `docs/` or `site/` file changed since the last deploy (or you aren't sure
 
 ```bash
 npm ci                     # repo root: gw2-class-icons for the site
-cd site && npm ci && npx wrangler deploy
+cd site && npm ci && npm run deploy   # builds dist/, then wrangler deploy
 ```
 
 Then fetch a changed page (e.g. `curl -s https://dps.axi.link/docs/plugins/permissions/`) and
