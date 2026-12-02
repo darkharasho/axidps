@@ -240,7 +240,7 @@ test("rows under a standing approval aren't unchecked", () => {
 test("optionNav lists built-ins then plugin pages", () => {
   const n = H.optionNav([{ fullId: "a/s", title: "Tag Colours", icon: "grid", on: true }], "look");
   assert.deepStrictEqual(n.items.map(i => i.id), ["look", "windows", "profiles", "counted", "hotkeys", "gw2api", "addons", "updates", "p:a/s"]);
-  assert.deepStrictEqual(n.items.slice(0, 8).map(i => i.label), ["Look", "Windows", "Profiles", "Counting and logs", "Hotkeys", "GW2 API key", "arcdps & Nexus", "Updates"]);
+  assert.deepStrictEqual(n.items.slice(0, 8).map(i => i.label), ["Look", "Windows", "Profiles", "Counting and logs", "Hotkeys", "GW2 API keys", "arcdps & Nexus", "Updates"]);
   assert.strictEqual(n.items[8].label, "Tag Colours");
   assert.strictEqual(n.items[8].group, "Plugins");
   assert.strictEqual(n.items[0].group, undefined);
@@ -454,4 +454,46 @@ test("pluginRows marks sideloaded (DEV) plugins and counts them", () => {
     [inst("a.b", false, {label: "DEV"}), inst("mine", false, {label: "DEV"}), inst("other")], "all", "");
   assert.deepStrictEqual(rows.map(r => [r.id, r.dev]), [["a.b", true], ["mine", true], ["other", false]]);
   assert.strictEqual(counts.dev, 2);
+});
+
+test("gw2Keys lists the saved keys and marks the one plugins get", () => {
+  const st = {keys: [{id: 1, name: "Main", account: "Someone.1234", masked: "ABCD…6789", permissions: ["account", "wallet"], used: false},
+    {id: 2, name: "Alt", account: "Other.5678", masked: "1111…EEEE", permissions: ["account"], used: true}],
+    account: "Other.5678", error: null};
+  const m = H.gw2Keys(st);
+  assert.deepStrictEqual(m.rows.map(r => [r.id, r.name, r.used]), [[1, "Main", false], [2, "Alt", true]]);
+  assert.strictEqual(m.rows[0].detail, "Someone.1234 · ABCD…6789");
+  assert.strictEqual(m.rows[0].reads, "account, wallet");
+  assert.match(m.note, /Other\.5678/);
+  assert.strictEqual(m.msg, "");
+  assert.strictEqual(m.loading, false);
+});
+
+test("gw2Keys says when plugins fall back to the first key", () => {
+  const keys = [{id: 1, name: "Main", account: "Someone.1234", masked: "x", permissions: [], used: true},
+    {id: 2, name: "Alt", account: "Other.5678", masked: "y", permissions: [], used: false}];
+  assert.match(H.gw2Keys({keys, account: null}).note, /first key/);
+  const none = H.gw2Keys({keys, account: "Nobody.0001"}).note;
+  assert.match(none, /Nobody\.0001/);
+  assert.match(none, /first key/);
+  // One key: it is the one, whatever account is played.
+  assert.match(H.gw2Keys({keys: keys.slice(0, 1), account: null}).note, /this key/);
+});
+
+test("gw2Keys before the host answers, with no keys, and with an error", () => {
+  assert.strictEqual(H.gw2Keys(null).loading, true);
+  const empty = H.gw2Keys({keys: [], account: null, error: "That key is already in the list."});
+  assert.deepStrictEqual(empty.rows, []);
+  assert.match(empty.note, /can't read your account/);
+  assert.strictEqual(empty.msg, "That key is already in the list.");
+  // Junk from the host is dropped, not shown.
+  assert.deepStrictEqual(H.gw2Keys({keys: [null, {name: "x"}], account: null}).rows, []);
+});
+
+test("gw2Ask builds the host's add, rename and remove asks", () => {
+  assert.deepStrictEqual(H.gw2Ask("add", null, "  Main  "), {gw2api: {add: {name: "Main"}}});
+  assert.deepStrictEqual(H.gw2Ask("add", null, ""), {gw2api: {add: {name: ""}}});
+  assert.deepStrictEqual(H.gw2Ask("rename", 3, " Alt "), {gw2api: {rename: {id: 3, name: "Alt"}}});
+  assert.deepStrictEqual(H.gw2Ask("remove", 3), {gw2api: {remove: {id: 3}}});
+  assert.strictEqual(H.gw2Ask("remove", "x"), null);
 });

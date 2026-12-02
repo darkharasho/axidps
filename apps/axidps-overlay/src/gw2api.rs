@@ -184,6 +184,10 @@ fn clean_name(name: &str) -> String {
     n.trim().chars().take(MAX_NAME).collect::<String>().trim().to_string()
 }
 
+/// A subtoken's (key, plugin, scopes asked), and the subtoken: (token, scopes it has, expires).
+type TokenFor = (String, String, Vec<String>);
+type Token = (String, Vec<String>, u64);
+
 struct Worker {
     file: PathBuf,
     api: Box<dyn Api>,
@@ -191,8 +195,7 @@ struct Worker {
     keys: Vec<Saved>,
     /// The account the player is logged into, if known.
     account: Option<String>,
-    /// Subtokens by (key, plugin, scopes): (token, scopes it has, expires).
-    tokens: HashMap<(String, String, Vec<String>), (String, Vec<String>, u64)>,
+    tokens: HashMap<TokenFor, Token>,
 }
 
 impl Worker {
