@@ -2112,3 +2112,31 @@ test("a pop-up's window.close only hides it", () => {
   assert.deepStrictEqual(shown.at(-1), ["card", false]);
   assert.strictEqual(closed, 0, "not switched off");
 });
+
+test("sideloaded: a player plugin loaded with a developer pass", () => {
+  assert.strictEqual(ph.sideloaded(plugin("x.y", { trust: "dev" })), true);
+  assert.strictEqual(ph.sideloaded(plugin("x.y", { trust: "verified" })), false);
+  assert.strictEqual(ph.sideloaded(plugin("x.y", { trust: "dev", bundled: true })), false);
+  assert.strictEqual(ph.sideloaded(null), false);
+});
+
+test("a sideloaded plugin's window is marked dev, a verified one's isn't", () => withFrames(() => {
+  const mk = trust => {
+    const p = plugin("x.y", { trust });
+    const { h } = hubHost([p], { plugins: { "x.y": { enabled: true, granted: ["fight"] } }, pos: {}, open: {}, cfg: {} });
+    const cls = new Set();
+    h.env.defineWindow = () => ({ el: { querySelector: () => null, classList: { toggle: (c, on) => on ? cls.add(c) : cls.delete(c) } } });
+    h.setList([p]);
+    return cls;
+  };
+  assert.ok(mk("dev").has("dev"));
+  assert.ok(!mk("verified").has("dev"));
+}));
+
+test("hubStatus: a sideloaded hub page says so, under trouble", () => {
+  const ent = { stalled: false, status: { text: "ready", live: true }, badge: { count: 0, last: [] },
+    plugin: { trust: "dev", bundled: false } };
+  assert.deepStrictEqual(ph.hubStatus(ent, false),
+    { text: "Sideloaded with a developer pass · ready", bad: false, dev: true, tip: "" });
+  assert.strictEqual(ph.hubStatus(Object.assign({}, ent, { stalled: true }), false).text, "Not responding");
+});

@@ -95,7 +95,7 @@ test("counts match the rows under each filter", () => {
   const cards = [sc("up", "update"), sc("in", "installed"), sc("new", "install")];
   const list = [inst("up"), inst("in"), inst("mine")];
   const r = H.pluginRows(cards, list, "all", "");
-  assert.deepStrictEqual(r.counts, {all: 4, installed: 3, updates: 1});
+  assert.deepStrictEqual(r.counts, {all: 4, installed: 3, updates: 1, dev: 0});
   assert.deepStrictEqual(r.rows.map(x => x.id), ["up", "in", "new", "mine"]);
   assert.strictEqual(H.pluginRows(cards, list, "installed", "").rows.length, 3);
   assert.deepStrictEqual(H.pluginRows(cards, list, "updates", "").rows.map(x => x.id), ["up"]);
@@ -110,7 +110,7 @@ test("a tag narrows the rows on top of the status filter; tags are counted over 
   assert.deepStrictEqual(r.tags, [{tag: "PvE", n: 1}, {tag: "Squad", n: 1}, {tag: "WvW", n: 2}]);
   assert.strictEqual(r.tag, "WvW");
   assert.deepStrictEqual(r.rows.map(x => x.id), ["a", "b"]);
-  assert.deepStrictEqual(r.counts, {all: 4, installed: 2, updates: 0});
+  assert.deepStrictEqual(r.counts, {all: 4, installed: 2, updates: 0, dev: 0});
   assert.deepStrictEqual(H.pluginRows(cards, list, "installed", "", true, "wvw").rows.map(x => x.id), ["a"]);
   // No tag: every row. A tag no row carries (say, after a search): no rows, the tag kept as given.
   const none = H.pluginRows(cards, list, "all", "", true, "");
@@ -171,7 +171,7 @@ test("installed counts plugins that can't be turned on", () => {
   // A local plugin that needs verification, and a revoked store install with no plugin entry.
   const local = inst("mine", false, {action: null, reason: "Needs verification"});
   const r = H.pluginRows([sc("bad", "revoked"), sc("new", "install")], [local], "all", "");
-  assert.deepStrictEqual(r.counts, {all: 3, installed: 2, updates: 0});
+  assert.deepStrictEqual(r.counts, {all: 3, installed: 2, updates: 0, dev: 0});
   assert.deepStrictEqual(r.rows.map(x => [x.id, x.installed]), [["bad", true], ["new", false], ["mine", true]]);
   assert.deepStrictEqual(H.pluginRows([sc("bad", "revoked"), sc("new", "install")], [local], "installed", "").rows
     .map(x => x.id), ["bad", "mine"]);
@@ -447,4 +447,11 @@ test("keyLabel and hubKeyNote: Alt before Shift, as the hub has always shown it"
   assert.strictEqual(H.keyLabel(null), "");
   assert.strictEqual(H.hubKeyNote("F9"), "F9 opens and closes this");
   assert.strictEqual(H.hubKeyNote(""), "Alt+Shift+M opens and closes this");
+});
+
+test("pluginRows marks sideloaded (DEV) plugins and counts them", () => {
+  const {rows, counts} = H.pluginRows([sc("a.b", "available")],
+    [inst("a.b", false, {label: "DEV"}), inst("mine", false, {label: "DEV"}), inst("other")], "all", "");
+  assert.deepStrictEqual(rows.map(r => [r.id, r.dev]), [["a.b", true], ["mine", true], ["other", false]]);
+  assert.strictEqual(counts.dev, 2);
 });

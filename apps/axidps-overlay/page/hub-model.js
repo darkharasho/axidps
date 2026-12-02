@@ -208,7 +208,7 @@ const axidpsHub = (() => {
         note: c.note, bad: c.bad, busy: c.busy, unchecked: c.trust === "unverified",
         icon: c.icon || "plug", media: c.media || NO_MEDIA, thumbnail: (c.media && c.media.thumbnail) || null,
         tags: c.tags || [], repo: c.repo || "", can: c.can || c.uses, network: c.network || [], have: c.have || ""}, base,
-      k ? {toggle: k.action, reason: k.reason, reload: k.reload} : {});
+      k ? {toggle: k.action, reason: k.reason, reload: k.reload} : {}, {dev: !!k && k.label === "DEV"});
     });
     const locals = (installed || []).filter(i => !inStore.has(i.id)).map(i => {
       const k = i.card, author = i.bundled ? "axidps" : k.author;
@@ -217,11 +217,11 @@ const axidpsHub = (() => {
         version: k.version, trust: "", uses, store: null,
         remove: false, note: "", bad: false, busy: false, unchecked: false, installed: true,
         icon: "plug", media: NO_MEDIA, thumbnail: null, tags: [], repo: "", can: uses, network: [], have: k.version || ""}, base,
-      {toggle: k.action, reason: k.reason, reload: k.reload});
+      {toggle: k.action, reason: k.reason, reload: k.reload, dev: k.label === "DEV"});
     }).filter(r => !q || [r.title, r.author].some(v => String(v || "").toLowerCase().includes(q)));
     const all = fromStore.concat(locals);
     const counts = {all: all.length, installed: all.filter(r => r.installed).length,
-      updates: all.filter(r => r.store === "update").length};
+      updates: all.filter(r => r.store === "update").length, dev: all.filter(r => r.dev).length};
     // Every tag on a listed plugin, with how many carry it (any case, first spelling kept), by name.
     const byTag = new Map();
     for (const r of all) for (const t of new Set((r.tags || []).map(String))) {

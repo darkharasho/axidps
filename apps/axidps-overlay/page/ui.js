@@ -3329,6 +3329,8 @@ const PLUGIN_FILTERS = [["all", "Everything"], ["installed", "Installed"], ["upd
 const PLUGIN_BUTTON = {install: "Install", update: "Update", replace: "Replace yours"};
 const PLUGIN_TRUST = {verified: "v", approved: "v", unverified: "u", revoked: "r"};
 const TRUST_TEXT = {approved: "Permissions approved"};
+const SIDELOADED = "Loaded from your plugins folder with your developer pass, because developer mode is on. " +
+  "It isn't a store build and nobody else gets it this way.";
 const APPROVED = "darkharasho approved what this plugin can do. This version's code hasn't been read.";
 const filterOf = f => PLUGIN_FILTERS.some(x => x[0] === f) ? f : "all";
 const UNCHECKED = "Not checked yet. Nobody has looked at what this plugin does.";
@@ -3387,7 +3389,7 @@ function renderOptions(w) {
     putHtml(el.querySelector(".ohead"), `<div class="otop" data-p="${esc(pg.id)}"><h3>${esc(pg.title)}</h3>${pop}${sw}</div>` +
       (pg.description ? `<p class="odesc">${esc(pg.description)}</p>` : "") +
       (pg.lines.length ? `<p class="olines">${pg.lines.map(l => esc(l)).join(" · ")}</p>` : "") +
-      (st ? `<p class="ostat${st.bad ? " bad" : ""}"${st.tip ? ` data-tip="${esc(st.tip)}"` : ""}>${esc(st.text)}</p>` : ""));
+      (st ? `<p class="ostat${st.bad ? " bad" : st.dev ? " dev" : ""}"${st.tip ? ` data-tip="${esc(st.tip)}"` : ""}>${esc(st.text)}</p>` : ""));
     const p = pg.on ? pluginHost.list.find(x => x && x.id === pg.id) : null;
     const sec = p ? pluginHost.panelModel(p, saved).filter(x => x.fullId === pg.fullId && x.fields.length) : [];
     putHtml(el.querySelector(".oset"), sec.length ? plugPanel(sec, {winOpts: false}) : "");
@@ -3531,8 +3533,10 @@ function askThumbs(w) {
 const TRUST_PILL = {verified: "Verified", approved: "Permissions approved", unverified: "Unverified", revoked: "Revoked"};
 const TRUST_TIP = {verified: "Approved for this exact version and its files. Someone read this version's code.",
   approved: APPROVED, unverified: UNCHECKED, revoked: "Revoked: it doesn't load. The plugin says why."};
+// A sideloaded plugin (loaded with a developer pass, developer mode only) leads with a loud pill.
+const DEV_PILL = `<span class="pill dev" data-tip="${esc(SIDELOADED)}">Sideloaded · developer pass</span>`;
 function plugPills(r) {
-  const out = [];
+  const out = r.dev ? [DEV_PILL] : [];
   if (r.trust) out.push(`<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}" data-tip="${esc(TRUST_TIP[r.trust] || "")}">` +
     `${esc(TRUST_PILL[r.trust] || r.trust)}</span>`);
   if (r.store === "update") out.push(`<span class="pill up">Update${r.version ? " " + esc(r.version) : ""}</span>`);
@@ -3578,6 +3582,7 @@ function renderPlugins(w) {
   if (tk && !every.tags.some(x => x.tag.toLowerCase() === tk)) w.storeTag = "";
   const pm = axidpsHub.pluginRows(sm.cards, installed, w.storeFilter, query, ready, w.storeTag);
   const nUpdates = every.counts.updates;
+  w.devCount = every.counts.dev;
   // The plugin page, while one is open and still listed.
   const open = w.storeOpen ? every.rows.find(r => r.id === w.storeOpen) || null : null;
   if (w.storeOpen && !open) w.storeOpen = null;
@@ -3613,7 +3618,7 @@ function renderPlugins(w) {
   // the other buttons are on the page; only a failure (a bad note) stays on the row.
   w.body.querySelector(".srows").innerHTML = pm.rows.map(r => {
     const who = r.local ? "Installed from your computer" : r.author;
-    return `<div class="srow ${PLUGIN_TRUST[r.trust] || "u"}" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${plugThumb(r)}` +
+    return `<div class="srow ${r.dev ? "d" : PLUGIN_TRUST[r.trust] || "u"}" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${plugThumb(r)}` +
       `<div class="smid"><div class="nm"><b>${esc(r.title)}</b>${who ? `<span class="au">${esc(who)}</span>` : ""}</div>` +
       `${r.description ? `<div class="desc">${esc(r.description)}</div>` : ""}` +
       `<div class="pills">${plugPills(r)}</div>` +
@@ -3681,7 +3686,8 @@ function renderPluginPage(w, r) {
   if (!r) return;
   const shots = r.media.screenshots;
   const sel = Math.max(0, Math.min(shots.length - 1, w.storeShot || 0));
-  const trust = r.trust ? `<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}">${esc(TRUST_PILL[r.trust] || r.trust)}</span>` : "";
+  const trust = (r.dev ? DEV_PILL : "") +
+    (r.trust ? `<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}">${esc(TRUST_PILL[r.trust] || r.trust)}</span>` : "");
   const who = r.local ? "Installed from your computer" : r.author;
   const ver = r.store === "update" && r.have ? `${esc(r.have)} → <b>${esc(r.version)}</b>` : esc(r.version || "");
   const head = `<div class="phead" data-p="${esc(r.id)}"><span class="ptile">${icon(r.icon || "plug", 26, "accent")}</span><div class="pht"><h2>${esc(r.title)}</h2>` +
@@ -3702,7 +3708,7 @@ function renderPluginPage(w, r) {
     ["Repository", r.repo ? `<span data-tip="github.com/${esc(r.repo)}">${esc(r.repo)}</span>` : ""], ["Id", esc(r.id)]]
     .filter(([, v]) => v).map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join("");
   const side = `<h4>Trust</h4><div class="pills">${trust || `<span class="pill">${r.local ? "Yours" : "Bundled"}</span>`}</div>` +
-    `<p class="pdim">${esc(trustText)}</p>` +
+    `${r.dev ? `<p class="pdim devtext">${esc(SIDELOADED)}</p>` : ""}<p class="pdim">${esc(trustText)}</p>` +
     `<h4>What it can do</h4>${can}${deep}<h4>Network</h4>${net}<h4>Details</h4><div class="kv">${kv}</div>`;
   const pkey = JSON.stringify([r, sel, mediaGen]);
   if (w.pageKey === pkey) return;
@@ -3848,7 +3854,7 @@ const hub = defineWindow({
       `<b class="ptitle" data-tip="drag to move · double-click to put it back"></b>` +
       `<nav>${TABS.map(([id, label]) => `<div class="tabb" data-tab="${id}">${esc(label)}` +
         `${id === "plugins" ? '<span class="n"></span>' : ""}</div>`).join("")}</nav>` +
-      `<span class="grow"></span><span class="kbd hubkey">Alt+Shift+M opens and closes this</span>` +
+      `<span class="grow"></span><span class="devn"></span><span class="kbd hubkey">Alt+Shift+M opens and closes this</span>` +
       `<button class="quiet recentre" data-act="recentre" data-tip="put it back in the middle">Centre</button>` +
       `<button class="quiet unpop" data-act="unpop" data-tip="back to all the options">Options</button>` +
       `<button class="x" data-act="close" data-tip="close (Esc)">${icon("x", 12)}</button></div>` +
@@ -4337,6 +4343,10 @@ const hub = defineWindow({
     const pill = w.body.querySelector('.tabb[data-tab="plugins"] .n');
     pill.textContent = nUpd === 1 ? "1 update" : nUpd + " updates";
     pill.style.display = nUpd ? "" : "none";
+    const devn = w.body.querySelector(".hub .top .devn");
+    devn.textContent = w.devCount === 1 ? "1 plugin sideloaded" : w.devCount + " plugins sideloaded";
+    devn.dataset.tip = "loaded with your developer pass (developer mode): not store builds";
+    devn.style.display = w.devCount ? "" : "none";
     const ask = w.body.querySelector(".ask");
     ask.classList.toggle("on", !!w.ask);
     if (w.ask) {

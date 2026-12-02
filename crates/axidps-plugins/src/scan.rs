@@ -49,8 +49,19 @@ pub fn scan_trusted(bundled: &Path, player: &Path, ctx: &Ctx) -> (Vec<Plugin>, V
         p.store = !p.bundled
             && p.manifest.as_ref().is_some_and(|m| ctx.store_ids.contains(&m.id));
         p.trust = decide(p, tree.as_deref(), ctx);
+        log.extend(sideload_line(p));
     }
     (plugins, log)
+}
+
+/// The loud log line for a plugin loaded with a developer pass (developer mode), else `None`.
+fn sideload_line(p: &Plugin) -> Option<String> {
+    let m = p.manifest.as_ref().filter(|_| p.trust.level == Trust::Dev)?;
+    let granted = if p.trust.granted.is_empty() { "none".into() } else { p.trust.granted.join(", ") };
+    Some(format!(
+        "plugin {} {}: SIDELOADED with a developer pass (developer mode), not a store build; deeper permissions: {granted}",
+        m.id, m.version
+    ))
 }
 
 fn scan_untrusted(bundled: &Path, player: &Path) -> (Vec<Plugin>, Vec<String>) {
@@ -438,8 +449,12 @@ mod tests {
         assert_eq!(j[0]["store"], true);
         assert!(j[0].get("error").is_none(), "{j}");
 
-        p.trust = Decision { level: Trust::Dev, granted: vec![], reason: None };
+        assert_eq!(sideload_line(&p), None);
+        p.trust = Decision { level: Trust::Dev, granted: vec!["world".into()], reason: None };
         assert_eq!(to_page_json(std::slice::from_ref(&p))[0]["trust"], "dev");
+        let line = sideload_line(&p).expect("a sideloaded plugin is logged");
+        assert!(line.contains("SIDELOADED") && line.contains(&p.manifest.as_ref().unwrap().id), "{line}");
+        assert!(line.contains("world"), "{line}");
 
         p.trust = Decision { level: Trust::Revoked, granted: vec![], reason: Some("malware".into()) };
         let j = to_page_json(std::slice::from_ref(&p));
