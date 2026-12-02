@@ -22,6 +22,9 @@ pub struct WvwRules {
     /// ticks (design §4). On by default since the 2026-11-27 parity check: off, logs had 0.6% of
     /// arcdps's condition damage; on, 85-90%.
     pub condi_write: bool,
+    /// After the squad leaves combat, a fight waits this long for it to come back before it
+    /// ends; 0 ends at once, as arcdps does.
+    pub regroup_ms: u64,
 }
 
 impl Default for WvwRules {
@@ -32,6 +35,7 @@ impl Default for WvwRules {
             min_duration_ms: 10_000,
             inactive_ms: 20_000,
             condi_write: true,
+            regroup_ms: 5_000,
         }
     }
 }
