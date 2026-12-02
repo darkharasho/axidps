@@ -45,6 +45,8 @@ const axidpsCustom = (() => {
       condi: true, noAs: true, rate: ["damage"], pair: {total: ["damage"], rate: "dps", share: true}},
     heal_hps: {label: "Heal (HPS)", tip: "healing and barrier given, and per second in brackets (others: only to you)", w: 98,
       heal: true, noAs: true, rate: ["healing", "barrier"], pair: {total: ["healing", "barrier"], rate: "hps"}},
+    barr_bps: {label: "Barr (BPS)", tip: "barrier given, and per second in brackets (others: only to you)", w: 98,
+      heal: true, noAs: true, rate: ["barrier"], pair: {total: ["barrier"], rate: "bps"}},
   };
   // What the settings call each fight stat (the window's header is its short label).
   const NAMES = {damage: "Damage", dps: "Damage per second", power: "Strike damage", condi: "Condition damage",
@@ -56,7 +58,8 @@ const axidpsCustom = (() => {
     invulned: "Strikes invulned", interrupted: "Times interrupted",
     healing: "Healing", barrier: "Barrier", hps: "Healing per second", bps: "Barrier per second", healing_in: "Healing received",
     barrier_in: "Barrier received", dmg_dps: "Damage (DPS)",
-    dmg_pct: "Damage (% share)", dmg_dps_pct: "Damage (DPS, % share)", heal_hps: "Healing and barrier (HPS)"};
+    dmg_pct: "Damage (% share)", dmg_dps_pct: "Damage (DPS, % share)", heal_hps: "Healing and barrier (HPS)",
+    barr_bps: "Barrier (BPS)"};
   // Column headers: short codes where the label is wider than the numbers under it.
   const HEADS = {power: "Pwr", condi: "Cnd", taken: "Tkn", cleanses: "Cln", cleanses_self: "SCln",
     cleanses_npc: "PCln", strips: "Strp", strips_npc: "PStr", healing_in: "Hl in", barrier_in: "Br in", downed: "Dnd", breakbar: "Brk",
