@@ -40,9 +40,31 @@ impl Default for WvwRules {
     }
 }
 
+/// How long a fight waits for the squad to come back, from the overlay's ui.json
+/// (`{"core": {"regroup_s": 5}}`, whole seconds 0-30): missing or not a number, 5 s; clamped.
+pub fn regroup_ms_from_ui_json(v: &serde_json::Value) -> u64 {
+    match v["core"]["regroup_s"].as_f64() {
+        Some(s) if s.is_finite() => (s.clamp(0.0, 30.0).round() as u64) * 1000,
+        _ => WvwRules::default().regroup_ms,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regroup_ms_from_ui_json_clamps() {
+        use serde_json::json;
+        let ms = |s: serde_json::Value| regroup_ms_from_ui_json(&json!({"core": {"regroup_s": s}}));
+        assert_eq!(regroup_ms_from_ui_json(&json!({})), 5000);
+        assert_eq!(ms(json!(0)), 0);
+        assert_eq!(ms(json!(12)), 12_000);
+        assert_eq!(ms(json!(999)), 30_000);
+        assert_eq!(ms(json!(-3)), 0);
+        assert_eq!(ms(json!("7")), 5000);
+        assert_eq!(ms(json!(2.6)), 3000);
+    }
 
     /// Logs carry the condition model's estimates for other players by default, as EVTC logs
     /// carry arcdps's: without them a log has none of their condition damage.

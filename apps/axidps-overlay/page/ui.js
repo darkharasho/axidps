@@ -2969,6 +2969,11 @@ const CORE_OPTS = [
   ["wvw_npcs", "WvW: count NPCs", "Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log.", true],
   ["relay", "Share healing and condition damage with my squad", "Sends your heals and your exact condition damage to squad and party members running axidps and shows theirs, so everyone sees the group's healing and condition damage that any axidps user sees.", true],
 ];
+// Seconds a fight waits for the squad to come back (saved.core.regroup_s, 0-30, default 5).
+function regroupS() {
+  const v = Number((saved.core || {}).regroup_s);
+  return (saved.core || {}).regroup_s === undefined || !Number.isFinite(v) ? 5 : Math.max(0, Math.min(30, Math.round(v)));
+}
 function coreOpt(k) {
   const o = CORE_OPTS.find(x => x[0] === k), c = saved.core || {};
   return c[k] === undefined ? o[3] : !!c[k];
@@ -4097,7 +4102,11 @@ const hub = defineWindow({
       `<h3 class="gap">Logs</h3><p class="odesc">Where AxiDPS saves fight logs. Copy a folder's path, then press ` +
       `Paste folder. Log uploaders and Elite Insights need to look in the same folder.</p>` +
       `<div class="opt"><div class="logdir-state"></div><div class="step"><button class="wide" data-logdir="paste">Paste folder</button>` +
-      `<button class="wide" data-logdir="default">Use default</button></div></div><p class="note logdir-msg"></p></div>` +
+      `<button class="wide" data-logdir="default">Use default</button></div></div><p class="note logdir-msg"></p>` +
+      `<div class="opt"><div>Keep a fight going after the squad leaves combat<small>Waits this long for your squad to ` +
+      `fight again before the log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does.</small></div>` +
+      `<div class="step"><button data-regroup="-1">&minus;</button><b class="regroup-n"></b>` +
+      `<button data-regroup="1">+</button></div></div></div>` +
       `<div class="opage" data-op="hotkeys"><h3>Hotkeys</h3><p class="odesc">Keys for AxiDPS and your plugins: click Set, ` +
       `then press the key, or Esc to keep the one it has. A key you give one hotkey is taken off any other, ` +
       `but the hub's key always has one and stays its own. A plugin's key reaches the game only if the plugin ` +
@@ -4400,6 +4409,11 @@ const hub = defineWindow({
         else { saved.core = Object.assign({}, saved.core, {log_dir: ""}); save(); }
         renderAll(); return;
       }
+      const rg = e.target.closest("[data-regroup]");
+      if (rg) {
+        const n = Math.max(0, Math.min(30, regroupS() + Number(rg.dataset.regroup)));
+        saved.core = Object.assign({}, saved.core, {regroup_s: n}); save(); renderAll(); return;
+      }
       const gk = e.target.closest("[data-gw2new],[data-gw2name],[data-gw2add],[data-gw2del]");
       if (gk) {
         const d = gk.dataset;
@@ -4550,6 +4564,7 @@ const hub = defineWindow({
     w.body.querySelector(".gap-n").textContent = snapGap();
     w.body.querySelectorAll("[data-opt]").forEach(o =>
       o.querySelector(".tog").classList.toggle("on", coreOpt(o.dataset.opt)));
+    w.body.querySelector(".regroup-n").textContent = regroupS() + " s";
     w.body.querySelector(".rows-n").textContent = maxRows();
     w.body.querySelector("[data-compact] .tog").classList.toggle("on", !!saved.compact);
     w.body.querySelector("[data-merge] .tog").classList.toggle("on", !!saved.merge);
