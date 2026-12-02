@@ -992,20 +992,29 @@
         env.confirm(`Replace the plugin you added yourself with the store version of ${m.title}? ` +
           "Your copy is kept in the store's replaced folder.", "Replace", () => go("replace"));
       } else if (act === "uninstall" && ["installed", "update", "revoked"].includes(m.action)) {
-        const card = this.store.plugins.find(x => x && x.id === id);
-        const size = card && Number.isFinite(card.filesSize) && card.filesSize >= 0 ? card.filesSize : null;
         const out = del => {
           if (!this.uninstalling) this.uninstalling = new Set();
           this.uninstalling.add(id);
           env.toHost(JSON.stringify({store: del ? {uninstall: id, deleteFiles: true} : {uninstall: id}}));
         };
         env.confirm(`Uninstall ${m.title}? Its windows and settings go with it.`, "Uninstall", () => {
-          // No folder: nothing to ask. An empty one goes without asking.
-          if (size === null) { out(false); return; }
-          if (size === 0) { out(true); return; }
-          env.confirm(`Also delete its files (${fileSize(size)})?`, "Delete files", () => out(true), () => out(false), "Keep files");
+          // The files folder's size is asked for now, so it is what is there at this moment.
+          if (!this.sizing) this.sizing = new Map();
+          this.sizing.set(id, size => {
+            if (size === null) { out(false); return; }
+            env.confirm(`Also delete its files (${fileSize(size)})?`, "Delete files", () => out(true), () => out(false), "Keep files");
+          });
+          env.toHost(JSON.stringify({store: {filesSize: id}}));
         });
       }
+    },
+    // Pending files-size asks, by plugin id; the host answers with {id, size} (null: no folder).
+    sizing: null,
+    storeFilesSize(r) {
+      const then = r && typeof r.id === "string" && this.sizing ? this.sizing.get(r.id) : null;
+      if (!then) return;
+      this.sizing.delete(r.id);
+      then(Number.isFinite(r.size) && r.size >= 0 ? r.size : null);
     },
     // The hub card's Reload (developer mode): rescan, then reload the plugin's frames.
     reload(id) {

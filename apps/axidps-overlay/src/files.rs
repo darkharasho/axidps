@@ -126,15 +126,12 @@ impl Stores {
 
     /// The store of `plugin`; the id must be one safe path segment so it can't leave the root.
     pub fn get(&self, plugin: &str) -> io::Result<Arc<Store>> {
-        let one = !plugin.contains('/') && safe_rel(plugin).is_some();
-        if !one {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad path"));
-        }
+        let dir = self.folder(plugin)?;
         let mut map = lock(&self.map);
         if let Some(s) = map.get(plugin) {
             return Ok(s.clone());
         }
-        let s = Arc::new(Store::with_quota(self.root.join(plugin), self.quota)?);
+        let s = Arc::new(Store::with_quota(dir, self.quota)?);
         map.insert(plugin.to_string(), s.clone());
         Ok(s)
     }
@@ -891,6 +888,17 @@ mod tests {
             assert!(s.get(bad).is_err(), "{bad}");
         }
         assert!(Arc::ptr_eq(&s.get("a.a").unwrap(), &s.clone().get("a.a").unwrap()));
+    }
+
+    #[test]
+    fn folder_is_one_safe_segment_under_the_root() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("files");
+        let s = Stores::new(root.clone(), 10);
+        for bad in ["", "..", "a/b", "a\\b"] {
+            assert_eq!(s.folder(bad).unwrap_err().to_string(), "bad path", "{bad}");
+        }
+        assert_eq!(s.folder("a.a").unwrap(), root.join("a.a"));
     }
 
     /// Logs every URL asked, so the hosts a real download goes through can be listed.

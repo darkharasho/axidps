@@ -315,8 +315,11 @@ reads them back. It can't touch anything else on disk, and the player sees the f
 the plugin's card and can delete it when uninstalling. Needs an axidps with `axidps.files`:
 check `typeof axidps.files === "object"`.
 
-Paths are relative to your folder, like `packs/a.taco`: `/` or `\` between names, no `..`, no
-empty names. Every call returns a Promise that rejects with an `Error` whose message is one of
+Paths are relative to your folder, like `packs/a.taco`, with `/` between names. A path has 1 to 8
+names; each is 1 to 100 characters of `A-Z a-z 0-9` space `. _ - ( ) +`, doesn't end in a dot or
+a space, isn't `.` or `..`, isn't a Windows device name (`CON`, `NUL`, `COM1`, ...) and doesn't end
+in `.part`; the whole path is at most 240 characters. Inside a `.taco` or `.zip`, entry names may
+use any characters (see Archives). Every call returns a Promise that rejects with an `Error` whose message is one of
 the lines below. A file is `{name, size, dir, modified}` (`modified` in ms since 1970).
 
 | Call | Resolves to | Notes |
@@ -342,8 +345,7 @@ name ending in `.part` yourself. One download or import per path at a time: a se
 same path rejects `busy`. Each plugin runs at most 3 downloads at once; the rest wait.
 
 **Archives.** A `.taco` or `.zip` file reads like a folder: `read("packs/a.taco/data/x.png")`,
-`list("packs/a.taco")`, `stat(...)`. The names inside match without regard to case, and `\`
-works as `/`. Archives are read-only: `write` and `remove` inside one reject.
+`list("packs/a.taco")`, `stat(...)`. The names inside match without regard to case, with `\` read as `/`. Archives are read-only: `write` and `remove` inside one reject.
 
 **Showing a file.** Your windows can also load a file by URL, as `/_files/<path>` (images,
 `<audio>`, `fetch`), for example `<img src="/_files/packs/a.taco/data/x.png">`. Only your own
@@ -353,7 +355,10 @@ Errors:
 
 | Message | When |
 | --- | --- |
-| `bad path` | The path isn't allowed (`..`, empty names, a `.part` name, or a call that can't apply there, such as writing inside an archive). |
+| `bad path` | The path breaks the rules above, or the call can't apply there (such as writing inside an archive). |
+| `bad request` | The call's arguments are malformed. |
+| `no storage` | axidps has no place to keep files on this PC. |
+| `failed` | Something went wrong inside axidps while doing it. |
 | `over quota` | It wouldn't fit in 1 GB. |
 | `busy` | Another download or import is on the same path (or a picker is open). |
 | `not allowed: <host>` | The URL, or a redirect, goes to a host not in `network`. |
@@ -364,7 +369,7 @@ Errors:
 | `no files permission` | The plugin doesn't have the `files` permission (not in the manifest, or not approved yet). |
 | `too big` | `write` data over 8 MiB. |
 | `bad data` | `write` data that isn't a string, `ArrayBuffer` or typed array. |
-| `not found` | `read` of a file that isn't there. |
+| `not found` | `read` failed for any reason: the file isn't there, or can't be read. |
 | `no answer` | A call other than `download` and `import` got no answer in 20 s. |
 
 ```js

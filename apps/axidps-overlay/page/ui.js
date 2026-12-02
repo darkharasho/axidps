@@ -4795,6 +4795,8 @@ window.axidps = {
   },
   // One store media item the page asked for ({id, key, data | text | error}).
   storeMedia(r) { mediaAnswer(r); },
+  // The host's answer to {store: {filesSize: id}}: {id, size}, size null with no folder.
+  storeFilesSize(r) { pluginHost.storeFilesSize(r); },
   // The Cursors plugin's state (host: on start, when the folder or the game's cursors change,
   // and in answer to the plugin): only built-in frames with the `cursors` permission hear it.
   cursors(payload) {

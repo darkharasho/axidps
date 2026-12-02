@@ -974,23 +974,40 @@ test("uninstall asks first; nothing is sent or forgotten without a yes", () => {
   assert.deepStrictEqual(keep, uninstallSaved());
 });
 
-test("uninstall of a plugin with files asks whether to delete them too", () => {
-  const s = storePayload([listing("i.have", { installed: "1.0.0", filesSize: 12300000 })]);
-  const yes = storeHost(s, uninstallSaved(), true);
-  yes.h.storeAct("i.have", "uninstall");
+test("uninstall asks the host for the files size, then whether to delete them", () => {
+  const s = storePayload([listing("i.have", { installed: "1.0.0" })]);
+  const run = (size, answer) => {
+    const t = storeHost(s, uninstallSaved(), true);
+    if (answer === "keep") t.h.env.confirm = (text, ok, y, n) => { t.asked.push({ text, ok }); if (n) n(); else y(); };
+    t.h.storeAct("i.have", "uninstall");
+    assert.deepStrictEqual(t.sent.map(x => JSON.parse(x)), [{ store: { filesSize: "i.have" } }], "nothing goes out before the size");
+    t.h.storeFilesSize({ id: "other", size: 5 });
+    assert.strictEqual(t.sent.length, 1, "another plugin's answer is ignored");
+    t.h.storeFilesSize({ id: "i.have", size });
+    return t;
+  };
+  const yes = run(12300000);
   assert.match(yes.asked[1].text, /Also delete its files \(12\.3 MB\)\?/);
-  assert.deepStrictEqual(yes.sent.map(t => JSON.parse(t)), [{ store: { uninstall: "i.have", deleteFiles: true } }]);
-  // An empty folder goes without a question; no folder sends the plain uninstall.
-  const empty = storeHost(storePayload([listing("i.have", { installed: "1.0.0", filesSize: 0 })]), uninstallSaved(), true);
-  empty.h.storeAct("i.have", "uninstall");
-  assert.strictEqual(empty.asked.length, 1);
-  assert.deepStrictEqual(empty.sent.map(t => JSON.parse(t)), [{ store: { uninstall: "i.have", deleteFiles: true } }]);
-  // Keep files: still uninstalls, the old message.
-  const keep = storeHost(s, uninstallSaved(), false);
-  keep.h.env.confirm = (text, ok, y, n) => { if (n) n(); else y(); };
-  keep.h.storeAct("i.have", "uninstall");
-  assert.deepStrictEqual(keep.sent.map(t => JSON.parse(t)), [{ store: { uninstall: "i.have" } }]);
+  assert.deepStrictEqual(JSON.parse(yes.sent[1]), { store: { uninstall: "i.have", deleteFiles: true } });
+  const zero = run(0);
+  assert.match(zero.asked[1].text, /\(0 B\)/, "an empty folder is asked about too");
+  const none = run(null);
+  assert.strictEqual(none.asked.length, 1);
+  assert.deepStrictEqual(JSON.parse(none.sent[1]), { store: { uninstall: "i.have" } });
+  const keep = run(1500, "keep");
+  assert.deepStrictEqual(JSON.parse(keep.sent[1]), { store: { uninstall: "i.have" } });
+  // An answer comes once.
+  yes.h.storeFilesSize({ id: "i.have", size: 1 });
+  assert.strictEqual(yes.sent.length, 2);
 });
+
+// Uninstall for a plugin with no files folder: the host answers the size ask with null, and the
+// ask itself is taken out of `sent`.
+function uninstallNoFiles(h, sent, id) {
+  h.storeAct(id, "uninstall");
+  h.storeFilesSize({ id, size: null });
+  sent.shift();
+}
 
 const uninstallSaved = () => ({ plugins: { "i.have": { enabled: true, granted: ["fight"] }, "o.p": { enabled: true, granted: [] } },
   pos: {}, open: {}, cfg: { "i.have/w": { n: 1 }, "i.haveX/w": { n: 2 }, "o.p/w": { n: 3 } } });
@@ -998,7 +1015,7 @@ const uninstallSaved = () => ({ plugins: { "i.have": { enabled: true, granted: [
 test("a confirmed uninstall forgets the plugin's enable and settings once the store says it's gone", () => {
   const saved = uninstallSaved();
   const yes = storeHost(storePayload([listing("i.have", { installed: "1.0.0" })]), saved, true);
-  yes.h.storeAct("i.have", "uninstall");
+  uninstallNoFiles(yes.h, yes.sent, "i.have");
   assert.deepStrictEqual(yes.sent.map(t => JSON.parse(t)), [{ store: { uninstall: "i.have" } }]);
   assert.deepStrictEqual(saved, uninstallSaved(), "kept while the host works on it");
   yes.h.setStore(storePayload([listing("i.have", { installed: "1.0.0", busy: true })]));
@@ -1016,7 +1033,7 @@ test("a confirmed uninstall forgets the plugin's enable and settings once the st
   // A plugin pulled from the store and uninstalled drops off the list: gone too.
   const saved2 = uninstallSaved();
   const y2 = storeHost(storePayload([listing("i.have", { installed: "1.0.0" })]), saved2, true);
-  y2.h.storeAct("i.have", "uninstall");
+  uninstallNoFiles(y2.h, y2.sent, "i.have");
   y2.h.setStore(storePayload([]));
   assert.deepStrictEqual(Object.keys(saved2.plugins), ["o.p"]);
 });
@@ -1029,7 +1046,7 @@ test("a refused uninstall keeps the plugin's enable and settings", () => {
   ]) {
     const saved = uninstallSaved();
     const h = storeHost(storePayload([listing("i.have", { installed: "1.0.0" })]), saved, true);
-    h.h.storeAct("i.have", "uninstall");
+    uninstallNoFiles(h.h, h.sent, "i.have");
     h.h.setStore(storePayload([listing("i.have", { installed: "1.0.0", busy: true })]));
     h.h.setStore(storePayload([refused]));
     assert.deepStrictEqual(saved, uninstallSaved());
@@ -1113,7 +1130,7 @@ test("a revoked install: action revoked, counted as installed, and it can still 
   h.storeAct("r.gone", "install");
   h.storeAct("r.gone", "update");
   assert.deepStrictEqual(sent, []);
-  h.storeAct("r.gone", "uninstall");
+  uninstallNoFiles(h, sent, "r.gone");
   assert.strictEqual(asked.length, 1);
   assert.deepStrictEqual(sent.map(t => JSON.parse(t)), [{ store: { uninstall: "r.gone" } }]);
 });

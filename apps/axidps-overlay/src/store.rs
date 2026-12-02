@@ -82,6 +82,8 @@ enum Job {
     Replace(String),
     /// Uninstall; true also deletes the plugin's files folder.
     Uninstall(String, bool),
+    /// The size of the plugin's files folder, for the uninstall question.
+    FilesSize(String),
 }
 
 struct Reply {
@@ -91,6 +93,8 @@ struct Reply {
     store_ids: HashSet<String>,
     rescan: bool,
     media: Arc<MediaTable>,
+    /// A page call this job answers.
+    call: Option<String>,
 }
 
 /// What the page may ask for: plugin id → media key (`thumb`, `shot0`, `readme`, `img0`, ...)
@@ -180,6 +184,7 @@ impl Store {
             errors: HashMap::new(),
             owned: HashSet::new(),
             files_root,
+            call: None,
         };
         core.load();
         core.refresh_owned();
@@ -195,6 +200,7 @@ impl Store {
                 for job in jobs {
                     // The player may have changed folders since: who owns what, hashed once.
                     core.refresh_owned();
+                    core.call = None;
                     let rescan = core.run(&job);
                     let reply = Reply {
                         job,
@@ -203,6 +209,7 @@ impl Store {
                         store_ids: core.store_ids(),
                         rescan,
                         media: Arc::new(core.media_table()),
+                        call: core.call.take(),
                     };
                     if replies.send(reply).is_err() {
                         break;
@@ -274,6 +281,12 @@ impl Store {
                     (id.clone(), Job::Install(id))
                 } else if let Some(id) = job("replace") {
                     (id.clone(), Job::Replace(id))
+                } else if let Some(id) = job("filesSize") {
+                    // Only asked at an uninstall click: one walk of one plugin's folder, off this thread.
+                    if crate::log_id(&id) != "?" {
+                        self.send(Job::FilesSize(id));
+                    }
+                    return;
                 } else if let Some(id) = job("uninstall") {
                     // Old pages send only the id: their files stay.
                     let files = o.get("deleteFiles").and_then(Value::as_bool) == Some(true);
@@ -307,7 +320,10 @@ impl Store {
                 Job::Install(id) | Job::Replace(id) | Job::Uninstall(id, _) => {
                     self.busy.borrow_mut().remove(id);
                 }
-                Job::Show => {}
+                Job::Show | Job::FilesSize(_) => {}
+            }
+            if let Some(call) = r.call {
+                self.out.borrow_mut().push(Event::Page(call));
             }
             self.signed = r.signed;
             self.store_ids = r.store_ids;
@@ -410,6 +426,8 @@ struct Core {
     owned: HashSet<String>,
     /// `<data>/plugin-files`, where plugins keep downloaded files.
     files_root: Option<PathBuf>,
+    /// The page call the running job answers.
+    call: Option<String>,
 }
 
 impl Core {
@@ -442,6 +460,13 @@ impl Core {
     fn run(&mut self, job: &Job) -> bool {
         match job {
             Job::Show => false,
+            Job::FilesSize(id) => {
+                let v = json!({"id": id, "size": self.files_size(id)});
+                self.call = Some(format!(
+                    "window.axidps && window.axidps.storeFilesSize && window.axidps.storeFilesSize({v})"
+                ));
+                false
+            }
             Job::Fetch => self.fetch_index(),
             Job::Install(id) => {
                 let r = self.install(id);
@@ -727,9 +752,6 @@ impl Core {
                 "network": shown.map(|s| s.network.clone()).unwrap_or_default(),
                 "installed": installed, "handInstalled": hand, "update": update, "busy": false,
             });
-            if installed.is_some() || hand {
-                v["filesSize"] = self.files_size(id).into();
-            }
             let error = self.errors.get(id).cloned().or_else(|| {
                 if l.versions.is_empty() { Some(unsupported_reason(raw).to_owned()) } else { None }
             });
@@ -1266,6 +1288,22 @@ mod tests {
         assert_eq!(page(&ev)["plugins"], json!([]), "pulled and not installed: not listed");
     }
 
+    /// What the host answers to `{"filesSize": ID}`: the `size` of the page call.
+    fn files_size(s: &mut Store) -> Value {
+        let ev = ask(s, json!({"filesSize": ID}));
+        let call = ev
+            .iter()
+            .find_map(|e| match e {
+                Event::Page(p) if p.contains("storeFilesSize") => Some(p.clone()),
+                _ => None,
+            })
+            .expect("a storeFilesSize call");
+        let json = &call[call.find("storeFilesSize({").unwrap() + "storeFilesSize(".len()..call.len() - 1];
+        let v: Value = serde_json::from_str(json).unwrap();
+        assert_eq!(v["id"], ID);
+        v["size"].clone()
+    }
+
     #[test]
     fn uninstall_deletes_files_only_when_asked() {
         for (msg, kept) in [
@@ -1278,16 +1316,20 @@ mod tests {
             t.serve(vec![v], json!({}));
             let mut s = t.store();
             ask(&mut s, json!("refresh"));
-            let ev = ask(&mut s, json!({"install": ID}));
-            assert_eq!(card(&page(&ev))["filesSize"], json!(null), "no folder: no size");
+            ask(&mut s, json!({"install": ID}));
+            assert_eq!(files_size(&mut s), json!(null), "no folder: no size");
             let dir = t.config.join("plugin-files").join(ID);
             std::fs::create_dir_all(dir.join("sub")).unwrap();
             std::fs::write(dir.join("sub/a.bin"), [0u8; 1500]).unwrap();
             std::fs::write(dir.join("b.bin"), [0u8; 20]).unwrap();
             let other = t.config.join("plugin-files").join("other.plugin");
             std::fs::create_dir_all(&other).unwrap();
-            let ev = ask(&mut s, json!("refresh"));
-            assert_eq!(card(&page(&ev))["filesSize"], json!(1520));
+            assert_eq!(files_size(&mut s), json!(1520));
+            std::fs::remove_file(dir.join("b.bin")).unwrap();
+            std::fs::remove_file(dir.join("sub/a.bin")).unwrap();
+            assert_eq!(files_size(&mut s), json!(0), "an empty folder is still a folder");
+            std::fs::write(dir.join("b.bin"), [0u8; 20]).unwrap();
+            std::fs::write(dir.join("sub/a.bin"), [0u8; 1500]).unwrap();
             ask(&mut s, msg);
             assert!(!t.plugins.join(ID).exists());
             assert_eq!(dir.exists(), kept);
