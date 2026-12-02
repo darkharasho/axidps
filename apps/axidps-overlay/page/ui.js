@@ -408,6 +408,31 @@ function newProfile() {
   saved.profile = p.id;
   save(); renderAll();
 }
+// Export: the profile as a code on the clipboard (the host answers profileCopied).
+const MAX_CODE = 65536;
+function exportProfile(id) {
+  syncProfile();
+  const code = PF.exportCode(saved, id);
+  if (!code) return;
+  if (code.length > MAX_CODE) { ui.pfMsg = "That profile is too big to copy."; renderAll(); return; }
+  send({copyText: code});
+}
+// Import: the host reads the clipboard and answers profilePasted. It adds the profile (and its
+// custom windows) without switching to it.
+function importProfile(text) {
+  if (typeof text !== "string" || !text.trim()) { ui.pfMsg = "There's no profile code on the clipboard. Copy one first."; renderAll(); return; }
+  const C = axidpsCustom, r = PF.importCode(saved, text, C.MAX_CUSTOM);
+  if (r.error) { ui.pfMsg = r.error; renderAll(); return; }
+  for (const spec of r.custom) {
+    C.dropState(saved, spec.id); // nothing left over from an earlier window with this id
+    const n = C.normalizeSpec(spec, spec.id);
+    if (n) saved.custom.push(n);
+  }
+  saved.cfg = Object.assign({}, saved.cfg, r.cfg);
+  saved.profiles = (saved.profiles || []).concat(r.profile);
+  ui.pfMsg = `Added ${r.profile.name}.`;
+  syncCustom(); save(); renderAll();
+}
 function removeProfile(id) {
   saved.profiles = (saved.profiles || []).filter(p => p.id !== id);
   if (saved.profile === id) saved.profile = "";
@@ -3201,11 +3226,14 @@ function profilesHtml() {
       (me ? chip(`data-pfchar="${esc(p.id)}"`, mine ? `For ${me}` : `Use for ${me}`, mine,
         mine ? "it switches to this profile when you play this character; click to stop" : "switch to this profile whenever you play this character") : "") +
       (on ? `<b class="pact">In use</b>` : `<button data-pfuse="${esc(p.id)}">Use</button>`) +
+      `<button class="quiet" data-pfexp="${esc(p.id)}" data-tip="copy a code for this profile to send someone">Export</button>` +
       `<button class="quiet" data-pfdel="${esc(p.id)}">Remove</button></div>`;
   }).join("");
   return (list.length ? rows : `<p class="note">No profiles yet. Every change to your windows is just your layout.</p>`) +
     `<div class="acts"><button class="primary" data-pfnew${list.length >= PF.MAX ? ` disabled data-tip="You can have ${PF.MAX} profiles."` : ""}>` +
-    `+ New profile from these windows</button></div>`;
+    `+ New profile from these windows</button>` +
+    `<button data-pfimp data-tip="add a profile from a code someone sent you (copy it first)">Import</button></div>` +
+    (ui.pfMsg ? `<p class="note">${esc(ui.pfMsg)}</p>` : "");
 }
 // The GW2 API keys page: the name for the next key and Paste key at the top, then one row per
 // saved key (its name to click and rename, account, masked key, whether plugins use it, Remove).
@@ -4470,11 +4498,13 @@ const hub = defineWindow({
       const gp = e.target.closest("[data-gap]");
       if (gp) { saved.snapGap = Math.max(0, Math.min(MAX_GAP, snapGap() + Number(gp.dataset.gap))); save(); renderAll(); return; }
       if (e.target.closest("[data-merge]")) { saved.merge = !saved.merge; save(); renderAll(); return; }
-      const pf = e.target.closest("[data-pfname],[data-pfuse],[data-pfdel],[data-pfchar],[data-pfnew]");
+      const pf = e.target.closest("[data-pfname],[data-pfuse],[data-pfdel],[data-pfchar],[data-pfnew],[data-pfexp],[data-pfimp]");
       if (pf) {
         const d = pf.dataset;
         if (d.pfname) return startText(PF_TEXT + d.pfname);
         if (d.pfuse) return switchProfile(d.pfuse);
+        if (d.pfexp) return exportProfile(d.pfexp);
+        if (pf.hasAttribute("data-pfimp")) { ui.pfMsg = ""; send({profilePaste: true}); return; }
         if (d.pfchar && myChar()) { saved.profiles = PF.toggleChar(saved.profiles || [], d.pfchar, myChar()); save(); renderAll(); return; }
         if (d.pfdel) {
           const p = (saved.profiles || []).find(x => x.id === d.pfdel);
@@ -5007,6 +5037,12 @@ window.axidps = {
     } else ui.logDirMsg = typeof why === "string" && why ? why : "That isn't a folder AxiDPS can use.";
     renderAll();
   },
+  // The host's answers to Options > Profiles' Export (copied or not) and Import (the clipboard's text).
+  profileCopied(ok) {
+    ui.pfMsg = ok ? "Copied. Send it to someone, they press Import." : "Couldn't copy to the clipboard. Try again.";
+    renderAll();
+  },
+  profilePasted(text) { importProfile(text); },
   // The host's answer to a plugin's copy to the clipboard.
   copied(n, ok) { pluginHost.copied(n, ok); },
   // The v1 meter position from the DLL's ini, used only if the layout has none yet.
