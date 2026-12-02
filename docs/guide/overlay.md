@@ -49,6 +49,9 @@ Click **Show** on a hidden window to open it. Click a window to see its settings
   set. **Use for all** gives every such window this width, so they line up.
 - **Show fight state**: the footer light and fight time, or the title bar text (see
   [Fight state](#window-names-and-fight-state)).
+- **Damage % share** (the Meter): each damage cell adds its share of the damage of everyone
+  the window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup only, it's the share of
+  your subgroup. Off by default.
 
 The game shows at most 16 windows at once. Two are kept for the hub and for moving windows, so
 every other window, built-in or plugin, shares 14. Past that, the hub says "axidps can show 14
@@ -135,6 +138,7 @@ You can have up to 16 of your own windows, with up to 16 columns each, enough fo
 | Sort by | Any column or Name, Highest first or Lowest first |
 | How many rows | How many players show at once: Auto (Options > Windows > How many players to show) or a number. Scroll the wheel over the window for the rest. |
 | Boon headers | Short names (`Mgt`, `Qck`) or the boons' icons. Shown when a column is a boon. |
+| Boon cells | Plain numbers, or **Bars**: each boon cell sits on a bar as long as its uptime (or its stacks out of 25, for Might and Stability), from red to green, as in arcdps's boon table. Shown when a column is a boon. |
 | Name length | Full names, or cut to 1 to 12 letters. |
 | Column widths | Drag the right edge of a column's header in the window to make it narrower or wider. **Reset widths** goes back to the usual sizes. |
 
@@ -215,8 +219,11 @@ reviewed says "Not checked yet. Nobody has looked at what this plugin does." Its
 - **Remove** uninstalls a store plugin, with its windows and settings.
 - **Replace yours** swaps a plugin you added yourself for the store's version. Your copy is kept.
 
-Some plugins read your account from the GW2 API. Save your API key once in **Options → GW2 API
-key**: copy the key from the ArenaNet account page and press **Paste key**. Plugins never get the
+Some plugins read your account from the GW2 API. Save your API keys in **Options → GW2 API
+key**: copy a key from the ArenaNet account page, give it a name if you like (otherwise it's named
+after its account) and press **+ Paste key**. You can keep up to 16 keys, one per account; click a
+name to rename it. A key needs the `account` permission. Plugins get the key for the account
+you're playing (marked "Plugins use this"), or the first key when none matches. They never get the
 key itself, only a limited key that lasts an hour and can read just what their card says.
 
 **Options → Hotkeys** lists axidps's own keys and the hotkeys plugins offer: click **Set** and
