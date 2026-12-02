@@ -31,6 +31,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | Notices | [`toast(text, kind)`, `sound(name)`, `copy(text)`](#notices-sounds-and-the-clipboard) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
 | World | [`world.set(markers)`, `world.clear()`, `world.shapes`](#axidpsworld) | call | `world` (verified); squad anchors also need `squad` |
+| | [`world.layer(name)`: `set`, `hide`, `show`, `clear`](#world-layers) | call | `world` (verified); textures and trail files also need `files` |
 | Files | [`files.download`, `import`, `list`, `stat`, `usage`, `read`, `write`, `remove`](#axidpsfiles) | call | `files` (verified); downloads also need `network` |
 | Helpers | [`fmt`, `clock`, `esc`, `profColor`, `specIcon`, `fightStatus`, `emptyText`, `api`](#helpers) | value | |
 | Network | `fetch` / `XMLHttpRequest` to your [`network`](permissions.md#network-hosts) hosts | browser | manifest `network` |
@@ -339,9 +340,10 @@ layer.clear();     // removes the layer
 
 `layer.set({map, icons, trails})` replaces the whole layer and resolves to the result below. `map`
 is the map id (the `map` of the [game feed](#the-game-feed)), a whole number from 1; `icons` and
-`trails` may be left out. The layer draws only while that map is the current one, so call `set`
-again when the player changes maps (the old icons never show on the new map). `id` is a whole
-number you pick, unique within the layer; hide, show and the result use it.
+`trails` may be left out. The layer draws only while the player is on that map; one for another
+map is kept and draws when the player gets there, without another `set` (each layer holds one
+map: `set` it again for a new one). `id` is a whole number you pick, unique within the layer;
+hide, show and the result use it.
 
 **Icon** fields:
 
@@ -381,16 +383,23 @@ no far limit; `fadeNear` negative with a `fadeFar` is a hard cut at `fadeFar`.
 
 **Result.** `set` resolves to `{icons, trails, points, dropped, missing}`: what was drawn, the
 trail points among it, how many items were left out for the limits below, and the paths that
-couldn't be read (they still draw with the fallback). `set` waits as long as the host needs (a
-big pack takes a moment). `hide(ids)`, `show(ids)` and `clear()` don't wait and give no answer;
-they apply to a layer you have set. A burst of them is merged and sent once per tick.
+couldn't be read (they still draw with the fallback). For a layer on another map than the
+player's, the counts are what it will draw there and textures aren't checked yet. `set` waits as
+long as the host needs (a big pack takes a moment). `hide(ids)`, `show(ids)` and `clear()` don't
+wait and give no answer; they apply to a layer you have set. A burst of them is merged and sent
+once per tick. In the rare case axidps is overloaded (its queue of layer messages is full) one
+can be lost without telling you; a later `set` of the layer puts it right.
 
 **Limits.** All plugins together draw up to 32,768 icons, 2,048 trails and 524,288 trail points
 on a map; a trail has at most 65,536 points. Past that, items are dropped (counted in
-`dropped`) and earlier layers keep their share. Icon
-textures are scaled down to at most 128 px on their longest side and share one atlas of 1,023
-pictures; further ones show as the white ring and are listed in `missing`. Large sets are sent
-to axidps in pieces for you.
+`dropped`). The room goes in plugin order (built-in plugins first, then by folder) and, within a
+plugin, to its older layers first, not to whichever was set first: a `set` from a plugin earlier
+in that order can take room from another plugin's layer already drawn, whose items are then
+left out without a new answer. One `set` carries at most 32,768 icons, 8,192 trails and 524,288
+inline trail points (`too big` otherwise; trail files don't count). Icon and trail textures are
+scaled down to at most 128 px on their longest side and share one atlas of 1,023 pictures (icon
+and trail textures together); further ones show as the white ring or a plain ribbon and are
+listed in `missing`. Large sets are sent to axidps in pieces for you.
 
 **Errors.** `set` rejects with an `Error` whose message is one of:
 
@@ -403,7 +412,9 @@ to axidps in pieces for you.
 | `no files permission` | A texture or trail `file` is named without the `files` permission. |
 | `not enabled` | The plugin is off (or isn't in the enabled list yet). |
 | `too many layers` | A fifth layer name (4 per plugin per page lifetime, cleared ones included). |
-| `busy` | 16 sets of yours are already waiting. |
+| `too big` | More than 32,768 icons, 8,192 trails or 524,288 inline trail points in one `set`. |
+| `busy` | 16 sets of yours are already waiting, or axidps's queue of layer messages was full (try again in a moment). |
+| `no layers` | This axidps couldn't set up the world layers (no data folder, or its files couldn't be made). |
 | `bad icon: <field>`, `bad trail: <field>` | A field is missing or the wrong type; `<field>` names it (`id`, `pos`, `points`, `color`, ...). |
 | `trail too long` | A trail over 65,536 points. |
 | `bad trail file` | A `.trl` too short to be one (a missing file is reported in `missing` instead). |
