@@ -998,11 +998,20 @@
           env.toHost(JSON.stringify({store: del ? {uninstall: id, deleteFiles: true} : {uninstall: id}}));
         };
         env.confirm(`Uninstall ${m.title}? Its windows and settings go with it.`, "Uninstall", () => {
+          // The card shows Working... from this click until the host's own answer.
+          const card = this.store && Array.isArray(this.store.plugins) ? this.store.plugins.find(x => x && x.id === id) : null;
+          if (card) card.busy = true;
+          env.renderAll();
+          const unbusy = () => {
+            const c = this.store && Array.isArray(this.store.plugins) ? this.store.plugins.find(x => x && x.id === id) : null;
+            if (c) c.busy = false;
+            env.renderAll();
+          };
           // The files folder's size is asked for now, so it is what is there at this moment.
           if (!this.sizing) this.sizing = new Map();
           this.sizing.set(id, size => {
             if (size === null) { out(false); return; }
-            env.confirm(`Also delete its files (${fileSize(size)})?`, "Delete files", () => out(true), () => out(false), "Keep files");
+            env.confirm(`Also delete its files (${fileSize(size)})?`, "Delete files", () => out(true), () => out(false), "Keep files", unbusy);
           });
           env.toHost(JSON.stringify({store: {filesSize: id}}));
         });

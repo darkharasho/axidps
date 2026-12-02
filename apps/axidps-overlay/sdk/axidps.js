@@ -357,8 +357,8 @@ b, strong { font-weight: 600; }
           });
         },
       },
-      // Files kept for this plugin, with the `files` permission (the player sees and clears them
-      // in the hub). Paths are relative, like "packs/a.taco". All calls return Promises that
+      // Files kept for this plugin, with the `files` permission (the player is offered to delete
+      // them when uninstalling). Paths are relative, like "packs/a.taco". All calls return Promises that
       // reject with an Error(message). A FileInfo is {name, size, dir, modified}.
       files: {
         // Download a URL on the manifest's `network` list into `path`; onProgress(got, total)
@@ -367,7 +367,7 @@ b, strong { font-weight: 600; }
           const onProgress = opts && typeof opts.onProgress === "function" ? opts.onProgress : null;
           return fileAsk("download", {url: String(url), path: String(path)}, onProgress);
         },
-        // The player picks a file on their computer; it is copied to `path`.
+        // The player picks a file on their computer; it is copied to `path`. Call it from a click handler.
         import(path) { return fileAsk("import", {path: String(path)}); },
         list(dir) { return fileAsk("list", {path: String(dir ?? "")}); },
         stat(path) { return fileAsk("stat", {path: String(path)}); },

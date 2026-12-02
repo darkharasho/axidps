@@ -1066,6 +1066,15 @@ fn files_job(n: u64, a: &serde_json::Value, m: Option<Manifest>, storage: bool) 
     })
 }
 
+/// An import opens a picker on the player's screen, so it only runs right after a click on the
+/// overlay (as a clipboard copy does); every other call goes on.
+fn files_gate(job: files::Job, last_click: Option<Instant>, now: Instant) -> Result<files::Job, String> {
+    match job {
+        files::Job::Import { .. } if !notify::copy_allowed(last_click, now) => Err("needs a click".into()),
+        job => Ok(job),
+    }
+}
+
 /// The page call that carries one files answer or progress report.
 fn files_call_js(call: &files::Call) -> String {
     match call {
@@ -1210,6 +1219,7 @@ impl App {
             let m = a.get("plugin").and_then(|x| x.as_str()).and_then(|id| self.plugins.state.manifest(id));
             files_job(n, a, m, self.files.is_some())
         };
+        let job = job.and_then(|j| files_gate(j, self.last_click, Instant::now()));
         match (job, &self.files) {
             (Ok(job), Some(f)) => f.ask(job),
             (Err(e), _) => Self::js(st, files_call_js(&files::Call::Done { n, result: Err(e) })),
@@ -1999,6 +2009,19 @@ mod tests {
             "network":["github.com"],"windows":[{{"id":"w","title":"W","entry":"w.html"}}]}}"#
         );
         axidps_plugins::manifest::parse(j.as_bytes(), std::path::Path::new("/tmp/a.a")).expect("manifest")
+    }
+
+    #[test]
+    fn import_needs_a_recent_click() {
+        let now = Instant::now();
+        let import = || files::Job::Import { n: 1, plugin: "a.a".into(), path: "x".into() };
+        assert_eq!(files_gate(import(), None, now).err().as_deref(), Some("needs a click"));
+        let old = now.checked_sub(std::time::Duration::from_secs(60));
+        assert_eq!(files_gate(import(), old, now).err().as_deref(), Some("needs a click"));
+        assert!(matches!(files_gate(import(), Some(now), now), Ok(files::Job::Import { .. })));
+        // Other calls never need one.
+        let list = files::Job::List { n: 2, plugin: "a.a".into(), path: String::new() };
+        assert!(matches!(files_gate(list, None, now), Ok(files::Job::List { .. })));
     }
 
     #[test]

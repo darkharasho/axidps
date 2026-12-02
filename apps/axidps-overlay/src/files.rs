@@ -57,7 +57,7 @@ impl UreqHttp {
 
 impl Http for UreqHttp {
     fn get(&self, url: &str) -> Result<HttpResp, String> {
-        let r = self.0.get(url).call().map_err(|e| e.to_string())?;
+        let r = self.0.get(url).call().map_err(|_| "failed".to_string())?;
         let header = |name: &str| r.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
         let location = header("location");
         let len = header("content-length").and_then(|v| v.parse().ok());
@@ -151,8 +151,18 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What a plugin is told of an io error: a fixed word, never the OS's own text. The deliberate
+/// messages of the storage core pass through; a missing file is "not found"; the rest "failed".
 fn es(e: io::Error) -> String {
-    e.to_string()
+    const KNOWN: [&str; 7] =
+        ["bad path", "not a folder", "is a folder", "entry too large", "too large", "over quota", "too many entries"];
+    if e.kind() == io::ErrorKind::NotFound {
+        return "not found".into();
+    }
+    match e.get_ref().map(|i| i.to_string()) {
+        Some(m) if KNOWN.contains(&m.as_str()) => m,
+        _ => "failed".into(),
+    }
 }
 
 struct Dl {
@@ -860,6 +870,27 @@ mod tests {
         assert!(got.len() <= 4 * 10 + 1, "{}", got.len());
         assert!(got.len() >= 10, "{}", got.len());
         assert_eq!(*got.last().unwrap(), (1000, Some(1000)));
+    }
+
+    #[test]
+    fn errors_are_fixed_words_not_os_text() {
+        let (_d, mut f) = files(web(&[]), None, 100);
+        let p = "a.a".to_string();
+        f.ask(Job::Stat { n: 1, plugin: p.clone(), path: "nope".into() });
+        assert_eq!(finish(&mut f, 1).1, Err("not found".into()));
+        f.ask(Job::List { n: 2, plugin: p.clone(), path: "nope".into() });
+        assert_eq!(finish(&mut f, 2).1, Err("not found".into()));
+        f.ask(Job::Remove { n: 3, plugin: p.clone(), path: "nope".into() });
+        assert_eq!(finish(&mut f, 3).1, Err("not found".into()));
+        f.ask(Job::Write { n: 4, plugin: p.clone(), path: "x".into(), data: b"hi".to_vec() });
+        assert_eq!(finish(&mut f, 4).1, Ok(json!(true)));
+        f.ask(Job::List { n: 5, plugin: p.clone(), path: "x".into() });
+        assert_eq!(finish(&mut f, 5).1, Err("not a folder".into()));
+        assert_eq!(es(io::Error::from(io::ErrorKind::NotFound)), "not found");
+        assert_eq!(es(io::Error::from(io::ErrorKind::PermissionDenied)), "failed");
+        assert_eq!(es(io::Error::other("something at C:\\Users\\x")), "failed");
+        assert_eq!(es(io::Error::new(io::ErrorKind::InvalidData, "too many entries")), "too many entries");
+        assert_eq!(es(io::Error::new(io::ErrorKind::InvalidData, "invalid Zip archive")), "failed");
     }
 
     #[test]

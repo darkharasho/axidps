@@ -18,6 +18,8 @@ pub const FILES_QUOTA: u64 = 1 << 30;
 pub const MAX_WRITE: usize = 8 << 20;
 /// The most one archive entry reads back (a corrupt or hostile archive can claim more).
 const MAX_ENTRY: u64 = 256 << 20;
+/// Most entries an archive may hold.
+const MAX_ENTRIES: usize = 200_000;
 /// Archives kept open (with their entry index) between reads.
 const CACHE_SLOTS: usize = 4;
 /// The suffix of an unfinished download or write; hidden and swept on open.
@@ -142,8 +144,15 @@ struct Archive {
 
 impl Archive {
     fn open(path: &Path, key: (SystemTime, u64)) -> io::Result<Archive> {
+        Self::open_capped(path, key, MAX_ENTRIES)
+    }
+
+    fn open_capped(path: &Path, key: (SystemTime, u64), cap: usize) -> io::Result<Archive> {
         let mut zip = zip::ZipArchive::new(File::open(path)?)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        if zip.len() > cap {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "too many entries"));
+        }
         let mut entries = Vec::new();
         let mut files = HashMap::new();
         let mut dirs = HashSet::new();
@@ -424,6 +433,8 @@ impl Store {
     /// The entries of the folder `dir` (`""` is the root), or of a folder inside an archive.
     /// `.part` files are hidden.
     pub fn list(&self, dir: &str) -> io::Result<Vec<FileInfo>> {
+        // One trailing `/` is fine: "packs/" is "packs".
+        let dir = dir.strip_suffix('/').filter(|d| !d.is_empty()).unwrap_or(dir);
         match self.resolve(dir, true)? {
             Target::Archive { file, inner } => self.with_archive(&file, |a| a.list(&inner)),
             // An archive file named as a folder lists its top level.
@@ -835,6 +846,38 @@ mod tests {
             kind(s.read("p.taco/a\0b")),
             std::io::ErrorKind::InvalidInput
         );
+    }
+
+    #[test]
+    fn list_accepts_one_trailing_slash() {
+        let (_t, s) = store(FILES_QUOTA);
+        s.write("packs/a.txt", b"x").unwrap();
+        let (fin, _) = s.part_path("packs/p.taco").unwrap();
+        make_zip(&fin);
+        assert_eq!(s.list("packs/").unwrap(), s.list("packs").unwrap());
+        assert_eq!(s.list("packs/p.taco/").unwrap(), s.list("packs/p.taco").unwrap());
+        assert_eq!(s.list("packs/p.taco/Data/").unwrap(), s.list("packs/p.taco/Data").unwrap());
+        for bad in ["/", "packs//", "//"] {
+            assert_eq!(s.list(bad).unwrap_err().to_string(), "bad path", "{bad}");
+        }
+        // Only list takes it.
+        assert_eq!(s.stat("packs/").unwrap_err().to_string(), "bad path");
+    }
+
+    #[test]
+    fn archive_with_too_many_entries_is_refused() {
+        let (t, _s) = store(FILES_QUOTA);
+        let p = t.path().join("many.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        for i in 0..5 {
+            z.start_file(format!("f{i}"), o).unwrap();
+        }
+        z.finish().unwrap();
+        let key = (SystemTime::UNIX_EPOCH, 0);
+        assert!(Archive::open_capped(&p, key, 5).is_ok());
+        let e = Archive::open_capped(&p, key, 4).err().unwrap();
+        assert_eq!((e.kind(), e.to_string().as_str()), (io::ErrorKind::InvalidData, "too many entries"));
     }
 
     #[test]

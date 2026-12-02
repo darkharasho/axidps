@@ -975,8 +975,8 @@ test("uninstall asks first; nothing is sent or forgotten without a yes", () => {
 });
 
 test("uninstall asks the host for the files size, then whether to delete them", () => {
-  const s = storePayload([listing("i.have", { installed: "1.0.0" })]);
   const run = (size, answer) => {
+    const s = storePayload([listing("i.have", { installed: "1.0.0" })]);
     const t = storeHost(s, uninstallSaved(), true);
     if (answer === "keep") t.h.env.confirm = (text, ok, y, n) => { t.asked.push({ text, ok }); if (n) n(); else y(); };
     t.h.storeAct("i.have", "uninstall");
@@ -999,6 +999,25 @@ test("uninstall asks the host for the files size, then whether to delete them", 
   // An answer comes once.
   yes.h.storeFilesSize({ id: "i.have", size: 1 });
   assert.strictEqual(yes.sent.length, 2);
+});
+
+test("uninstall marks the card busy from the click, and clears it if the player backs out", () => {
+  const s = storePayload([listing("i.have", { installed: "1.0.0" })]);
+  const busy = h => h.store.plugins.find(x => x.id === "i.have").busy === true;
+  const t = storeHost(s, uninstallSaved(), false);
+  let cancel = null;
+  t.h.env.confirm = (text, ok, y, n, nl, c) => {
+    t.asked.push({ text, ok });
+    if (t.asked.length === 1) y(); else cancel = c;
+  };
+  t.h.storeAct("i.have", "uninstall");
+  assert.ok(busy(t.h), "busy before the size answer");
+  t.h.storeAct("i.have", "uninstall");
+  assert.strictEqual(t.sent.length, 1, "a second click does nothing while busy");
+  t.h.storeFilesSize({ id: "i.have", size: 10 });
+  assert.ok(busy(t.h), "busy while the files question is up");
+  cancel();
+  assert.ok(!busy(t.h), "backing out clears it");
 });
 
 // Uninstall for a plugin with no files folder: the host answers the size ask with null, and the
