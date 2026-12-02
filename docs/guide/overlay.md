@@ -122,18 +122,21 @@ Skill icons come from ArenaNet's API (`api.guildwars2.com`).
 ## Your own windows
 
 Click **+ New window** in the Windows tab and pick **Blank** or **Copy of** a window you have.
-You can have up to 16 of your own windows, with up to 8 columns each. A custom window's settings:
+You can have up to 16 of your own windows, with up to 16 columns each, enough for every boon. A custom window's settings:
 
 | Setting | Choices |
 | --- | --- |
 | Name | Click it to type a name. |
-| Each row is | A player, One total, A boon |
+| Each row is | A player, A subgroup (players added up, boon uptime averaged), Both (each subgroup, then its players), One total, A boon |
 | Who to count | Squad, My subgroup, Just me, and **Only these classes** to filter by profession or spec |
 | Count over | This fight, Last 10s, Last 30s, Last 60s, Whole session |
 | Show it as | Table, Bars, One number, Chart |
-| Columns | **+ Add a column** to search the stats; drag the grip to reorder. Each column shows its total, per second (`/s`) or share (`%`). |
+| Columns | **+ Add a column** to search the stats; drag the grip to reorder. Each column shows its total, per second (`/s`) or share (`%`). **+ Every boon's uptime** adds them all at once. |
 | Sort by | Any column or Name, Highest first or Lowest first |
 | How many rows | How many players show at once: Auto (Options > Windows > How many players to show) or a number. Scroll the wheel over the window for the rest. |
+| Boon headers | Short names (`Mgt`, `Qck`) or the boons' icons. Shown when a column is a boon. |
+| Name length | Full names, or cut to 1 to 12 letters. |
+| Column widths | Drag the right edge of a column's header in the window to make it narrower or wider. **Reset widths** goes back to the usual sizes. |
 
 Every stat you can pick, and why it is allowed, is listed in
 [Custom window stats](../custom-windows-stats.md). Click **Remove** to delete a custom window.

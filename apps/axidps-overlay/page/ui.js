@@ -14,6 +14,8 @@ const textScale = () => axidpsText.size(saved.textSize) / 100;
 // Sizes in window `w` (its compact rows, Windows tab; else Settings' Compact windows).
 const colW = (n, w) => axidpsText.col(n, textScale(), compactOf(w).rows);
 const boxW = (n, w) => axidpsText.box(n, textScale(), compactOf(w).rows);
+// colW's inverse: a column's width at Normal text from its width now (what spec.widths keep).
+const colUnits = (px, w) => Math.round((px - (compactOf(w).rows ? 8 : 12)) / textScale() + 12);
 // What a window's layout depends on besides its own content: its compact rows, its rank column
 // and the text size.
 const sizeKey = w => (compactOf(w).rows ? "c" : "") + (rankOn(w) ? "" : "n") + axidpsText.size(saved.textSize);
@@ -2392,18 +2394,28 @@ function buildCustom(w) {
   w.drawn = "";
   const foot = `<div class="foot"><span class="sum"></span><span class="scroll"></span></div>`;
   if (spec.look === "table") {
-    const cols = spec.stats.map(s => ({s, w: colW(axidpsCustom.colWidth(s), w)}));
+    const C = axidpsCustom, ws = spec.widths || {};
+    // Widths are kept at Normal text (spec.widths, set by dragging a header's right edge).
+    const cols = spec.stats.map(s => {
+      const id = C.colId(s);
+      return {s, id, w: colW(ws[id] || C.colWidth(s, spec.heads), w)};
+    });
     const rk = rankOn(w);
-    w.body.style.width = (boxW(170, w) + (rk ? colW(28, w) : 0) + cols.reduce((n, c) => n + c.w, 0)) + "px";
-    w.body.innerHTML = `<table><colgroup>${rk ? `<col style="width:${colW(28, w)}px">` : ""}<col>` +
-      cols.map(c => `<col style="width:${c.w}px">`).join("") + `</colgroup><thead><tr>${rk ? "<th>#</th>" : ""}` +
-      `<th class="l" data-k="name">Name</th>` +
-      cols.map(c => `<th data-k="${c.s.key}" data-tip="${esc(statTip(c.s))}">${esc(statHead(c.s))}</th>`).join("") +
+    const nameW = ws.name ? colW(ws.name, w) : boxW(170, w);
+    w.body.style.width = (nameW + (rk ? colW(28, w) : 0) + cols.reduce((n, c) => n + c.w, 0)) + "px";
+    const grip = id => `<i class="cgrip" data-col="${esc(id)}" data-tip="drag to resize"></i>`;
+    w.body.innerHTML = `<table class="ctab"><colgroup>${rk ? `<col style="width:${colW(28, w)}px">` : ""}` +
+      `<col data-col="name" style="width:${nameW}px">` +
+      cols.map(c => `<col data-col="${esc(c.id)}" style="width:${c.w}px">`).join("") + `</colgroup><thead><tr>${rk ? "<th>#</th>" : ""}` +
+      `<th class="l" data-k="name">Name${grip("name")}</th>` +
+      cols.map(c => `<th data-k="${c.s.key}" data-tip="${esc(statTip(c.s))}">${headCell(c.s, spec.heads)}${grip(c.id)}</th>`).join("") +
       `</tr></thead><tbody></tbody></table><div class="empty"></div>` + foot;
-    w.body.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => {
+    w.body.querySelectorAll("th[data-k]").forEach(th => th.onclick = e => {
+      if (e.target.closest(".cgrip")) return;
       const cur = w.def.spec.sort, key = th.dataset.k;
       updateSpec(w.id, {sort: cur.key === key ? {key, asc: !cur.asc} : {key, asc: key === "name"}});
     });
+    w.body.querySelectorAll(".cgrip").forEach(g => g.onpointerdown = e => colDrag(w, g, e));
   } else if (spec.look === "bars") {
     w.body.style.width = boxW(250, w) + "px";
     w.body.innerHTML = `<div class="cbars"></div><div class="empty"></div>` + foot;
@@ -2418,6 +2430,46 @@ function buildCustom(w) {
       `<span class="peak"></span></div>`;
   }
 }
+// A column's header: its short text, or with heads "icons" a boon's icon (and the measure after it).
+function headCell(s, heads) {
+  const st = STATS[s.key], u = heads === "icons" && st.kind === "boon" ? skillIcon(st.boon) : "";
+  if (!u) return esc(statHead(s));
+  return `<img class="bh" src="${esc(u)}" alt="">${st.suffix ? `<span>${esc(st.suffix)}</span>` : ""}`;
+}
+// Dragging a header's right edge: the column follows the pointer, and on release its width (at
+// Normal text) is kept in the spec. The window's width follows too.
+function colDrag(w, g, e) {
+  if (e.button) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const id = g.dataset.col;
+  const col = [...w.body.querySelectorAll("col[data-col]")].find(c => c.dataset.col === id);
+  if (!col) return;
+  const x0 = e.clientX, w0 = parseFloat(col.style.width) || col.getBoundingClientRect().width;
+  const body0 = parseFloat(w.body.style.width) || w.body.getBoundingClientRect().width;
+  const min = colW(axidpsCustom.MIN_COL, w), max = colW(axidpsCustom.MAX_COL, w);
+  let px = w0;
+  g.classList.add("drag");
+  const move = ev => {
+    px = Math.max(min, Math.min(max, Math.round(w0 + ev.clientX - x0)));
+    col.style.width = px + "px";
+    w.body.style.width = (body0 + px - w0) + "px";
+  };
+  const end = () => {
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", end);
+    document.removeEventListener("pointercancel", end);
+    g.classList.remove("drag");
+    if (px === w0) return;
+    const spec = w.def.spec;
+    updateSpec(w.id, {widths: Object.assign({}, spec.widths, {[id]: colUnits(px, w)})});
+  };
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", end);
+  document.addEventListener("pointercancel", end);
+}
+// A subgroup row's name: "Group 3", or "G3" when names are cut short.
+const groupName = (p, max) => !p.group ? (max && max < 8 ? "–" : p.name) : max && max < 7 ? `G${p.group}` : p.name;
 const SPAN_TEXT = {fight: "this fight", session: "this session"};
 const spanText = sp => SPAN_TEXT[sp] || `last ${sp.slice(5)} s`;
 
@@ -2453,19 +2505,30 @@ function renderCustom(w) {
     w.body.querySelector(".cbars").innerHTML = shown.map((r, i) => {
       const p = r.p, col = PROF[p.prof] || PROF[0];
       return `<div class="bl${p.me ? " me" : ""}" data-acct="${esc(p.account)}" data-tip="${esc(p.account)}" style="border-left-color:${col};` +
-        `background:${rowBar(col, frac(r))}"><span class="n">${rk ? `<span class="rk">${w.offset + i + 1}</span>` : ""}` +
-        `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}${esc(p.name)}</span>` +
+        `background:${rowBar(col, frac(r))}"><span class="n">` +
+        `${rk ? `<span class="rk">${p.subgroup && spec.rows === "both" ? "" : r.rank || w.offset + i + 1}</span>` : ""}` +
+        `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}` +
+        `${esc(p.subgroup ? groupName(p, spec.nameMax) : axidpsCustom.shortName(p.name, spec.nameMax))}</span>` +
         `<span class="v${part(s, p) ? " part" : ""}">${esc(customText(s, r.values[0], null, p, view))}</span></div>`;
     }).join("") + blanks;
   } else {
     w.body.querySelector("tbody").innerHTML = shown.map((r, i) => {
       const p = r.p;
-      // A boons window's rows are boons: the name only (the page has no boon icons), one cell per measure.
+      // A boons window's rows are boons: the boon's icon and name, one cell per measure.
       if (spec.rows === "boons") {
-        return `<tr class="p">${rk ? `<td>${w.offset + i + 1}</td>` : ""}<td class="l name">${esc(p.name)}</td>` +
+        const u = skillIcon(p.boon);
+        return `<tr class="p">${rk ? `<td>${w.offset + i + 1}</td>` : ""}<td class="l name">` +
+          `${u ? `<img src="${esc(u)}" alt="">` : ""}${esc(axidpsCustom.shortName(p.name, spec.nameMax))}</td>` +
           spec.stats.map((s, j) => `<td>${esc(customText(s, r.values[j], r.keys[j]))}</td>`).join("") + `</tr>`;
       }
-      return `<tr class="p${p.me ? " me" : ""}" data-acct="${esc(p.account)}">${rk ? `<td>${w.offset + i + 1}</td>` : ""}${nameCell(p, frac(r))}` +
+      // A subgroup's row (rows "groups" or "both"): no player to open, no rank.
+      if (p.subgroup) {
+        return `<tr class="p grp">${rk ? `<td>${spec.rows === "groups" ? r.rank : ""}</td>` : ""}<td class="l name" data-tip="${esc(p.name)}">${esc(groupName(p, spec.nameMax))}</td>` +
+          spec.stats.map((s, j) => `<td data-k="${esc(s.key)}"${part(s, p) ? ' class="part"' : ""}>${esc(customText(s, r.values[j], null, p, view))}</td>`).join("") +
+          `</tr>`;
+      }
+      const shortP = spec.nameMax ? Object.assign({}, p, {name: axidpsCustom.shortName(p.name, spec.nameMax)}) : p;
+      return `<tr class="p${p.me ? " me" : ""}${spec.rows === "both" ? " in" : ""}" data-acct="${esc(p.account)}">${rk ? `<td>${r.rank || w.offset + i + 1}</td>` : ""}${nameCell(shortP, frac(r))}` +
         spec.stats.map((s, j) => `<td data-k="${esc(s.key)}"${part(s, p) ? ' class="part"' : ""}>${esc(customText(s, r.values[j], null, p, view))}</td>`).join("") +
         `</tr>`;
     }).join("") + blankRows(w, shown.length, page, spec.stats.length + (rk ? 2 : 1));
@@ -2911,7 +2974,8 @@ const PROF_NAMES = ["", "Guardian", "Warrior", "Engineer", "Ranger", "Thief", "E
 const FILTER_MAX = 9;
 const filterLabel = f => f.startsWith("prof:") ? (PROF_NAMES[Number(f.slice(5))] || f) : f.slice(5);
 const SEG_TEXT = {
-  rows: [["players", "A player"], ["total", "One total"], ["boons", "A boon"]],
+  rows: [["players", "A player"], ["groups", "A subgroup"], ["both", "Both"], ["total", "One total"], ["boons", "A boon"]],
+  heads: [["text", "Short names"], ["icons", "Icons"]],
   who: [["squad", "Squad"], ["group", "My subgroup"], ["me", "Just me"]],
   span: [["fight", "This fight"], ["last:10", "Last 10s"], ["last:30", "Last 30s"], ["last:60", "Last 60s"], ["session", "Whole session"]],
   look: [["table", "Table"], ["bars", "Bars"], ["number", "One number"], ["chart", "Chart"]],
@@ -2990,7 +3054,10 @@ function customSettings(spec, full, filterOpen, note, addOpen) {
     } else {
       if (m.fight.length) body = `<span class="grp">Fight</span><div class="pgrid">` +
         m.fight.map(k => pick(k, STATS[k].name, STATS[k].head)).join("") + `</div>`;
+      const ups = C.SQUAD_BOONS.filter(b => !has(`boon:${b}:up`));
       if (m.boons.length) body += `<span class="grp">Boons</span><span class="bhint">uptime, or how much each player gives to themself, their group or the squad</span>` +
+        (ups.length ? `<button class="pk" data-cact="addups" data-tip="add the uptime of every boon not shown yet"${colsFull ? " disabled" : ""}>` +
+          `<span>+ Every boon's uptime</span></button>` : "") +
         `<div class="bgrid">` + m.boons.map(b => `<span class="bn">${esc(STATS[`boon:${b}:up`].label)}</span>` +
           BOON_MEAS.map(([x, text]) => pick(`boon:${b}:${x}`, text)).join("")).join("") + `</div>`;
     }
@@ -3016,6 +3083,16 @@ function customSettings(spec, full, filterOpen, note, addOpen) {
   const dir = `<div class="seg" data-f="dir">` + SEG_TEXT.dir.map(([v, t]) =>
     `<button data-cact="sortdir" data-v="${v}"${(v === "asc") === !!spec.sort.asc ? ' class="on"' : ""}>${t}</button>`).join("") + `</div>`;
   const heal = spec.stats.some(s => HEAL_KEY(s.key));
+  const table = spec.look === "table", named = spec.look !== "number" && spec.look !== "chart" && spec.rows !== "total";
+  const hasBoon = spec.stats.some(s => STATS[s.key].kind === "boon");
+  const sized = Object.keys(spec.widths || {}).length > 0;
+  const look = (table && hasBoon ? crow("Boon headers", seg("heads", spec.heads)) : "") +
+    (named ? crow("Name length", `<div class="step"><button data-cact="names-" aria-label="Shorter">&minus;</button>` +
+      `<b>${spec.nameMax ? `${spec.nameMax} letters` : "Full"}</b><button data-cact="names+" aria-label="Longer"` +
+      `${spec.nameMax ? "" : " disabled"}>+</button></div>`) : "") +
+    (table ? crow("Column widths", sized
+      ? `<button data-cact="widths0">Reset widths</button>`
+      : `<p class="note">Drag the right edge of a column's header in the window to resize it.</p>`) : "");
   const left = crow("Name", nameField(spec)) +
     crow("Each row is", seg("rows", spec.rows)) +
     crow("Who to count", seg("who", spec.who.base) + `<div class="chips">${filters}</div>`) +
@@ -3027,7 +3104,7 @@ function customSettings(spec, full, filterOpen, note, addOpen) {
     (note ? `<div class="cnote">${esc(note)}</div>` : "") +
     crow("Sort by", `<div class="chips sortk">${sortBtns}</div>` + dir) +
     crow("How many rows", `<div class="step"><button data-cact="limit-" aria-label="Fewer">&minus;</button>` +
-      `<b>${spec.limit || "Auto"}</b><button data-cact="limit+" aria-label="More">+</button></div>`);
+      `<b>${spec.limit || "Auto"}</b><button data-cact="limit+" aria-label="More">+</button></div>`) + look;
   return `<div class="tbl cw" data-c="${spec.id}">` +
     `<div class="cols2"><div class="cl">${left}</div><div class="cr">${right}</div></div></div>`;
 }
@@ -3302,6 +3379,19 @@ function builderAct(hw, b) {
       if (stats.length >= axidpsCustom.MAX_STATS || stats.some(s => s.key === k)) return;
       return updateSpec(id, {stats: stats.concat({key: k, as: "total"})});
     }
+    case "addups": {
+      const add = axidpsCustom.SQUAD_BOONS.map(b => `boon:${b}:up`).filter(k => !stats.some(s => s.key === k))
+        .slice(0, Math.max(0, axidpsCustom.MAX_STATS - stats.length));
+      if (!add.length) return;
+      const next = updateSpec(id, {stats: stats.concat(add.map(key => ({key, as: "total"})))});
+      if (next && add.length < axidpsCustom.SQUAD_BOONS.filter(b => !spec.stats.some(s => s.key === `boon:${b}:up`)).length)
+        note(`A window shows up to ${axidpsCustom.MAX_STATS} tracked stats, so not every boon fit.`);
+      return;
+    }
+    // Names: Full, then from 12 letters down to 1; + past the longest name is Full again.
+    case "names-": return updateSpec(id, {nameMax: spec.nameMax ? Math.max(1, spec.nameMax - 1) : 12});
+    case "names+": return updateSpec(id, {nameMax: !spec.nameMax || spec.nameMax >= 12 ? null : spec.nameMax + 1});
+    case "widths0": return updateSpec(id, {widths: {}});
     case "rm":
       if (stats.length < 2 || i < 0) return;
       stats.splice(i, 1);
@@ -4928,6 +5018,16 @@ if (DEMO.includes("demo")) {
       specs.push({id: "c1", name: "Boons", rows: "boons", who: {base: "group"}, stats: [{key: "boons:up"}, {key: "boons:group"}]},
         {id: "c2", name: "Quickness", look: "bars", stats: [{key: "boon:1187:group"}]},
         {id: "c3", name: "Alacrity", rows: "total", look: "number", stats: [{key: "boon:30328:up"}]});
+    }
+    // custom=boontable: every boon's uptime by subgroup, then its players (icon headers, short
+    // names, narrow columns), and the same by subgroup only.
+    if (DEMO.includes("boontable")) {
+      specs.length = 0;
+      const ups = axidpsCustom.SQUAD_BOONS.map(b => ({key: `boon:${b}:up`}));
+      const narrow = Object.fromEntries(ups.map(s => [`${s.key}|total`, 40]));
+      specs.push({id: "c1", name: "Boon table", rows: "both", heads: "icons", nameMax: 6, stats: ups,
+        sort: {key: "name", asc: true}, widths: Object.assign({name: 70}, narrow)},
+        {id: "c2", name: "Subgroups", rows: "groups", heads: "icons", stats: ups, sort: {key: "name", asc: true}});
     }
     if (DEMO.includes("xss")) specs[0].name = "<img src=x onerror=alert(1)>";
     saved.custom = axidpsCustom.normalizeAll(specs);
