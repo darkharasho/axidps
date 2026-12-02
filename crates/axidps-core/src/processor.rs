@@ -340,7 +340,7 @@ impl Processor {
                         // The log records why it ended: the tripped state, not the start one.
                         a.fight.status = Some(*ev);
                         a.fight.unix_at = Some((time_ms, unix_s));
-                        outcome = self.end_at(time_ms);
+                        outcome = self.end_now(time_ms);
                     }
                 } else {
                     self.blocked = false;
@@ -355,10 +355,7 @@ impl Processor {
                 if self.map_changed(ev) {
                     if let Some(a) = self.active.as_mut() {
                         a.fight.map_exit = true;
-                        outcome = match a.empty_since {
-                            Some(at) => self.end_waiting(at),
-                            None => self.end_at(time_ms),
-                        };
+                        outcome = self.end_now(time_ms);
                     }
                     self.forget_instances();
                 } else if let Some(a) = self.active.as_mut() {
@@ -370,7 +367,7 @@ impl Processor {
             Event::LogControl { action, .. } => match action {
                 LogAction::End => {
                     if self.active.is_some() {
-                        outcome = self.end_at(time_ms);
+                        outcome = self.end_now(time_ms);
                     }
                 }
                 LogAction::Start => {
@@ -581,10 +578,14 @@ impl Processor {
 
     fn check_inactive(&mut self, now_ms: u64) -> Option<FightOutcome> {
         let a = self.active.as_ref()?;
-        if let Some(at) = a.empty_since
-            && now_ms.saturating_sub(at) > self.rules.regroup_ms
-        {
-            return self.end_waiting(at);
+        // While waiting for the squad to come back, the wait governs (it may be longer than
+        // `inactive_ms`).
+        if let Some(at) = a.empty_since {
+            return if now_ms.saturating_sub(at) > self.rules.regroup_ms {
+                self.end_waiting(at)
+            } else {
+                None
+            };
         }
         let last = a.last_activity_ms;
         if now_ms.saturating_sub(last) > self.rules.inactive_ms {
@@ -740,6 +741,15 @@ impl Processor {
         } else {
             a.empty_since = Some(time_ms);
             None
+        }
+    }
+
+    /// End the recording fight now (map change, core off, `LogControl::End`), or at the last
+    /// exit if it is waiting for the squad to come back.
+    fn end_now(&mut self, time_ms: u64) -> Option<FightOutcome> {
+        match self.active.as_ref()?.empty_since {
+            Some(at) => self.end_waiting(at),
+            None => self.end_at(time_ms),
         }
     }
 
@@ -969,6 +979,64 @@ mod tests {
         let (f, _) = ended(p.push(16_000, &map(39)));
         assert_eq!(f.end_ms, 15_000);
         assert!(f.map_exit);
+    }
+
+    /// A grace longer than `inactive_ms`: the wait governs, not inactivity. The fight still
+    /// ends at the last exit, without the noise seen while waiting.
+    #[test]
+    fn grace_longer_than_inactivity_waits_it_out() {
+        let mut p = Processor::new(WvwRules {
+            regroup_ms: 25_000,
+            ..WvwRules::default()
+        });
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        enemy(&mut p, 101);
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        p.push(16_000, &strike(100, 101));
+        assert!(p.tick(35_001).is_none(), "inactivity does not end a waiting fight");
+        assert!(p.tick(40_000).is_none());
+        let (f, _) = ended(p.tick(40_001));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(f.events.iter().all(|&(t, _)| t <= 15_000));
+    }
+
+    /// Core turning off while waiting ends the fight at the last exit, with the trip recorded.
+    #[test]
+    fn core_trip_while_waiting_ends_at_exit() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        enemy(&mut p, 101);
+        p.push(0, &status(0, 1_700_000_000));
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        p.push(16_000, &strike(100, 101));
+        let (f, _) = ended(p.push(17_000, &status(2, 1_700_000_017)));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(f.events.iter().all(|&(t, _)| t <= 15_000));
+        assert!(matches!(f.status, Some(Event::Status { group_state, .. }) if group_state[0] == 2));
+        assert_eq!(f.unix_at, Some((17_000, 1_700_000_017)));
+    }
+
+    /// `LogControl::End` while waiting ends the fight at the last exit.
+    #[test]
+    fn log_end_while_waiting_ends_at_exit() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        enemy(&mut p, 101);
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        p.push(16_000, &strike(100, 101));
+        let end = Event::LogControl {
+            action: LogAction::End,
+            reason: 0,
+        };
+        let (f, _) = ended(p.push(17_000, &end));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(f.events.iter().all(|&(t, _)| t <= 15_000));
     }
 
     /// No grace: the last exit ends the fight at once (arcdps parity).
