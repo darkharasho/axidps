@@ -643,7 +643,7 @@ struct Delegate {
     sounds: RefCell<Vec<(String, String, u32)>>,
     /// Plugin copies to the clipboard (`{"clipboard": {"n", "text"}}`): (n, text).
     copies: RefCell<Vec<(u64, String)>>,
-    /// The GW2 API key page's asks and plugins' token asks (`{"gw2api": ...}`).
+    /// The GW2 API keys page's asks and plugins' token asks (`{"gw2api": ...}`).
     gw2: RefCell<Vec<serde_json::Value>>,
     /// Plugins' file asks (`{"files": ...}`).
     files: RefCell<Vec<serde_json::Value>>,
@@ -1024,6 +1024,8 @@ struct App {
     last_click: Option<Instant>,
     /// The player's GW2 API key and plugins' subtokens (started with the first ask).
     gw2: Option<gw2api::Gw2Api>,
+    /// The account the player is logged into, from the live feed (`:Name.1234`); the last seen.
+    me_account: Option<String>,
     /// Plugins' stored files and downloads; None when there is no data folder.
     files: Option<files::Files>,
     /// World layers (icons and trails); None without a data folder or when the files can't be made.
@@ -1612,14 +1614,31 @@ impl App {
             let asks = std::mem::take(&mut *st.delegate.gw2.borrow_mut());
             if !asks.is_empty() && self.gw2.is_none() {
                 let config = axidps_protocol::paths::config_dir().unwrap_or_else(std::env::temp_dir);
-                self.gw2 = Some(gw2api::Gw2Api::new(&config, Box::new(gw2api::UreqApi::new())));
+                let g = gw2api::Gw2Api::new(&config, Box::new(gw2api::UreqApi::new()));
+                g.ask(gw2api::Job::Account(self.me_account.clone()));
+                self.gw2 = Some(g);
             }
             for a in asks {
                 let Some(g) = &self.gw2 else { break };
+                let id = |v: &serde_json::Value| v.get("id").and_then(|x| x.as_u64()).and_then(|x| u32::try_from(x).ok());
+                let name = |v: &serde_json::Value| v.get("name").and_then(|x| x.as_str()).unwrap_or_default().to_string();
                 match (a.as_str(), a.get("token")) {
                     (Some("state"), _) => g.ask(gw2api::Job::State),
-                    (Some("paste"), _) => g.ask(gw2api::Job::SetKey(notify::paste().unwrap_or_default())),
-                    (Some("clear"), _) => g.ask(gw2api::Job::ClearKey),
+                    // {"add": {"name"}}: the key is the clipboard's, never the page's.
+                    _ if a.get("add").is_some() => {
+                        let n = name(&a["add"]);
+                        g.ask(gw2api::Job::Add { text: notify::paste().unwrap_or_default(), name: n });
+                    }
+                    _ if a.get("remove").is_some() => {
+                        if let Some(i) = id(&a["remove"]) {
+                            g.ask(gw2api::Job::Remove(i));
+                        }
+                    }
+                    _ if a.get("rename").is_some() => {
+                        if let Some(i) = id(&a["rename"]) {
+                            g.ask(gw2api::Job::Rename { id: i, name: name(&a["rename"]) });
+                        }
+                    }
                     (_, Some(t)) => {
                         let (Some(n), Some(id)) = (t.get("n").and_then(|x| x.as_u64()), t.get("plugin").and_then(|x| x.as_str())) else { continue };
                         // The scopes come from the plugin's manifest on disk, never from the page.
@@ -1748,6 +1767,16 @@ impl App {
                 // The logs core saved, for `_logs/` (plugins with `logs`).
                 let feed = serde_json::from_str(&json).unwrap_or(serde_json::Value::Null);
                 self.plugins.state.set_logs(&feed);
+                // The account being played picks the GW2 API key plugins get; the last one seen
+                // stays (the feed drops the player between squads).
+                if let Some(a) = gw2api::feed_account(&feed)
+                    && self.me_account.as_deref() != Some(a.as_str())
+                {
+                    if let Some(g) = &self.gw2 {
+                        g.ask(gw2api::Job::Account(Some(a.clone())));
+                    }
+                    self.me_account = Some(a);
+                }
                 Self::js(st, format!("window.axidps && window.axidps.update({json})"));
             }
             self.combat.poll();
@@ -2171,6 +2200,7 @@ fn main() -> anyhow::Result<()> {
         own_keys: None,
         last_click: None,
         gw2: None,
+        me_account: None,
         files,
         layers,
         told_layers: None,
