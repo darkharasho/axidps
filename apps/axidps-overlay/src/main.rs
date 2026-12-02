@@ -18,6 +18,9 @@ mod atlas;
 mod files;
 use axidps_plugins::manifest::Manifest;
 mod gw2api;
+// wired in by the layers task
+#[allow(dead_code)]
+mod layers;
 mod notify;
 mod scheme;
 mod outline;
