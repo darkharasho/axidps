@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.23 — December 2, 2026
+
+Redrawn boon and condition icons, and a new files permission for plugins.
+
+## New
+
+- **Plugins can keep files.** A plugin with the new `files` permission gets its own folder on your PC, up to 1 GB. It can download files from its approved `network` hosts into it, or ask you to pick a file, and read them back. It can't touch anything else on disk. The permission shows as "Downloads and keeps files on your PC (up to 1 GB)", and when you uninstall the plugin you are offered to delete its folder, with its size shown. Plugin authors: see `axidps.files` in the plugin docs.
+
+## Changed
+
+- **Redrawn boon and condition icons.** The Details window now uses the sharper boon and condition icons from the gw2-class-icons 0.4.0 set, drawn as SVGs and kept in their proper proportions. Superspeed keeps its game icon. (#61)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.22 — December 1, 2026
 
 Custom windows can now be an arcdps-style boon table, and sideloaded plugins are marked so you can't miss them.
