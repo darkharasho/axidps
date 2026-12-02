@@ -47,6 +47,8 @@ impl UreqHttp {
             .http_status_as_error(false)
             .user_agent("axidps")
             .timeout_connect(Some(Duration::from_secs(30)))
+            // A silent server must not hold a slot forever; the body has no timeout (big packs).
+            .timeout_recv_response(Some(Duration::from_secs(30)))
             .build()
             .into();
         UreqHttp(agent)
@@ -130,9 +132,14 @@ impl Stores {
     }
 }
 
-/// The folder plugin files live under: `<data dir>/files`.
+/// The folder plugin files live under: `<data dir>/plugin-files`.
 pub fn default_root() -> Option<PathBuf> {
-    axidps_protocol::paths::data_dir().map(|d| d.join("files"))
+    axidps_protocol::paths::data_dir().map(|d| d.join("plugin-files"))
+}
+
+/// The busy key: Windows file names ignore case.
+fn key(plugin: &str, path: &str) -> (String, String) {
+    (plugin.to_string(), path.to_lowercase())
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -155,6 +162,8 @@ struct Dl {
 struct State {
     /// (plugin, path) of every download running or waiting, and imports in progress.
     paths: HashSet<(String, String)>,
+    /// Plugins with an import picker open.
+    pickers: HashSet<String>,
     running: HashMap<String, usize>,
     queue: VecDeque<Dl>,
 }
@@ -229,7 +238,7 @@ impl Inner {
 
     fn finish(&self, d: &Dl) -> Option<Dl> {
         let mut st = lock(&self.state);
-        st.paths.remove(&(d.plugin.clone(), d.path.clone()));
+        st.paths.remove(&key(&d.plugin, &d.path));
         if let Some(i) = st.queue.iter().position(|q| q.plugin == d.plugin) {
             return st.queue.remove(i);
         }
@@ -280,6 +289,12 @@ fn stream(
     let (dest, part) = store.part_path(path).map_err(es)?;
     let old = std::fs::metadata(&dest).map_or(0, |m| if m.is_file() { m.len() } else { 0 });
     let r = copy_part(store, &part, body, len, old, clock, progress).and_then(|got| {
+        // Others may have filled the quota while this streamed: check once more before the
+        // file counts. (Every unfinished `.part` counts, so two that don't fit together both
+        // fail rather than one slipping through.)
+        if store.usage().map_err(es)? > store.quota().saturating_add(old) {
+            return Err("over quota".to_string());
+        }
         std::fs::rename(&part, &dest).map_err(es)?;
         progress(got, Some(got));
         store.stat(path).map_err(es)
@@ -387,7 +402,7 @@ impl Files {
             Job::Download { n, plugin, network, url, path } => {
                 let d = Dl { n, plugin, network, url, path };
                 let mut st = lock(&self.inner.state);
-                if !st.paths.insert((d.plugin.clone(), d.path.clone())) {
+                if !st.paths.insert(key(&d.plugin, &d.path)) {
                     drop(st);
                     return self.inner.done(n, Err("busy".into()));
                 }
@@ -402,15 +417,25 @@ impl Files {
                 std::thread::spawn(move || inner.run_downloads(d));
             }
             Job::Import { n, plugin, path } => {
-                let key = (plugin.clone(), path.clone());
-                if !lock(&self.inner.state).paths.insert(key.clone()) {
-                    return self.inner.done(n, Err("busy".into()));
+                let k = key(&plugin, &path);
+                {
+                    let mut st = lock(&self.inner.state);
+                    if st.pickers.contains(&plugin) || st.paths.contains(&k) {
+                        drop(st);
+                        return self.inner.done(n, Err("busy".into()));
+                    }
+                    st.paths.insert(k.clone());
+                    st.pickers.insert(plugin.clone());
                 }
                 let inner = self.inner.clone();
                 // The dialog waits for the player; it gets its own thread.
                 std::thread::spawn(move || {
                     let r = inner.import(&plugin, &path);
-                    lock(&inner.state).paths.remove(&key);
+                    {
+                        let mut st = lock(&inner.state);
+                        st.paths.remove(&k);
+                        st.pickers.remove(&plugin);
+                    }
                     let r = inner.info(r);
                     inner.done(n, r);
                 });
@@ -609,12 +634,16 @@ mod tests {
     }
 
     fn gated() -> (Arc<(Mutex<bool>, std::sync::Condvar)>, Box<dyn Http>, Arc<AtomicUsize>) {
+        gated_len(3)
+    }
+
+    fn gated_len(size: usize) -> (Arc<(Mutex<bool>, std::sync::Condvar)>, Box<dyn Http>, Arc<AtomicUsize>) {
         let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
         let started = Arc::new(AtomicUsize::new(0));
         let (g, s) = (gate.clone(), started.clone());
         let http = Box::new(Fake(Box::new(move |_| {
             s.fetch_add(1, Ordering::SeqCst);
-            Ok(HttpResp { status: 200, location: None, len: Some(3), body: Box::new(Gate(g.clone(), Cursor::new(b"abc".to_vec()))) })
+            Ok(HttpResp { status: 200, location: None, len: Some(size as u64), body: Box::new(Gate(g.clone(), Cursor::new(vec![b'a'; size]))) })
         })));
         (gate, http, started)
     }
@@ -667,6 +696,58 @@ mod tests {
         assert_eq!(store.read("in/p.taco").unwrap(), b"markers");
         assert_eq!(left_over(&d.path().join("files2")), vec!["p.taco"]);
         drop(f.poll());
+    }
+
+    #[test]
+    fn concurrent_downloads_never_leave_the_quota_exceeded() {
+        let (gate, http, _) = gated_len(6);
+        let (d, mut f) = files(http, None, 10);
+        f.ask(dl(1, &NET, "https://github.com/a", "one"));
+        f.ask(dl(2, &NET, "https://github.com/a", "two"));
+        std::thread::sleep(Duration::from_millis(200));
+        open(&gate);
+        let a = finish(&mut f, 1).1;
+        let b = finish(&mut f, 2).1;
+        assert!(a == Err("over quota".into()) || b == Err("over quota".into()), "{a:?} {b:?}");
+        let used = f.stores().get("a.a").unwrap().usage().unwrap();
+        assert!(used <= 10, "{used}");
+        drop(d);
+    }
+
+    struct Blocking(Arc<(Mutex<bool>, std::sync::Condvar)>);
+    impl Pick for Blocking {
+        fn pick(&self) -> Option<PathBuf> {
+            let (m, c) = &*self.0;
+            let mut open = m.lock().unwrap();
+            while !*open {
+                open = c.wait(open).unwrap();
+            }
+            None
+        }
+    }
+
+    #[test]
+    fn one_picker_per_plugin() {
+        let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let d = tempfile::tempdir().unwrap();
+        let mut f = Files::with_quota(d.path().join("files"), web(&[]), Box::new(Blocking(gate.clone())), 100);
+        f.ask(Job::Import { n: 1, plugin: "a.a".into(), path: "x".into() });
+        std::thread::sleep(Duration::from_millis(100));
+        f.ask(Job::Import { n: 2, plugin: "a.a".into(), path: "y".into() });
+        assert_eq!(finish(&mut f, 2).1, Err("busy".into()));
+        open(&gate);
+        assert_eq!(finish(&mut f, 1).1, Err("cancelled".into()));
+    }
+
+    #[test]
+    fn busy_ignores_case() {
+        let (gate, http, _) = gated();
+        let (_d, mut f) = files(http, None, 1 << 20);
+        f.ask(dl(1, &NET, "https://github.com/a", "Pack.zip"));
+        f.ask(dl(2, &NET, "https://github.com/a", "pack.ZIP"));
+        assert_eq!(finish(&mut f, 2).1, Err("busy".into()));
+        open(&gate);
+        assert!(finish(&mut f, 1).1.is_ok());
     }
 
     #[test]
