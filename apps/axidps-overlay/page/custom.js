@@ -79,7 +79,7 @@ const axidpsCustom = (() => {
   for (const b of SQUAD_BOONS) for (const m of MEASURES) {
     const intensity = INTENSITY.includes(b);
     STATS[`boon:${b}:${m}`] = {kind: "boon", boon: b, measure: m, index: MEASURES.indexOf(m), intensity, noAs: true,
-      label: BOON_NAMES[b] + (m === "up" ? "" : ` (${m})`),
+      label: BOON_NAMES[b] + (m === "up" ? "" : ` (${m})`), suffix: MEASURE_HEAD[m].trim(),
       name: `${BOON_NAMES[b]} ${MEASURE_NAME[m]}`, head: BOON_SHORT[b] + MEASURE_HEAD[m],
       tip: `${BOON_NAMES[b]} ${MEASURE_TIP[m]}${intensity ? ", in stacks" : ""}`, w: m === "up" ? 58 : 62};
   }
@@ -101,18 +101,32 @@ const axidpsCustom = (() => {
     n + (" '.,()I1".includes(ch) ? 4.5 : "MW%".includes(ch) ? 10.5 : 8), 0);
   // A column's width (px) at Normal text: room for its numbers (per second and % take 8 px more)
   // and for its header (6 px padding a side and 2 to spare), so headers never run into each other.
-  const colWidth = s => Math.max(STATS[s.key].w + (s.as === "total" ? 0 : 8), Math.ceil(headWidth(headText(s)) + 14));
+  // heads "icons": boon columns show the boon's icon (about 14 px) in place of the text.
+  const colWidth = (s, heads) => Math.max(STATS[s.key].w + (s.as === "total" ? 0 : 8),
+    heads === "icons" && STATS[s.key].kind === "boon" ? 30 : Math.ceil(headWidth(headText(s)) + 14));
+  // A column's id in spec.widths: its stat and how it shows (a stat can show twice, total and %).
+  const colId = s => `${s.key}|${s.as}`;
+  // A name cut to max characters (null: whole). By code point, so no half characters.
+  const shortName = (name, max) => {
+    const a = [...String(name == null ? "" : name)];
+    return max >= 1 && a.length > max ? a.slice(0, max).join("") : a.join("");
+  };
   const isBoon = k => !!STATS[k] && STATS[k].kind === "boon";
   const isMeasure = k => !!STATS[k] && STATS[k].kind === "boons";
   // Summed keys, fight stats first: the history keeps and differences every one of them.
   const BASE_KEYS = Object.keys(STATS).filter(k => !STATS[k].rate && !isMeasure(k));
-  const MAX_CUSTOM = 16, MAX_STATS = 8, NAME_MAX = 24, MAX_LIMIT = 50, MAX_FILTERS = 9;
+  // MAX_STATS: room for every squad boon in one window.
+  const MAX_CUSTOM = 16, MAX_STATS = 16, NAME_MAX = 24, MAX_LIMIT = 50, MAX_FILTERS = 9;
   const SPANS = ["fight", "last:10", "last:30", "last:60", "session"];
   const LOOKS = ["table", "bars", "number", "chart"];
   const FILTER_RE = /^(spec:[A-Za-z ]{1,24}|prof:[1-9])$/;
   const AS = ["total", "per_s", "share"];
   const BASES = ["squad", "group", "me"];
-  const ROWS = ["players", "total", "boons"];
+  // groups: one row per subgroup; both: each subgroup's row, then its players.
+  const ROWS = ["players", "groups", "both", "total", "boons"];
+  const HEAD_KINDS = ["text", "icons"];
+  // A column's width (px at Normal text) when dragged in the window.
+  const MIN_COL = 16, MAX_COL = 400;
   // A boons window with no measure left.
   const BOON_DEFAULT = "boons:up";
   const ID_RE = /^c([1-9]|1[0-6])$/;
@@ -155,8 +169,19 @@ const axidpsCustom = (() => {
     const sortKey = sort.key === "name" || stats.some(s => s.key === sort.key) ? sort.key
       : rows === "boons" ? null : stats[0].key;
     const lim = Math.floor(Number(raw.limit));
+    const nm = Math.floor(Number(raw.nameMax));
+    // Widths only for the columns the window has (and its name column), whole px in range.
+    const ids = new Set(["name", ...stats.map(colId)]);
+    const widths = {};
+    if (isObj(raw.widths)) for (const [k, v] of Object.entries(raw.widths)) {
+      const n = Number(v);
+      if (ids.has(k) && Number.isFinite(n)) widths[k] = Math.max(MIN_COL, Math.min(MAX_COL, Math.round(n)));
+    }
     return {
       id, name, rows, stats,
+      heads: HEAD_KINDS.includes(raw.heads) ? raw.heads : "text",
+      nameMax: nm >= 1 ? Math.min(nm, NAME_MAX) : null,
+      widths,
       who: {base: BASES.includes(who.base) ? who.base : "squad", filters},
       span: SPANS.includes(raw.span) ? raw.span : "fight",
       look,
@@ -293,6 +318,16 @@ const axidpsCustom = (() => {
     return STATS[key].measure === "up" ? (players.length ? v / players.length : 0) : v;
   }
 
+  // One row standing for several players: fight stats summed (live dps/hps/bps too), boons as
+  // boonOver (uptime averaged, generation summed).
+  function aggregateRow(list, spec, seconds, live, build) {
+    const t = totalPlayer(list);
+    if (live) for (const k of ["dps", "hps", "bps"]) t[k] = list.reduce((a, p) => a + (Number(p[k]) || 0), 0);
+    const r = build(t);
+    spec.stats.forEach((s, i) => { if (isBoon(s.key)) r.values[i] = boonOver(list, s.key, seconds); });
+    return r;
+  }
+
   // rows "boons": one row per boon (SQUAD_BOONS order unless sorted) with a nonzero value for the
   // window's players, one column per measure picked. Each row's keys are its cells' boon stats
   // (for formatBoon). sort: a measure, "name" (the boon's) or null; limit applies.
@@ -331,22 +366,42 @@ const axidpsCustom = (() => {
     };
     const build = p => ({p, values: spec.stats.map((s, i) => valueOf(p, s, i))});
     let rows;
+    const idx = spec.stats.findIndex(s => s.key === spec.sort.key);
+    const dir = spec.sort.asc ? 1 : -1;
+    const byValue = (a, b) => dir * ((a.values[idx] || 0) - (b.values[idx] || 0));
+    const sortPlayers = list => {
+      if (spec.sort.key === "name") list.sort((a, b) => dir * String(a.p.name || "").localeCompare(String(b.p.name || "")));
+      else if (idx >= 0) list.sort(byValue);
+      return list;
+    };
     if (spec.rows === "total") {
-      const t = totalPlayer(matched);
-      if (live) {
-        t.dps = matched.reduce((a, p) => a + (Number(p.dps) || 0), 0);
-        t.hps = matched.reduce((a, p) => a + (Number(p.hps) || 0), 0);
-      }
-      const r = build(t);
       // Boons over the players: uptime averaged, generation summed (the ms sum is not a rate).
-      spec.stats.forEach((s, i) => { if (isBoon(s.key)) r.values[i] = boonOver(matched, s.key, seconds); });
-      rows = [r];
+      rows = [aggregateRow(matched, spec, seconds, live, build)];
     } else {
-      rows = matched.map(build);
-      const idx = spec.stats.findIndex(s => s.key === spec.sort.key);
-      const dir = spec.sort.asc ? 1 : -1;
-      if (spec.sort.key === "name") rows.sort((a, b) => dir * String(a.p.name || "").localeCompare(String(b.p.name || "")));
-      else if (idx >= 0) rows.sort((a, b) => dir * ((a.values[idx] || 0) - (b.values[idx] || 0)));
+      if (spec.rows === "groups" || spec.rows === "both") {
+        // Subgroups (0: not in one) sorted like players; by name means by group number.
+        const groups = new Map();
+        for (const p of matched) {
+          const g = Math.max(0, Math.floor(Number(p.group)) || 0);
+          if (!groups.has(g)) groups.set(g, []);
+          groups.get(g).push(p);
+        }
+        const grows = [...groups].map(([g, list]) => {
+          const r = aggregateRow(list, spec, seconds, live, build);
+          Object.assign(r.p, {name: g ? `Group ${g}` : "No group", group: g, subgroup: true});
+          r.members = list;
+          return r;
+        });
+        if (spec.sort.key === "name") grows.sort((a, b) => dir * (a.p.group - b.p.group));
+        else if (idx >= 0) grows.sort(byValue);
+        // rank: a player's place in its subgroup (rows "both"), a subgroup's among subgroups.
+        grows.forEach((r, i) => { r.rank = i + 1; });
+        rows = spec.rows === "groups" ? grows
+          : grows.flatMap(gr => [gr, ...sortPlayers(gr.members.map(build)).map((r, i) => Object.assign(r, {rank: i + 1}))]);
+        for (const r of grows) delete r.members;
+      } else {
+        rows = sortPlayers(matched.map(build));
+      }
       const lim = spec.limit || maxRows;
       if (lim >= 1) rows = rows.slice(0, lim);
     }
@@ -685,6 +740,7 @@ const axidpsCustom = (() => {
   }
 
   return {STATS, BASE_KEYS, FIGHT_KEYS, BOON_MEASURE_KEYS, CHART_KEYS, MAX_CUSTOM, MAX_STATS, NAME_MAX, SPANS, LOOKS, SQUAD_BOONS,
+    MIN_COL, MAX_COL, colId, shortName,
     filterWho, statValue, computeRows, pageRows, normalizeSpec, normalizeAll, normalizeNames, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
     boonRate, formatBoon, headText, headWidth, colWidth};
 })();

@@ -45,7 +45,7 @@ test("normalizeSpec defaults", () => {
   assert.deepStrictEqual(normalizeSpec({}, "c1"), {
     id: "c1", name: "Window 1", rows: "players", stats: [{ key: "damage", as: "total" }],
     who: { base: "squad", filters: [] }, span: "fight", look: "table",
-    sort: { key: "damage", asc: false }, limit: null,
+    sort: { key: "damage", asc: false }, limit: null, heads: "text", nameMax: null, widths: {},
   });
   assert.deepStrictEqual(blankSpec("c3"), normalizeSpec({}, "c3"));
 });
@@ -54,8 +54,8 @@ test("normalizeSpec clamps", () => {
   assert.strictEqual(normalizeSpec({ name: "x".repeat(500) }, "c1").name.length, 24);
   assert.strictEqual(normalizeSpec({ name: "a\u0000b\u001fc" }, "c1").name, "abc");
   assert.strictEqual(normalizeSpec({ name: "   " }, "c4").name, "Window 4");
-  const many = Array.from({ length: 12 }, () => ({ key: "damage" }));
-  assert.strictEqual(normalizeSpec({ stats: many }, "c1").stats.length, 8);
+  const many = Array.from({ length: 20 }, () => ({ key: "damage" }));
+  assert.strictEqual(normalizeSpec({ stats: many }, "c1").stats.length, 16);
   assert.strictEqual(normalizeSpec({ limit: 0 }, "c1").limit, null);
   assert.strictEqual(normalizeSpec({ limit: 99 }, "c1").limit, 50);
   assert.strictEqual(normalizeSpec({ span: "last:45" }, "c1").span, "fight");
@@ -95,7 +95,7 @@ test("migrateTables", () => {
   assert.deepStrictEqual(saved.custom, [{
     id: "c1", name: "Stab", rows: "players", stats: [{ key: "cleanses", as: "total" }],
     who: { base: "group", filters: [] }, span: "fight", look: "table",
-    sort: { key: "cleanses", asc: true }, limit: null,
+    sort: { key: "cleanses", asc: true }, limit: null, heads: "text", nameMax: null, widths: {},
   }]);
   assert.deepStrictEqual(saved.pos.c1, [5, 6]);
   assert.strictEqual(saved.open.c1, false);
@@ -864,4 +864,87 @@ test("normalizeNames: built-in windows' own names, trimmed and cut to the name l
     {meter: "Morgueman", support: "x".repeat(C.NAME_MAX)});
   assert.deepStrictEqual(C.normalizeNames(null, ok), {});
   assert.deepStrictEqual(C.normalizeNames(["meter"], ok), {});
+});
+
+// ---- subgroup rows, icon headers, name length, column widths ----
+const boonP = (o, up) => P(Object.assign({ boons: { 1187: [up, 0, 0, 0] } }, o));
+const groupView = () => ({ seconds: 10, players: [
+  boonP({ account: "a", name: "Alpha", group: 1, damage: 100 }, 10000),
+  boonP({ account: "b", name: "Bravo", group: 1, damage: 300 }, 5000),
+  boonP({ account: "c", name: "Charlie", group: 2, damage: 50 }, 0),
+] });
+
+test("rows groups: one row per subgroup, uptime averaged, the rest summed", () => {
+  const spec = mk({ rows: "groups", stats: [{ key: "damage" }, { key: "boon:1187:up" }], sort: { key: "name", asc: true } });
+  const r = computeRows(spec, groupView(), String, 10);
+  assert.deepStrictEqual(r.rows.map(x => x.p.name), ["Group 1", "Group 2"]);
+  assert.ok(r.rows.every(x => x.p.subgroup));
+  assert.deepStrictEqual(r.rows.map(x => x.values[0]), [400, 50]);
+  assert.deepStrictEqual(r.rows.map(x => x.values[1]), [75, 0]);
+  assert.strictEqual(r.footer.split(" · ")[0], "3 players");
+});
+
+test("rows groups sort by a stat, and by group number for name", () => {
+  const byDmg = computeRows(mk({ rows: "groups", stats: [{ key: "damage" }], sort: { key: "damage", asc: true } }), groupView(), String, 10);
+  assert.deepStrictEqual(byDmg.rows.map(x => x.p.name), ["Group 2", "Group 1"]);
+  const ps = groupView();
+  ps.players.push(boonP({ account: "d", name: "Delta", group: 10 }, 0));
+  const byName = computeRows(mk({ rows: "groups", stats: [{ key: "damage" }], sort: { key: "name", asc: true } }), ps, String, 10);
+  assert.deepStrictEqual(byName.rows.map(x => x.p.name), ["Group 1", "Group 2", "Group 10"]);
+});
+
+test("rows groups: players with no subgroup get their own row", () => {
+  const v = groupView();
+  v.players.push(P({ account: "e", name: "Echo", group: 0, damage: 7 }));
+  const r = computeRows(mk({ rows: "groups", stats: [{ key: "damage" }], sort: { key: "name", asc: true } }), v, String, 10);
+  assert.deepStrictEqual(r.rows.map(x => x.p.name), ["No group", "Group 1", "Group 2"]);
+});
+
+test("rows both: each subgroup then its players, sorted inside it", () => {
+  const spec = mk({ rows: "both", stats: [{ key: "damage" }], sort: { key: "damage", asc: false } });
+  const r = computeRows(spec, groupView(), String, 10);
+  assert.deepStrictEqual(r.rows.map(x => x.p.name), ["Group 1", "Bravo", "Alpha", "Group 2", "Charlie"]);
+  assert.deepStrictEqual(r.rows.map(x => !!x.p.subgroup), [true, false, false, true, false]);
+  assert.deepStrictEqual(r.rows.map(x => x.rank), [1, 1, 2, 2, 1]);
+});
+
+test("rows groups: share is of everyone shown, live dps summed", () => {
+  const v = groupView();
+  v.live = true;
+  v.players.forEach(p => { p.dps = p.damage / 10; });
+  const r = computeRows(mk({ rows: "groups", stats: [{ key: "damage", as: "share" }, { key: "dps" }], sort: { key: "name", asc: true } }), v, String, 10);
+  assert.deepStrictEqual(r.rows.map(x => Math.round(x.values[0])), [89, 11]);
+  assert.deepStrictEqual(r.rows.map(x => x.values[1]), [40, 5]);
+});
+
+test("normalizeSpec: heads, nameMax and widths", () => {
+  assert.strictEqual(mk({}).heads, "text");
+  assert.strictEqual(mk({ heads: "icons" }).heads, "icons");
+  assert.strictEqual(mk({ heads: "x" }).heads, "text");
+  assert.strictEqual(mk({}).nameMax, null);
+  assert.strictEqual(mk({ nameMax: 8 }).nameMax, 8);
+  assert.strictEqual(mk({ nameMax: 99 }).nameMax, C.NAME_MAX);
+  assert.strictEqual(mk({ nameMax: 0 }).nameMax, null);
+  const spec = mk({ stats: [{ key: "damage" }, { key: "boon:1187:up" }],
+    widths: { name: 40.6, "damage|total": 3, "boon:1187:up|total": 30, "gone|total": 50, "damage|share": 60 } });
+  assert.deepStrictEqual(spec.widths, { name: 41, "damage|total": C.MIN_COL, "boon:1187:up|total": 30 });
+  assert.deepStrictEqual(mk({ widths: "x" }).widths, {});
+  assert.deepStrictEqual(mk({ widths: { name: 9999 } }).widths, { name: C.MAX_COL });
+});
+
+test("normalizeSpec keeps up to MAX_STATS stats (every boon fits)", () => {
+  assert.ok(C.MAX_STATS >= C.SQUAD_BOONS.length);
+  const stats = C.SQUAD_BOONS.map(b => ({ key: `boon:${b}:up` }));
+  assert.strictEqual(mk({ stats }).stats.length, C.SQUAD_BOONS.length);
+  for (const r of ["players", "groups", "both", "total", "boons"]) assert.strictEqual(mk({ rows: r }).rows, r);
+});
+
+test("colId, shortName and icon header widths", () => {
+  assert.strictEqual(C.colId({ key: "damage", as: "share" }), "damage|share");
+  assert.strictEqual(C.shortName("Uriel Lightbringer", 5), "Uriel");
+  assert.strictEqual(C.shortName("Uriel", null), "Uriel");
+  assert.strictEqual(C.shortName("Ąćęłń", 2), "Ąć");
+  const s = { key: "boon:1187:up", as: "total" };
+  assert.ok(C.colWidth(s, "icons") <= C.colWidth(s, "text"));
+  assert.strictEqual(C.colWidth({ key: "damage", as: "total" }, "icons"), C.colWidth({ key: "damage", as: "total" }, "text"));
 });
