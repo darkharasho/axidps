@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.27 — December 2, 2026
+
+Your character outline stays on while you're mounted.
+
+## Fixed
+
+- **Character outline on mounts.** On a mount, the outline could vanish when zoomed out, flicker while leaping, or only cover part of your character after remounting. It now stays on your whole character, mounted or not.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.26 — December 2, 2026
 
 Plugins can read their own files and your logs again.
