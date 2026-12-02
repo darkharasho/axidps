@@ -20,13 +20,14 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | | [`on("position")`](#the-position-feed) | event | `position` (verified); squad mates also need `squad` |
 | | [`on("build")`](#the-build-feed) | event | `build` (verified) |
 | | [`on("game")`](#the-game-feed) | event | `game` |
+| | [`on("wvw")`](#the-wvw-feed) | event | `wvw` |
 | | [`on("hotkey")`](#hotkeys) | event | manifest `hotkeys` |
 | | [`on("channel")`, `send(channel, data)`](#channels) | event, call | manifest `channels` |
 | | [`on("look")`](#theming) | event | |
 | | [`on("edit")`, `on("settings")`, `on("perf")`, `on("opened")`, `on("frame")`](#axidpsontype-fn) | event | |
 | Storage | [`settings.get()`, `settings.set(obj)`](#axidpssettings) | call | |
 | | [Manifest `settings`](#settings-in-the-hub) (options in the hub) | manifest | |
-| Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`, `close`, `show`, `hide`](#axidpswindow) | call | |
+| Window | [`window.setTitle`, `setStatus`, `autoSize`, `resize`, `tip`, `toggle`, `close`, `show`, `hide`, `place`](#axidpswindow) | call | |
 | GW2 API | [`gw2api.token()`](#the-gw2-api) | call | `gw2api` |
 | Notices | [`toast(text, kind)`, `sound(name)`, `copy(text)`](#notices-sounds-and-the-clipboard) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
@@ -74,6 +75,7 @@ don't stop other handlers.
 | `"logs"` | The logs axidps saved this session, newest first (see [Saved logs](#saved-logs)). Only sent if the manifest names `logs`, and only when the list changes; a closed window hears it too. Check `(axidps.events || []).includes("logs")`. |
 | `"position"` | Your position and camera, up to 20 times a second while they change (see [The position feed](#the-position-feed)). Only sent if the manifest names `position`. Check `(axidps.events || []).includes("position")`. |
 | `"build"` | Your own gear, specializations and traits, and skill bar (see [The build feed](#the-build-feed)), or `null` while you have no character in the world. Sent when it changes and once when your window loads. Only sent if the manifest names `build`. Check `(axidps.events || []).includes("build")`. |
+| `"wvw"` | Who owns each WvW objective on your map and when it flipped (see [The wvw feed](#the-wvw-feed)), or `null` off WvW. Sent when it changes and once when your window loads. Only sent if the manifest names `wvw`. Check `(axidps.events || []).includes("wvw")`. |
 | `"hotkey"` | `{id}`: the player pressed the key bound to your hotkey `id` (see [Hotkeys](#hotkeys)). Every window of your plugin hears it, open or closed. Unlike the other events it is a stream: a handler added later doesn't get the last one. Needs no permission. |
 | `"channel"` | `{channel, from, data}`: another plugin sent `data` on one of your manifest's `channels`; `from` is its id (see [Channels](#channels)). A stream, like `"hotkey"`. |
 | `"look"` | `{theme, tokens, style, opacity, compact, rows, textScale}` (see [Theming](#theming)). |
@@ -163,6 +165,12 @@ bigger.
   [pop-up window](#pop-up-windows) only. Any other window ignores them, and the log says so. At
   most one `show` a second per plugin; a sooner one waits for its turn. Needs axidps 1.0.12 or later; check
   `typeof axidps.window.show === "function"`.
+- `axidps.window.place(x, y)`: put this [pop-up window](#pop-up-windows)'s top-left corner at
+  `(x, y)`, in the game's screen pixels (the same as the `game` feed's `screen`), for example
+  over a part of the game's own UI. axidps keeps the whole window on screen. `place(null)` puts
+  it back in the middle. Any other window ignores it, and the log says so. The place is
+  forgotten when the page reloads. Needs axidps 1.0.25 or later; check
+  `typeof axidps.window.place === "function"`.
 - `axidps.window.resize(w, h)`: set the size yourself. Call `axidps.window.autoSize(false)`
   first, or the next body size change replaces it.
 - `axidps.window.tip(el, text)`: show `text` as a tooltip when the mouse is over `el`. A
@@ -174,7 +182,8 @@ A window whose manifest says `"popup": true` is a pop-up: something to show over
 moment, like a death recap. axidps places and draws it differently from other windows:
 
 - It sits centred across the screen, its top 15% of the way down, above the buttons the game
-  shows mid-screen. The player can't move it, and Arrange doesn't show it.
+  shows mid-screen, unless your page puts it somewhere else with `axidps.window.place(x, y)`.
+  The player can't move it, and Arrange doesn't show it.
 - It has no title bar, background or border: only what your page draws shows.
 - Clicks pass through it to the game.
 - It is hidden until your page calls `axidps.window.show()`, and hidden again by
@@ -749,6 +758,38 @@ the world map, or to ignore your hotkeys while the player types.
 
 `type`, `mode`, `mount`, `character` and `shard` are `null` with an axidps DLL older than the overlay. The feed needs
 axidps 1.0.7 or later: check `(axidps.events || []).includes("game")`.
+
+## The wvw feed
+
+The `wvw` event's value: who owns each WvW objective on your map, and when it last flipped. It
+comes from the game's own objective messages as they arrive, so a flip shows here at once,
+where the GW2 API takes a while to catch up. It is `null` off WvW maps. It comes when anything in
+it changes and once when your window loads.
+
+```json
+{
+  "map": 38,
+  "objectives": [
+    {"id": "38-6", "owner": "red", "team": 2780, "progress": 0, "flipped_at": 1764680000000},
+    {"id": "38-9", "owner": "green", "team": 2701, "progress": 40, "flipped_at": null}
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `map` | The map id, as in the GW2 API. |
+| `objectives` | The objectives the game has sent news of since you came to this map; it starts over on each map change. Objectives the game hasn't mentioned yet aren't listed: get the rest from the GW2 API (`/v2/wvw/matches`). |
+| `id` | The objective's id in the GW2 API (`/v2/wvw/objectives`), `"<map>-<objective>"`. Look its name, type and position up there. |
+| `owner` | `"red"`, `"blue"` or `"green"`, or `null` while axidps doesn't know the owner's colour yet. |
+| `team` | The owner's WvW team id, or `null` before the game has said. |
+| `progress` | The game's upgrade progress number for it, or `null` before the game has sent one. |
+| `flipped_at` | When axidps saw it change owner, Unix time in milliseconds (compare with `Date.now()`), or `null` if it hasn't flipped since you came to the map. The owners the game sends just after you arrive aren't counted as flips: for those, use `last_flipped` from `/v2/wvw/matches`. |
+
+A recently flipped objective is under Righteous Indignation for a few minutes after
+`flipped_at`, so a plugin can count that down itself.
+
+The feed needs axidps 1.0.25 or later: check `(axidps.events || []).includes("wvw")`.
 
 ## Hotkeys
 

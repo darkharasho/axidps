@@ -232,6 +232,7 @@ impl Rings {
             l.around.clear();
             l.squad.clear();
             l.positions.clear();
+            l.wvw.clear();
         }
         if let Some(link) = s.app.relay.as_mut() {
             link.clock = None;
