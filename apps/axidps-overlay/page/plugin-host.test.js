@@ -2344,6 +2344,8 @@ test("layer: hide, show and clear are single fire-and-forget messages; a plugin 
   const sent = [];
   h.env.toHost = t => sent.push(JSON.parse(t));
   const a = ent("a.a", ["world"]);
+  h.handle(a, layerMsg({ n: 50 }));
+  sent.length = 0;
   h.handle(a, layerMsg({ n: 1, op: "hide", ids: [1, 2] }));
   h.handle(a, layerMsg({ n: 2, op: "show", ids: [1] }));
   assert.strictEqual(sent.length, 0, "held until the tick");
@@ -2354,7 +2356,7 @@ test("layer: hide, show and clear are single fire-and-forget messages; a plugin 
     [["hide", "a.a", "packs", [2]], ["show", "a.a", "packs", [1]], ["clear", "a.a", "packs", undefined]]);
   assert.strictEqual(a.posted.filter(m => m.type === "layer").length, 0);
   sent.length = 0;
-  for (let i = 0; i < 16; i++) h.handle(a, layerMsg({ n: 100 + i }));
+  for (let i = 0; i < 15; i++) h.handle(a, layerMsg({ n: 100 + i }));
   h.handle(a, layerMsg({ n: 999 }));
   assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[999, "busy"]]);
 });
@@ -2378,6 +2380,8 @@ test("layer: a loop of hide() is one message a tick; clear supersedes; a set flu
   const sent = [];
   h.env.toHost = t => sent.push(JSON.parse(t));
   const a = ent("a.a", ["world"]);
+  h.handle(a, layerMsg({ n: 50 }));
+  sent.length = 0;
   for (let i = 0; i < 5000; i++) h.handle(a, layerMsg({ n: i, op: "hide", ids: [i] }));
   h.handle(a, layerMsg({ op: "show", ids: [7, 8] }));
   assert.strictEqual(sent.length, 0);
@@ -2407,4 +2411,30 @@ test("layer: a map past 32 bits is refused like any bad map", () => {
   h.handle(a, layerMsg({ n: 5, map: 4294967296 }));
   assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[5, "bad map"]]);
   assert.strictEqual(sent.length, 0);
+});
+
+test("layer: ops only for layers this plugin has set, at most 4 names, pending id sets are capped", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("q.q", ["world"]);
+  for (let i = 0; i < 5000; i++) h.handle(a, layerMsg({ n: i, op: "hide", name: "n" + i, ids: [1] }));
+  h.flushLayerOps();
+  assert.strictEqual(sent.length, 0, "unknown names are ignored");
+  for (let i = 0; i < 5; i++) h.handle(a, layerMsg({ n: 100 + i, name: "n" + i }));
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[104, "too many layers"]]);
+  assert.strictEqual(layerSent(sent).filter(x => x.op === "begin").length, 4);
+  sent.length = 0;
+  for (let k = 0; k < 4; k++) h.handle(a, layerMsg({ n: 200 + k, op: "hide", name: "n0", ids: Array.from({ length: 20000 }, (_, i) => k * 20000 + i) }));
+  h.flushLayerOps();
+  clearTimeout(h.layerTimer);
+  const ids = layerSent(sent).filter(x => x.op === "hide").reduce((s, x) => s + x.ids.length, 0);
+  assert.strictEqual(ids, 32768 + 2048);
+  assert.ok(layerSent(sent).length <= 3);
+  h.env.removeWindow = () => {};
+  h.drop(a);
+  h.layering.clear();
+  h.handle(ent("q.q", ["world"]), layerMsg({ n: 300, name: "fresh" }));
+  assert.strictEqual(layerSent(sent).filter(x => x.name === "fresh").length > 0, true, "names are forgotten with the frames");
+  h.layering.clear();
 });

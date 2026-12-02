@@ -1147,7 +1147,7 @@ fn queue_layer(q: &mut Vec<serde_json::Value>, poisoned: &mut std::collections::
                 q.push(l.clone());
             }
         }
-        Some("hide" | "show" | "clear") if full => {}
+        Some(_) if full => {}
         Some(_) => q.push(l.clone()),
         None => {}
     }
@@ -1331,7 +1331,8 @@ impl App {
         let commit_n = (op == Some("commit") || op == Some("busy")).then(|| a.get("n").and_then(|x| x.as_u64())).flatten();
         if op == Some("busy") {
             // The set lost chunks: abort what the worker holds for it (a begin with no map makes
-            // its commit fail), and answer now.
+            // its commit fail), and answer now. The worker then answers the same `n` too ("no map");
+            // the page deleted `n` on this first answer, so the second is ignored.
             if let (Some(l), Some(n), Some(p), Some(name)) = (&self.layers, commit_n, a.get("plugin").and_then(|x| x.as_str()), a.get("name").and_then(|x| x.as_str())) {
                 l.ask(layers::LayerJob::Begin { plugin: p.into(), name: name.into(), map: 0, n, files: false });
                 l.ask(layers::LayerJob::Commit { n, plugin: p.into(), name: name.into() });

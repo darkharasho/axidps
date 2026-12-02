@@ -345,7 +345,7 @@ b, strong { font-weight: 600; }
             layering.set(n, {resolve, reject});
             if (!post("layer", {n, op: "set", name, map: c.map, icons, trails})) {
               layering.delete(n);
-              reject(new Error("layer.set: the page can't be reached"));
+              reject(new Error("layer.set: can't send: no page to take it"));
             }
           });
         },

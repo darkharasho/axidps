@@ -623,6 +623,7 @@
   const MAX_FILE = 8 << 20, MAX_FILES_PENDING = 64;
   // World layers: sets pending per plugin, what one set may carry, and how it is cut into messages
   // for the host (icons per message, trails per message, inline trail points per message, bytes).
+  const MAX_LAYERS_PER_PLUGIN = 4, MAX_LAYER_OP_IDS = 32768 + 2048;
   const MAX_LAYER_PENDING = 16, MAX_LAYER_ICONS = 131072, MAX_LAYER_TRAILS = 8192, MAX_LAYER_IDS = 65536;
   const LAYER_OPS = ["set", "hide", "show", "clear"], LAYER_NAME = /^[a-z0-9_-]{1,32}$/;
   const LAYER_ICON_CHUNK = 4096, LAYER_TRAIL_CHUNK = 256, LAYER_POINT_CHUNK = 65536, LAYER_CHUNK_BYTES = 900 * 1024;
@@ -865,6 +866,7 @@
     filing: new Map(),
     layering: new Map(),
     layerOps: new Map(),
+    layerNames: new Map(),
     layerTimer: 0,
     layered: new Set(),
 
@@ -1278,6 +1280,7 @@
       if (!this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         for (const [g, f] of this.layering) if (f.ent.plugin.id === ent.plugin.id) this.layering.delete(g);
         for (const [k, q] of [...this.layerOps]) if (q.plugin === ent.plugin.id) this.layerOps.delete(k);
+        this.layerNames.delete(ent.plugin.id);
         if (this.layered.delete(ent.plugin.id)) this.env.toHost(JSON.stringify({layer: {op: "drop", plugin: ent.plugin.id}}));
       }
       if (this.world && this.world[ent.plugin.id] && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
@@ -1453,7 +1456,10 @@
       if (op === "clear") { q.clear = true; q.hide.clear(); q.show.clear(); }
       else {
         const [add, drop] = op === "hide" ? [q.hide, q.show] : [q.show, q.hide];
-        for (const i of ids) { add.add(i); drop.delete(i); }
+        for (const i of ids) {
+          drop.delete(i);
+          if (add.size < MAX_LAYER_OP_IDS || add.has(i)) add.add(i);
+        }
       }
       if (!this.layerTimer) this.layerTimer = setTimeout(() => this.flushLayerOps(), 16);
     },
@@ -1752,18 +1758,23 @@
           if (m.op !== "set") {
             // No answer; the host ignores a layer it doesn't have. Kept and sent at most once per
             // tick per layer, so a plugin looping on hide() can't flood the host.
-            this.queueLayerOp(plugin, name, m.op, m.ids);
+            // Only for a layer this plugin has set on this page (at most 4); others are ignored.
+            if (this.layerNames.has(plugin) && this.layerNames.get(plugin).has(name)) this.queueLayerOp(plugin, name, m.op, m.ids);
             break;
           }
           this.flushLayerOps(plugin, name);
           if (!Number.isInteger(m.map) || m.map < 1 || m.map > 4294967295) { this.post(ent, "layer", {n: m.n, error: "bad map"}); break; }
           const icons = m.icons || [], trails = m.trails || [];
+          const names = this.layerNames.get(plugin) || new Set();
+          if (!names.has(name) && names.size >= MAX_LAYERS_PER_PLUGIN) { this.post(ent, "layer", {n: m.n, error: "too many layers"}); break; }
           let pending = 0;
           for (const f of this.layering.values()) if (f.ent.plugin.id === plugin) pending++;
           if (pending >= MAX_LAYER_PENDING) { this.post(ent, "layer", {n: m.n, error: "busy"}); break; }
           const g = this.layerN = (this.layerN || 0) + 1;
           this.layering.set(g, {ent, n: m.n});
           this.layered.add(plugin);
+          names.add(name);
+          this.layerNames.set(plugin, names);
           // One synchronous run: begin, the chunks, commit; the host answers on the commit.
           toHost({op: "begin", map: m.map, n: g});
           for (const items of layerChunks(icons, LAYER_ICON_CHUNK)) toHost({op: "icons", items});
