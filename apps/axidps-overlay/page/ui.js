@@ -2263,11 +2263,17 @@ const baseOf = k => STATS[k].rate || [k];
 // numbers, everything else with fmt.
 // A boon stat reads as % (stacks for Might and Stability); key is the boon's own key in a boons
 // window, whose cells are measures.
-// A pair stat (Dmg (DPS)) shows its rate in brackets: player p over `view`.
-function customText(s, v, key, p, view) {
+// A pair stat (Dmg (DPS)) shows its rate in brackets: player p over `view`; a pair.share stat also
+// its share (the row's shares, from computeRows).
+function customText(s, v, key, p, view, share) {
   if (STATS[s.key].kind === "boon" || STATS[s.key].kind === "boons") return axidpsCustom.formatBoon(key || s.key, v);
   const pr = STATS[s.key].pair;
-  if (pr) return p && view ? `${fmt(v)} (${fmt(axidpsCustom.statValue(p, pr.rate, view.seconds, !!view.live))})` : fmt(v);
+  if (pr) {
+    const extra = [];
+    if (pr.rate && p && view) extra.push(fmt(axidpsCustom.statValue(p, pr.rate, view.seconds, !!view.live)));
+    if (pr.share) extra.push(share == null ? "–" : fmt(share) + "%");
+    return extra.length ? `${fmt(v)} (${extra.join(", ")})` : fmt(v);
+  }
   if (s.as === "share") return v == null ? "–" : fmt(v) + "%";
   return STATS[s.key].count && s.as === "total" ? int(v) : fmt(v);
 }
@@ -2476,7 +2482,7 @@ function renderCustom(w) {
     const s = spec.stats[0];
     const any = axidpsCustom.filterWho(view.players, spec.who).length > 0;
     const {rows} = axidpsCustom.computeRows(Object.assign({}, spec, {rows: "total"}), view, fmt, 0);
-    w.body.querySelector(".big b").textContent = any ? customText(s, rows[0].values[0], null, rows[0].p, view) : "–";
+    w.body.querySelector(".big b").textContent = any ? customText(s, rows[0].values[0], null, rows[0].p, view, rows[0].shares && rows[0].shares[0]) : "–";
     w.body.querySelector(".big small").textContent = any ? `${STATS[s.key].name} · ${spanText(spec.span)}` : emptyText();
     return;
   }
@@ -2492,7 +2498,7 @@ function renderCustom(w) {
   const part = (s, p) => partial(STATS[s.key], p);
   // A player's or subgroup's cell: dimmed when partial, a boon on its bar (spec.cells "bars").
   const cell = (s, j, r, p) => `<td data-k="${esc(s.key)}"${part(s, p) ? ' class="part"' : boonCellAttrs(spec, s.key, r.values[j])}>` +
-    `${esc(customText(s, r.values[j], null, p, view))}</td>`;
+    `${esc(customText(s, r.values[j], null, p, view, r.shares && r.shares[j]))}</td>`;
   if (spec.look === "bars") {
     const s = spec.stats[0];
     let blanks = "";
@@ -2504,7 +2510,7 @@ function renderCustom(w) {
         `${rk ? `<span class="rk">${p.subgroup && spec.rows === "both" ? "" : r.rank || w.offset + i + 1}</span>` : ""}` +
         `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}` +
         `${esc(p.subgroup ? groupName(p, spec.nameMax) : axidpsCustom.shortName(p.name, spec.nameMax))}</span>` +
-        `<span class="v${part(s, p) ? " part" : ""}">${esc(customText(s, r.values[0], null, p, view))}</span></div>`;
+        `<span class="v${part(s, p) ? " part" : ""}">${esc(customText(s, r.values[0], null, p, view, r.shares && r.shares[0]))}</span></div>`;
     }).join("") + blanks;
   } else {
     w.body.querySelector("tbody").innerHTML = shown.map((r, i) => {
@@ -5082,6 +5088,12 @@ if (DEMO.includes("demo")) {
       specs.push({id: "c1", name: "Boons", rows: "boons", who: {base: "group"}, stats: [{key: "boons:up"}, {key: "boons:group"}]},
         {id: "c2", name: "Quickness", look: "bars", stats: [{key: "boon:1187:group"}]},
         {id: "c3", name: "Alacrity", rows: "total", look: "number", stats: [{key: "boon:30328:up"}]});
+    }
+    // custom=dmgshare: damage with its share of the squad in brackets (arcdps's damage %).
+    if (DEMO.includes("dmgshare")) {
+      specs.length = 0;
+      specs.push({id: "c1", name: "Damage", stats: [{key: "dmg_dps_pct"}, {key: "dmg_pct"}], sort: {key: "dmg_dps_pct"}},
+        {id: "c2", name: "Damage %", look: "bars", stats: [{key: "dmg_pct"}], limit: 8});
     }
     // custom=boontable: every boon's uptime by subgroup, then its players (icon headers, short
     // names, narrow columns), and the same by subgroup only.

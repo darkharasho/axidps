@@ -4,8 +4,8 @@ const C = require("./custom.js");
 const { filterWho, computeRows, statValue, normalizeSpec, normalizeAll, migrateTables, specFromBuiltin, blankSpec } = C;
 
 test("catalog shape", () => {
-  // 28 fight stats, 2 pairs, 13 boons x 4 measures, and the boons windows' 4 measures.
-  assert.strictEqual(Object.keys(C.STATS).length, 28 + 2 + 52 + 4);
+  // 28 fight stats, 4 pairs, 13 boons x 4 measures, and the boons windows' 4 measures.
+  assert.strictEqual(Object.keys(C.STATS).length, 28 + 4 + 52 + 4);
   assert.strictEqual(C.BASE_KEYS.length, 25 + 52);
   assert.strictEqual(C.FIGHT_KEYS.length, 25);
   assert.strictEqual(C.STATS.strips_npc.head, "PStr");
@@ -29,6 +29,20 @@ test("pair stats sort by their total and stay totals", () => {
   const r = computeRows(spec, { players: [{ name: "a", damage: 5 }, { name: "b", damage: 9 }], seconds: 1, live: true }, String, 10);
   assert.deepStrictEqual(r.rows.map(x => x.p.name), ["b", "a"]);
   assert.ok(r.footer.endsWith("14 dmg"), r.footer);
+});
+
+test("damage share pairs: each row's share of everyone counted, subgroups too", () => {
+  const players = [{ name: "a", damage: 300, group: 1 }, { name: "b", damage: 100, group: 1 }, { name: "c", damage: 0, group: 2 }];
+  const spec = normalizeSpec({ stats: [{ key: "dmg_pct" }, { key: "dmg_dps_pct" }, { key: "damage" }], sort: { key: "dmg_pct" } }, "c1");
+  assert.ok(!C.FIGHT_KEYS.includes("dmg_pct") && !C.BASE_KEYS.includes("dmg_dps_pct"));
+  const r = computeRows(spec, { players, seconds: 10 }, String, 10);
+  assert.deepStrictEqual(r.rows.map(x => [x.p.name, x.values[0], x.shares[0], x.shares[1], x.shares[2]]),
+    [["a", 300, 75, 75, undefined], ["b", 100, 25, 25, undefined], ["c", 0, 0, 0, undefined]]);
+  const g = computeRows(Object.assign({}, spec, { rows: "groups" }), { players, seconds: 10 }, String, 10);
+  assert.deepStrictEqual(g.rows.map(x => [x.p.name, x.shares[0]]), [["Group 1", 100], ["Group 2", 0]]);
+  // Nobody dealt damage: no share.
+  const z = computeRows(spec, { players: [{ name: "a", damage: 0 }], seconds: 10 }, String, 10);
+  assert.strictEqual(z.rows[0].shares[0], null);
 });
 
 test("normalizeSpec drops unknown stats and keeps order", () => {
