@@ -45,8 +45,10 @@
 //! Every multi-byte value is little-endian. Only the window rects of a buffer are meaningful;
 //! the rest of the atlas is undefined.
 
+pub mod atlas;
 pub mod build;
 pub mod cursors;
+pub mod layers;
 pub mod outline;
 pub mod texstyle;
 pub mod world;
@@ -84,6 +86,9 @@ pub const BUILD_OFF: usize = 14720;
 /// DLL capability: it draws world markers from a `FLAG_WORLD` sprite sheet. A host only reports
 /// that sheet to a DLL with this set; an older one would draw the sheet as a window.
 pub const CAP_WORLD: u32 = 1;
+/// DLL capability: it draws world layers (icons and trails) from `axidps-layers` and
+/// `axidps-atlas`.
+pub const CAP_LAYERS: u32 = 32;
 /// DLL capability: it turns clashing addons off at the next start when `HOST_CLASH_OFF` asks.
 pub const CAP_ADDON_OFF: u32 = 2;
 /// DLL capability: it carries out the hub's arcdps and plugin switches at the next start

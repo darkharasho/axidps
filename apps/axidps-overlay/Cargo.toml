@@ -30,6 +30,8 @@ url = "2"
 winit = "0.30.13"
 # Plugins' copy to the clipboard (text only).
 arboard = { version = "3", default-features = false }
+# Texture atlas of the world layers: decodes plugin PNGs.
+png = "0.18"
 # Store media sent to the page as data: URLs.
 base64 = "0.22"
 # The file picker for importing plugin files (the portal on Linux, the system dialog on Windows).

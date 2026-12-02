@@ -46,7 +46,7 @@ From the request, decide before writing files:
 | `logs` | deeper | The `.zevtc` logs saved this session, and their bytes (e.g. uploading to a log site). |
 | `position` | deeper | Your position, facing, camera, map, whether the map is open; with `squad`, squad mates and squad markers. |
 | `build` | deeper | Your own profession, specializations and traits, skill bar, weapon set and equipped gear, as GW2 API ids. |
-| `world` | deeper | Draw markers over the game world (over you, a point, the commander or a squad mate with `squad`). |
+| `world` | deeper | Draw markers over the game world (over you, a point, the commander or a squad mate with `squad`), and layers of icons and trails (`axidps.world.layer(name)`; textures and `.trl` files from `files`). |
 | `enemies` | deeper | Anonymous team and spec of everyone around you. |
 | `gw2api` | deeper | The player's account from the GW2 API through a limited one-hour subtoken (`axidps.gw2api.token()`); list the API permissions in `gw2api` and `api.guildwars2.com` in `network`. |
 | `files` | deeper | A folder on the player's PC for the plugin, up to 1 GB (`axidps.files`: download from `network` hosts, import, list, read, write, remove; `.taco`/`.zip` read like folders). List every host a download goes through, redirects included. Window URLs `/_files/<path>` load them. |
@@ -179,6 +179,9 @@ The things that trip plugins up, and why:
 - **World markers** can be set any time after the SDK loads (e.g. from the `settings` handler)
   and stay while the plugin is enabled, window open or not; call `world.set` again when they
   change, not on every position update. They aren't drawn while the world map is open.
+- **World layers** (`axidps.world.layer(name)`) are for packs of many icons and trails: `set({map, icons,
+  trails})` for the current map (set again on a map change), `hide`/`show` by id. Prefer trail
+  `file` (a `.trl`) over inline `points`. See `docs/plugins/api.md`.
 
 ## 4. Check it
 

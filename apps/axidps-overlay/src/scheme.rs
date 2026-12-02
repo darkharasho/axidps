@@ -65,6 +65,9 @@ pub struct PluginState {
     /// The per-plugin file stores (`_files/<path>` serves to plugins with the `files`
     /// permission). Unset: `_files/` answers 404.
     stores: RwLock<Option<Stores>>,
+    /// The enabled plugins with the `world` permission, in scan order (the order layer caps are
+    /// shared in).
+    world: RwLock<Vec<String>>,
     blocked: Mutex<Blocked>,
 }
 
@@ -204,7 +207,24 @@ impl PluginState {
         }
     }
 
+    /// The enabled plugin ids that have the `world` permission, in scan order.
+    pub fn world_plugins(&self) -> Vec<String> {
+        self.world.read().unwrap().clone()
+    }
+
     fn recompute(&self) {
+        let world: Vec<String> = {
+            let plugins = self.plugins.read().unwrap();
+            let saved = self.saved.read().unwrap();
+            plugins
+                .iter()
+                .filter(|p| enabled(p, &saved))
+                .filter_map(|p| p.manifest.as_ref())
+                .filter(|m| m.permissions.iter().any(|x| x == "world"))
+                .map(|m| m.id.clone())
+                .collect()
+        };
+        *self.world.write().unwrap() = world;
         let map: HashMap<_, _> = {
             let plugins = self.plugins.read().unwrap();
             let saved = self.saved.read().unwrap();
@@ -525,6 +545,32 @@ mod tests {
         ));
         let scheme = PluginScheme::new(state, sdk);
         (t, scheme)
+    }
+
+    #[test]
+    fn world_plugins_are_the_enabled_ones_with_world() {
+        let t = tempfile::tempdir().unwrap();
+        for (id, perm) in [("p.a", "world"), ("p.b", "world"), ("p.c", "fight")] {
+            let d = t.path().join("bundled").join(id);
+            fs::create_dir_all(&d).unwrap();
+            fs::write(
+                d.join(axidps_plugins::MANIFEST_FILE),
+                format!(
+                    r#"{{"id":"{id}","name":"n","version":"1.0.0","api":1,"permissions":["{perm}"],
+                    "windows":[{{"id":"w","title":"t","entry":"index.html"}}]}}"#
+                ),
+            )
+            .unwrap();
+            fs::write(d.join("index.html"), "<p>").unwrap();
+        }
+        let st = PluginState::default();
+        st.set(&axidps_plugins::scan::scan(&t.path().join("bundled"), &t.path().join("player")));
+        // Bundled plugins are on unless switched off.
+        assert_eq!(st.world_plugins(), ["p.a", "p.b"]);
+        st.set_saved(json!({"p.b": {"enabled": false}}));
+        assert_eq!(st.world_plugins(), ["p.a"]);
+        st.set_saved(json!({"p.a": {"enabled": false}, "p.b": {"enabled": false}}));
+        assert!(st.world_plugins().is_empty(), "disabled: gone from the list");
     }
 
     #[test]

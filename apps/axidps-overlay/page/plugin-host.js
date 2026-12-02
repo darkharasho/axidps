@@ -621,6 +621,32 @@
   const CHANNEL_RATE = 20;
   const FILE_OPS = ["download", "import", "list", "stat", "usage", "write", "remove"];
   const MAX_FILE = 8 << 20, MAX_FILES_PENDING = 64;
+  // World layers: sets pending per plugin, what one set may carry, and how it is cut into messages
+  // for the host (icons per message, trails per message, inline trail points per message, bytes).
+  const MAX_LAYERS_PER_PLUGIN = 4, MAX_LAYER_OP_IDS = 32768 + 2048;
+  // One set carries at most what every layer together may draw: MAX_ICONS icons and MAX_POINTS
+  // inline trail points (more is refused "too big"; trail files are read by the host).
+  const MAX_LAYER_PENDING = 16, MAX_LAYER_ICONS = 32768, MAX_LAYER_TRAILS = 8192, MAX_LAYER_IDS = 65536;
+  const MAX_LAYER_POINTS = 524288;
+  const LAYER_OPS = ["set", "hide", "show", "clear"], LAYER_NAME = /^[a-z0-9_-]{1,32}$/;
+  const LAYER_ICON_CHUNK = 4096, LAYER_TRAIL_CHUNK = 256, LAYER_POINT_CHUNK = 65536, LAYER_CHUNK_BYTES = 900 * 1024;
+  // `items` cut into runs of at most `max` items, `pointsOf(item)` points and LAYER_CHUNK_BYTES of
+  // JSON each. An item bigger than a run's room goes alone, in a run of its own: a single inline
+  // trail (up to its 65,536-point cap) may so exceed LAYER_CHUNK_BYTES in one message; there is
+  // no continuation protocol, by design.
+  function layerChunks(items, max, pointsOf) {
+    const out = [];
+    let cur = [], bytes = 0, points = 0;
+    for (const it of items) {
+      const b = utf8Len(JSON.stringify(it)) + 1, p = pointsOf ? pointsOf(it) : 0;
+      if (cur.length && (cur.length >= max || bytes + b > LAYER_CHUNK_BYTES || (pointsOf && points + p > LAYER_POINT_CHUNK))) {
+        out.push(cur); cur = []; bytes = 0; points = 0;
+      }
+      cur.push(it); bytes += b; points += p;
+    }
+    if (cur.length) out.push(cur);
+    return out;
+  }
   const MAX_TOAST = 140, MAX_COPY = 4096, TOAST_KINDS = ["info", "good", "bad"];
   const NOTIFY_GAP = {toast: 2000, sound: 1000, copy: 500};
   // A pop-up shows at most once a second; a show sooner waits for its turn (window.show).
@@ -672,6 +698,15 @@
         return num(m.n) && FILE_OPS.includes(m.op) && (m.path === undefined || (typeof m.path === "string" && m.path.length <= 1024))
           && (m.url === undefined || (typeof m.url === "string" && m.url.length <= 2048))
           && (m.data === undefined || typeof m.data === "string" || bin(m.data));
+      }
+      case "layer": {
+        if (!num(m.n) || !LAYER_OPS.includes(m.op) || typeof m.name !== "string" || !LAYER_NAME.test(m.name)) return false;
+        if (m.op === "set") {
+          // The counts are checked in handle, which answers "too big" (a refusal here never answers).
+          return (m.icons === undefined || Array.isArray(m.icons)) && (m.trails === undefined || Array.isArray(m.trails));
+        }
+        if (m.op === "hide" || m.op === "show") return Array.isArray(m.ids) && m.ids.length <= MAX_LAYER_IDS;
+        return true;
       }
       case "copy": return num(m.n) && typeof m.text === "string" && m.text.length <= MAX_COPY;
       case "channel": {
@@ -832,6 +867,11 @@
     channelAt: new Map(),
     tokens: new Map(),
     filing: new Map(),
+    layering: new Map(),
+    layerOps: new Map(),
+    layerNames: new Map(),
+    layerTimer: 0,
+    layered: new Set(),
 
     init(env) {
       this.env = env;
@@ -1240,6 +1280,12 @@
       if (this.textures && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.setTextures(ent.plugin.id, []);
       }
+      if (!this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
+        for (const [g, f] of this.layering) if (f.ent.plugin.id === ent.plugin.id) this.layering.delete(g);
+        for (const [k, q] of [...this.layerOps]) if (q.plugin === ent.plugin.id) this.layerOps.delete(k);
+        this.layerNames.delete(ent.plugin.id);
+        if (this.layered.delete(ent.plugin.id)) this.env.toHost(JSON.stringify({layer: {op: "drop", plugin: ent.plugin.id}}));
+      }
       if (this.world && this.world[ent.plugin.id] && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.setWorld(ent.plugin.id, []);
       }
@@ -1402,6 +1448,45 @@
       this.filing.delete(g);
       if (typeof error === "string") this.post(f.ent, "files", {n: f.n, error});
       else this.post(f.ent, "files", {n: f.n, ok: result === undefined ? null : result});
+    },
+    // Pending hide/show/clear per layer, by plugin and name: {plugin, name, clear, hide, show}.
+    // A later show of an id cancels a pending hide of it and the other way round; a clear
+    // supersedes what is pending for the layer.
+    queueLayerOp(plugin, name, op, ids) {
+      const key = plugin + "\0" + name;
+      let q = this.layerOps.get(key);
+      if (!q) this.layerOps.set(key, q = {plugin, name, clear: false, hide: new Set(), show: new Set()});
+      if (op === "clear") { q.clear = true; q.hide.clear(); q.show.clear(); }
+      else {
+        const [add, drop] = op === "hide" ? [q.hide, q.show] : [q.show, q.hide];
+        for (const i of ids) {
+          drop.delete(i);
+          if (add.size < MAX_LAYER_OP_IDS || add.has(i)) add.add(i);
+        }
+      }
+      if (!this.layerTimer) this.layerTimer = setTimeout(() => this.flushLayerOps(), 16);
+    },
+    // Send the pending hide/show/clear (of one layer, or of all): a clear, then one message per op.
+    flushLayerOps(plugin, name) {
+      if (plugin === undefined) { clearTimeout(this.layerTimer); this.layerTimer = 0; }
+      for (const [key, q] of [...this.layerOps]) {
+        if (plugin !== undefined && (q.plugin !== plugin || q.name !== name)) continue;
+        this.layerOps.delete(key);
+        const send = o => this.env.toHost(JSON.stringify({layer: Object.assign({plugin: q.plugin, name: q.name}, o)}));
+        if (q.clear) send({op: "clear"});
+        for (const op of ["hide", "show"]) {
+          const ids = [...q[op]];
+          for (let i = 0; i < ids.length; i += 16384) send({op, ids: ids.slice(i, i + 16384)});
+        }
+      }
+    },
+    // The host's answer to a layer set (axidps.layer): the result, or the error.
+    layer(g, result, error) {
+      const f = this.layering.get(g);
+      if (!f) return;
+      this.layering.delete(g);
+      if (typeof error === "string") this.post(f.ent, "layer", {n: f.n, error});
+      else this.post(f.ent, "layer", {n: f.n, ok: result === undefined ? null : result});
     },
     // A download's progress (axidps.filesProgress).
     filesProgress(g, got, total) {
@@ -1664,6 +1749,44 @@
           this.filing.set(g, {ent, n: m.n});
           env.toHost(JSON.stringify({files: {n: g, plugin: ent.plugin.id, op: m.op, path: m.path, url: m.url,
             network: Array.isArray(ent.plugin.network) ? ent.plugin.network : [], data}}));
+          break;
+        }
+        case "layer": {
+          if (!this.hasWorld(ent)) {
+            this.post(ent, "layer", {n: m.n, error: "no world permission"});
+            break;
+          }
+          const plugin = ent.plugin.id, name = m.name;
+          const toHost = o => env.toHost(JSON.stringify({layer: Object.assign({plugin, name}, o)}));
+          if (m.op !== "set") {
+            // No answer; the host ignores a layer it doesn't have. Kept and sent at most once per
+            // tick per layer, so a plugin looping on hide() can't flood the host.
+            // Only for a layer this plugin has set on this page (at most 4); others are ignored.
+            if (this.layerNames.has(plugin) && this.layerNames.get(plugin).has(name)) this.queueLayerOp(plugin, name, m.op, m.ids);
+            break;
+          }
+          this.flushLayerOps(plugin, name);
+          if (!Number.isInteger(m.map) || m.map < 1 || m.map > 4294967295) { this.post(ent, "layer", {n: m.n, error: "bad map"}); break; }
+          const icons = m.icons || [], trails = m.trails || [];
+          const pts = t => t && Array.isArray(t.points) ? t.points.length : 0;
+          let points = 0;
+          for (const t of trails) points += pts(t);
+          if (icons.length > MAX_LAYER_ICONS || trails.length > MAX_LAYER_TRAILS || points > MAX_LAYER_POINTS) { this.post(ent, "layer", {n: m.n, error: "too big"}); break; }
+          const names = this.layerNames.get(plugin) || new Set();
+          if (!names.has(name) && names.size >= MAX_LAYERS_PER_PLUGIN) { this.post(ent, "layer", {n: m.n, error: "too many layers"}); break; }
+          let pending = 0;
+          for (const f of this.layering.values()) if (f.ent.plugin.id === plugin) pending++;
+          if (pending >= MAX_LAYER_PENDING) { this.post(ent, "layer", {n: m.n, error: "busy"}); break; }
+          const g = this.layerN = (this.layerN || 0) + 1;
+          this.layering.set(g, {ent, n: m.n});
+          this.layered.add(plugin);
+          names.add(name);
+          this.layerNames.set(plugin, names);
+          // One synchronous run: begin, the chunks, commit; the host answers on the commit.
+          toHost({op: "begin", map: m.map, n: g});
+          for (const items of layerChunks(icons, LAYER_ICON_CHUNK)) toHost({op: "icons", items});
+          for (const items of layerChunks(trails, LAYER_TRAIL_CHUNK, pts)) toHost({op: "trails", items});
+          toHost({op: "commit", n: g});
           break;
         }
         case "channel": {

@@ -2256,3 +2256,205 @@ test("files: a plugin filling its cap is told busy and doesn't evict another plu
   h.handle(a, { axidps: 1, type: "files", n: 1000, op: "stat", path: "p" });
   assert.strictEqual(sent.length, 66, "room again after an answer");
 });
+
+// World layers (axidps.world.layer): chunked sets, the permission, and answers to the asker only.
+const layerMsg = o => Object.assign({ axidps: 1, type: "layer", n: 1, op: "set", name: "packs", map: 15 }, o);
+const layerSent = sent => sent.filter(x => x.layer).map(x => x.layer);
+
+test("layer: set_is_sent_in_chunks, begin to commit, none over 1 MB", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  const icons = Array.from({ length: 10000 }, (_, i) => ({ id: i + 1, pos: [i, 0, 1], texture: "packs/p.taco/data/a_long_texture_name_" + i + ".png" }));
+  assert.ok(ph.accept(layerMsg({ icons })));
+  h.handle(a, layerMsg({ icons, n: 7 }));
+  const raw = sent.map(t => t);
+  const l = layerSent(sent);
+  assert.deepStrictEqual(l.map(x => x.op), ["begin", "icons", "icons", "icons", "commit"]);
+  assert.deepStrictEqual(l.filter(x => x.op === "icons").map(x => x.items.length).reduce((s, x) => s + x, 0), 10000);
+  assert.ok(l.every(x => !x.items || x.items.length <= 4096));
+  assert.ok(sent.every(x => JSON.stringify(x).length < 1 << 20));
+  assert.deepStrictEqual([l[0].plugin, l[0].name, l[0].map], ["a.a", "packs", 15]);
+  assert.strictEqual(l[0].n, l[4].n);
+  assert.strictEqual(l[4].plugin, "a.a");
+  assert.ok(raw.length === 5);
+});
+
+test("layer: trails are split by count, points and size", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  const pts = k => Array.from({ length: k }, (_, i) => [i, 1, 2]);
+  const trails = [1, 2, 3].map(id => ({ id, points: pts(30000) })).concat(Array.from({ length: 300 }, (_, i) => ({ id: 10 + i, file: "p/" + i + ".trl" })));
+  h.handle(a, layerMsg({ trails }));
+  const t = layerSent(sent).filter(x => x.op === "trails");
+  assert.ok(t.every(x => x.items.length <= 256));
+  assert.ok(t.every(x => x.items.reduce((s, y) => s + (y.points ? y.points.length : 0), 0) <= 65536));
+  assert.ok(sent.every(x => JSON.stringify(x).length < 1 << 20));
+  assert.strictEqual(t.reduce((s, x) => s + x.items.length, 0), 303);
+  assert.ok(t.length >= 3);
+});
+
+test("layer: without world the frame gets the error and nothing reaches the host", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const c = ent("c.c", ["fight"]);
+  h.handle(c, layerMsg({ n: 4 }));
+  h.handle(c, layerMsg({ n: 5, op: "hide", ids: [1] }));
+  assert.deepStrictEqual(c.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[4, "no world permission"], [5, "no world permission"]]);
+  assert.strictEqual(sent.length, 0);
+});
+
+test("layer: bad names, maps and shapes are answered in the page", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  for (const bad of [{ name: "Bad Name" }, { name: "" }, { name: "x".repeat(33) }, { icons: "x" }, { trails: {} }, { op: "bogus" }]) {
+    assert.ok(!ph.accept(layerMsg(bad)), JSON.stringify(bad));
+  }
+  assert.ok(ph.accept(layerMsg({ name: "a-b_9" })));
+  h.handle(a, layerMsg({ n: 2, map: 0 }));
+  h.handle(a, layerMsg({ n: 3, map: 1.5 }));
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, typeof m.error]), [[2, "string"], [3, "string"]]);
+  assert.strictEqual(sent.length, 0);
+});
+
+test("layer: the plugin id comes from the page's record, answers reach only the asker", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]), b = ent("b.b", ["world"]);
+  h.handle(a, layerMsg({ n: 11, plugin: "b.b" }));
+  h.handle(b, layerMsg({ n: 11 }));
+  const begins = layerSent(sent).filter(x => x.op === "begin");
+  assert.deepStrictEqual(begins.map(x => x.plugin), ["a.a", "b.b"]);
+  h.layer(begins[0].n, { icons: 2, trails: 0, points: 0, dropped: 0, missing: [] }, null);
+  h.layer(begins[0].n, { icons: 9 }, null);
+  h.layer(begins[1].n, null, "bad icon: pos");
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.ok && m.ok.icons]), [[11, 2]]);
+  assert.deepStrictEqual(b.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[11, "bad icon: pos"]]);
+});
+
+test("layer: hide, show and clear are single fire-and-forget messages; a plugin over its cap is told busy", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  h.handle(a, layerMsg({ n: 50 }));
+  sent.length = 0;
+  h.handle(a, layerMsg({ n: 1, op: "hide", ids: [1, 2] }));
+  h.handle(a, layerMsg({ n: 2, op: "show", ids: [1] }));
+  assert.strictEqual(sent.length, 0, "held until the tick");
+  h.flushLayerOps();
+  h.handle(a, layerMsg({ n: 3, op: "clear" }));
+  h.flushLayerOps();
+  assert.deepStrictEqual(layerSent(sent).map(x => [x.op, x.plugin, x.name, x.ids]),
+    [["hide", "a.a", "packs", [2]], ["show", "a.a", "packs", [1]], ["clear", "a.a", "packs", undefined]]);
+  assert.strictEqual(a.posted.filter(m => m.type === "layer").length, 0);
+  sent.length = 0;
+  for (let i = 0; i < 15; i++) h.handle(a, layerMsg({ n: 100 + i }));
+  h.handle(a, layerMsg({ n: 999 }));
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[999, "busy"]]);
+});
+
+test("layer: a plugin's last frame going away drops its layers", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  h.env.removeWindow = () => {};
+  const a = ent("a.a", ["world"]), a2 = ent("a.a", ["world"]);
+  h.handle(a, layerMsg({}));
+  sent.length = 0;
+  h.drop(a);
+  assert.strictEqual(layerSent(sent).length, 0, "another window of the plugin is still there");
+  h.drop(a2);
+  assert.deepStrictEqual(layerSent(sent), [{ op: "drop", plugin: "a.a" }]);
+});
+
+test("layer: a loop of hide() is one message a tick; clear supersedes; a set flushes its layer first", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  h.handle(a, layerMsg({ n: 50 }));
+  sent.length = 0;
+  for (let i = 0; i < 5000; i++) h.handle(a, layerMsg({ n: i, op: "hide", ids: [i] }));
+  h.handle(a, layerMsg({ op: "show", ids: [7, 8] }));
+  assert.strictEqual(sent.length, 0);
+  h.flushLayerOps();
+  const l = layerSent(sent);
+  assert.deepStrictEqual(l.map(x => x.op), ["hide", "show"]);
+  assert.strictEqual(l[0].ids.length, 4998);
+  assert.ok(!l[0].ids.includes(7));
+  sent.length = 0;
+  h.handle(a, layerMsg({ op: "hide", ids: [1] }));
+  h.handle(a, layerMsg({ op: "clear" }));
+  h.flushLayerOps();
+  assert.deepStrictEqual(layerSent(sent).map(x => x.op), ["clear"]);
+  sent.length = 0;
+  h.handle(a, layerMsg({ op: "hide", ids: [1] }));
+  h.handle(a, layerMsg({ n: 9 }));
+  assert.deepStrictEqual(layerSent(sent).map(x => x.op), ["hide", "begin", "commit"]);
+  h.flushLayerOps();
+  clearTimeout(h.layerTimer);
+});
+
+test("layer: a map past 32 bits is refused like any bad map", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  h.handle(a, layerMsg({ n: 5, map: 4294967296 }));
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[5, "bad map"]]);
+  assert.strictEqual(sent.length, 0);
+});
+
+test("layer: ops only for layers this plugin has set, at most 4 names, pending id sets are capped", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("q.q", ["world"]);
+  for (let i = 0; i < 5000; i++) h.handle(a, layerMsg({ n: i, op: "hide", name: "n" + i, ids: [1] }));
+  h.flushLayerOps();
+  assert.strictEqual(sent.length, 0, "unknown names are ignored");
+  for (let i = 0; i < 5; i++) h.handle(a, layerMsg({ n: 100 + i, name: "n" + i }));
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[104, "too many layers"]]);
+  assert.strictEqual(layerSent(sent).filter(x => x.op === "begin").length, 4);
+  sent.length = 0;
+  for (let k = 0; k < 4; k++) h.handle(a, layerMsg({ n: 200 + k, op: "hide", name: "n0", ids: Array.from({ length: 20000 }, (_, i) => k * 20000 + i) }));
+  h.flushLayerOps();
+  clearTimeout(h.layerTimer);
+  const ids = layerSent(sent).filter(x => x.op === "hide").reduce((s, x) => s + x.ids.length, 0);
+  assert.strictEqual(ids, 32768 + 2048);
+  assert.ok(layerSent(sent).length <= 3);
+  h.env.removeWindow = () => {};
+  h.drop(a);
+  h.layering.clear();
+  h.handle(ent("q.q", ["world"]), layerMsg({ n: 300, name: "fresh" }));
+  assert.strictEqual(layerSent(sent).filter(x => x.name === "fresh").length > 0, true, "names are forgotten with the frames");
+  h.layering.clear();
+});
+
+test("layer: a set over the icon cap or the inline point cap is refused in the page", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  const icon = i => ({ id: i, pos: [i, 0, 0] });
+  h.handle(a, layerMsg({ n: 2, icons: Array.from({ length: 32769 }, (_, i) => icon(i)) }));
+  h.handle(a, layerMsg({ n: 5, trails: Array.from({ length: 8193 }, (_, i) => ({ id: i, file: "a.trl" })) }));
+  // 9 inline trails of 65,536 points: 589,824 points, over the 524,288 all layers may draw.
+  const pts = Array.from({ length: 65536 }, (_, i) => [i, 1, 2]);
+  const trails = Array.from({ length: 9 }, (_, i) => ({ id: i, points: pts }));
+  h.handle(a, layerMsg({ n: 3, trails }));
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[2, "too big"], [5, "too big"], [3, "too big"]]);
+  assert.strictEqual(sent.length, 0, "nothing reaches the host");
+  // Exactly the cap goes; trail files don't count (the host reads them).
+  h.handle(a, layerMsg({ n: 4, icons: Array.from({ length: 32768 }, (_, i) => icon(i)), trails: trails.slice(0, 8).concat([{ id: 99, file: "a.trl" }]) }));
+  assert.strictEqual(a.posted.filter(m => m.type === "layer").length, 3);
+  assert.strictEqual(layerSent(sent).filter(x => x.op === "commit").length, 1);
+});

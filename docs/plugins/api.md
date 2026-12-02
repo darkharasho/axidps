@@ -31,6 +31,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | Notices | [`toast(text, kind)`, `sound(name)`, `copy(text)`](#notices-sounds-and-the-clipboard) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
 | World | [`world.set(markers)`, `world.clear()`, `world.shapes`](#axidpsworld) | call | `world` (verified); squad anchors also need `squad` |
+| | [`world.layer(name)`: `set`, `hide`, `show`, `clear`](#world-layers) | call | `world` (verified); textures and trail files also need `files` |
 | Files | [`files.download`, `import`, `list`, `stat`, `usage`, `read`, `write`, `remove`](#axidpsfiles) | call | `files` (verified); downloads also need `network` |
 | Helpers | [`fmt`, `clock`, `esc`, `profColor`, `specIcon`, `fightStatus`, `emptyText`, `api`](#helpers) | value | |
 | Network | `fetch` / `XMLHttpRequest` to your [`network`](permissions.md#network-hosts) hosts | browser | manifest `network` |
@@ -306,6 +307,125 @@ as you turn. They draw under the overlay's windows and over everything in the wo
 hides them behind walls), and not while the world map is open. A plugin with `world` alone
 never learns where anyone is: it names the commander or an account, and axidps finds them.
 Needs an axidps with `axidps.world`: check `typeof axidps.world === "object"`.
+
+#### World layers
+
+`axidps.world.layer(name)` draws many icons and trails (a map pack, say) in the world, with
+textures and trails read from the plugin's own [files](#axidpsfiles). Needs `world`, and `files`
+for textures and trail files. `name` is 1 to 32 characters of `a-z 0-9 _ -`; the same name gives
+the same layer. A plugin may use 4 layer names per page lifetime, cleared ones included (a fifth
+`set` rejects `too many layers`). Needs an axidps with `axidps.world.layer`: check
+`typeof axidps.world.layer === "function"`. The old `world.set(markers)` above is unchanged and
+draws alongside.
+
+```js
+const layer = axidps.world.layer("pack");
+const res = await layer.set({
+  map: 1428,
+  icons: [
+    {id: 1, pos: [-380, 19.5, 1010], texture: "packs/a.taco/Data/Icons/x.png", size: 1.5,
+     minSize: 16, maxSize: 64, fadeFar: 300},
+    {id: 2, pos: [-390, 19.5, 1020], texture: "packs/a.taco/Data/Icons/sign.png", size: 2,
+     rotate: [0, 90, 0]},
+  ],
+  trails: [
+    {id: 3, file: "packs/a.taco/Data/trails/route.trl", texture: "packs/a.taco/Data/trails/t.png",
+     width: 1, color: "#ffffffcc", animSpeed: 1},
+  ],
+});
+// res: {icons: 2, trails: 1, points: 812, dropped: 0, missing: []}
+layer.hide([2]);   // by id; layer.show([2]) brings it back
+layer.clear();     // removes the layer
+```
+
+`layer.set({map, icons, trails})` replaces the whole layer and resolves to the result below. `map`
+is the map id (the `map` of the [game feed](#the-game-feed)), a whole number from 1; `icons` and
+`trails` may be left out. The layer draws only while the player is on that map; one for another
+map is kept and draws when the player gets there, without another `set` (each layer holds one
+map: `set` it again for a new one). `id` is a whole number you pick, unique within the layer;
+hide, show and the result use it.
+
+**Icon** fields:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Required. A whole number, 0 to 4294967295. |
+| `pos` | Required. `[x, y, z]` in metres on MumbleLink's axes. |
+| `texture` | A PNG path in your files (inside a `.taco` or `.zip` too). Absent, or one that can't be read: a white ring. Needs `files`. |
+| `size` | Metres across, default 1. It scales with distance. |
+| `minSize`, `maxSize` | Limits on the size on screen, in pixels (defaults 0 and 2048), so an icon neither vanishes far away nor fills the screen up close. |
+| `alpha` | 0 to 1, default 1. |
+| `color` | Multiplied into the texture: `"#rrggbb"`, `"#rrggbbaa"`, `[r, g, b]` or `[r, g, b, a]` (0 to 255). Default white. |
+| `fadeNear`, `fadeFar` | Metres from the camera, see Fading. Default `-1` (off). |
+| `rotate` | `[x, y, z]` degrees. Present: the icon is a flat square in the world, turned by these angles (applied x, then y, then z), instead of one that always faces you. |
+| `hidden` | `true` starts it hidden. |
+
+**Trail** fields:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Required, as for an icon. |
+| `points` or `file` | Exactly one. `points` is a list of `[x, y, z]` (at most 65,536). `file` is a path to a TacO `.trl` in your files; it needs `files`. Prefer `file`: a single inline trail of many points is one large message. |
+| `texture` | A PNG path in your files that repeats along the trail. Absent or unreadable: a plain ribbon. |
+| `width` | Metres, default 1. |
+| `alpha`, `color` | As for an icon. |
+| `animSpeed` | How fast the texture scrolls along the trail, default 1; `0` holds it still. |
+| `fadeNear`, `fadeFar` | As for an icon. |
+| `wall` | `true`: a vertical wall standing on the line (`width` is its height) instead of a ribbon lying flat. |
+| `hidden` | `true` starts it hidden. |
+
+A point at exactly `[0, 0, 0]` in either form, or one that isn't a finite number (in a `.trl`),
+is a break: the line stops there and starts again at the next point.
+
+**Fading.** An icon or trail is fully visible up to `fadeNear` metres from the camera and fades
+linearly to nothing at `fadeFar`. A negative value turns that end off: `fadeFar` negative means
+no far limit; `fadeNear` negative with a `fadeFar` is a hard cut at `fadeFar`.
+
+**Result.** `set` resolves to `{icons, trails, points, dropped, missing}`: what was drawn, the
+trail points among it, how many items were left out for the limits below, and the paths that
+couldn't be read (they still draw with the fallback). For a layer on another map than the
+player's, the counts are what it will draw there and textures aren't checked yet. `set` waits as
+long as the host needs (a big pack takes a moment). `hide(ids)`, `show(ids)` and `clear()` don't
+wait and give no answer; they apply to a layer you have set. A burst of them is merged and sent
+once per tick. In the rare case axidps is overloaded (its queue of layer messages is full) one
+can be lost without telling you; a later `set` of the layer puts it right.
+
+**Limits.** All plugins together draw up to 32,768 icons, 2,048 trails and 524,288 trail points
+on a map; a trail has at most 65,536 points. Past that, items are dropped (counted in
+`dropped`). The room goes in plugin order (built-in plugins first, then by folder) and, within a
+plugin, to its older layers first, not to whichever was set first: a `set` from a plugin earlier
+in that order can take room from another plugin's layer already drawn, whose items are then
+left out without a new answer. One `set` carries at most 32,768 icons, 8,192 trails and 524,288
+inline trail points (`too big` otherwise; trail files don't count). Icon and trail textures are
+scaled down to at most 128 px on their longest side and share one atlas of 1,023 pictures (icon
+and trail textures together); further ones show as the white ring or a plain ribbon and are
+listed in `missing`. Large sets are sent to axidps in pieces for you.
+
+**Errors.** `set` rejects with an `Error` whose message is one of:
+
+| Message | When |
+| --- | --- |
+| `layer.set needs a map id` | `map` isn't a whole number from 1 (checked before sending). |
+| `layer.set: icons must be an array`, `layer.set: trails must be an array` | Checked before sending. |
+| `bad map` | The map id is out of range. |
+| `no world permission` | The plugin doesn't have `world`. |
+| `no files permission` | A texture or trail `file` is named without the `files` permission. |
+| `not enabled` | The plugin is off (or isn't in the enabled list yet). |
+| `too many layers` | A fifth layer name (4 per plugin per page lifetime, cleared ones included). |
+| `too big` | More than 32,768 icons, 8,192 trails or 524,288 inline trail points in one `set`. |
+| `busy` | 16 sets of yours are already waiting, or axidps's queue of layer messages was full (try again in a moment). |
+| `no layers` | This axidps couldn't set up the world layers (no data folder, or its files couldn't be made). |
+| `bad icon: <field>`, `bad trail: <field>` | A field is missing or the wrong type; `<field>` names it (`id`, `pos`, `points`, `color`, ...). |
+| `trail too long` | A trail over 65,536 points. |
+| `bad trail file` | A `.trl` too short to be one (a missing file is reported in `missing` instead). |
+| `failed` | Something else went wrong. |
+
+`layer(name)` itself throws `layer name: 1-32 of a-z 0-9 _ -` for a bad name.
+
+Layers draw in the game's frame with its camera, under the overlay's windows, only in gameplay
+with the world map closed and the overlay shown, and only while the plugin is enabled. They
+draw over everything (no depth: nothing hides them behind walls or terrain). Icons draw at
+their `pos`; a trail follows the points you give it, so use points on the ground.
 
 ### `axidps.files`
 
