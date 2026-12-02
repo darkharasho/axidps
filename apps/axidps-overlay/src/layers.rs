@@ -207,7 +207,7 @@ pub fn trail(v: &Value) -> Result<TrailIn, String> {
 
 /// A TacO `.trl` file: `i32` version, `i32` map id, then `f32` x, y, z triples (little-endian).
 /// A trailing partial triple is ignored. A point at exactly (0, 0, 0) is a break in the line;
-/// it stays in the list.
+/// it stays in the list. A non-finite point is turned into a break too.
 pub fn trl(bytes: &[u8]) -> Result<(u32, Vec<[f32; 3]>), String> {
     if bytes.len() < 8 {
         return Err("bad trail file".into());
@@ -218,15 +218,21 @@ pub fn trl(bytes: &[u8]) -> Result<(u32, Vec<[f32; 3]>), String> {
         return Err("trail too long".into());
     }
     let f = |c: &[u8]| f32::from_le_bytes(c.try_into().unwrap());
-    let pts = body.chunks_exact(12).map(|c| [f(&c[0..4]), f(&c[4..8]), f(&c[8..12])]).collect();
+    // A point with a NaN or infinite value becomes (0, 0, 0): a break, like TacO's own gaps.
+    let pts = body
+        .chunks_exact(12)
+        .map(|c| [f(&c[0..4]), f(&c[4..8]), f(&c[8..12])])
+        .map(|p| if p.iter().all(|v| v.is_finite()) { p } else { [0.0; 3] })
+        .collect();
     Ok((map.max(0) as u32, pts))
 }
 
 /// What the main thread asks for.
 #[derive(Debug)]
 pub enum LayerJob {
-    /// Start collecting a layer's next contents (`n`: the page's call number).
-    Begin { plugin: String, name: String, map: u32, n: u64 },
+    /// Start collecting a layer's next contents (`n`: the page's call number; `files`: the plugin
+    /// has the files permission, so textures and trail files may be named).
+    Begin { plugin: String, name: String, map: u32, n: u64, files: bool },
     Icons { plugin: String, name: String, items: Vec<Value> },
     Trails { plugin: String, name: String, items: Vec<Value> },
     /// Make what was collected the layer; answers `n`.
@@ -351,6 +357,9 @@ impl Layers {
 /// A layer being collected between Begin and Commit.
 struct Pending {
     map: u32,
+    files: bool,
+    /// Inline points kept so far.
+    points: usize,
     icons: Vec<IconIn>,
     trails: Vec<TrailIn>,
     /// Items past the caps while collecting.
@@ -445,9 +454,11 @@ fn good_name(n: &str) -> bool {
 impl Model {
     fn handle(&mut self, job: LayerJob) -> Option<LayerDone> {
         match job {
-            LayerJob::Begin { plugin, name, map, .. } => {
+            LayerJob::Begin { plugin, name, map, files, .. } => {
                 let err = if !good_name(&name) {
                     Some("bad layer name")
+                } else if !self.is_enabled(&plugin) {
+                    Some("not enabled")
                 } else if map == 0 {
                     Some("no map")
                 } else if self.too_many(&plugin, &name) {
@@ -455,7 +466,15 @@ impl Model {
                 } else {
                     None
                 };
-                let p = Pending { map, icons: Vec::new(), trails: Vec::new(), cut: 0, err: err.map(String::from) };
+                let p = Pending {
+                    map,
+                    files,
+                    icons: Vec::new(),
+                    trails: Vec::new(),
+                    points: 0,
+                    cut: 0,
+                    err: err.map(String::from),
+                };
                 self.pending.insert((plugin, name), p);
             }
             LayerJob::Icons { plugin, name, items } => {
@@ -476,8 +495,15 @@ impl Model {
                 if let Some(p) = self.pending.get_mut(&(plugin, name)).filter(|p| p.err.is_none()) {
                     for it in &items {
                         match trail(it) {
-                            Ok(t) if p.trails.len() < MAX_TRAILS => p.trails.push(t),
-                            Ok(_) => p.cut += 1,
+                            Ok(t) => {
+                                let n = t.points.as_ref().map_or(0, Vec::len);
+                                if p.trails.len() < MAX_TRAILS && p.points + n <= MAX_POINTS {
+                                    p.points += n;
+                                    p.trails.push(t);
+                                } else {
+                                    p.cut += 1;
+                                }
+                            }
                             Err(e) => {
                                 p.err = Some(e);
                                 break;
@@ -513,7 +539,7 @@ impl Model {
                 self.layers.retain(|l| list.contains(&l.plugin));
                 let changed = self.layers.len() != before || self.enabled.as_ref() != Some(&list);
                 self.enabled = Some(list);
-                if changed && self.layers.iter().any(|l| l.map == self.map) {
+                if changed {
                     self.flush();
                 }
             }
@@ -522,8 +548,25 @@ impl Model {
     }
 
     fn too_many(&self, plugin: &str, name: &str) -> bool {
-        let mine = self.layers.iter().filter(|l| l.plugin == plugin);
-        mine.clone().count() >= MAX_LAYERS_PER_PLUGIN && !mine.into_iter().any(|l| l.name == name)
+        // Layers and layers being collected (that have not failed) both count.
+        let mut names: HashSet<&str> = self
+            .layers
+            .iter()
+            .filter(|l| l.plugin == plugin)
+            .map(|l| l.name.as_str())
+            .collect();
+        names.extend(
+            self.pending
+                .iter()
+                .filter(|(k, p)| k.0 == plugin && p.err.is_none())
+                .map(|(k, _)| k.1.as_str()),
+        );
+        names.remove(name);
+        names.len() >= MAX_LAYERS_PER_PLUGIN
+    }
+
+    fn is_enabled(&self, plugin: &str) -> bool {
+        self.enabled.as_ref().is_none_or(|l| l.iter().any(|x| x == plugin))
     }
 
     fn commit(&mut self, plugin: &str, name: &str) -> Result<Value, String> {
@@ -531,13 +574,16 @@ impl Model {
         if let Some(e) = p.err {
             return Err(e);
         }
+        if !self.is_enabled(plugin) {
+            return Err("not enabled".into());
+        }
         if self.too_many(plugin, name) {
             return Err("too many layers".into());
         }
         let wants_files = p.icons.iter().any(|i| i.texture.is_some())
             || p.trails.iter().any(|t| t.texture.is_some() || t.file.is_some());
         let store: Option<Arc<Store>> = self.stores.get(plugin).ok();
-        if wants_files && store.is_none() {
+        if wants_files && (!p.files || store.is_none()) {
             return Err("no files permission".into());
         }
         let mut missing: Vec<String> = Vec::new();
@@ -546,14 +592,27 @@ impl Model {
                 m.push(s.to_string());
             }
         };
+        let mut cut = p.cut;
+        let mut points = p.points;
         let mut trails = Vec::with_capacity(p.trails.len());
         for mut t in p.trails {
             let pts = match (t.points.take(), &t.file) {
                 (Some(pts), _) => pts,
                 (None, Some(f)) => {
+                    if points >= MAX_POINTS {
+                        cut += 1;
+                        continue;
+                    }
                     let read = store.as_ref().unwrap().read(f).map_err(|_| ()).and_then(|b| trl(&b).map_err(|_| ()));
                     match read {
-                        Ok((_, pts)) => pts,
+                        Ok((_, pts)) if points + pts.len() > MAX_POINTS => {
+                            cut += 1;
+                            continue;
+                        }
+                        Ok((_, pts)) => {
+                            points += pts.len();
+                            pts
+                        }
                         Err(()) => {
                             note(&mut missing, f);
                             continue;
@@ -564,7 +623,7 @@ impl Model {
             };
             trails.push(Tr::new(t, pts));
         }
-        let total = p.icons.len() + trails.len() + p.cut;
+        let total = p.icons.len() + trails.len() + cut;
         let seq = match self.layers.iter().position(|l| l.plugin == plugin && l.name == name) {
             Some(i) => self.layers.remove(i).seq,
             None => {
@@ -767,6 +826,7 @@ mod tests {
         lp: std::path::PathBuf,
         ap: std::path::PathBuf,
         n: u64,
+        files: bool,
     }
 
     fn env() -> Env {
@@ -774,7 +834,7 @@ mod tests {
         let stores = Stores::new(dir.path().join("files"), 1 << 30);
         let (lp, ap) = (dir.path().join("axidps-layers"), dir.path().join("axidps-atlas"));
         let l = Layers::create(stores.clone(), &lp, &ap).unwrap();
-        Env { _dir: dir, l, stores, lp, ap, n: 0 }
+        Env { _dir: dir, l, stores, lp, ap, n: 0, files: true }
     }
 
     impl Env {
@@ -792,7 +852,7 @@ mod tests {
             self.n += 1;
             let n = self.n;
             let (p, nm) = (plugin.to_string(), name.to_string());
-            self.l.ask(LayerJob::Begin { plugin: p.clone(), name: nm.clone(), map, n });
+            self.l.ask(LayerJob::Begin { plugin: p.clone(), name: nm.clone(), map, n, files: self.files });
             self.l.ask(LayerJob::Icons { plugin: p.clone(), name: nm.clone(), items: icons });
             self.l.ask(LayerJob::Trails { plugin: p.clone(), name: nm.clone(), items: trails });
             self.l.ask(LayerJob::Commit { n, plugin: p, name: nm });
@@ -943,6 +1003,71 @@ mod tests {
         // A commit changes the geometry.
         e.set("p", "l", 5, vec![ic(1)], vec![]).unwrap();
         assert!(e.table().geom_gen > before.geom_gen);
+    }
+
+    #[test]
+    fn removing_the_only_layer_on_the_map_empties_the_table() {
+        let mut e = env();
+        e.set("a", "l", 10, vec![ic(1)], vec![json!({"id": 9, "points": [[1, 1, 1], [2, 2, 2]]})]).unwrap();
+        e.l.ask(LayerJob::Enabled(vec!["b".into()]));
+        e.wait();
+        let t = e.table();
+        assert!(t.icons.is_empty() && t.trails.is_empty() && t.points.is_empty());
+        // After a removal, hide hits the right records.
+        let mut e = env();
+        e.set("a", "l", 10, vec![ic(1)], vec![]).unwrap();
+        e.set("b", "l", 10, vec![ic(2), ic(3)], vec![]).unwrap();
+        e.l.ask(LayerJob::Clear { plugin: "a".into(), name: "l".into() });
+        e.l.ask(LayerJob::Hide { plugin: "b".into(), name: "l".into(), ids: vec![3] });
+        e.wait();
+        let t = e.table();
+        assert_eq!(t.icons.iter().map(|i| (i.id, i.flags)).collect::<Vec<_>>(), vec![(2, 0), (3, wire::HIDDEN)]);
+        e.l.ask(LayerJob::Drop { plugin: "b".into() });
+        e.l.ask(LayerJob::Hide { plugin: "b".into(), name: "l".into(), ids: vec![3] });
+        e.wait();
+        assert!(e.table().icons.is_empty());
+    }
+
+    #[test]
+    fn files_permission_and_enabled_are_checked() {
+        let mut e = env();
+        e.files = false;
+        let tex = vec![json!({"id": 1, "pos": [0, 0, 0], "texture": "a.png"})];
+        assert_eq!(e.set("p", "l", 5, tex.clone(), vec![]).unwrap_err(), "no files permission");
+        assert_eq!(e.set("p", "l", 5, vec![], vec![json!({"id": 1, "file": "a.trl"})]).unwrap_err(), "no files permission");
+        e.set("p", "l", 5, vec![ic(1)], vec![]).unwrap();
+        e.files = true;
+        e.l.ask(LayerJob::Enabled(vec!["a".into()]));
+        assert_eq!(e.set("p", "l", 5, vec![ic(1)], vec![]).unwrap_err(), "not enabled");
+        e.set("a", "l", 5, vec![ic(1)], vec![]).unwrap();
+    }
+
+    #[test]
+    fn collecting_is_bounded() {
+        let mut e = env();
+        // Many uncommitted names count against the plugin's layer limit.
+        for i in 0..MAX_LAYERS_PER_PLUGIN {
+            e.l.ask(LayerJob::Begin { plugin: "p".into(), name: format!("n{i}"), map: 5, n: 1, files: true });
+        }
+        assert_eq!(e.set("p", "extra", 5, vec![], vec![]).unwrap_err(), "too many layers");
+        // Inline points past MAX_POINTS are cut, not stored.
+        let pts: Vec<[f64; 3]> = vec![[1.0, 1.0, 1.0]; MAX_TRAIL_POINTS];
+        let trails: Vec<Value> = (0..10).map(|i| json!({"id": i, "points": pts.clone()})).collect();
+        let r = e.set("q", "l", 5, vec![], trails).unwrap();
+        assert_eq!((r["trails"].clone(), r["dropped"].clone()), (json!(8), json!(2)));
+        // Trail files stop being read once the points are full.
+        let s = e.stores.get("r").unwrap();
+        s.write("a.trl", &trl_bytes(5, &vec![[1.0, 1.0, 1.0]; MAX_TRAIL_POINTS], &[])).unwrap();
+        let files: Vec<Value> = (0..10).map(|i| json!({"id": i, "file": "a.trl"})).collect();
+        let r = e.set("r", "l", 6, vec![], files).unwrap();
+        assert_eq!((r["trails"].clone(), r["dropped"].clone()), (json!(8), json!(2)));
+    }
+
+    #[test]
+    fn non_finite_trl_points_become_breaks() {
+        let b = trl_bytes(5, &[[1.0, 2.0, 3.0], [f32::NAN, 1.0, 1.0], [f32::INFINITY, 0.0, 0.0]], &[]);
+        let (_, pts) = trl(&b).unwrap();
+        assert_eq!(pts, vec![[1.0, 2.0, 3.0], [0.0; 3], [0.0; 3]]);
     }
 
     #[test]

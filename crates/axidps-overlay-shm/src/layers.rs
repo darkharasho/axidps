@@ -18,6 +18,7 @@
 //! ```text
 //! 0   f32 x, y, z   12 f32 size (m)   16 f32 min px   20 f32 max px
 //! 24  f32 fade near   28 f32 fade far   32 u32 colour RGBA (alpha already applied)
+//!     (the colour u32 is little-endian, so its bytes in the file are r, g, b, a)
 //! 36  u32 id   40 f32 rot x, y, z (degrees, FIXED only)   52 u16 cell   54 u16 layer
 //! 56  u8 flags (HIDDEN, FIXED)   57..64 reserved
 //! ```
