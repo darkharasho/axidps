@@ -52,7 +52,7 @@ After changing the private crates: push `private/`, then run `tools/bump-private
 1. Bump the version. If the private crates changed, run `tools/bump-private`. Commit and push.
    Check the docs cover what ships (guide, custom window stats, plugin API and permissions) and
    fix them before tagging; dps.axi.link is built from `docs/`, and after `publish` redeploy it
-   (`npm ci` at the root, then `npx wrangler deploy` in `site/`). The `axidps-release` skill
+   (`npm ci` at the root, then `npm run deploy` in `site/`, which builds first). The `axidps-release` skill
    (`.claude/skills/axidps-release`) lists what to check.
 2. `git tag v<x.y.z> && git push origin v<x.y.z>`. The version is the tag without `v` and must be
    valid semver.
