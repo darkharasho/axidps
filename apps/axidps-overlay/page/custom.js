@@ -35,9 +35,14 @@ const axidpsCustom = (() => {
     healing_in: {label: "Heal in", tip: "healing received (others: only what you gave them)", w: 58, heal: true},
     barrier_in: {label: "Barr in", tip: "barrier received (others: only what you gave them)", w: 58, heal: true},
     // Two numbers in one cell, as arcdps shows them: the total, and its rate in brackets. Sorted by
-    // the total (pair.total, summed); pair.rate is the bracketed stat. Only ever "total".
+    // the total (pair.total, summed); pair.rate is the bracketed stat, pair.share adds the total's
+    // share of everyone the window counts (the squad by default; arcdps's damage %). Only ever "total".
     dmg_dps: {label: "Dmg (DPS)", tip: "damage dealt, and per second in brackets", w: 98, condi: true, noAs: true,
       rate: ["damage"], pair: {total: ["damage"], rate: "dps"}},
+    dmg_pct: {label: "Dmg (%)", tip: "damage dealt, and in brackets its share of the damage of everyone the window counts (the squad by default)", w: 92, condi: true, noAs: true,
+      rate: ["damage"], pair: {total: ["damage"], share: true}},
+    dmg_dps_pct: {label: "Dmg (DPS, %)", tip: "damage dealt, and in brackets per second and its share of the damage of everyone the window counts (the squad by default)", w: 132,
+      condi: true, noAs: true, rate: ["damage"], pair: {total: ["damage"], rate: "dps", share: true}},
     heal_hps: {label: "Heal (HPS)", tip: "healing and barrier given, and per second in brackets (others: only to you)", w: 98,
       heal: true, noAs: true, rate: ["healing", "barrier"], pair: {total: ["healing", "barrier"], rate: "hps"}},
   };
@@ -50,7 +55,8 @@ const axidpsCustom = (() => {
     blocked: "Strikes blocked", evaded: "Strikes evaded", missed: "Strikes missed (blind)",
     invulned: "Strikes invulned", interrupted: "Times interrupted",
     healing: "Healing", barrier: "Barrier", hps: "Healing per second", bps: "Barrier per second", healing_in: "Healing received",
-    barrier_in: "Barrier received", dmg_dps: "Damage (DPS)", heal_hps: "Healing and barrier (HPS)"};
+    barrier_in: "Barrier received", dmg_dps: "Damage (DPS)",
+    dmg_pct: "Damage (% share)", dmg_dps_pct: "Damage (DPS, % share)", heal_hps: "Healing and barrier (HPS)"};
   // Column headers: short codes where the label is wider than the numbers under it.
   const HEADS = {power: "Pwr", condi: "Cnd", taken: "Tkn", cleanses: "Cln", cleanses_self: "SCln",
     cleanses_npc: "PCln", strips: "Strp", strips_npc: "PStr", healing_in: "Hl in", barrier_in: "Br in", downed: "Dnd", breakbar: "Brk",
@@ -378,7 +384,12 @@ const axidpsCustom = (() => {
       if (s.as === "per_s") return seconds > 0 ? v / seconds : 0;
       return sums[i] > 0 ? v / sums[i] * 100 : null;
     };
-    const build = p => ({p, values: spec.stats.map((s, i) => valueOf(p, s, i))});
+    // shares: a pair.share stat's value as a % of its column's sum (null when the sum is zero).
+    const shareOf = (v, i) => sums[i] > 0 ? v / sums[i] * 100 : null;
+    const build = p => {
+      const values = spec.stats.map((s, i) => valueOf(p, s, i));
+      return {p, values, shares: spec.stats.map((s, i) => STATS[s.key].pair && STATS[s.key].pair.share ? shareOf(values[i], i) : undefined)};
+    };
     let rows;
     const idx = spec.stats.findIndex(s => s.key === spec.sort.key);
     const dir = spec.sort.asc ? 1 : -1;
