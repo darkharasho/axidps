@@ -302,8 +302,9 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
-// {head, foot, rows} (each true/false; absent: Settings' Compact windows)}}. Only what differs
-// from the defaults is kept.
+// {head, foot, rows} (each true/false; absent: Settings' Compact windows), bar: false (no title
+// bar), clear: true (see-through)}}. Only what differs from the defaults is kept. Every option needs
+// an entry in winopts.js too, or restore drops it.
 const winSet = w => (w && saved.win && saved.win[w.key]) || {};
 function setWin(w, patch) {
   const next = Object.assign({}, winSet(w), patch);
@@ -321,26 +322,8 @@ function compactOf(w) {
 const rankOn = w => winSet(w).rank !== false;
 const footOn = w => winSet(w).foot !== false;
 const fullOn = w => winSet(w).full === true;
-// Normalized saved.win (restore): known fields of the right types only.
-function normalizeWin(v) {
-  const out = {};
-  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
-  for (const [k, o] of Object.entries(v)) {
-    if (!o || typeof o !== "object" || Array.isArray(o)) continue;
-    const e = {};
-    if (o.rank === false) e.rank = false;
-    if (o.foot === false) e.foot = false;
-    if (o.full === true) e.full = true;
-    if (Array.isArray(o.footKeys)) e.footKeys = o.footKeys.filter(x => typeof x === "string").slice(0, 6);
-    if (o.compact && typeof o.compact === "object") {
-      const c = {};
-      for (const [p] of COMPACT_PARTS) if (typeof o.compact[p] === "boolean") c[p] = o.compact[p];
-      if (Object.keys(c).length) e.compact = c;
-    }
-    if (Object.keys(e).length) out[k] = e;
-  }
-  return out;
-}
+// Normalized saved.win (restore): winopts.js.
+const normalizeWin = axidpsWinOpts.normalize;
 // The gap the DLL keeps between snapped windows (Options), in px.
 const MAX_GAP = 32;
 const snapGap = () => Math.max(0, Math.min(MAX_GAP, Math.round(Number(saved.snapGap ?? 6)) || 0));
