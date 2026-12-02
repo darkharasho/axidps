@@ -140,7 +140,7 @@ You can have up to 16 of your own windows, with up to 16 columns each, enough fo
 | Boon headers | Short names (`Mgt`, `Qck`) or the boons' icons. Shown when a column is a boon. |
 | Boon cells | Plain numbers, or **Bars**: each boon cell sits on a bar as long as its uptime (or its stacks out of 25, for Might and Stability), from red to green, as in arcdps's boon table. Shown when a column is a boon. |
 | Name length | Full names, or cut to 1 to 12 letters. |
-| Column widths | Drag the right edge of a column's header in the window to make it narrower or wider. **Reset widths** goes back to the usual sizes. |
+| Column widths | Drag the divider at the right edge of a column's header to make it narrower or wider (not while arranging windows: there a drag moves the window). **Reset widths** goes back to the usual sizes. |
 
 Every stat you can pick, and why it is allowed, is listed in
 [Custom window stats](../custom-windows-stats.md). Click **Remove** to delete a custom window.

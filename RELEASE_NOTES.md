@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.28 — December 2, 2026
+
+Boon table columns are easier to resize, and boon icon headers are bigger.
+
+## Fixed
+
+- **Resizing columns.** In your own table windows, the column edge was hard to grab and stopped following the mouse at the window's edge. Each header now has a divider you can grab that lights up on hover, and the column follows the mouse all the way. Resize with the windows unlocked as usual, not while arranging them, where a drag moves the whole window. (#76)
+- **Boon icon headers.** The boon icons in column headers were tiny, especially with compact rows. They're bigger now. (#76)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.27 — December 2, 2026
 
 Your character outline stays on while you're mounted.
