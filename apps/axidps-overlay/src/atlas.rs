@@ -68,7 +68,8 @@ impl Atlas {
             pixels: vec![0; SIZE * SIZE * 4],
             cells: Vec::new(),
             layout: Vec::new(),
-            generation: 1,
+            // Wall-clock seeded: a restarted host never repeats a generation the DLL still holds.
+            generation: crate::textures::now_ms().max(1),
             cache: HashMap::new(),
             cache_bytes: 0,
             tick: 0,

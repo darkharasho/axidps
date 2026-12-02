@@ -287,7 +287,7 @@ impl Layers {
         let atlas = Atlas::new();
         atlas_wire::write(&mut files.atlas, atlas.generation(), atlas.cells(), atlas.pixels());
         let now = crate::textures::now_ms();
-        let table = wire::Table { atlas_gen: atlas.generation(), ..Default::default() };
+        let table = wire::Table { atlas_gen: atlas.generation(), geom_gen: now, ..Default::default() };
         wire::write(&mut files.layers, &table, now);
         let files = Arc::new(Mutex::new(files));
         let (tx, jobs) = mpsc::channel::<LayerJob>();
@@ -303,7 +303,8 @@ impl Layers {
             enabled: None,
             map: 0,
             next_seq: 0,
-            geom_gen: 0,
+            // Wall-clock seeded: a restarted host never repeats a geom gen the DLL still holds.
+            geom_gen: now,
             placed: Vec::new(),
         };
         let q = queued.clone();
