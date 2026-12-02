@@ -12,6 +12,9 @@
 //! While the DLL heartbeat is stale (no game) nothing is painted.
 
 mod addons;
+// wired in by the layers task
+#[allow(dead_code)]
+mod atlas;
 mod files;
 use axidps_plugins::manifest::Manifest;
 mod gw2api;
