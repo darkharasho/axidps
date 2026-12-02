@@ -2715,8 +2715,11 @@ function textKey(k) {
 }
 // The hub's question before something that can't be taken back: `text`, a `ok` button that runs
 // `yes`, and Cancel (or Esc, or a click outside the question).
-function hubConfirm(text, ok, yes) {
-  hub.ask = {text: String(text), ok: String(ok), yes};
+// `no` (with its button label `noLabel`) makes the second button an answer of its own; Esc and a
+// click outside still cancel everything.
+function hubConfirm(text, ok, yes, no, noLabel, cancel) {
+  hub.ask = {text: String(text), ok: String(ok), yes, no: typeof no === "function" ? no : null, noLabel: String(noLabel || "Cancel"),
+    cancel: typeof cancel === "function" ? cancel : null};
   renderAll();
 }
 const nameField = spec => {
@@ -4096,6 +4099,8 @@ const hub = defineWindow({
       w.ask = null;
       renderAll();
       if (a && b && b.dataset.ask === "yes") a.yes();
+      else if (a && b && a.no) a.no();
+      else if (a && a.cancel) a.cancel();
     };
     q('section[data-tab="plugins"]').onclick = e => {
       if (e.target.closest("[data-search]")) { startText(STORE_SEARCH); return; }
@@ -4442,6 +4447,7 @@ const hub = defineWindow({
     if (w.ask) {
       ask.querySelector("p").textContent = w.ask.text;
       ask.querySelector('[data-ask="yes"]').textContent = w.ask.ok;
+      ask.querySelector('[data-ask="no"]').textContent = w.ask.noLabel;
     }
     w.body.querySelectorAll(".th").forEach(t => t.classList.toggle("on", t.dataset.theme === theme.id));
     // A theme's own opacity may sit between the buttons (Midnight's 94%): light the nearest.
@@ -4791,6 +4797,8 @@ window.axidps = {
   },
   // One store media item the page asked for ({id, key, data | text | error}).
   storeMedia(r) { mediaAnswer(r); },
+  // The host's answer to {store: {filesSize: id}}: {id, size}, size null with no folder.
+  storeFilesSize(r) { pluginHost.storeFilesSize(r); },
   // The Cursors plugin's state (host: on start, when the folder or the game's cursors change,
   // and in answer to the plugin): only built-in frames with the `cursors` permission hear it.
   cursors(payload) {
@@ -4879,7 +4887,7 @@ window.axidps = {
   dismiss() {
     if (ui.intro) { endIntro(); return; }
     if (ui.text) { endText(true); return; }
-    if (hub.ask) { hub.ask = null; renderAll(); return; }
+    if (hub.ask) { const a = hub.ask; hub.ask = null; renderAll(); if (a.cancel) a.cancel(); return; }
     // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).
     if (hub.storeOpen && hub.tab === "plugins" && !ui.popout && isOpen(hub)) { closePluginPage(hub); return; }
     if (ui.session.hub) setOpen(hub, false);

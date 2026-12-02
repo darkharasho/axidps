@@ -621,6 +621,12 @@ test("usesOf adds a line for squad with position", () => {
     ["Reads your squad and party.", "Reads your position and camera.", "Sees where your squad mates are."]);
 });
 
+test("usesOf: files says it keeps files on the PC, marked deep", () => {
+  const s = storePayload([listing("s.files", { permissions: ["files"] })]);
+  assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses,
+    [{ text: "Downloads and keeps files on your PC (up to 1 GB).", deep: true }]);
+});
+
 test("build: only to build frames, on change only, null without a character", () => {
   const { h, ent } = feedHost();
   const b = ent("a.build", ["build"]), other = ent("a.pos", ["position", "fight"]);
@@ -968,13 +974,67 @@ test("uninstall asks first; nothing is sent or forgotten without a yes", () => {
   assert.deepStrictEqual(keep, uninstallSaved());
 });
 
+test("uninstall asks the host for the files size, then whether to delete them", () => {
+  const run = (size, answer) => {
+    const s = storePayload([listing("i.have", { installed: "1.0.0" })]);
+    const t = storeHost(s, uninstallSaved(), true);
+    if (answer === "keep") t.h.env.confirm = (text, ok, y, n) => { t.asked.push({ text, ok }); if (n) n(); else y(); };
+    t.h.storeAct("i.have", "uninstall");
+    assert.deepStrictEqual(t.sent.map(x => JSON.parse(x)), [{ store: { filesSize: "i.have" } }], "nothing goes out before the size");
+    t.h.storeFilesSize({ id: "other", size: 5 });
+    assert.strictEqual(t.sent.length, 1, "another plugin's answer is ignored");
+    t.h.storeFilesSize({ id: "i.have", size });
+    return t;
+  };
+  const yes = run(12300000);
+  assert.match(yes.asked[1].text, /Also delete its files \(12\.3 MB\)\?/);
+  assert.deepStrictEqual(JSON.parse(yes.sent[1]), { store: { uninstall: "i.have", deleteFiles: true } });
+  const zero = run(0);
+  assert.match(zero.asked[1].text, /\(0 B\)/, "an empty folder is asked about too");
+  const none = run(null);
+  assert.strictEqual(none.asked.length, 1);
+  assert.deepStrictEqual(JSON.parse(none.sent[1]), { store: { uninstall: "i.have" } });
+  const keep = run(1500, "keep");
+  assert.deepStrictEqual(JSON.parse(keep.sent[1]), { store: { uninstall: "i.have" } });
+  // An answer comes once.
+  yes.h.storeFilesSize({ id: "i.have", size: 1 });
+  assert.strictEqual(yes.sent.length, 2);
+});
+
+test("uninstall marks the card busy from the click, and clears it if the player backs out", () => {
+  const s = storePayload([listing("i.have", { installed: "1.0.0" })]);
+  const busy = h => h.store.plugins.find(x => x.id === "i.have").busy === true;
+  const t = storeHost(s, uninstallSaved(), false);
+  let cancel = null;
+  t.h.env.confirm = (text, ok, y, n, nl, c) => {
+    t.asked.push({ text, ok });
+    if (t.asked.length === 1) y(); else cancel = c;
+  };
+  t.h.storeAct("i.have", "uninstall");
+  assert.ok(busy(t.h), "busy before the size answer");
+  t.h.storeAct("i.have", "uninstall");
+  assert.strictEqual(t.sent.length, 1, "a second click does nothing while busy");
+  t.h.storeFilesSize({ id: "i.have", size: 10 });
+  assert.ok(busy(t.h), "busy while the files question is up");
+  cancel();
+  assert.ok(!busy(t.h), "backing out clears it");
+});
+
+// Uninstall for a plugin with no files folder: the host answers the size ask with null, and the
+// ask itself is taken out of `sent`.
+function uninstallNoFiles(h, sent, id) {
+  h.storeAct(id, "uninstall");
+  h.storeFilesSize({ id, size: null });
+  sent.shift();
+}
+
 const uninstallSaved = () => ({ plugins: { "i.have": { enabled: true, granted: ["fight"] }, "o.p": { enabled: true, granted: [] } },
   pos: {}, open: {}, cfg: { "i.have/w": { n: 1 }, "i.haveX/w": { n: 2 }, "o.p/w": { n: 3 } } });
 
 test("a confirmed uninstall forgets the plugin's enable and settings once the store says it's gone", () => {
   const saved = uninstallSaved();
   const yes = storeHost(storePayload([listing("i.have", { installed: "1.0.0" })]), saved, true);
-  yes.h.storeAct("i.have", "uninstall");
+  uninstallNoFiles(yes.h, yes.sent, "i.have");
   assert.deepStrictEqual(yes.sent.map(t => JSON.parse(t)), [{ store: { uninstall: "i.have" } }]);
   assert.deepStrictEqual(saved, uninstallSaved(), "kept while the host works on it");
   yes.h.setStore(storePayload([listing("i.have", { installed: "1.0.0", busy: true })]));
@@ -992,7 +1052,7 @@ test("a confirmed uninstall forgets the plugin's enable and settings once the st
   // A plugin pulled from the store and uninstalled drops off the list: gone too.
   const saved2 = uninstallSaved();
   const y2 = storeHost(storePayload([listing("i.have", { installed: "1.0.0" })]), saved2, true);
-  y2.h.storeAct("i.have", "uninstall");
+  uninstallNoFiles(y2.h, y2.sent, "i.have");
   y2.h.setStore(storePayload([]));
   assert.deepStrictEqual(Object.keys(saved2.plugins), ["o.p"]);
 });
@@ -1005,7 +1065,7 @@ test("a refused uninstall keeps the plugin's enable and settings", () => {
   ]) {
     const saved = uninstallSaved();
     const h = storeHost(storePayload([listing("i.have", { installed: "1.0.0" })]), saved, true);
-    h.h.storeAct("i.have", "uninstall");
+    uninstallNoFiles(h.h, h.sent, "i.have");
     h.h.setStore(storePayload([listing("i.have", { installed: "1.0.0", busy: true })]));
     h.h.setStore(storePayload([refused]));
     assert.deepStrictEqual(saved, uninstallSaved());
@@ -1089,7 +1149,7 @@ test("a revoked install: action revoked, counted as installed, and it can still 
   h.storeAct("r.gone", "install");
   h.storeAct("r.gone", "update");
   assert.deepStrictEqual(sent, []);
-  h.storeAct("r.gone", "uninstall");
+  uninstallNoFiles(h, sent, "r.gone");
   assert.strictEqual(asked.length, 1);
   assert.deepStrictEqual(sent.map(t => JSON.parse(t)), [{ store: { uninstall: "r.gone" } }]);
 });
@@ -2139,4 +2199,60 @@ test("hubStatus: a sideloaded hub page says so, under trouble", () => {
   assert.deepStrictEqual(ph.hubStatus(ent, false),
     { text: "Sideloaded with a developer pass · ready", bad: false, dev: true, tip: "" });
   assert.strictEqual(ph.hubStatus(Object.assign({}, ent, { stalled: true }), false).text, "Not responding");
+});
+
+test("files: asks go to the host only with the permission, with the plugin and network, and answers reach only the asker", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["files"]), b = ent("b.b", ["files"]), c = ent("c.c", ["fight"]);
+  a.plugin.network = ["github.com"];
+  const msg = o => Object.assign({ axidps: 1, type: "files", n: 3, op: "list", path: "" }, o);
+  assert.ok(ph.accept(msg()));
+  assert.ok(!ph.accept(msg({ op: "bogus" })));
+  h.handle(c, msg());
+  assert.deepStrictEqual(c.posted.filter(m => m.type === "files").map(m => m.error), ["no files permission"]);
+  assert.strictEqual(sent.length, 0);
+  h.handle(a, msg({ op: "download", url: "https://github.com/x.zip", path: "x.zip" }));
+  h.handle(b, msg());
+  const ask = sent[0].files, other = sent[1].files;
+  assert.deepStrictEqual([ask.plugin, ask.op, ask.network, ask.url, ask.path], ["a.a", "download", ["github.com"], "https://github.com/x.zip", "x.zip"]);
+  h.filesProgress(ask.n, 5, 10);
+  h.files(ask.n, { path: "x.zip" }, null);
+  h.files(ask.n, { path: "again" }, null);
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "files").map(m => m.progress || m.ok || m.error), [[5, 10], { path: "x.zip" }]);
+  assert.strictEqual(b.posted.filter(m => m.type === "files").length, 0);
+  h.files(other.n, null, "not found");
+  assert.deepStrictEqual(b.posted.filter(m => m.type === "files").map(m => m.error), ["not found"]);
+});
+
+test("files: a write over 8 MB is refused in the page; base64 goes to the host", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["files"]);
+  h.handle(a, { axidps: 1, type: "files", n: 1, op: "write", path: "big", data: "x".repeat(9 << 20) });
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "files").map(m => m.error), ["too big"]);
+  assert.strictEqual(sent.length, 0);
+  h.handle(a, { axidps: 1, type: "files", n: 2, op: "write", path: "s", data: "hi" });
+  assert.strictEqual(sent[0].files.data, "aGk=");
+});
+
+test("files: a plugin filling its cap is told busy and doesn't evict another plugin's ask", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["files"]), b = ent("b.b", ["files"]);
+  h.handle(b, { axidps: 1, type: "files", n: 1, op: "download", url: "https://github.com/x", path: "x" });
+  const dl = sent[0].files;
+  for (let i = 0; i < 64; i++) h.handle(a, { axidps: 1, type: "files", n: 100 + i, op: "stat", path: "p" });
+  assert.strictEqual(sent.length, 65);
+  h.handle(a, { axidps: 1, type: "files", n: 999, op: "stat", path: "p" });
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "files").map(m => [m.n, m.error]), [[999, "busy"]]);
+  assert.strictEqual(sent.length, 65);
+  h.files(dl.n, { name: "x" }, null);
+  assert.deepStrictEqual(b.posted.filter(m => m.type === "files").map(m => m.ok), [{ name: "x" }]);
+  h.files(sent[1].files.n, true, null);
+  h.handle(a, { axidps: 1, type: "files", n: 1000, op: "stat", path: "p" });
+  assert.strictEqual(sent.length, 66, "room again after an answer");
 });

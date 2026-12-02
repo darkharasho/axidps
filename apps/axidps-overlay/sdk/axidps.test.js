@@ -583,3 +583,57 @@ test("popup_event: a pop-up hears whether it shows and is allowed", () => {
   assert.deepStrictEqual(got, [{ on: false, shown: true }]);
   assert.ok(sdk.events.includes("popup"));
 });
+
+test("files.read fetches the plugin's own _files/ with each segment encoded", async () => {
+  const w = fakeWin();
+  let url = null;
+  w.fetch = async u => { url = u; return { ok: true, text: async () => "T", arrayBuffer: async () => new ArrayBuffer(3) }; };
+  const sdk = makeSdk(w);
+  assert.strictEqual(await sdk.files.read("packs/a b.taco/x.xml", "text"), "T");
+  assert.strictEqual(url, "/_files/packs/a%20b.taco/x.xml");
+  assert.strictEqual((await sdk.files.read("a.bin")).byteLength, 3);
+  w.fetch = async () => ({ ok: false, status: 404 });
+  await assert.rejects(sdk.files.read("nope"), /not found/);
+});
+
+test("files calls post to the page and resolve from its answer", async () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const p = sdk.files.list();
+  const ask = msgs(w, "files")[0];
+  assert.strictEqual(ask.op, "list");
+  assert.strictEqual(ask.path, "");
+  w.fromPage({ axidps: 1, type: "files", n: ask.n, ok: [{ path: "a" }] });
+  assert.deepStrictEqual(await p, [{ path: "a" }]);
+  const q = sdk.files.remove("a");
+  w.fromPage({ axidps: 1, type: "files", n: msgs(w, "files")[1].n, error: "not found" });
+  await assert.rejects(q, /not found/);
+});
+
+test("files.download reports progress and resolves on ok", async () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const got = [];
+  const p = sdk.files.download("https://x.com/a.zip", "a.zip", { onProgress: (a, b) => got.push([a, b]) });
+  const ask = msgs(w, "files")[0];
+  assert.deepStrictEqual([ask.op, ask.url, ask.path], ["download", "https://x.com/a.zip", "a.zip"]);
+  w.fromPage({ axidps: 1, type: "files", n: ask.n, progress: [5, 10] });
+  w.fromPage({ axidps: 1, type: "files", n: ask.n, ok: { path: "a.zip", size: 10 } });
+  assert.deepStrictEqual(got, [[5, 10]]);
+  assert.deepStrictEqual(await p, { path: "a.zip", size: 10 });
+});
+
+test("files.write takes strings, ArrayBuffers and views, and rejects other data at once", async () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  const ps = [sdk.files.write("a", "hi"), sdk.files.write("b", new ArrayBuffer(2)),
+    sdk.files.write("c", new Uint8Array([1, 2, 3, 4]).subarray(1, 3))];
+  const sent = msgs(w, "files");
+  for (const m of sent) w.fromPage({ axidps: 1, type: "files", n: m.n, ok: true });
+  assert.deepStrictEqual(await Promise.all(ps), [true, true, true]);
+  assert.strictEqual(sent.length, 3);
+  assert.deepStrictEqual(Array.from(sent[2].data), [2, 3]);
+  await assert.rejects(sdk.files.write("d", { x: 1 }), /bad data/);
+  await assert.rejects(sdk.files.write("e", undefined), /bad data/);
+  assert.strictEqual(msgs(w, "files").length, 3);
+});

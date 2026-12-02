@@ -118,7 +118,7 @@ pub enum Level {
 pub fn level(name: &str) -> Option<Level> {
     match name {
         "fight" | "squad" | "game" => Some(Level::Basic),
-        "world" | "position" | "enemies" | "textures" | "combat" | "logs" | "build" | "gw2api" => {
+        "world" | "position" | "enemies" | "textures" | "combat" | "logs" | "build" | "gw2api" | "files" => {
             Some(Level::Deeper)
         }
         "outline" | "cursors" => Some(Level::Privileged),
@@ -846,6 +846,17 @@ mod tests {
     }
 
     #[test]
+    fn files_is_deeper() {
+        assert_eq!(level("files"), Some(Level::Deeper));
+        let m = parse(
+            &with(|v| v["permissions"] = serde_json::json!(["fight", "files"])),
+            &tmp(),
+        )
+        .unwrap();
+        assert_eq!(m.deeper(), vec!["files"]);
+    }
+
+    #[test]
     fn build_is_deeper() {
         assert_eq!(level("build"), Some(Level::Deeper));
         let m = problems(
@@ -887,11 +898,11 @@ mod tests {
     #[test]
     fn rejects_unknown_permission() {
         let e = parse(
-            &with(|v| v["permissions"] = serde_json::json!(["fight", "files"])),
+            &with(|v| v["permissions"] = serde_json::json!(["fight", "telepathy"])),
             &tmp(),
         )
         .unwrap_err();
-        assert!(e.contains("files"), "{e}");
+        assert!(e.contains("telepathy"), "{e}");
     }
 
     #[test]

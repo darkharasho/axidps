@@ -24,12 +24,20 @@
     gw2api: "Uses your GW2 API key, through a limited key that lasts an hour",
     combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
     logs: "Reads the fight logs axidps saves",
+    files: "Downloads and keeps files on your PC (up to 1 GB)",
     build: "Sees your gear and build",
     enemies: "Reads players around you, enemies included",
     textures: "Changes how the game's icons look (commander tags, markers, targets)",
     outline: "Outlines your character", cursors: "Changes your mouse cursor"};
   // What permissions give together, beyond each alone: a line of its own on the card.
   const COMBO_TEXT = [{all: ["squad", "position"], text: "Sees where your squad mates are"}];
+  // 1500 -> "1.5 KB", 12300000 -> "12.3 MB".
+  const fileSize = n => {
+    const u = ["B", "KB", "MB", "GB"];
+    let i = 0, v = n;
+    while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
+    return `${i ? v.toFixed(1) : v} ${u[i]}`;
+  };
   const combosOf = perms => COMBO_TEXT.filter(c => c.all.every(k => perms.includes(k)));
   const MAX_TEXTURE_RULES = 64;
   // World markers (axidps.world): at most this many per plugin, in these shapes.
@@ -378,7 +386,7 @@
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
   // Permissions that need verification (`fight`, `squad` and `game` are basic): marked in the Store.
-  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build", "gw2api"];
+  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build", "gw2api", "files"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
   // The same, while a search is on: the filter isn't empty, the search just has no hits in it.
@@ -611,6 +619,8 @@
   // Notices, sounds and copies from plugins: their limits, and how often each plugin may send one
   // (ms; more in that time are dropped).
   const CHANNEL_RATE = 20;
+  const FILE_OPS = ["download", "import", "list", "stat", "usage", "write", "remove"];
+  const MAX_FILE = 8 << 20, MAX_FILES_PENDING = 64;
   const MAX_TOAST = 140, MAX_COPY = 4096, TOAST_KINDS = ["info", "good", "bad"];
   const NOTIFY_GAP = {toast: 2000, sound: 1000, copy: 500};
   // A pop-up shows at most once a second; a show sooner waits for its turn (window.show).
@@ -657,6 +667,12 @@
         && (m.kind === undefined || TOAST_KINDS.includes(m.kind));
       case "sound": return typeof m.name === "string" && m.name.length > 0 && m.name.length <= 120;
       case "gw2token": return num(m.n);
+      case "files": {
+        const bin = v => { const t = Object.prototype.toString.call(v); return t === "[object ArrayBuffer]" || t === "[object Uint8Array]"; };
+        return num(m.n) && FILE_OPS.includes(m.op) && (m.path === undefined || (typeof m.path === "string" && m.path.length <= 1024))
+          && (m.url === undefined || (typeof m.url === "string" && m.url.length <= 2048))
+          && (m.data === undefined || typeof m.data === "string" || bin(m.data));
+      }
       case "copy": return num(m.n) && typeof m.text === "string" && m.text.length <= MAX_COPY;
       case "channel": {
         if (typeof m.channel !== "string" || !CHANNEL.test(m.channel)) return false;
@@ -815,6 +831,7 @@
     copying: new Map(),
     channelAt: new Map(),
     tokens: new Map(),
+    filing: new Map(),
 
     init(env) {
       this.env = env;
@@ -975,12 +992,38 @@
         env.confirm(`Replace the plugin you added yourself with the store version of ${m.title}? ` +
           "Your copy is kept in the store's replaced folder.", "Replace", () => go("replace"));
       } else if (act === "uninstall" && ["installed", "update", "revoked"].includes(m.action)) {
-        env.confirm(`Uninstall ${m.title}? Its windows and settings go with it.`, "Uninstall", () => {
+        const out = del => {
           if (!this.uninstalling) this.uninstalling = new Set();
           this.uninstalling.add(id);
-          go("uninstall");
+          env.toHost(JSON.stringify({store: del ? {uninstall: id, deleteFiles: true} : {uninstall: id}}));
+        };
+        env.confirm(`Uninstall ${m.title}? Its windows and settings go with it.`, "Uninstall", () => {
+          // The card shows Working... from this click until the host's own answer.
+          const card = this.store && Array.isArray(this.store.plugins) ? this.store.plugins.find(x => x && x.id === id) : null;
+          if (card) card.busy = true;
+          env.renderAll();
+          const unbusy = () => {
+            const c = this.store && Array.isArray(this.store.plugins) ? this.store.plugins.find(x => x && x.id === id) : null;
+            if (c) c.busy = false;
+            env.renderAll();
+          };
+          // The files folder's size is asked for now, so it is what is there at this moment.
+          if (!this.sizing) this.sizing = new Map();
+          this.sizing.set(id, size => {
+            if (size === null) { out(false); return; }
+            env.confirm(`Also delete its files (${fileSize(size)})?`, "Delete files", () => out(true), () => out(false), "Keep files", unbusy);
+          });
+          env.toHost(JSON.stringify({store: {filesSize: id}}));
         });
       }
+    },
+    // Pending files-size asks, by plugin id; the host answers with {id, size} (null: no folder).
+    sizing: null,
+    storeFilesSize(r) {
+      const then = r && typeof r.id === "string" && this.sizing ? this.sizing.get(r.id) : null;
+      if (!then) return;
+      this.sizing.delete(r.id);
+      then(Number.isFinite(r.size) && r.size >= 0 ? r.size : null);
     },
     // The hub card's Reload (developer mode): rescan, then reload the plugin's frames.
     reload(id) {
@@ -1352,6 +1395,19 @@
       this.post(t.ent, "gw2token", {n: t.n, token: token && typeof token === "object" ? token : null,
         error: typeof error === "string" ? error : null});
     },
+    // The host's answer to a files ask (axidps.files): the result, or the error.
+    files(g, result, error) {
+      const f = this.filing.get(g);
+      if (!f) return;
+      this.filing.delete(g);
+      if (typeof error === "string") this.post(f.ent, "files", {n: f.n, error});
+      else this.post(f.ent, "files", {n: f.n, ok: result === undefined ? null : result});
+    },
+    // A download's progress (axidps.filesProgress).
+    filesProgress(g, got, total) {
+      const f = this.filing.get(g);
+      if (f) this.post(f.ent, "files", {n: f.n, progress: [got, Number.isFinite(total) ? total : null]});
+    },
     // The host's answer to a copy (axidps.copied): ok when the text is on the clipboard.
     copied(g, ok) {
       const c = this.copying.get(g);
@@ -1585,6 +1641,29 @@
           this.tokens.set(g, {ent, n: m.n});
           for (const k of this.tokens.keys()) if (this.tokens.size > 16) this.tokens.delete(k);
           env.toHost(JSON.stringify({gw2api: {token: {n: g, plugin: ent.plugin.id}}}));
+          break;
+        }
+        case "files": {
+          if (!Array.isArray(ent.plugin.permissions) || !ent.plugin.permissions.includes("files")) {
+            this.post(ent, "files", {n: m.n, error: "no files permission"});
+            break;
+          }
+          // At most MAX_FILES_PENDING asks per plugin; more are refused, and nobody else's is dropped.
+          let pending = 0;
+          for (const f of this.filing.values()) if (f.ent.plugin.id === ent.plugin.id) pending++;
+          if (pending >= MAX_FILES_PENDING) { this.post(ent, "files", {n: m.n, error: "busy"}); break; }
+          let data = m.data;
+          if (data !== undefined) {
+            const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
+            if (bytes.length > MAX_FILE) { this.post(ent, "files", {n: m.n, error: "too big"}); break; }
+            let bin = "";
+            for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+            data = btoa(bin);
+          }
+          const g = this.fileN = (this.fileN || 0) + 1;
+          this.filing.set(g, {ent, n: m.n});
+          env.toHost(JSON.stringify({files: {n: g, plugin: ent.plugin.id, op: m.op, path: m.path, url: m.url,
+            network: Array.isArray(ent.plugin.network) ? ent.plugin.network : [], data}}));
           break;
         }
         case "channel": {

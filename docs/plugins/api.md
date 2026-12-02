@@ -31,6 +31,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | Notices | [`toast(text, kind)`, `sound(name)`, `copy(text)`](#notices-sounds-and-the-clipboard) | call | |
 | Game icons | [`textures.targets`, `textures.set(rules)`, `textures.clear()`](#axidpstextures) | call | `textures` (verified) |
 | World | [`world.set(markers)`, `world.clear()`, `world.shapes`](#axidpsworld) | call | `world` (verified); squad anchors also need `squad` |
+| Files | [`files.download`, `import`, `list`, `stat`, `usage`, `read`, `write`, `remove`](#axidpsfiles) | call | `files` (verified); downloads also need `network` |
 | Helpers | [`fmt`, `clock`, `esc`, `profColor`, `specIcon`, `fightStatus`, `emptyText`, `api`](#helpers) | value | |
 | Network | `fetch` / `XMLHttpRequest` to your [`network`](permissions.md#network-hosts) hosts | browser | manifest `network` |
 | Look | [CSS variables and body classes](#theming) | CSS | |
@@ -305,6 +306,88 @@ as you turn. They draw under the overlay's windows and over everything in the wo
 hides them behind walls), and not while the world map is open. A plugin with `world` alone
 never learns where anyone is: it names the commander or an account, and axidps finds them.
 Needs an axidps with `axidps.world`: check `typeof axidps.world === "object"`.
+
+### `axidps.files`
+
+A folder on the player's PC for your plugin, up to 1 GB, with the `files` permission. Your
+plugin downloads files from its `network` hosts into it, or asks the player to pick a file, and
+reads them back. It can't touch anything else on disk, and the player is offered to delete the
+folder (with its size) when uninstalling the plugin. Needs an axidps with `axidps.files`:
+check `typeof axidps.files === "object"`.
+
+Paths are relative to your folder, like `packs/a.taco`, with `/` between names. A path has 1 to 8
+names; each is 1 to 100 characters of `A-Z a-z 0-9` space `. _ - ( ) +`, doesn't end in a dot or
+a space, isn't `.` or `..`, isn't a Windows device name (`CON`, `NUL`, `COM1`, ...) and doesn't end
+in `.part`; the whole path is at most 240 characters. Inside a `.taco` or `.zip`, entry names may
+use any characters except control characters, with no `/` or `\` within a name (see Archives). Every call returns a Promise that rejects with an `Error` whose message is one of
+the lines below. A file is `{name, size, dir, modified}` (`modified` in ms since 1970).
+
+| Call | Resolves to | Notes |
+| --- | --- | --- |
+| `download(url, path, {onProgress})` | the file | Saves the URL to `path`, replacing what is there. `onProgress(got, total)` runs as it goes; `total` may be `null`. |
+| `import(path)` | the file | The player picks a file on their PC in a dialog; it is copied to `path`. Call it from a click handler: without a click on the overlay just before, it rejects `needs a click`. Rejects `cancelled` if they close the dialog. |
+| `list(dir)` | files | The contents of `dir` (`""` is your folder; one trailing `/` is fine). Unfinished `.part` files are hidden. |
+| `stat(path)` | the file | |
+| `usage()` | `{used, quota}` | Bytes in use (`.part` files count) and the most you can keep: 1 GB. |
+| `read(path, as)` | `ArrayBuffer`, or a string for `as = "text"` | |
+| `write(path, data)` | `true` | A string, `ArrayBuffer` or typed array, at most 8 MiB. For bigger files, download them. |
+| `remove(path)` | `true` | A file or a folder with everything in it. |
+
+**Hosts.** A download may only go to your `network` hosts, and so may every redirect it
+follows, up to 5. List every host a download goes through, redirects included: a GitHub
+release asset, for example, starts at `github.com` and ends at
+`release-assets.githubusercontent.com` (older links end at `objects.githubusercontent.com`). Downloads are HTTPS only.
+
+**Unfinished files.** A download is written to `<path>.part` and moved into place when it is
+complete, so a file that exists is a whole one. A failed or cancelled download leaves nothing;
+`.part` files left by a crash are deleted the next time your folder is opened. You can't use a
+name ending in `.part` yourself. One download or import per path at a time: a second one on the
+same path rejects `busy`. Each plugin runs at most 3 downloads at once; the rest wait.
+
+**Archives.** A `.taco` or `.zip` file reads like a folder: `read("packs/a.taco/data/x.png")`,
+`list("packs/a.taco")`, `stat(...)`. The names inside match without regard to case, with `\` read as `/`. Archives are read-only: `write` and `remove` inside one reject.
+
+**Showing a file.** Your windows can also load a file by URL, as `/_files/<path>` (images,
+`<audio>`, `fetch`), for example `<img src="/_files/packs/a.taco/data/x.png">`. Only your own
+plugin can load your files. `/_files/` is reserved beside `/_sdk/` and `/_logs/`.
+
+Errors:
+
+| Message | When |
+| --- | --- |
+| `bad path` | The path breaks the rules above, or the call can't apply there (such as writing inside an archive). |
+| `bad request` | The call's arguments are malformed. |
+| `no storage` | axidps has no place to keep files on this PC. |
+| `failed` | Something else went wrong while doing it (an unreadable file, a failed network request, a damaged archive, ...). |
+| `over quota` | It wouldn't fit in 1 GB. |
+| `busy` | Another download or import is on the same path (or a picker is open). |
+| `not allowed: <host>` | The URL, or a redirect, goes to a host not in `network`. |
+| `too many redirects` | More than 5. |
+| `https only` | The URL or a redirect isn't an `https://` one on the standard port. |
+| `HTTP <status>` | The server answered with an error, like `HTTP 404`. |
+| `cancelled` | The player closed the import dialog. |
+| `no files permission` | The plugin doesn't have the `files` permission (not in the manifest, or not approved yet). |
+| `too big` | `write` data over 8 MiB. |
+| `bad data` | `write` data that isn't a string, `ArrayBuffer` or typed array. |
+| `not found` | The file or folder isn't there. For `read`, any failure to read it. |
+| `not a folder` | `list` on a file that isn't a `.taco` or `.zip`. |
+| `too many entries` | The `.taco` or `.zip` holds over 200,000 entries. |
+| `needs a click` | `import` without a click on the overlay just before. |
+| `no answer` | A call other than `download` and `import` got no answer in 20 s. |
+
+```js
+// manifest: "permissions": ["files"], "network": ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]
+const pack = "packs/tekkit.taco";
+try {
+  await axidps.files.stat(pack);
+} catch (e) {
+  await axidps.files.download("https://github.com/example/packs/releases/download/v1/tekkit.taco",
+    pack, {onProgress: (got, total) => axidps.window.setStatus(total ? Math.round(got / total * 100) + "%" : "downloading")});
+}
+const xml = await axidps.files.read(pack + "/pack.xml", "text");
+const icon = await axidps.files.read(pack + "/Data/Icons/Marker.png"); // ArrayBuffer
+const {used, quota} = await axidps.files.usage();
+```
 
 ### Helpers
 

@@ -12,6 +12,8 @@
 //! While the DLL heartbeat is stale (no game) nothing is painted.
 
 mod addons;
+mod files;
+use axidps_plugins::manifest::Manifest;
 mod gw2api;
 mod notify;
 mod scheme;
@@ -641,6 +643,8 @@ struct Delegate {
     copies: RefCell<Vec<(u64, String)>>,
     /// The GW2 API key page's asks and plugins' token asks (`{"gw2api": ...}`).
     gw2: RefCell<Vec<serde_json::Value>>,
+    /// Plugins' file asks (`{"files": ...}`).
+    files: RefCell<Vec<serde_json::Value>>,
     /// The hub's Paste folder for the log folder (`{"logDir": "paste"}`).
     log_dir_paste: Cell<bool>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
@@ -771,6 +775,18 @@ impl WebViewDelegate for Delegate {
             let mut q = self.gw2.borrow_mut();
             if q.len() < 16 {
                 q.push(g.clone());
+            }
+        }
+        if let Some(f) = v.get("files") {
+            // Never drop an ask silently: past 64 in one tick it is answered "busy" (a hard cap
+            // of 1024 keeps the queue itself small; the page limits each plugin to 64 pending).
+            let mut q = self.files.borrow_mut();
+            if q.len() < 64 {
+                q.push(f.clone());
+            } else if q.len() < 1024
+                && let Some(n) = f.get("n").and_then(|x| x.as_u64())
+            {
+                q.push(serde_json::json!({"n": n, "busy": true}));
             }
         }
         if let Some(o) = v.get("clipboard")
@@ -1001,6 +1017,8 @@ struct App {
     last_click: Option<Instant>,
     /// The player's GW2 API key and plugins' subtokens (started with the first ask).
     gw2: Option<gw2api::Gw2Api>,
+    /// Plugins' stored files and downloads; None when there is no data folder.
+    files: Option<files::Files>,
     /// Whether the DLL watches for plugin hotkeys, as last told to the page.
     told_hotkeys_can: Option<bool>,
     /// Whether the DLL takes its own keys from the page, as last told to it.
@@ -1011,6 +1029,68 @@ struct App {
     told_game: Option<String>,
     /// The build seq last given to the page, and when (at most 10 a second).
     told_build: Option<(u32, Instant)>,
+}
+
+/// The job for one files ask, or the error to answer with. The permission and the `network` list
+/// come from the plugin's manifest (`m`, None if unknown), never from the page's message.
+fn files_job(n: u64, a: &serde_json::Value, m: Option<Manifest>, storage: bool) -> Result<files::Job, String> {
+    use base64::Engine;
+    let bad = || "bad request".to_string();
+    let id = a.get("plugin").and_then(|x| x.as_str()).ok_or_else(bad)?;
+    let m = m.filter(|m| m.permissions.iter().any(|p| p == "files")).ok_or("no files permission")?;
+    if !storage {
+        return Err("no storage".into());
+    }
+    let plugin = id.to_string();
+    let text = |k: &str| a.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    Ok(match (a.get("op").and_then(|x| x.as_str()), text("path")) {
+        (Some("download"), Some(path)) => files::Job::Download { n, plugin, network: m.network, url: text("url").ok_or_else(bad)?, path },
+        (Some("import"), Some(path)) => files::Job::Import { n, plugin, path },
+        (Some("list"), Some(path)) => files::Job::List { n, plugin, path },
+        (Some("stat"), Some(path)) => files::Job::Stat { n, plugin, path },
+        (Some("remove"), Some(path)) => files::Job::Remove { n, plugin, path },
+        (Some("usage"), _) => files::Job::Usage { n, plugin },
+        (Some("write"), Some(path)) => {
+            let b64 = text("data").ok_or_else(bad)?;
+            // Base64 is 4/3 the size: refuse an oversized one before decoding it.
+            if b64.len() / 4 * 3 > axidps_plugins::files::MAX_WRITE + 3 {
+                return Err("too big".into());
+            }
+            let data = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| bad())?;
+            if data.len() > axidps_plugins::files::MAX_WRITE {
+                return Err("too big".into());
+            }
+            files::Job::Write { n, plugin, path, data }
+        }
+        _ => return Err(bad()),
+    })
+}
+
+/// An import opens a picker on the player's screen, so it only runs right after a click on the
+/// overlay (as a clipboard copy does); every other call goes on.
+fn files_gate(job: files::Job, last_click: Option<Instant>, now: Instant) -> Result<files::Job, String> {
+    match job {
+        files::Job::Import { .. } if !notify::copy_allowed(last_click, now) => Err("needs a click".into()),
+        job => Ok(job),
+    }
+}
+
+/// The page call that carries one files answer or progress report.
+fn files_call_js(call: &files::Call) -> String {
+    match call {
+        files::Call::Progress { n, got, total } => {
+            let total = total.map_or("null".to_string(), |t| t.to_string());
+            format!("window.axidps && window.axidps.filesProgress && window.axidps.filesProgress({n}, {got}, {total})")
+        }
+        files::Call::Done { n, result } => {
+            let safe = |j: String| j.replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
+            let (ok, err) = match result {
+                Ok(v) => (serde_json::to_string(v).unwrap_or_else(|_| "null".into()), "null".to_string()),
+                Err(e) => ("null".to_string(), serde_json::to_string(e).unwrap_or_else(|_| "\"failed\"".into())),
+            };
+            format!("window.axidps && window.axidps.files && window.axidps.files({n}, {}, {})", safe(ok), safe(err))
+        }
+    }
 }
 
 impl App {
@@ -1128,6 +1208,23 @@ impl App {
                 println!("page call failed: {e:?}");
             }
         });
+    }
+
+    /// One plugin's file ask from the page.
+    fn files_ask(&self, st: &Running, a: &serde_json::Value) {
+        let Some(n) = a.get("n").and_then(|x| x.as_u64()) else { return };
+        let job = if a.get("busy").is_some() {
+            Err("busy".to_string())
+        } else {
+            let m = a.get("plugin").and_then(|x| x.as_str()).and_then(|id| self.plugins.state.manifest(id));
+            files_job(n, a, m, self.files.is_some())
+        };
+        let job = job.and_then(|j| files_gate(j, self.last_click, Instant::now()));
+        match (job, &self.files) {
+            (Ok(job), Some(f)) => f.ask(job),
+            (Err(e), _) => Self::js(st, files_call_js(&files::Call::Done { n, result: Err(e) })),
+            _ => {}
+        }
     }
 
     fn tick(&mut self) {
@@ -1381,6 +1478,14 @@ impl App {
             if let Some(g) = &self.gw2 {
                 for call in g.poll() {
                     Self::js(st, call);
+                }
+            }
+            for a in std::mem::take(&mut *st.delegate.files.borrow_mut()) {
+                self.files_ask(st, &a);
+            }
+            if let Some(f) = &mut self.files {
+                for call in f.poll() {
+                    Self::js(st, files_call_js(&call));
                 }
             }
             let copies = std::mem::take(&mut *st.delegate.copies.borrow_mut());
@@ -1812,6 +1917,12 @@ fn main() -> anyhow::Result<()> {
     });
     // A heartbeat left over from an earlier game session must not count as a live game.
     let hb0 = shm.atomic(fmt::DLL_HB_OFF).load(Ordering::Relaxed);
+    let files = files::default_root().map(|root| {
+        files::Files::new(root, Box::new(files::UreqHttp::new()), Box::new(files::RfdPick))
+    });
+    if let Some(f) = &files {
+        plugins.state.set_files(f.stores());
+    }
     let mut app = App {
         url,
         software,
@@ -1871,6 +1982,7 @@ fn main() -> anyhow::Result<()> {
         own_keys: None,
         last_click: None,
         gw2: None,
+        files,
         told_hotkeys_can: None,
         told_own_keys_can: None,
         told_pose: None,
@@ -1890,6 +2002,61 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn files_manifest(perms: &str) -> Manifest {
+        let j = format!(
+            r#"{{"id":"a.a","name":"A","version":"1.0.0","author":"x","api":1,"permissions":[{perms}],
+            "network":["github.com"],"windows":[{{"id":"w","title":"W","entry":"w.html"}}]}}"#
+        );
+        axidps_plugins::manifest::parse(j.as_bytes(), std::path::Path::new("/tmp/a.a")).expect("manifest")
+    }
+
+    #[test]
+    fn import_needs_a_recent_click() {
+        let now = Instant::now();
+        let import = || files::Job::Import { n: 1, plugin: "a.a".into(), path: "x".into() };
+        assert_eq!(files_gate(import(), None, now).err().as_deref(), Some("needs a click"));
+        let old = now.checked_sub(std::time::Duration::from_secs(60));
+        assert_eq!(files_gate(import(), old, now).err().as_deref(), Some("needs a click"));
+        assert!(matches!(files_gate(import(), Some(now), now), Ok(files::Job::Import { .. })));
+        // Other calls never need one.
+        let list = files::Job::List { n: 2, plugin: "a.a".into(), path: String::new() };
+        assert!(matches!(files_gate(list, None, now), Ok(files::Job::List { .. })));
+    }
+
+    #[test]
+    fn files_job_checks_the_manifest_not_the_page() {
+        use serde_json::json;
+        let with = || Some(files_manifest("\"files\""));
+        let ask = |v: serde_json::Value| v;
+        let list = ask(json!({"n": 1, "plugin": "a.a", "op": "list", "path": ""}));
+        assert!(matches!(files_job(1, &list, with(), true), Ok(files::Job::List { .. })));
+        assert_eq!(files_job(1, &list, Some(files_manifest("\"fight\"")), true).err().as_deref(), Some("no files permission"));
+        assert_eq!(files_job(1, &list, None, true).err().as_deref(), Some("no files permission"));
+        assert_eq!(files_job(1, &list, with(), false).err().as_deref(), Some("no storage"));
+        let dl = ask(json!({"n": 2, "plugin": "a.a", "op": "download", "path": "p", "url": "https://github.com/x", "network": ["evil.example"]}));
+        match files_job(2, &dl, with(), true) {
+            Ok(files::Job::Download { network, .. }) => assert_eq!(network, ["github.com"]),
+            _ => panic!("download"),
+        }
+        let bogus = ask(json!({"n": 3, "plugin": "a.a", "op": "bogus", "path": "p"}));
+        assert_eq!(files_job(3, &bogus, with(), true).err().as_deref(), Some("bad request"));
+        let big = "A".repeat((axidps_plugins::files::MAX_WRITE + 1000) / 3 * 4);
+        let w = ask(json!({"n": 4, "plugin": "a.a", "op": "write", "path": "p", "data": big}));
+        assert_eq!(files_job(4, &w, with(), true).err().as_deref(), Some("too big"));
+        let ok = ask(json!({"n": 5, "plugin": "a.a", "op": "write", "path": "p", "data": "aGk="}));
+        assert!(matches!(files_job(5, &ok, with(), true), Ok(files::Job::Write { data, .. }) if data == b"hi"));
+    }
+
+    #[test]
+    fn files_call_js_is_one_safe_call() {
+        let evil = "bad \" </script> \u{2028} \u{2029} \\";
+        let js = files_call_js(&files::Call::Done { n: 7, result: Err(evil.into()) });
+        assert!(!js.contains('\u{2028}') && !js.contains('\u{2029}') && !js.contains("</script>"), "{js}");
+        assert_eq!(js.lines().count(), 1);
+        let arg = js.rsplit(", ").next().unwrap().trim_end_matches(')');
+        assert_eq!(serde_json::from_str::<String>(arg).unwrap(), evil);
+    }
 
     #[test]
     fn hotkeys_of_reads_the_page() {

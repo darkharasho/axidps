@@ -48,9 +48,10 @@ pub fn csp(m: &Manifest) -> String {
     } else {
         format!("img-src {own} data: {}", https.join(" "))
     };
-    // A `logs` plugin fetches finished logs from its own origin (`_logs/<name>`).
+    // A `logs` plugin fetches finished logs from its own origin (`_logs/<name>`), a `files`
+    // plugin its stored files (`_files/<path>`).
     let mut connect_to = https.clone();
-    if m.permissions.iter().any(|p| p == "logs") {
+    if m.permissions.iter().any(|p| p == "logs" || p == "files") {
         connect_to.insert(0, own.clone());
     }
     let connect = if connect_to.is_empty() {
@@ -225,6 +226,14 @@ mod tests {
         );
         man.network.clear();
         assert!(csp(&man).contains("connect-src axidps-plugin://example.dps-card;"));
+    }
+
+    #[test]
+    fn csp_lets_a_files_plugin_fetch_its_own_origin() {
+        let mut man = m(&[]);
+        assert!(csp(&man).contains("connect-src 'none'"));
+        man.permissions.push("files".into());
+        assert!(csp(&man).contains("connect-src axidps-plugin://example.dps-card;"), "{}", csp(&man));
     }
 
     #[test]

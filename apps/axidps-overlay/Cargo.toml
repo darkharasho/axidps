@@ -32,6 +32,8 @@ winit = "0.30.13"
 arboard = { version = "3", default-features = false }
 # Store media sent to the page as data: URLs.
 base64 = "0.22"
+# The file picker for importing plugin files (the portal on Linux, the system dialog on Windows).
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 
 [target.'cfg(windows)'.dependencies]
 # PlaySoundW, for plugin sounds.

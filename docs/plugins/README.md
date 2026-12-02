@@ -137,7 +137,7 @@ my-plugin/
 ```
 
 The folder's name doesn't matter; the manifest's `id` does. The folder may not have a top-level
-`_sdk` folder (that path is the SDK's). Paths are case-sensitive on Linux.
+`_sdk` folder (that path is the SDK's); `_logs/` and `_files/` are served by axidps too. Paths are case-sensitive on Linux.
 
 `axidps-plugin.json` (at most 64 KB):
 
@@ -164,7 +164,7 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `version` | yes | A semantic version, like `1.0.0`. |
 | `author` | no | Shown on the hub card. |
 | `api` | yes | The plugin API version it's written for: `1`. A number newer than this axidps loads lists the plugin as "needs a newer axidps"; one it no longer loads, as "made for an older axidps". Neither loads. See [API versions](#api-versions). |
-| `permissions` | no | A list from `fight`, `squad`, `game` (basic) and `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build`, `gw2api` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
+| `permissions` | no | A list from `fight`, `squad`, `game` (basic) and `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build`, `gw2api`, `files` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
 | `network` | no | Host names your plugin may reach over HTTPS on port 443, like `api.example.com`, or `*.example.com` for any subdomain (not the bare domain). No scheme, port or path. Public names only: no IP addresses, no single-label names like `localhost`, no `*.com`, and nothing under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. |
 | `windows` | yes | 1 to 4 windows. |
 | `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api.md#channels). Shown on the plugin's card. |
