@@ -46,6 +46,16 @@ pub fn world_path(host: RingHost) -> io::Result<PathBuf> {
     crate::shared::file(host, WORLD_FILE)
 }
 
+/// The world layers (host-to-game, `axidps_overlay_shm::layers`) for `host`.
+pub fn layers_path(host: RingHost) -> io::Result<PathBuf> {
+    crate::shared::file(host, LAYERS_FILE)
+}
+
+/// The world layers' texture atlas (host-to-game, `axidps_overlay_shm::atlas`) for `host`.
+pub fn atlas_path(host: RingHost) -> io::Result<PathBuf> {
+    crate::shared::file(host, ATLAS_FILE)
+}
+
 /// The character outline settings (host-to-game, `axidps_overlay_shm::outline`) for `host`.
 pub fn outline_path(host: RingHost) -> io::Result<PathBuf> {
     crate::shared::file(host, OUTLINE_FILE)
@@ -73,6 +83,8 @@ pub fn game_marker_path(host: RingHost) -> io::Result<PathBuf> {
 pub const OVERLAY_FILE: &str = "axidps-overlay";
 pub const TEXSTYLE_FILE: &str = "axidps-texstyle";
 pub const WORLD_FILE: &str = "axidps-world";
+pub const LAYERS_FILE: &str = "axidps-layers";
+pub const ATLAS_FILE: &str = "axidps-atlas";
 pub const OUTLINE_FILE: &str = "axidps-outline";
 pub const CURSORS_FILE: &str = "axidps-cursors";
 pub const LIVE_FILE: &str = "axidps-live.json";
@@ -151,9 +163,11 @@ mod tests {
 
     #[test]
     fn shared_files_are_in_the_shared_folder() {
-        let names: [(PathFn, &str); 6] = [
+        let names: [(PathFn, &str); 8] = [
             (overlay_frames_path, "axidps-overlay"),
             (texstyle_path, "axidps-texstyle"),
+            (layers_path, "axidps-layers"),
+            (atlas_path, "axidps-atlas"),
             (outline_path, "axidps-outline"),
             (cursors_path, "axidps-cursors"),
             (live_feed_path, "axidps-live.json"),
