@@ -648,9 +648,7 @@ struct Delegate {
     /// Plugins' file asks (`{"files": ...}`).
     files: RefCell<Vec<serde_json::Value>>,
     /// Plugins' world layer messages (`{"layer": ...}`), in order.
-    layers: RefCell<Vec<serde_json::Value>>,
-    /// Layers (plugin, name) whose set lost a chunk to a full queue: their commit fails "busy".
-    layers_poisoned: RefCell<std::collections::HashSet<(String, String)>>,
+    layers: RefCell<LayerQueue>,
     /// The hub's Paste folder for the log folder (`{"logDir": "paste"}`).
     log_dir_paste: Cell<bool>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
@@ -796,7 +794,7 @@ impl WebViewDelegate for Delegate {
             }
         }
         if let Some(l) = v.get("layer") {
-            queue_layer(&mut self.layers.borrow_mut(), &mut self.layers_poisoned.borrow_mut(), l);
+            self.layers.borrow_mut().push(l, json.len());
         }
         if let Some(o) = v.get("clipboard")
             && let (Some(n), Some(text)) = (
@@ -1032,6 +1030,8 @@ struct App {
     layers: Option<layers::Layers>,
     /// The `world` plugins last told to the layers worker.
     told_layers: Option<Vec<String>>,
+    /// The player's map last told to the layers worker (0: none yet).
+    told_layers_map: u32,
     /// Whether the DLL watches for plugin hotkeys, as last told to the page.
     told_hotkeys_can: Option<bool>,
     /// Whether the DLL takes its own keys from the page, as last told to it.
@@ -1117,39 +1117,61 @@ fn layer_job(a: &serde_json::Value, m: Option<Manifest>) -> Result<layers::Layer
 
 /// Most layer messages waiting for the main thread at once.
 const LAYER_QUEUE: usize = 4096;
+/// Most bytes of layer messages (as the page sent them) waiting at once.
+const LAYER_QUEUE_BYTES: usize = 64 << 20;
 
-/// Queue one layer message. A `drop` always gets in. Past `LAYER_QUEUE` a set's begin/icons/trails
-/// are dropped and poison that layer, so its commit becomes a `busy` marker (answered, and the
-/// worker's half-collected set is aborted): a set is never committed with chunks missing.
-/// hide/show/clear past the cap are dropped (the page sends them once a tick).
-fn queue_layer(q: &mut Vec<serde_json::Value>, poisoned: &mut std::collections::HashSet<(String, String)>, l: &serde_json::Value) {
-    let text = |k: &str| l.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-    let key = (text("plugin"), text("name"));
-    let full = q.len() >= LAYER_QUEUE;
-    match l.get("op").and_then(|x| x.as_str()) {
-        Some("drop") => q.push(l.clone()),
-        Some("begin") if full => {
-            poisoned.insert(key);
-        }
-        Some("begin") => {
-            poisoned.remove(&key);
-            q.push(l.clone());
-        }
-        Some("icons" | "trails") if full => {
-            poisoned.insert(key);
-        }
-        Some("commit") => {
-            if poisoned.remove(&key) {
-                let mut m = l.clone();
-                m["op"] = "busy".into();
-                q.push(m);
-            } else {
-                q.push(l.clone());
+/// The layer messages waiting for the main thread.
+#[derive(Default)]
+struct LayerQueue {
+    q: Vec<serde_json::Value>,
+    /// The raw length of the messages in `q`.
+    bytes: usize,
+    /// Layers (plugin, name) whose set lost a chunk to a full queue: their commit fails "busy".
+    poisoned: std::collections::HashSet<(String, String)>,
+}
+
+impl LayerQueue {
+    /// Queue one layer message (`len`: the raw message's length). A `drop` and a commit always get
+    /// in. Past `LAYER_QUEUE` messages or `LAYER_QUEUE_BYTES` a set's begin/icons/trails are
+    /// dropped and poison that layer, so its commit becomes a `busy` marker (answered, and the
+    /// worker's half-collected set is aborted): a set is never committed with chunks missing.
+    /// hide/show/clear past the cap are dropped (the page sends them once a tick and gets no
+    /// answer for them; the docs say so).
+    fn push(&mut self, l: &serde_json::Value, len: usize) {
+        let text = |k: &str| l.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let key = (text("plugin"), text("name"));
+        let full = self.q.len() >= LAYER_QUEUE || self.bytes.saturating_add(len) > LAYER_QUEUE_BYTES;
+        let msg = match l.get("op").and_then(|x| x.as_str()) {
+            Some("drop") => l.clone(),
+            Some("begin" | "icons" | "trails") if full => {
+                self.poisoned.insert(key);
+                return;
             }
-        }
-        Some(_) if full => {}
-        Some(_) => q.push(l.clone()),
-        None => {}
+            Some("begin") => {
+                self.poisoned.remove(&key);
+                l.clone()
+            }
+            Some("commit") => {
+                if self.poisoned.remove(&key) {
+                    let mut m = l.clone();
+                    m["op"] = "busy".into();
+                    m
+                } else {
+                    l.clone()
+                }
+            }
+            Some(_) if full => return,
+            Some(_) => l.clone(),
+            None => return,
+        };
+        self.q.push(msg);
+        self.bytes = self.bytes.saturating_add(len);
+    }
+
+    /// Everything queued, in order; the queue is empty again (what is poisoned stays).
+    fn take(&mut self) -> Vec<serde_json::Value> {
+        self.bytes = 0;
+        std::mem::take(&mut self.q)
     }
 }
 
@@ -1630,7 +1652,8 @@ impl App {
                     self.told_layers = Some(now);
                 }
             }
-            for a in std::mem::take(&mut *st.delegate.layers.borrow_mut()) {
+            let queued = st.delegate.layers.borrow_mut().take();
+            for a in queued {
                 self.layer_ask(st, &a);
             }
             if let Some(l) = &mut self.layers {
@@ -1689,10 +1712,19 @@ impl App {
                 self.told_pose = Some((p.seq, Instant::now()));
                 Self::js(st, pose_call(&p, ui.known && ui.ui_state & 1 != 0));
             }
+            // The layers table follows the player's map (0, no map yet, is not told).
+            let pose_map = read_pose(&shm.borrow().map).map(|p| p.map_id);
+            if let (Some(l), Some(m)) = (&self.layers, pose_map)
+                && m != 0
+                && m != self.told_layers_map
+            {
+                l.ask(layers::LayerJob::Map(m));
+                self.told_layers_map = m;
+            }
             // What the game is doing, for plugins with `game`: on each change.
             let game = game_call(
                 fmt::GameState::read(&shm.borrow().map),
-                read_pose(&shm.borrow().map).map(|p| p.map_id),
+                pose_map,
                 &ui,
                 (now.0, now.1),
             );
@@ -2142,6 +2174,7 @@ fn main() -> anyhow::Result<()> {
         files,
         layers,
         told_layers: None,
+        told_layers_map: 0,
         told_hotkeys_can: None,
         told_own_keys_can: None,
         told_pose: None,
@@ -2239,37 +2272,68 @@ mod tests {
     #[test]
     fn a_full_queue_never_commits_a_set_with_chunks_missing() {
         use serde_json::json;
-        let mut q = Vec::new();
-        let mut poisoned = Default::default();
+        let mut q = LayerQueue::default();
         let msg = |op: &str, plugin: &str| json!({"op": op, "plugin": plugin, "name": "p", "n": 5});
-        queue_layer(&mut q, &mut poisoned, &msg("begin", "a.a"));
-        queue_layer(&mut q, &mut poisoned, &msg("begin", "b.b"));
-        while q.len() < LAYER_QUEUE {
-            queue_layer(&mut q, &mut poisoned, &msg("hide", "c.c"));
+        q.push(&msg("begin", "a.a"), 10);
+        q.push(&msg("begin", "b.b"), 10);
+        while q.q.len() < LAYER_QUEUE {
+            q.push(&msg("hide", "c.c"), 10);
         }
         // Full: a's chunk is lost, b's set had no chunk to lose; hide/show/clear are dropped.
-        queue_layer(&mut q, &mut poisoned, &msg("icons", "a.a"));
-        queue_layer(&mut q, &mut poisoned, &msg("hide", "c.c"));
-        assert_eq!(q.len(), LAYER_QUEUE);
-        queue_layer(&mut q, &mut poisoned, &msg("commit", "a.a"));
-        queue_layer(&mut q, &mut poisoned, &msg("commit", "b.b"));
-        let ops: Vec<_> = q[LAYER_QUEUE..].iter().map(|m| m["op"].as_str().unwrap()).collect();
+        q.push(&msg("icons", "a.a"), 10);
+        q.push(&msg("hide", "c.c"), 10);
+        assert_eq!(q.q.len(), LAYER_QUEUE);
+        q.push(&msg("commit", "a.a"), 10);
+        q.push(&msg("commit", "b.b"), 10);
+        let ops: Vec<_> = q.q[LAYER_QUEUE..].iter().map(|m| m["op"].as_str().unwrap()).collect();
         assert_eq!(ops, ["busy", "commit"]);
-        assert_eq!(q[LAYER_QUEUE]["plugin"], "a.a");
-        assert_eq!(q[LAYER_QUEUE]["n"], 5);
+        assert_eq!(q.q[LAYER_QUEUE]["plugin"], "a.a");
+        assert_eq!(q.q[LAYER_QUEUE]["n"], 5);
+        // Taking the queue empties it (and its bytes) but keeps what is poisoned.
+        let fill = |q: &mut LayerQueue| {
+            while q.q.len() < LAYER_QUEUE {
+                q.push(&json!({"op": "hide"}), 10);
+            }
+        };
+        assert_eq!(q.take().len(), LAYER_QUEUE + 2);
+        assert_eq!((q.q.len(), q.bytes), (0, 0));
         // A begin lost to the cap poisons too, and a later clean set is not poisoned.
-        let mut q2 = vec![json!({"op": "hide"}); LAYER_QUEUE];
-        queue_layer(&mut q2, &mut poisoned, &msg("begin", "d.d"));
-        queue_layer(&mut q2, &mut poisoned, &msg("commit", "d.d"));
-        assert_eq!(q2[LAYER_QUEUE]["op"], "busy");
-        q2.clear();
-        queue_layer(&mut q2, &mut poisoned, &msg("begin", "d.d"));
-        queue_layer(&mut q2, &mut poisoned, &msg("commit", "d.d"));
-        assert_eq!(q2[1]["op"], "commit");
+        fill(&mut q);
+        q.push(&msg("begin", "d.d"), 10);
+        q.push(&msg("commit", "d.d"), 10);
+        assert_eq!(q.q[LAYER_QUEUE]["op"], "busy");
+        q.take();
+        q.push(&msg("begin", "d.d"), 10);
+        q.push(&msg("commit", "d.d"), 10);
+        assert_eq!(q.q[1]["op"], "commit");
+        q.take();
         // A drop is never lost.
-        let mut full = vec![json!({"op": "hide"}); LAYER_QUEUE];
-        queue_layer(&mut full, &mut poisoned, &json!({"op": "drop", "plugin": "a.a"}));
-        assert_eq!(full.last().unwrap()["op"], "drop");
+        fill(&mut q);
+        q.push(&json!({"op": "drop", "plugin": "a.a"}), 10);
+        assert_eq!(q.q.last().unwrap()["op"], "drop");
+    }
+
+    #[test]
+    fn the_layer_queue_is_bounded_by_bytes_too() {
+        use serde_json::json;
+        let mut q = LayerQueue::default();
+        let msg = |op: &str| json!({"op": op, "plugin": "a.a", "name": "p", "n": 5});
+        q.push(&msg("begin"), 100);
+        // Three big chunks fit, the fourth would pass LAYER_QUEUE_BYTES: the set is poisoned.
+        let big = LAYER_QUEUE_BYTES / 4;
+        for _ in 0..4 {
+            q.push(&msg("trails"), big);
+        }
+        assert_eq!(q.q.len(), 4, "few messages, but too many bytes");
+        assert!(q.bytes <= LAYER_QUEUE_BYTES);
+        q.push(&msg("commit"), 100);
+        assert_eq!(q.q.last().unwrap()["op"], "busy");
+        // Taken by the main thread: room again.
+        q.take();
+        q.push(&msg("begin"), 100);
+        q.push(&msg("trails"), big);
+        q.push(&msg("commit"), 100);
+        assert_eq!(q.q.iter().map(|m| m["op"].as_str().unwrap()).collect::<Vec<_>>(), ["begin", "trails", "commit"]);
     }
 
     #[test]

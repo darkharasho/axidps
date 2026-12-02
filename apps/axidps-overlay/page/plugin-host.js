@@ -624,7 +624,10 @@
   // World layers: sets pending per plugin, what one set may carry, and how it is cut into messages
   // for the host (icons per message, trails per message, inline trail points per message, bytes).
   const MAX_LAYERS_PER_PLUGIN = 4, MAX_LAYER_OP_IDS = 32768 + 2048;
-  const MAX_LAYER_PENDING = 16, MAX_LAYER_ICONS = 131072, MAX_LAYER_TRAILS = 8192, MAX_LAYER_IDS = 65536;
+  // One set carries at most what every layer together may draw: MAX_ICONS icons and MAX_POINTS
+  // inline trail points (more is refused "too big"; trail files are read by the host).
+  const MAX_LAYER_PENDING = 16, MAX_LAYER_ICONS = 32768, MAX_LAYER_TRAILS = 8192, MAX_LAYER_IDS = 65536;
+  const MAX_LAYER_POINTS = 524288;
   const LAYER_OPS = ["set", "hide", "show", "clear"], LAYER_NAME = /^[a-z0-9_-]{1,32}$/;
   const LAYER_ICON_CHUNK = 4096, LAYER_TRAIL_CHUNK = 256, LAYER_POINT_CHUNK = 65536, LAYER_CHUNK_BYTES = 900 * 1024;
   // `items` cut into runs of at most `max` items, `pointsOf(item)` points and LAYER_CHUNK_BYTES of
@@ -699,8 +702,8 @@
       case "layer": {
         if (!num(m.n) || !LAYER_OPS.includes(m.op) || typeof m.name !== "string" || !LAYER_NAME.test(m.name)) return false;
         if (m.op === "set") {
-          return (m.icons === undefined || (Array.isArray(m.icons) && m.icons.length <= MAX_LAYER_ICONS))
-            && (m.trails === undefined || (Array.isArray(m.trails) && m.trails.length <= MAX_LAYER_TRAILS));
+          // The counts are checked in handle, which answers "too big" (a refusal here never answers).
+          return (m.icons === undefined || Array.isArray(m.icons)) && (m.trails === undefined || Array.isArray(m.trails));
         }
         if (m.op === "hide" || m.op === "show") return Array.isArray(m.ids) && m.ids.length <= MAX_LAYER_IDS;
         return true;
@@ -1765,6 +1768,10 @@
           this.flushLayerOps(plugin, name);
           if (!Number.isInteger(m.map) || m.map < 1 || m.map > 4294967295) { this.post(ent, "layer", {n: m.n, error: "bad map"}); break; }
           const icons = m.icons || [], trails = m.trails || [];
+          const pts = t => t && Array.isArray(t.points) ? t.points.length : 0;
+          let points = 0;
+          for (const t of trails) points += pts(t);
+          if (icons.length > MAX_LAYER_ICONS || trails.length > MAX_LAYER_TRAILS || points > MAX_LAYER_POINTS) { this.post(ent, "layer", {n: m.n, error: "too big"}); break; }
           const names = this.layerNames.get(plugin) || new Set();
           if (!names.has(name) && names.size >= MAX_LAYERS_PER_PLUGIN) { this.post(ent, "layer", {n: m.n, error: "too many layers"}); break; }
           let pending = 0;
@@ -1778,7 +1785,6 @@
           // One synchronous run: begin, the chunks, commit; the host answers on the commit.
           toHost({op: "begin", map: m.map, n: g});
           for (const items of layerChunks(icons, LAYER_ICON_CHUNK)) toHost({op: "icons", items});
-          const pts = t => t && Array.isArray(t.points) ? t.points.length : 0;
           for (const items of layerChunks(trails, LAYER_TRAIL_CHUNK, pts)) toHost({op: "trails", items});
           toHost({op: "commit", n: g});
           break;

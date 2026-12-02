@@ -2438,3 +2438,23 @@ test("layer: ops only for layers this plugin has set, at most 4 names, pending i
   assert.strictEqual(layerSent(sent).filter(x => x.name === "fresh").length > 0, true, "names are forgotten with the frames");
   h.layering.clear();
 });
+
+test("layer: a set over the icon cap or the inline point cap is refused in the page", () => {
+  const { h, ent } = feedHost();
+  const sent = [];
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  const a = ent("a.a", ["world"]);
+  const icon = i => ({ id: i, pos: [i, 0, 0] });
+  h.handle(a, layerMsg({ n: 2, icons: Array.from({ length: 32769 }, (_, i) => icon(i)) }));
+  h.handle(a, layerMsg({ n: 5, trails: Array.from({ length: 8193 }, (_, i) => ({ id: i, file: "a.trl" })) }));
+  // 9 inline trails of 65,536 points: 589,824 points, over the 524,288 all layers may draw.
+  const pts = Array.from({ length: 65536 }, (_, i) => [i, 1, 2]);
+  const trails = Array.from({ length: 9 }, (_, i) => ({ id: i, points: pts }));
+  h.handle(a, layerMsg({ n: 3, trails }));
+  assert.deepStrictEqual(a.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[2, "too big"], [5, "too big"], [3, "too big"]]);
+  assert.strictEqual(sent.length, 0, "nothing reaches the host");
+  // Exactly the cap goes; trail files don't count (the host reads them).
+  h.handle(a, layerMsg({ n: 4, icons: Array.from({ length: 32768 }, (_, i) => icon(i)), trails: trails.slice(0, 8).concat([{ id: 99, file: "a.trl" }]) }));
+  assert.strictEqual(a.posted.filter(m => m.type === "layer").length, 3);
+  assert.strictEqual(layerSent(sent).filter(x => x.op === "commit").length, 1);
+});
