@@ -20,10 +20,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, RwLock};
 
+use crate::files::Stores;
 use axidps_plugins::manifest::Manifest;
 use axidps_plugins::scan::{Plugin, enabled};
 use axidps_plugins::serve;
@@ -61,6 +62,9 @@ pub struct PluginState {
     /// `_logs/<name>` serves to plugins with the `logs` permission. Nothing else on disk is
     /// reachable that way.
     logs: RwLock<HashMap<String, PathBuf>>,
+    /// The per-plugin file stores (`_files/<path>` serves to plugins with the `files`
+    /// permission). Unset: `_files/` answers 404.
+    stores: RwLock<Option<Stores>>,
     blocked: Mutex<Blocked>,
 }
 
@@ -131,6 +135,31 @@ impl PluginState {
             }
         }
         *self.logs.write().unwrap() = out;
+    }
+
+    /// The shared per-plugin file stores that `_files/<path>` reads from.
+    pub fn set_files(&self, stores: Stores) {
+        *self.stores.write().unwrap() = Some(stores);
+    }
+
+    /// The bytes at `path` (still percent-encoded) in enabled plugin `id`'s store, for a plugin
+    /// with the `files` permission; None for anything else. `Store::read` does the path checks.
+    fn files_read(&self, id: &str, path: &str) -> Option<(Vec<u8>, String)> {
+        let rel = path.strip_prefix("/_files/")?;
+        let has_files = {
+            let map = self.map.read().unwrap();
+            map.get(id)?.1.permissions.iter().any(|p| p == "files")
+        };
+        if !has_files {
+            return None;
+        }
+        let name = percent_decode(rel)?;
+        if name.is_empty() || name.starts_with('/') || name.contains('\0') {
+            return None;
+        }
+        let store = self.stores.read().unwrap().as_ref()?.get(id).ok()?;
+        let body = store.read(&name).ok()?;
+        Some((body, name))
     }
 
     /// The folders `file:` loads may come from. A folder that doesn't exist is left out.
@@ -393,6 +422,16 @@ impl PluginScheme {
     /// The answer to a load of `url` as `dest`: HTML gets its plugin's CSP; a page load
     /// (`is_page`) of any other type is refused, since only HTML carries that CSP.
     fn serve(&self, url: &url::Url, dest: Destination) -> Served {
+        if url.path().starts_with("/_files/") {
+            // Plugin data, never a page: it carries no CSP.
+            if is_page(dest) {
+                return Served::NotAPage;
+            }
+            return match self.state.files_read(url.host_str().unwrap_or(""), url.path()) {
+                Some((body, name)) => Served::File(body, serve::mime(Path::new(&name))),
+                None => Served::NotFound,
+            };
+        }
         let Some((file, csp)) = self.find(url.host_str().unwrap_or(""), url.path()) else {
             return Served::NotFound;
         };
@@ -616,6 +655,106 @@ mod tests {
         // Gone from the list: gone.
         s.state.set_logs(&json!({"logs": []}));
         assert!(s.find("axidps.b", "/_logs/20261128-120000.zevtc").is_none());
+    }
+
+    /// `p.on` with the `files` permission and a store under the temp folder.
+    fn files_setup(with_perm: bool) -> (tempfile::TempDir, PluginScheme, std::sync::Arc<axidps_plugins::files::Store>) {
+        let (t, s) = setup();
+        let d = t.path().join("bundled").join("axidps.b");
+        let mf = d.join(axidps_plugins::MANIFEST_FILE);
+        if with_perm {
+            let m = fs::read_to_string(&mf).unwrap();
+            fs::write(&mf, m.replace(r#"["fight"]"#, r#"["fight","files"]"#)).unwrap();
+        }
+        s.state.set(&axidps_plugins::scan::scan(&t.path().join("bundled"), &t.path().join("player")));
+        let stores = Stores::new(t.path().join("pf"), 1 << 30);
+        s.state.set_files(stores.clone());
+        let store = stores.get("axidps.b").unwrap();
+        (t, s, store)
+    }
+
+    fn doc_url(path: &str) -> url::Url {
+        url(&format!("axidps-plugin://axidps.b{path}"))
+    }
+
+    fn body(r: Served) -> Option<(Vec<u8>, &'static str)> {
+        match r {
+            Served::File(b, m) => Some((b, m)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn files_are_served_to_files_plugins_only() {
+        for (perm, ok) in [(false, false), (true, true)] {
+            let (t, s, _store) = files_setup(perm);
+            let dir = t.path().join("pf").join("axidps.b").join("sub");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("a b.png"), b"PNGDATA").unwrap();
+            let got = body(s.serve(&doc_url("/_files/sub/a%20b.png"), Destination::Image));
+            if ok {
+                assert_eq!(got, Some((b"PNGDATA".to_vec(), "image/png")));
+            } else {
+                assert_eq!(got, None, "no `files` permission");
+            }
+        }
+    }
+
+    #[test]
+    fn files_are_404_without_stores() {
+        let (_t, s, _store) = files_setup(true);
+        let s2 = PluginScheme::new(Arc::new(PluginState::default()), PathBuf::new());
+        assert!(matches!(s2.serve(&doc_url("/_files/a.png"), Destination::Image), Served::NotFound));
+        assert!(matches!(s.serve(&doc_url("/_files/missing.png"), Destination::Image), Served::NotFound));
+    }
+
+    #[test]
+    fn files_serve_zip_entries() {
+        use std::io::Write;
+        let (t, s, _store) = files_setup(true);
+        let dir = t.path().join("pf").join("axidps.b").join("packs");
+        fs::create_dir_all(&dir).unwrap();
+        let mut z = zip::ZipWriter::new(fs::File::create(dir.join("p.taco")).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("Data/a.png", o).unwrap();
+        z.write_all(b"ZIPPED").unwrap();
+        z.start_file("Data/H\u{e9}ros' & co.png", o).unwrap();
+        z.write_all(b"HERO").unwrap();
+        z.finish().unwrap();
+        for p in [
+            "/_files/packs/p.taco/Data/a.png",
+            "/_files/packs/p.taco/data/A.PNG",
+        ] {
+            assert_eq!(body(s.serve(&doc_url(p), Destination::Image)), Some((b"ZIPPED".to_vec(), "image/png")), "{p}");
+        }
+        let enc = "/_files/packs/p.taco/Data/H%C3%A9ros'%20%26%20co.png";
+        assert_eq!(body(s.serve(&doc_url(enc), Destination::Image)), Some((b"HERO".to_vec(), "image/png")));
+    }
+
+    #[test]
+    fn files_refuse_bad_paths() {
+        let (t, s, _store) = files_setup(true);
+        fs::write(t.path().join("pf").join("x"), b"secret").unwrap();
+        fs::write(t.path().join("pf").join("axidps.b").join("ok.png"), b"ok").unwrap();
+        for p in [
+            "/_files/..%2Fx", "/_files/%2Fetc", "/_files/../x", "/_files/a%00b", "/_files/%zz",
+            "/_files/%FF", "/_files/", "/_files/sub/..%2F..%2Fx", "/_files/..%5Cx",
+        ] {
+            assert!(matches!(s.serve(&doc_url(p), Destination::Image), Served::NotFound), "{p}");
+        }
+        assert!(body(s.serve(&doc_url("/_files/ok.png"), Destination::Image)).is_some());
+    }
+
+    #[test]
+    fn files_are_never_pages() {
+        let (t, s, _store) = files_setup(true);
+        fs::write(t.path().join("pf").join("axidps.b").join("x.html"), b"<b>hi</b>").unwrap();
+        fs::write(t.path().join("pf").join("axidps.b").join("x.png"), b"png").unwrap();
+        for dest in [Destination::Document, Destination::IFrame, Destination::Frame, Destination::Embed, Destination::Object] {
+            assert!(matches!(s.serve(&doc_url("/_files/x.html"), dest), Served::NotAPage), "{dest:?}");
+            assert!(matches!(s.serve(&doc_url("/_files/x.png"), dest), Served::NotAPage), "{dest:?}");
+        }
+        assert!(body(s.serve(&doc_url("/_files/x.html"), Destination::None)).is_some());
     }
 
     #[test]
