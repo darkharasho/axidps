@@ -228,7 +228,7 @@ impl Inner {
     fn run_downloads(self: &Arc<Self>, first: Dl) {
         let mut cur = Some(first);
         while let Some(d) = cur {
-            let r = self.download(&d);
+            let r = guarded(|| self.download(&d));
             let r = self.info(r);
             // Free the path before telling the page, so it may start the next one at once.
             cur = self.finish(&d);
@@ -246,6 +246,23 @@ impl Inner {
             *c = c.saturating_sub(1);
         }
         None
+    }
+}
+
+/// Runs `f`; a panic becomes the error "failed", so the caller still frees what it holds.
+fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("failed".into()))
+}
+
+fn job_n(job: &Job) -> u64 {
+    match job {
+        Job::Download { n, .. }
+        | Job::Import { n, .. }
+        | Job::List { n, .. }
+        | Job::Stat { n, .. }
+        | Job::Write { n, .. }
+        | Job::Remove { n, .. }
+        | Job::Usage { n, .. } => *n,
     }
 }
 
@@ -386,7 +403,10 @@ impl Files {
         let worker = inner.clone();
         std::thread::spawn(move || {
             for job in jobs {
-                worker.quick(job);
+                let n = job_n(&job);
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker.quick(job))).is_err() {
+                    worker.done(n, Err("failed".into()));
+                }
             }
         });
         Files { inner, rx, quick }
@@ -430,7 +450,7 @@ impl Files {
                 let inner = self.inner.clone();
                 // The dialog waits for the player; it gets its own thread.
                 std::thread::spawn(move || {
-                    let r = inner.import(&plugin, &path);
+                    let r = guarded(|| inner.import(&plugin, &path));
                     {
                         let mut st = lock(&inner.state);
                         st.paths.remove(&k);
@@ -748,6 +768,33 @@ mod tests {
         assert_eq!(finish(&mut f, 2).1, Err("busy".into()));
         open(&gate);
         assert!(finish(&mut f, 1).1.is_ok());
+    }
+
+    struct Panics;
+    impl Pick for Panics {
+        fn pick(&self) -> Option<PathBuf> {
+            panic!("dialog blew up");
+        }
+    }
+
+    #[test]
+    fn a_panicking_import_frees_its_path_and_picker() {
+        let d = tempfile::tempdir().unwrap();
+        let mut f = Files::with_quota(d.path().join("files"), web(&[]), Box::new(Panics), 100);
+        f.ask(Job::Import { n: 1, plugin: "a.a".into(), path: "x".into() });
+        assert_eq!(finish(&mut f, 1).1, Err("failed".into()));
+        f.ask(Job::Import { n: 2, plugin: "a.a".into(), path: "x".into() });
+        assert_eq!(finish(&mut f, 2).1, Err("failed".into()), "not busy");
+    }
+
+    #[test]
+    fn a_panicking_download_frees_its_slot() {
+        let http = Box::new(Fake(Box::new(|_| panic!("http blew up"))));
+        let (_d, mut f) = files(http, None, 100);
+        for n in 1..=5 {
+            f.ask(dl(n, &NET, "https://github.com/a", "same"));
+            assert_eq!(finish(&mut f, n).1, Err("failed".into()));
+        }
     }
 
     #[test]
