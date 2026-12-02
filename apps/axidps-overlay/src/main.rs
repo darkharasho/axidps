@@ -390,10 +390,10 @@ fn pose_call(p: &fmt::Pose, map_open: bool) -> String {
 
 /// The page call with what the game is doing (`axidps.game({map, type, mode, in_world,
 /// map_open, typing, combat, mount, ui_size, ui_scale, screen, character, shard})`), for plugins
-/// with `game`. No positions. `type`, `mode` and `mount` are null from an older DLL, `map` before the first
-/// pose; `ui_size` and `ui_scale` before the link was read; `screen` ({w, h}, the game's
-/// backbuffer in pixels) before the first frame. `character` and `shard` (your own, from
-/// `who`) are null before the DLL has reported them.
+/// with `game`. No positions. `type`, `mode` and `mount` are null from an older DLL, `map`
+/// before the first pose; `ui_size` and `ui_scale` before the link was read; `screen` ({w, h},
+/// the game's backbuffer in pixels) before the first frame. `character` and `shard` (your own,
+/// from `who`) are null before the DLL has reported them.
 fn game_call(
     g: Option<fmt::GameState>,
     map: Option<u32>,
