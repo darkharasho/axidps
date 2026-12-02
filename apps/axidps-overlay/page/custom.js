@@ -125,6 +125,8 @@ const axidpsCustom = (() => {
   // groups: one row per subgroup; both: each subgroup's row, then its players.
   const ROWS = ["players", "groups", "both", "total", "boons"];
   const HEAD_KINDS = ["text", "icons"];
+  // cells "bars": a table's boon cells sit on a bar as wide as the value, red to green (arcdps's boon table).
+  const CELL_KINDS = ["plain", "bars"];
   // A column's width (px at Normal text) when dragged in the window.
   const MIN_COL = 16, MAX_COL = 400;
   // A boons window with no measure left.
@@ -180,6 +182,7 @@ const axidpsCustom = (() => {
     return {
       id, name, rows, stats,
       heads: HEAD_KINDS.includes(raw.heads) ? raw.heads : "text",
+      cells: CELL_KINDS.includes(raw.cells) ? raw.cells : "plain",
       nameMax: nm >= 1 ? Math.min(nm, NAME_MAX) : null,
       widths,
       who: {base: BASES.includes(who.base) ? who.base : "squad", filters},
@@ -284,6 +287,17 @@ const axidpsCustom = (() => {
   function formatBoon(key, v) {
     if (v == null || !Number.isFinite(v)) return "\u2013";
     return STATS[key] && STATS[key].intensity ? v.toFixed(1) : `${Math.round(v)}%`;
+  }
+
+  // A boon cell's bar (cells "bars"): frac 0-1 of a full cell (100%, or 25 stacks for Might and
+  // Stability; generation can pass 100%), hue 0 (red) to 120 (green) by the same fraction.
+  // null for no number or a stat that is not a boon.
+  const BAR_STACKS = 25;
+  function boonBar(key, v) {
+    const st = STATS[key];
+    if (!st || st.kind !== "boon" || v == null || !Number.isFinite(v)) return null;
+    const frac = Math.max(0, Math.min(1, v / (st.intensity ? BAR_STACKS : 100)));
+    return {frac, hue: Math.round(frac * 120)};
   }
 
   // A player's value for a catalog key. Totals for base keys; rates are per second; boons as a
@@ -742,6 +756,6 @@ const axidpsCustom = (() => {
   return {STATS, BASE_KEYS, FIGHT_KEYS, BOON_MEASURE_KEYS, CHART_KEYS, MAX_CUSTOM, MAX_STATS, NAME_MAX, SPANS, LOOKS, SQUAD_BOONS,
     MIN_COL, MAX_COL, colId, shortName,
     filterWho, statValue, computeRows, pageRows, normalizeSpec, normalizeAll, normalizeNames, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
-    boonRate, formatBoon, headText, headWidth, colWidth};
+    boonRate, formatBoon, boonBar, headText, headWidth, colWidth};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsCustom;
