@@ -3,6 +3,26 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.24 — December 2, 2026
+
+arcdps-style damage % and boon bars, commanders in your logs, and several API keys.
+
+## New
+
+- **Damage % share.** Turn on **Damage % share** for the Meter (hub, Windows, Meter) and each damage cell shows its share of the squad's damage, as in arcdps: `1.2M (9%)`. With My subgroup only, it's the share of your subgroup. Custom windows get two new stats for it: **Damage (% share)** and **Damage (DPS, % share)**, which shows `1.2M (9.8k, 9%)`. (#68)
+- **Boon bars.** A custom window's boon cells can sit on coloured uptime bars, as in arcdps's boon table: set **Boon cells** to **Bars** in its settings. (#66)
+- **Several GW2 API keys.** Options holds a list of named keys instead of one. Plugins get the key for the account you're playing. Your existing key moves into the list. (#64)
+- **For plugin authors:** plugins can draw icons and trails in the game world (`axidps.world.layer`), hotkeys can pass the key through to the game (`passThrough`), and the `game` event now has your character name and shard. See the plugin docs. (#62, #65)
+
+## Fixed
+
+- **Commanders in logs.** A commander who tagged up before a fight now shows in that fight's log, so log tools such as AxiBridge can see who was commanding. Logs saved before this version can't be fixed. (#67)
+- **Fights window options.** Hiding the Fights window's title bar or turning on its see-through background now survives a restart. (#63)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.23 — December 2, 2026
 
 Redrawn boon and condition icons, and a new files permission for plugins.
