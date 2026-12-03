@@ -11,7 +11,7 @@ A plugin is someone else's code running over your game, so axidps limits it in t
 
 ```mermaid
 flowchart LR
-  M["Manifest<br/>permissions + network"] --> C{"Player clicks Enable"}
+  M["Manifest<br/>permissions + network"] --> C{"Player turns it on"}
   C --> L{"Any deeper permission?"}
   L -- "no" --> R["Loads in the sandbox"]
   L -- "yes" --> T{"Granted by its trust?<br/>(Verified, Approved, Dev pass)"}
@@ -67,9 +67,9 @@ A plugin can't reach the internet unless its manifest lists the hosts in `networ
 
 ### Consent
 
-The plugin's card in the hub lists one line per permission and host. Clicking Enable allows
-exactly that list. If a later version asks for more (a new permission or a new host), the
-plugin is switched off until the player clicks Enable again. A version that asks for the same
+The plugin's page in the hub (and its page in the Plugin Store) lists one line per permission
+and host. Turning it on, or installing it from the store, allows exactly that list. If a later version asks for more (a new permission or a new host), the
+plugin is switched off until the player turns it on again. A version that asks for the same
 or less keeps running.
 
 ## The sandbox
@@ -97,7 +97,7 @@ What every plugin window can and can't do, whatever its permissions:
 
 ## Trust
 
-Each plugin gets one trust level, shown beside its name in the hub's Plugins tab:
+Each plugin gets one trust level, shown beside its name in the hub's Plugin Store and on its page:
 
 | Level | Card shows | Deeper permissions it grants |
 | --- | --- | --- |

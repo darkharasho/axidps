@@ -55,6 +55,22 @@ impl Snapshot {
     }
 }
 
+impl PluginSnap {
+    /// Every file under `dir`, walked as a plugin folder is, reported as `id`. For folders that
+    /// aren't plugins but are watched the same way (the preview server's page and SDK).
+    pub fn folder(dir: &Path, id: &str) -> PluginSnap {
+        let mut snap = PluginSnap {
+            id: id.to_owned(),
+            ..Default::default()
+        };
+        walk(dir, "", &mut snap, 0);
+        if snap.too_many {
+            snap.files.clear();
+        }
+        snap
+    }
+}
+
 fn manifest_id(dir: &Path) -> Option<String> {
     // Capped, and never a FIFO or device: see `scan::read_manifest`.
     let bytes = crate::scan::read_manifest(&dir.join(MANIFEST_FILE)).ok()?;

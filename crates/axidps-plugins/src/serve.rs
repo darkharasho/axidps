@@ -167,6 +167,7 @@ mod tests {
             name: "n".into(),
             version: "1.0.0".into(),
             author: String::new(),
+            summary: String::new(),
             api: 1,
             permissions: vec!["fight".into()],
             network: network.iter().map(|s| s.to_string()).collect(),

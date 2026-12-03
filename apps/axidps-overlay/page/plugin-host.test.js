@@ -2552,3 +2552,29 @@ test("layer: a set over the icon cap or the inline point cap is refused in the p
   assert.strictEqual(a.posted.filter(m => m.type === "layer").length, 3);
   assert.strictEqual(layerSent(sent).filter(x => x.op === "commit").length, 1);
 });
+
+test("notifyAllowed: the hub's switches, then each plugin's own", () => {
+  assert.strictEqual(ph.notifyAllowed({}, "a", "toast"), true);
+  assert.strictEqual(ph.notifyAllowed(null, "a", "sound"), true);
+  assert.strictEqual(ph.notifyAllowed({pluginNotices: false}, "a", "toast"), false);
+  assert.strictEqual(ph.notifyAllowed({pluginNotices: false}, "a", "sound"), true);
+  assert.strictEqual(ph.notifyAllowed({pluginSounds: false}, "a", "sound"), false);
+  const s = {pluginMute: {a: {toast: true}}};
+  assert.strictEqual(ph.notifyAllowed(s, "a", "toast"), false);
+  assert.strictEqual(ph.notifyAllowed(s, "a", "sound"), true);
+  assert.strictEqual(ph.notifyAllowed(s, "b", "toast"), true);
+  assert.strictEqual(ph.notifyAllowed({pluginMute: "junk"}, "a", "toast"), true);
+});
+
+test("muteToggle flips one plugin's notices or sounds and drops empty entries", () => {
+  let m = ph.muteToggle({}, "a", "toast");
+  assert.deepStrictEqual(m, {a: {toast: true}});
+  m = ph.muteToggle({pluginMute: m}, "a", "sound");
+  assert.deepStrictEqual(m, {a: {toast: true, sound: true}});
+  m = ph.muteToggle({pluginMute: m}, "a", "toast");
+  assert.deepStrictEqual(m, {a: {sound: true}});
+  const before = {pluginMute: m};
+  m = ph.muteToggle(before, "a", "sound");
+  assert.deepStrictEqual(m, {});
+  assert.deepStrictEqual(before.pluginMute, {a: {sound: true}}, "the saved object is not changed in place");
+});

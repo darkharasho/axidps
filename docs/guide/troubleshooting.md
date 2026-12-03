@@ -39,7 +39,7 @@ restarting the overlay; the lines around it in the log say why it stops.
 ## Windows say "Waiting for axidps core."
 
 The overlay is running but core isn't sending it anything. The title bars say "waiting for
-core", and Options > Updates in the hub says Core is "not connected". The launcher restarts core
+core", and the hub's Software Update page says Core is "not connected". The launcher restarts core
 when it stops; check the log for why.
 
 "No fight yet." means core is running and no fight has started since. "Cleared. The next fight
@@ -115,7 +115,7 @@ or shown until that folder is gone. A folder you own that others can open is clo
 
 ## Updates
 
-The hub's Options > Updates page says what the updater is doing. See
+The hub's Software Update page says what the updater is doing. See
 [Updates](install.md#updates) for every status. In the log:
 
 - `update check failed: …`: the release list couldn't be fetched. It tries again in 6 hours, or

@@ -103,6 +103,8 @@ Manifest rules that `axidps plugin check` enforces:
 - `id`: 3–48 characters of `a-z 0-9 . -`, conventionally `<author>.<name>` (e.g.
   `jo.boon-board`). It must not match a bundled plugin (`axidps.*`).
 - `name`, `version` (semver like `1.0.0`) and `"api": 1` are required; `author` is optional.
+- `summary` (optional, at most 40 characters) is the line under the plugin's name in the hub's
+  sidebar, like `"Squad boon timers"`. Write one.
 - `windows`: 1–4, each with `id` (`a-z 0-9 -`), `title` and `entry` (the HTML path). Optional:
   `description`, `icon` (one of `chart users shield swords activity x grid layers sliders plug
   download columns plus`), `open`, `place` (`beside-meter` or `below-meter`), `in`
@@ -232,8 +234,8 @@ mklink /D "%APPDATA%\axidps\plugins\<name>" C:\path\to\<plugin-folder>
 ln -s /path/to/<plugin-folder> ~/.config/axidps/plugins/<name>
 ```
 
-Then in the hub: Plugins tab, click Enable on the plugin's card. Turning on Developer mode
-(Options > Updates) makes windows reload on save, shows a red error count in the title bar and
+Then in the hub: click the plugin under the sidebar's Plugins and turn it on. Turning on
+Developer mode (Software Update, then Advanced) makes windows reload on save, shows a red error count in the title bar and
 adds a Reload button. The log is `%APPDATA%\axidps\axidps.log` on Windows and
 `~/.config/axidps/axidps.log` on Linux.
 

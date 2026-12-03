@@ -78,7 +78,7 @@ didn't create:
 
 ## Switching arcdps, Nexus and plugins off
 
-In the hub, **Options → arcdps & Nexus** has a switch for arcdps or Nexus, whichever the game
+In the hub, the **Other Addons** page has a switch for arcdps or Nexus, whichever the game
 loads, and one for each arcdps plugin in the game folder. Turn one off to stop it loading, say
 when an update crashes the game after a patch, without deleting anything. Plugins only load
 with arcdps, so turning arcdps off stops them all. Turning Nexus off stops every Nexus addon,
@@ -116,7 +116,7 @@ Only one launcher runs per user. A second one exits at once.
 
 The launcher checks the [releases](https://github.com/darkharasho/axidps/releases) every 6
 hours, and on Windows also when you click **Check for updates** in the tray. It installs stable
-versions only, unless you turn on **Test builds** in the hub (Options, Updates) to get
+versions only, unless you turn on **Test builds** in the hub (Software Update, then Advanced) to get
 pre-releases (versions like `1.1.0-rc.1`) as well. A pre-release install keeps getting
 pre-releases until it reaches the next stable version.
 
@@ -134,10 +134,10 @@ An update installs only if it passes its checks:
 
 A file that fails is deleted, and the hub shows "Download failed its check; will retry".
 
-To stop automatic updates, turn off **Install updates automatically** in the hub (Options >
-Updates). The hub then only says a new version is available.
+To stop automatic updates, turn off **Install updates automatically** in the hub (Software
+Update). The hub then only says a new version is available.
 
-What the hub's Options > Updates page shows:
+What the hub's Software Update page shows:
 
 | Text | Meaning |
 | --- | --- |
