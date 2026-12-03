@@ -341,6 +341,7 @@ servers it **Connects to**) and how far it is trusted (**Reviewed** or **Not rev
   page shows it can see.
 - **UPDATE** installs a newer version.
 - **REPLACE** swaps a plugin you added yourself for the store's version. Your copy is kept.
+  In the list such a plugin shows **OPEN**; **REPLACE** is beside it on its store page.
 - **OPEN** goes to the page of a plugin you have.
 
 Every plugin runs in a sandbox and gets only what you allowed. A few permissions are basic:
