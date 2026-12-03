@@ -219,7 +219,22 @@ ${footer}
 // ---------- write ----------
 rmSync(OUT, {recursive: true, force: true});
 mkdirSync(OUT, {recursive: true});
-for (const f of ["index.html", "site.css", "docs.css", "theme.js", "landing.js", "scene.js", "docs.js"]) cpSync(join(SRC, f), join(OUT, f));
+for (const f of ["index.html", "site.css", "docs.css", "theme.js", "landing.js", "scene.js", "docs.js", "hub.js"]) cpSync(join(SRC, f), join(OUT, f));
+// The hub demo's icons: the overlay's own Lucide set (apps/axidps-overlay/page/icons-lucide.js) cut to the
+// names hub.js quotes, as a module of SVG element lists. A name in an i("…") call must be in the set.
+{
+  const lucide = readFileSync(join(ROOT, "apps/axidps-overlay/page/icons-lucide.js"), "utf8");
+  const licence = lucide.match(/\/\/ ISC License[\s\S]*?\n(?!\/\/)/)[0];
+  const set = new Map([...lucide.matchAll(/^\s*"([a-z0-9-]+)": (\[.*\]),/gm)].map(m => [m[1], m[2]]));
+  const hub = readFileSync(join(SRC, "hub.js"), "utf8");
+  for (const [, name] of hub.matchAll(/\bi\("([a-z0-9-]+)"/g)) {
+    if (!set.has(name)) throw new Error(`hub.js uses icon "${name}", which icons-lucide.js doesn't have (tools/lucide-icons adds one)`);
+  }
+  const out = {};
+  for (const [, name] of hub.matchAll(/"([a-z0-9-]+)"/g)) if (set.has(name)) out[name] = JSON.parse(set.get(name));
+  writeFileSync(join(OUT, "hub-icons.js"), `// Lucide icons (https://lucide.dev), from the overlay's set. Written by build.mjs.\n${licence}` +
+    `export const ICONS = ${JSON.stringify(out)};\n`);
+}
 mkdirSync(join(OUT, "assets/spec"), {recursive: true});
 cpSync(join(ROOT, "packaging/icon.svg"), join(OUT, "assets/icon.svg"));
 if (existsSync(join(SRC, "assets"))) cpSync(join(SRC, "assets"), join(OUT, "assets"), {recursive: true});
