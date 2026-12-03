@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use axidps_plugins::manifest::Manifest;
 use axidps_plugins::scan::{self, Plugin};
 use axidps_plugins::serve::{csp, mime, resolve};
-use axidps_plugins::watch::{Snapshot, Watcher};
+use axidps_plugins::watch::{PluginSnap, Snapshot, Watcher};
 
 /// The longest request head accepted.
 const MAX_HEAD: usize = 8 * 1024;
@@ -64,17 +64,31 @@ impl State {
         !p.bundled && self.mine.as_ref().is_some_and(|(dir, _)| p.dir == *dir)
     }
 
+    /// The plugin folder under development, plus the page and SDK folders (under the `@page`
+    /// and `@sdk` keys, which no plugin folder can have: ids and folder names never start
+    /// with `@` here). A change to those reloads the whole page instead of one plugin.
     fn snapshot(&self) -> Snapshot {
-        let Some((dir, parent)) = &self.mine else {
-            return Snapshot::default();
+        let mut snap = match &self.mine {
+            Some((dir, parent)) => {
+                let mut snap = Snapshot::take(parent);
+                let name = dir.file_name().map(|n| n.to_string_lossy().into_owned());
+                snap.plugins
+                    .retain(|folder, _| Some(folder) == name.as_ref());
+                snap
+            }
+            None => Snapshot::default(),
         };
-        let mut snap = Snapshot::take(parent);
-        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned());
-        snap.plugins
-            .retain(|folder, _| Some(folder) == name.as_ref());
+        for (key, dir) in [(PAGE_KEY, &self.page), (SDK_KEY, &self.sdk)] {
+            snap.plugins
+                .insert(key.to_owned(), PluginSnap::folder(dir, key));
+        }
         snap
     }
 }
+
+/// The change feed's names for the page and SDK folders.
+const PAGE_KEY: &str = "@page";
+const SDK_KEY: &str = "@sdk";
 
 /// Binds 127.0.0.1:`port` (0 picks one) and serves in background threads.
 pub fn start(config: Config, port: u16) -> io::Result<Server> {
@@ -304,7 +318,8 @@ fn respond(
     stream.flush()
 }
 
-/// A `changed` event per changed plugin id until the client goes away.
+/// A `changed` event per changed plugin id, or a `reload` event (data `page` or `sdk`) when the
+/// overlay page or the SDK changed, until the client goes away.
 fn events(mut stream: TcpStream, state: &State) -> io::Result<()> {
     let (tx, rx) = mpsc::channel();
     state
@@ -320,7 +335,10 @@ fn events(mut stream: TcpStream, state: &State) -> io::Result<()> {
     stream.flush()?;
     loop {
         let msg = match rx.recv_timeout(KEEPALIVE) {
-            Ok(id) => format!("event: changed\ndata: {id}\n\n"),
+            Ok(id) => match id.strip_prefix('@') {
+                Some(what) => format!("event: reload\ndata: {what}\n\n"),
+                None => format!("event: changed\ndata: {id}\n\n"),
+            },
             Err(RecvTimeoutError::Timeout) => ": keepalive\n\n".to_owned(),
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         };
@@ -529,6 +547,70 @@ mod tests {
             assert!(t0.elapsed() < Duration::from_secs(1), "{seen:?}");
         }
         assert!(seen.contains("event: changed"), "{seen:?}");
+    }
+
+    /// Connects to `/_events` and reads past the response head.
+    fn feed(port: u16) -> BufReader<TcpStream> {
+        let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut w = s.try_clone().unwrap();
+        write!(w, "GET /_events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let mut r = BufReader::new(s);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            r.read_line(&mut line).unwrap();
+            if line == "\r\n" {
+                return r;
+            }
+        }
+    }
+
+    /// Reads events until one has `data: <data>`; its text.
+    fn until(r: &mut BufReader<TcpStream>, data: &str) -> String {
+        let (t0, mut seen, mut line) = (Instant::now(), String::new(), String::new());
+        while !seen.contains(&format!("data: {data}\n")) {
+            line.clear();
+            r.read_line(&mut line).unwrap();
+            seen.push_str(&line);
+            assert!(t0.elapsed() < Duration::from_secs(2), "{seen:?}");
+        }
+        seen
+    }
+
+    #[test]
+    fn page_and_sdk_changes_reload() {
+        let f = fixture();
+        let mut r = feed(f.port);
+        fs::write(f.root.join("page/ui.js"), "var changed;").unwrap();
+        let seen = until(&mut r, "page");
+        assert!(seen.contains("event: reload\ndata: page\n"), "{seen:?}");
+        assert!(!seen.contains("event: changed"), "{seen:?}");
+        fs::write(f.root.join("sdk/axidps.js"), "var a, b;").unwrap();
+        assert!(until(&mut r, "sdk").contains("event: reload\ndata: sdk\n"));
+    }
+
+    #[test]
+    fn page_reload_without_a_plugin_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        for d in ["page", "sdk", "bundled"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+        }
+        fs::write(root.join("page/index.html"), "<p>page").unwrap();
+        let server = start(
+            Config {
+                page: root.join("page"),
+                sdk: root.join("sdk"),
+                bundled: root.join("bundled"),
+                folder: None,
+            },
+            0,
+        )
+        .unwrap();
+        let mut r = feed(server.port);
+        fs::write(root.join("page/index.html"), "<p>page, changed").unwrap();
+        assert!(until(&mut r, "page").contains("event: reload"));
     }
 
     #[test]

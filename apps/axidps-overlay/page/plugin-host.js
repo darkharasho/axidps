@@ -918,10 +918,13 @@
       if (!env.hosted && typeof fetch === "function" && /^https?:$/.test(location.protocol)) {
         this.fetchList().then(ok => {
           if (!ok || typeof EventSource !== "function") return;
-          new EventSource("/_events").addEventListener("changed", e => {
+          const feed = new EventSource("/_events");
+          feed.addEventListener("changed", e => {
             const id = String(e.data || "");
             this.fetchList().then(() => this.changed(id));
           });
+          // The overlay page or the SDK itself changed: load it again (the URL keeps the demo's state).
+          feed.addEventListener("reload", () => location.reload());
         });
       }
     },

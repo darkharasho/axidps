@@ -14,7 +14,8 @@ use axidps_plugins::serve;
 pub enum Action {
     /// Check a plugin folder's manifest and list every problem.
     Check { folder: PathBuf },
-    /// Serve the overlay page and a plugin in a normal browser, reloading on save.
+    /// Serve the overlay page and a plugin in a normal browser, reloading on save (the plugin's
+    /// windows when it changes; the whole page when the page or SDK folder changes).
     Preview {
         /// The plugin folder to preview.
         folder: Option<PathBuf>,
@@ -23,7 +24,8 @@ pub enum Action {
         /// Do not open the browser.
         #[arg(long)]
         no_open: bool,
-        /// The overlay page folder (default: the installed one).
+        /// The overlay page folder (default: the installed one). Point it at a checkout's
+        /// `apps/axidps-overlay/page` to work on the overlay itself.
         #[arg(long)]
         page: Option<PathBuf>,
         /// The plugin SDK folder (default: the installed one).
@@ -209,6 +211,7 @@ fn preview(
     }
     let url = format!("http://127.0.0.1:{}/index.html?demo", server.port);
     println!("Previewing at {url}");
+    println!("Saving a file in the page or SDK folder reloads the page.");
     println!("Press Ctrl-C to stop.");
     if !no_open && !open_browser(&url) {
         println!("Could not open a browser; open the address above yourself.");
