@@ -31,6 +31,9 @@ pub struct Config {
     pub folder: Option<PathBuf>,
     /// The Servo lane (`--servo`): renders a demo state through the real overlay host.
     pub servo: Option<Servo>,
+    /// The hub's design mockup (a checkout's docs/design/hub-mock.html), served at /_mock.html for
+    /// the workbench's Mock lane.
+    pub mock: Option<PathBuf>,
 }
 
 /// How `/_servo.png` renders: `tools/overlay-fake-dll.py --shot` from a checkout, with the overlay
@@ -55,6 +58,7 @@ struct State {
     /// The canonical plugin folder, and its parent (the "player" folder the scan reads).
     mine: Option<(PathBuf, PathBuf)>,
     servo: Option<Servo>,
+    mock: Option<PathBuf>,
     /// One Servo render at a time (each runs a whole overlay host).
     servo_lock: Mutex<()>,
     subscribers: Subscribers,
@@ -123,6 +127,7 @@ pub fn start(config: Config, port: u16) -> io::Result<Server> {
         bundled: config.bundled,
         mine,
         servo: config.servo,
+        mock: config.mock,
         servo_lock: Mutex::new(()),
         subscribers: Arc::default(),
         port,
@@ -262,6 +267,13 @@ fn route(state: &State, path: &str, host: &str) -> Reply {
         }
         "/_events" => Reply::Events,
         "/_servo.json" => Reply::Json(serde_json::json!({"on": state.servo.is_some()}).to_string()),
+        "/_mock.html" => match &state.mock {
+            Some(path) => Reply::File {
+                path: path.clone(),
+                csp: None,
+            },
+            None => Reply::Status(404, "no mockup: run the preview from a checkout"),
+        },
         "/" => file(&state.page, "index.html", None),
         _ => {
             let Some(rest) = path.strip_prefix('/') else {
@@ -527,6 +539,7 @@ mod tests {
                 bundled: root.join("bundled"),
                 folder: Some(root.join("mine/x.y")),
                 servo: None,
+                mock: None,
             },
             0,
         )
@@ -742,6 +755,7 @@ mod tests {
                 bundled: root.join("bundled"),
                 folder: None,
                 servo: None,
+                mock: None,
             },
             0,
         )
@@ -772,6 +786,34 @@ mod tests {
         assert_eq!(servo_screen("demo&screen=19x"), "2560x1440");
         assert_eq!(servo_screen("demo&screen=1920x10;80"), "2560x1440");
         assert_eq!(servo_screen("demo"), "2560x1440");
+    }
+
+    #[test]
+    fn mock_served_when_given() {
+        let f = fixture();
+        let (s, _, _) = get(f.port, "/_mock.html");
+        assert_eq!(s, 404);
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        for d in ["page", "sdk", "bundled"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+        }
+        fs::write(root.join("mock.html"), "<p>mock").unwrap();
+        let server = start(
+            Config {
+                page: root.join("page"),
+                sdk: root.join("sdk"),
+                bundled: root.join("bundled"),
+                folder: None,
+                servo: None,
+                mock: Some(root.join("mock.html")),
+            },
+            0,
+        )
+        .unwrap();
+        let (s, _, b) = get(server.port, "/_mock.html");
+        assert_eq!(s, 200);
+        assert_eq!(b, b"<p>mock");
     }
 
     #[test]

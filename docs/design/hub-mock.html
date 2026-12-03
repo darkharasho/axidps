@@ -1,0 +1,760 @@
+<!doctype html>
+<!-- The hub redesign's design mockup (Tandem board "Hub redesign · mockup", v3): the look, layout,
+     wording and controls the overlay's hub follows. Development only, never shipped; the
+     workbench shows it beside the overlay (its Mock lane) and tools/hub-shots puts it in the
+     contact sheet. Loads Lucide and its fonts from a CDN. -->
+<html><head><meta charset="utf-8">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/400.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/500.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/600.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource/fira-code@5/400.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource/lato@5/400.css" rel="stylesheet">
+<script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+<style>
+:root{--bg:#12151b;--side:#161a21;--grp:#1b1f28;--grp-hi:#222833;--line:#262c37;--line-hi:#343c49;--text:#e8eaee;--title:#f4f6f9;--dim:#8d96a5;--faint:#646d7a;--acc:#7aa2f7;--acc-soft:rgba(122,162,247,.14);--good:#9ece6a;--bad:#f7768e;--warn:#e0af68;--font:"IBM Plex Sans",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:#0b0d11;color:var(--text);font:13px/1.35 var(--font);-webkit-font-smoothing:antialiased}
+body{padding:22px;background:radial-gradient(1200px 600px at 20% 0%,#1d2a22 0%,transparent 60%),radial-gradient(900px 500px at 90% 100%,#2a2118 0%,transparent 60%),#0d1013}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+svg.lucide{width:15px;height:15px;stroke-width:2}
+.hub{width:100%;max-width:1040px;height:680px;margin:0 auto;display:grid;grid-template-columns:232px 1fr;background:var(--bg);border:1px solid #2a303b;border-radius:14px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.4);position:relative}
+/* sidebar */
+.side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.brand{display:flex;align-items:center;gap:9px;padding:16px 16px 10px;font-weight:600;font-size:14px;color:var(--title);cursor:grab}
+.logo{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#7aa2f7,#4b6fd1);display:grid;place-items:center;font-size:12px;font-weight:700;color:#0b1020}
+.brand small{margin-left:auto;font-weight:400;color:var(--faint);font-size:11px}
+.search{margin:2px 12px 8px;display:flex;align-items:center;gap:6px;background:#0f1217;border:1px solid var(--line);border-radius:8px;padding:0 8px;height:30px;color:var(--faint)}
+.search:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+.search input{flex:1;background:none;border:0;outline:0;color:var(--text);font:inherit;min-width:0}
+.search svg{width:14px;height:14px}
+.nav{flex:1;overflow-y:auto;padding:2px 8px 12px}
+.nav::-webkit-scrollbar{width:0}
+.sh{font-size:11px;font-weight:600;color:var(--faint);padding:12px 8px 4px}
+.si{display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:7px;cursor:pointer;color:var(--text);height:32px}
+.si:hover{background:rgba(255,255,255,.04)}
+.si.on{background:var(--acc);color:#0b1020}
+.si.on .sub{color:rgba(11,16,32,.65)}
+.si.two{height:auto;min-height:40px;padding:5px 8px}
+.si.two .ic{width:26px;height:26px;border-radius:7px}
+.si.two .ic svg{width:14px;height:14px}
+.sl small{display:block;font-size:11px;line-height:1.25;color:var(--faint);overflow:hidden;text-overflow:ellipsis}
+.si.on .sl small{color:rgba(11,16,32,.7)}
+.si.off .sl{color:var(--dim)}
+.ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;flex:none;color:#fff}
+.ic svg{width:13px;height:13px;stroke-width:2.2}
+.sl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:11px;color:var(--faint)}
+.badge{min-width:18px;height:18px;border-radius:9px;background:var(--bad);color:#fff;font-size:10.5px;font-weight:600;display:grid;place-items:center;padding:0 5px}
+.si.on .badge{background:#0b1020;color:var(--acc)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--warn)}
+/* main */
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.bar{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px 0 14px;border-bottom:1px solid var(--line)}
+.nb{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--dim)}
+.nb:hover:not(:disabled){background:var(--grp-hi);color:var(--text)}
+.nb:disabled{opacity:.3;cursor:default}
+.bt{font-size:15px;font-weight:600;color:var(--title);margin-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grow{flex:1}
+.tb{height:28px;padding:0 10px;border-radius:7px;display:inline-flex;align-items:center;gap:6px;color:var(--text);background:var(--grp-hi)}
+.tb:hover{background:#2b3240}
+.kbd-hint{color:var(--faint);font-size:11px;margin:0 4px 0 8px}
+.content{flex:1;overflow-y:auto;min-height:0}
+.content::-webkit-scrollbar{width:10px}.content::-webkit-scrollbar-thumb{background:#2a303b;border-radius:5px;border:3px solid var(--bg)}
+.page{max-width:600px;margin:0 auto;padding:22px 28px 40px}
+.page.wide{max-width:720px}
+/* grouped lists */
+.gh{font-size:12.5px;font-weight:600;color:var(--dim);margin:22px 4px 7px;display:flex;align-items:center;gap:8px}
+.gh:first-child{margin-top:0}
+.gh .grow{flex:1}
+.gh button{color:var(--acc);font-weight:500;font-size:12.5px}
+.group{background:var(--grp);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;min-height:42px;padding:8px 14px;position:relative}
+.row+.row::before{content:"";position:absolute;top:0;left:14px;right:0;height:1px;background:var(--line)}
+.row.ind+.row::before,.row.ind::before{left:48px}
+.row.click{cursor:pointer}
+.row.click:hover{background:var(--grp-hi)}
+.lab{flex:1;min-width:0}
+.lab small{display:block;color:var(--dim);font-size:11.5px;margin-top:1px}
+.ctl{display:flex;align-items:center;gap:8px;flex:none;color:var(--dim)}
+.chev{color:var(--faint)}
+.foot{color:var(--faint);font-size:11.5px;margin:7px 14px 0;line-height:1.45}
+.val{color:var(--dim)}
+.row.flash{animation:flash 1.6s ease}
+@keyframes flash{0%,40%{background:var(--acc-soft);box-shadow:inset 3px 0 0 var(--acc)}100%{background:transparent}}
+/* controls */
+.sw{width:36px;height:21px;border-radius:11px;background:#39414f;position:relative;transition:background .18s;flex:none}
+.sw i{position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;background:#fff;transition:transform .18s;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.sw.on{background:var(--acc)}
+.sw.on i{transform:translateX(15px)}
+.sw:disabled{opacity:.4;cursor:default}
+.seg{display:inline-flex;background:#0f1217;border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px}
+.seg button{height:24px;padding:0 10px;border-radius:6px;color:var(--dim);font-size:12px;white-space:nowrap}
+.seg button.on{background:#323a48;color:var(--title);box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.stepper{display:inline-flex;align-items:center;background:#0f1217;border:1px solid var(--line);border-radius:8px;height:28px}
+.stepper button{width:26px;height:26px;color:var(--dim);font-size:15px}
+.stepper button:hover{color:var(--text)}
+.stepper span{min-width:44px;text-align:center;color:var(--text);font-variant-numeric:tabular-nums}
+.pop{height:28px;padding:0 6px 0 10px;border-radius:7px;background:#2a313d;display:inline-flex;align-items:center;gap:6px;color:var(--text);font-size:12.5px}
+.pop svg{width:13px;height:13px;color:var(--dim)}
+.btn{height:28px;padding:0 12px;border-radius:7px;background:#2a313d;color:var(--text);display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;white-space:nowrap}
+.btn:hover{background:#333b49}
+.btn.pri{background:var(--acc);color:#0b1020}
+.btn.pri:hover{background:#90b2f9}
+.btn.danger{color:var(--bad)}
+.btn.link{background:none;color:var(--acc);padding:0}
+.btn:disabled{opacity:.45;cursor:default}
+.pill{height:26px;padding:0 14px;border-radius:13px;background:#2a313d;color:var(--acc);font-weight:600;font-size:12px;letter-spacing:.02em}
+.pill:hover{background:#333b49}
+.pill.up{background:var(--acc);color:#0b1020}
+input[type=range]{-webkit-appearance:none;appearance:none;width:170px;height:4px;border-radius:2px;background:#39414f;outline:0}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.5);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#fff;border:0}
+.kc{display:inline-flex;gap:3px;align-items:center;padding:3px;border-radius:7px;border:1px solid transparent}
+.kc:hover{border-color:var(--line-hi)}
+.kc kbd{font:500 11.5px var(--font);background:#2a313d;border:1px solid #39414f;border-bottom-width:2px;border-radius:5px;padding:1px 7px;color:var(--text)}
+.kc.none{color:var(--faint);padding:3px 8px}
+.kc.rec{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft);color:var(--acc);padding:3px 10px}
+.mini{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;flex:none;color:#fff}
+.mini svg{width:14px;height:14px}
+/* windows page */
+.screen{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(160deg,#2b3a2c 0%,#1d2620 45%,#2a241c 100%)}
+.screen::after{content:"";position:absolute;inset:0;background:radial-gradient(400px 200px at 55% 55%,rgba(255,240,200,.08),transparent)}
+.zone{position:absolute;border:1px dashed rgba(255,255,255,.14);border-radius:5px;color:rgba(255,255,255,.22);font-size:9.5px;display:grid;place-items:center}
+.wr{position:absolute;border-radius:5px;background:rgba(18,21,27,.86);border:1px solid var(--k);cursor:pointer;z-index:2;overflow:hidden;transition:transform .12s, box-shadow .12s}
+.wr:hover{transform:translateY(-1px);box-shadow:0 0 0 2px var(--k)}
+.wr b{display:block;font-size:9.5px;font-weight:600;padding:3px 5px;color:#fff;background:color-mix(in srgb,var(--k) 35%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wr i{display:block;height:3px;margin:4px 5px 0;border-radius:2px;background:color-mix(in srgb,var(--k) 45%,transparent)}
+.sbtns{display:flex;gap:8px;margin:10px 0 0}
+.cap{margin-left:auto;color:var(--faint);font-size:11.5px;align-self:center}
+/* plugin page */
+.phead{display:flex;align-items:center;gap:14px;padding:16px;background:var(--grp);border:1px solid var(--line);border-radius:12px}
+.big{width:56px;height:56px;border-radius:14px;display:grid;place-items:center;color:#fff;flex:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.2)}
+.big svg{width:28px;height:28px;stroke-width:1.9}
+.phead h2{margin:0;font-size:18px;font-weight:600;color:var(--title)}
+.meta{color:var(--dim);font-size:12px;margin-top:3px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.trust{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:500}
+.trust svg{width:12px;height:12px}
+.t-ok{color:var(--good)}.t-warn{color:var(--warn)}.t-in{color:var(--acc)}
+.upd{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 14px;border-radius:10px;background:var(--acc-soft);border:1px solid #34456a;color:var(--text)}
+.upd svg{color:var(--acc)}
+.banner{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:10px;background:rgba(224,175,104,.1);border:1px solid rgba(224,175,104,.35);margin-bottom:16px}
+.banner svg{color:var(--warn);flex:none;margin-top:1px}
+.banner p{margin:0 0 8px}
+.perm{display:flex;align-items:center;gap:10px}
+.deep{color:var(--acc)}
+/* store */
+.ssearch{display:flex;gap:10px;align-items:center;margin-bottom:16px}
+.ssearch .search{margin:0;flex:1}
+.hero{position:relative;border-radius:14px;overflow:hidden;padding:22px;display:flex;gap:18px;align-items:center;min-height:150px;cursor:pointer}
+.hero .big{width:72px;height:72px;border-radius:18px}
+.hero .big svg{width:36px;height:36px}
+.hero h3{margin:2px 0 4px;font-size:20px;color:#fff}
+.hero p{margin:0 0 12px;color:rgba(255,255,255,.8);max-width:380px}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.08em;color:rgba(255,255,255,.7);text-transform:uppercase}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{display:flex;gap:12px;align-items:center;padding:12px;border-radius:12px;background:var(--grp);border:1px solid var(--line);cursor:pointer}
+.card:hover{background:var(--grp-hi)}
+.card .big{width:46px;height:46px;border-radius:12px}
+.card .big svg{width:22px;height:22px}
+.card b{display:block;color:var(--title);font-weight:600}
+.card p{margin:2px 0 0;color:var(--dim);font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .lab{min-width:0}
+.shots{display:flex;gap:10px;overflow-x:auto;margin:16px 0 6px;padding-bottom:4px}
+.shot{flex:none;width:250px;aspect-ratio:16/10;border-radius:10px;display:grid;place-items:center;color:rgba(255,255,255,.35);border:1px solid var(--line)}
+.shot svg{width:40px;height:40px}
+.access{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.acard{background:var(--grp);border:1px solid var(--line);border-radius:10px;padding:12px}
+.acard h5{margin:0 0 8px;font-size:12px;display:flex;gap:6px;align-items:center}
+.acard h5 svg{width:14px;height:14px}
+.acard div{font-size:12px;color:var(--text);display:flex;gap:6px;align-items:center;margin:4px 0}
+.acard div svg{width:13px;height:13px;color:var(--dim)}
+.acard .none{color:var(--faint)}
+.desc{color:var(--text);line-height:1.55;margin:14px 2px}
+/* appearance */
+.pvwrap{height:230px;border-radius:12px;overflow:hidden;position:relative;border:1px solid var(--line);background:linear-gradient(135deg,#3f5a3a,#24331f 40%,#5b4a2c 70%,#2b2a24);display:grid;place-items:center}
+.pvwrap::before{content:"";position:absolute;width:160px;height:160px;border-radius:50%;background:#e6c56a;left:62%;top:-40px;filter:blur(2px);opacity:.55}
+.pvwrap::after{content:"";position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,rgba(10,14,10,.7))}
+.pv{position:relative;z-index:1;width:290px;overflow:hidden}
+.pv .tt{display:flex;align-items:center;gap:6px;font-weight:600}
+.pv .r{display:flex;align-items:center;gap:6px;position:relative}
+.pv .r .b{position:absolute;left:0;top:2px;bottom:2px;border-radius:3px;opacity:.28}
+.pv .r span{position:relative}
+.pv .r .n{flex:1}
+.pv .ft{display:flex;align-items:center;gap:6px}
+.themes{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+.th{cursor:pointer;text-align:center;font-size:11.5px;color:var(--dim)}
+.th .sw2{height:48px;border-radius:9px;border:2px solid transparent;padding:6px;display:flex;flex-direction:column;gap:4px;margin-bottom:5px;outline:1px solid var(--line)}
+.th .sw2 i{display:block;height:5px;border-radius:3px}
+.th.on{color:var(--title)}
+.th.on .sw2{border-color:var(--acc);outline-color:transparent}
+.aa{display:flex;align-items:center;gap:10px}
+.aa small{font-size:10px;color:var(--dim)}.aa big{font-size:15px;color:var(--dim)}
+/* sheet + toast */
+.scrim{position:absolute;inset:0;background:rgba(5,7,10,.55);display:grid;place-items:start center;z-index:20}
+.sheet{margin-top:70px;width:360px;background:#1d222b;border:1px solid var(--line-hi);border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.6);text-align:center}
+.sheet h3{margin:0 0 6px;font-size:15px;color:var(--title)}
+.sheet p{margin:0 0 16px;color:var(--dim)}
+.sheet .acts{display:flex;gap:8px}
+.sheet .acts .btn{flex:1;justify-content:center;height:32px}
+.sheet .choice{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;text-align:left}
+.toast{position:absolute;left:50%;bottom:18px;transform:translate(-50%,20px);opacity:0;background:#2a313d;border:1px solid var(--line-hi);border-radius:20px;padding:8px 16px;transition:.25s;pointer-events:none;z-index:30;white-space:nowrap;display:flex;gap:8px;align-items:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast svg{color:var(--good)}
+.hero-row{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+.hero-row h2{margin:0;font-size:18px;color:var(--title)}
+.namefield{background:none;border:0;border-bottom:1px dashed transparent;color:var(--title);font:600 18px var(--font);outline:0;padding:0;width:100%}
+.namefield:hover{border-bottom-color:var(--line-hi)}
+.namefield:focus{border-bottom-color:var(--acc)}
+.grip{color:var(--faint);cursor:grab}
+.colchip{font-size:11px;padding:1px 7px;border-radius:9px;background:#2a313d;color:var(--dim)}
+.disc{display:flex;align-items:center;gap:6px;color:var(--dim);font-weight:600;font-size:12.5px;margin:22px 4px 7px;cursor:pointer}
+.disc svg{transition:transform .15s}
+.disc.open svg{transform:rotate(90deg)}
+.res .row .lab b{font-weight:500}
+.empty{text-align:center;color:var(--faint);padding:60px 0}
+.empty svg{width:34px;height:34px;margin-bottom:8px}
+.uphero{display:flex;gap:16px;align-items:center;padding:18px;background:var(--grp);border:1px solid var(--line);border-radius:12px;margin-bottom:6px}
+</style></head>
+<body>
+<div class="hub" id="hub">
+  <aside class="side">
+    <div class="brand"><span class="logo">ax</span>AxiDPS<small>1.0.26</small></div>
+    <label class="search"><i data-lucide="search"></i><input id="q" placeholder="Search settings" autocomplete="off"></label>
+    <div class="nav" id="nav"></div>
+  </aside>
+  <section class="main">
+    <div class="bar" id="bar"></div>
+    <div class="content" id="content"></div>
+    <div id="sheet"></div>
+  </section>
+  <div class="toast" id="toast"><i data-lucide="check-circle-2"></i><span></span></div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+let H = [];
+const h = fn => `data-h="${H.push(fn) - 1}"`;
+
+// ---------------- data ----------------
+const S = {page: "windows", back: [], fwd: [], q: "", flash: null, rec: null, sheet: null, adv: {}, storeSeg: "discover", storeQ: "",
+  look: {theme: "Midnight", op: 90, blur: "Soft", corners: "Theme", text: 2, compact: false, names: true, align: "Left", fight: "Footer light"},
+  layout: {players: 15, gap: 6, join: false, worldmap: true, dragTitle: true, details: "Beside"},
+  counted: {gadgets: true, npcs: true, relay: true}, notices: true, sounds: true, vol: 70, autoUpd: true, testBuilds: false, devMode: false,
+  addons: {nexus: true, arcdps: true, healing: true, squadready: false, cta: false}, ctaClash: true,
+  keys: [{id: 1, name: "Main", account: "Darkharasho.4129", masked: "A1B2…9F0E", used: true}, {id: 2, name: "Alt account", account: "Axi.7731", masked: "77C0…31AA", used: false}],
+  profiles: [{id: "a", name: "WvW zerg", chars: ["Axi Firebrand"], on: true}, {id: "b", name: "Raids", chars: [], on: false}],
+  axiKeys: [{name: "Open or close the hub", key: "Alt+Shift+M", keep: true}, {name: "Hide or show the overlay", key: "Alt+Shift+H"}, {name: "Arrange windows", key: "Alt+Shift+L"}]};
+
+const KIND = {builtin: ["#3a4a6b", "table-2"], custom: ["#2b6f6b", "layers"]};
+const WINS = [
+  {id: "meter", name: "Meter", kind: "builtin", table: true, open: true, r: [1.5, 7, 18, 30], share: false},
+  {id: "support", name: "Support", kind: "builtin", table: true, open: true, r: [1.5, 39, 18, 24]},
+  {id: "boons", name: "Squad Boons", kind: "custom", table: true, open: true, r: [21, 7, 27, 20]},
+  {id: "fight", name: "Fight", kind: "builtin", open: true, r: [80, 7, 18.5, 22]},
+  {id: "sqcd", name: "Cooldowns", kind: "plugin", plugin: "sqcd", open: true, r: [80, 32, 18.5, 30]},
+  {id: "defense", name: "Defense", kind: "builtin", table: true, open: false, r: [21, 30, 18, 24]},
+  {id: "healing", name: "Healing", kind: "builtin", table: true, open: false, r: [40, 30, 18, 24]},
+  {id: "timeline", name: "Timeline", kind: "builtin", open: false, r: [30, 62, 40, 14]},
+  {id: "perf", name: "Performance", kind: "plugin", plugin: "perf", open: false, r: [44, 1.5, 12, 6]},
+  {id: "recap", name: "Death Recap", kind: "plugin", plugin: "recap", open: false, r: [38, 25, 24, 32]},
+  {id: "stats", name: "Session Stats", kind: "plugin", plugin: "stats", open: false, r: [58, 7, 19, 26]},
+  {id: "wvwobj", name: "Objectives", kind: "plugin", plugin: "wvwobj", open: false, r: [58, 36, 19, 26]},
+];
+WINS.forEach(w => Object.assign(w, {width: "auto", wv: 320, rank: true, blank: false, footer: true, bar: true, clear: false,
+  rowsAs: "A player", who: "Squad", over: "This fight", look: "Table", sort: "Might", order: "Highest first", boonHead: "Icons", boonCells: "Bars", nameLen: "Full", rows: "Auto",
+  cols: w.id === "boons" ? ["Might", "Fury", "Quickness", "Alacrity", "Protection", "Stability"] : ["Damage", "DPS", "Downs"]}));
+
+const PL = [
+  {id: "sqcd", name: "Squad Cooldowns", author: "darkharasho", ver: "0.1.1", installed: true, on: true, color: "#3d7bf5", icon: "timer", trust: "ok",
+    blurb: "See when your squad's big skills are back up.", desc: "A compact list of every key cooldown in your squad: stability, condi cleanse, resurrect and more. It learns recharge times from what it sees, and handles Mimic and alacrity.",
+    sections: [{title: "Settings", fields: [{label: "Show recharge as", type: "seg", opts: ["Seconds", "Bar"], v: "Bar"}, {label: "Only my subgroup", type: "tog", v: false}, {label: "Icon size", type: "step", v: 32, step: 4, unit: " px"}]}],
+    keys: [{name: "Show or hide cooldowns", key: "Alt+Shift+C"}], basic: ["Your squad", "Your fight"], deep: [], hosts: [], notices: true, sounds: true, tags: ["Squad", "WvW"]},
+  {id: "markers", name: "Marker Packs", author: "darkharasho", ver: "0.1.0", newVer: "0.1.1", update: true, installed: true, on: true, color: "#8957e5", icon: "map-pin", trust: "ok", popout: true,
+    blurb: "TacO and Blish HUD marker packs, drawn right in the world.", desc: "Load marker and trail packs made for TacO or Blish HUD. Turn packs and categories on and off, search them, and pick a theme for the markers.",
+    sections: [{title: "Packs", fields: [{label: "Tekkit's All-in-One", sub: "4,812 markers · 212 trails", type: "tog", v: true}, {label: "ReActif Essentials", sub: "1,930 markers", type: "tog", v: true}, {label: "Hero Markers", sub: "644 markers", type: "tog", v: false}, {label: "Add Pack…", type: "action"}]},
+      {title: "Display", fields: [{label: "Marker style", type: "seg", opts: ["Axi", "Classic"], v: "Axi"}, {label: "Show trails", type: "tog", v: true}, {label: "Fade near the camera", type: "tog", v: true}, {label: "Marker size", type: "step", v: 100, step: 10, unit: "%"}]}],
+    keys: [{name: "Show or hide markers", key: "Alt+Shift+K"}], basic: ["Map"], deep: ["Your position", "Camera"], hosts: [], notices: false, sounds: false, tags: ["Exploration", "PvE"]},
+  {id: "stats", name: "Session Stats", author: "darkharasho", ver: "0.2.0", installed: true, on: true, color: "#2ea043", icon: "bar-chart-3", trust: "ok",
+    blurb: "Kills, deaths and rank points: this session and lifetime.", desc: "Counts your WvW and PvP progress as you play, and reads your lifetime totals from the GW2 API.",
+    sections: [{title: "Settings", fields: [{label: "Show", type: "seg", opts: ["Session", "Lifetime", "Both"], v: "Both"}, {label: "Reset when the game starts", type: "tog", v: true}]}],
+    keys: [], basic: ["Your fight", "Map"], deep: ["GW2 API: account, progression, wvw"], hosts: ["api.guildwars2.com"], notices: true, sounds: false, tags: ["WvW", "PvP"]},
+  {id: "recap", name: "Death Recap", author: "darkharasho", ver: "0.1.9", installed: true, on: true, color: "#d1453b", icon: "skull", trust: "ok",
+    blurb: "What killed you, and the hits that led up to it.", desc: "When you go down or die, see who hit you, with what, and how hard, in the seconds before.",
+    sections: [{title: "Settings", fields: [{label: "Open when I die", type: "tog", v: true}, {label: "Also when I'm downed", type: "tog", v: false}, {label: "Look back", type: "step", v: 10, step: 5, unit: " s"}]}],
+    keys: [{name: "Open the last recap", key: ""}], basic: ["Your fight"], deep: [], hosts: [], notices: true, sounds: true, tags: ["Combat"]},
+  {id: "perf", name: "Performance", author: "AxiDPS", ver: "1.0.26", bundled: true, installed: true, on: true, color: "#c98a12", icon: "gauge",
+    blurb: "Frame rate, ping and server tick rate.", sections: [{title: "Settings", fields: [{label: "Show ping", type: "tog", v: true}, {label: "Show tick rate", type: "tog", v: true}]}], keys: [], basic: [], deep: [], hosts: [], notices: false, sounds: false},
+  {id: "cursors", name: "Cursors", author: "AxiDPS", ver: "1.0.26", bundled: true, installed: true, on: true, color: "#1a92a8", icon: "mouse-pointer-2", popout: true,
+    blurb: "Your own mouse cursors.", sections: [{title: "Cursor", fields: [{label: "Style", type: "seg", opts: ["Game", "Crosshair", "Ring", "Dot"], v: "Ring"}, {label: "Size", type: "step", v: 32, step: 4, unit: " px"}, {label: "Colour", type: "seg", opts: ["White", "Gold", "Blue", "Red"], v: "Gold"}, {label: "Bigger in combat", type: "tog", v: true}]}], keys: [], basic: ["Mouse cursor"], deep: [], hosts: [], notices: false, sounds: false},
+  {id: "outline", name: "Character Outline", author: "AxiDPS", ver: "1.0.26", bundled: true, installed: true, on: false, color: "#c04a8f", icon: "scan-face",
+    blurb: "Outlines your character so you can find it in a crowd.", sections: [{title: "Settings", fields: [{label: "Colour", type: "seg", opts: ["Gold", "White", "Team"], v: "Gold"}, {label: "Thickness", type: "step", v: 2, step: 1, unit: " px"}]}], keys: [], basic: [], deep: ["Your position", "Camera"], hosts: [], notices: false, sounds: false},
+  {id: "wvwobj", name: "WvW Objectives", author: "HeroicLarvy", ver: "0.3.2", installed: false, on: false, color: "#c8652a", icon: "castle", trust: "ok",
+    blurb: "Objective timers, RI and the live WvW feed.", desc: "Righteous Indignation timers, upgrade tiers and who holds what, with a feed of captures as they happen.",
+    sections: [{title: "Settings", fields: [{label: "Show RI timers", type: "tog", v: true}, {label: "Feed", type: "seg", opts: ["My map", "All maps"], v: "My map"}]}], keys: [], basic: ["Map"], deep: ["Your position", "WvW feed"], hosts: ["api.guildwars2.com"], notices: true, sounds: true, tags: ["WvW"]},
+  {id: "rotation", name: "Rotation Helper", author: "darkharasho", ver: "0.0.3", installed: false, on: false, color: "#5865f2", icon: "repeat", trust: "warn",
+    blurb: "Practise a recorded rotation, skill by skill.", desc: "Record a rotation in AxiForge and send it here. The next skill lights up as you play.",
+    sections: [{title: "Settings", fields: [{label: "Look ahead", type: "step", v: 3, step: 1, unit: " skills"}]}], keys: [{name: "Restart rotation", key: ""}], basic: ["Your fight"], deep: ["Your build"], hosts: [], notices: false, sounds: true, tags: ["PvE", "Training"]},
+];
+// One short line per plugin: what it is, at a glance (sidebar, lists). The longer blurb stays for pages and the store.
+const SHORT = {sqcd: "Squad skill recharge timers", markers: "TacO & Blish HUD markers", stats: "Kills, deaths and rank points", recap: "What just killed you",
+  perf: "FPS, ping and tick rate", cursors: "Custom mouse cursors", outline: "Find yourself in a crowd", wvwobj: "Objective & RI timers", rotation: "Practise a rotation"};
+PL.forEach(p => p.short = SHORT[p.id] || "");
+const P = id => PL.find(p => p.id === id);
+const W = id => WINS.find(w => w.id === id);
+const winVisible = w => w.kind !== "plugin" || (P(w.plugin).installed && P(w.plugin).on);
+const PERM_IC = {"Your squad": "users", "Your fight": "swords", "Map": "map", "Your position": "crosshair", "Camera": "video", "Mouse cursor": "mouse-pointer", "Your build": "hammer", "WvW feed": "radio"};
+const permIc = n => PERM_IC[n] || (n.startsWith("GW2 API") ? "key-round" : "circle-dot");
+
+// ---------------- navigation ----------------
+function go(page, flash) {
+  if (page !== S.page) { S.back.push(S.page); S.fwd = []; }
+  S.page = page; S.flash = flash || null; S.q = ""; $("#q").value = ""; S.rec = null;
+  render(true);
+}
+function nav(dir) {
+  const from = dir < 0 ? S.back : S.fwd, to = dir < 0 ? S.fwd : S.back;
+  if (!from.length) return;
+  to.push(S.page); S.page = from.pop(); S.rec = null; render(true);
+}
+function toast(msg) {
+  const t = $("#toast"); t.querySelector("span").textContent = msg; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200);
+}
+const activeOf = p => p.startsWith("win:") ? "windows" : p.startsWith("store") ? "store" : p;
+const TITLES = {windows: "Windows", appearance: "Appearance", profiles: "Profiles", store: "Plugin Store", hotkeys: "Hotkeys", combat: "Combat & Logs",
+  accounts: "Accounts", addons: "Other Addons", notifications: "Notifications", update: "Software Update"};
+function titleOf(p) {
+  if (S.q) return "Search";
+  if (p.startsWith("win:")) return W(p.slice(4)).name;
+  if (p.startsWith("plugin:")) return P(p.slice(7)).name;
+  if (p.startsWith("store:")) return P(p.slice(6)).name;
+  return TITLES[p] || "";
+}
+
+// ---------------- components ----------------
+const icon = (n, cls = "") => `<i data-lucide="${n}" class="${cls}"></i>`;
+const tog = (on, fn, dis) => `<button class="sw${on ? " on" : ""}" ${dis ? "disabled" : h(fn)}><i></i></button>`;
+const seg = (opts, v, fn) => `<div class="seg">${opts.map(o => `<button class="${o === v ? "on" : ""}" ${h(() => fn(o))}>${esc(o)}</button>`).join("")}</div>`;
+const stepper = (v, fn, unit = "") => `<div class="stepper"><button ${h(() => fn(-1))}>−</button><span>${esc(v)}${unit}</span><button ${h(() => fn(1))}>+</button></div>`;
+const popup = (opts, v, fn) => `<button class="pop" ${h(() => fn(opts[(opts.indexOf(v) + 1) % opts.length]))} title="${esc(opts.join(" · "))}">${esc(v)}${icon("chevrons-up-down")}</button>`;
+const row = (label, ctl = "", o = {}) => `<div class="row${o.click ? " click" : ""}${o.ind ? " ind" : ""}" ${o.anchor ? `data-anchor="${o.anchor}"` : ""} ${o.click ? h(o.click) : ""}>` +
+  (o.lead || "") + `<div class="lab">${label}${o.sub ? `<small>${o.sub}</small>` : ""}</div><div class="ctl">${ctl}${o.click ? icon("chevron-right", "chev") : ""}</div></div>`;
+const group = (title, rows, foot, extra = "") => (title ? `<h4 class="gh">${title}<span class="grow"></span>${extra}</h4>` : `<div style="height:14px"></div>`) +
+  `<div class="group">${rows.filter(Boolean).join("")}</div>` + (foot ? `<p class="foot">${foot}</p>` : "");
+const mini = (color, ic) => `<span class="mini" style="background:${color}">${icon(ic)}</span>`;
+const winLead = w => w.kind === "plugin" ? mini(P(w.plugin).color, P(w.plugin).icon) : mini(KIND[w.kind][0], KIND[w.kind][1]);
+const keycap = (k, rec, fn) => rec ? `<button class="kc rec" ${h(fn)}>Type a shortcut…</button>`
+  : k ? `<button class="kc" ${h(fn)} title="Click to change">${k.split("+").map(x => `<kbd>${esc(x)}</kbd>`).join("")}</button>` : `<button class="kc none" ${h(fn)}>Add shortcut</button>`;
+const trustHtml = p => p.bundled ? `<span class="trust t-in">${icon("package-check")}Comes with AxiDPS</span>`
+  : p.trust === "ok" ? `<span class="trust t-ok">${icon("shield-check")}Reviewed</span>` : `<span class="trust t-warn">${icon("shield-alert")}Not reviewed yet</span>`;
+function disc(id, label, body) {
+  const open = !!S.adv[id];
+  return `<div class="disc${open ? " open" : ""}" ${h(() => { S.adv[id] = !open; render(); })}>${icon("chevron-right")}${label}</div>` + (open ? body : "");
+}
+
+// ---------------- sidebar ----------------
+function side() {
+  const act = activeOf(S.page);
+  const it = (page, label, ic, color, extra = "", cls = "", sub = "") => `<div class="si${act === page ? " on" : ""} ${cls}${sub ? " two" : ""}" ${h(() => go(page))}${sub ? ` title="${esc(sub)}"` : ""}>` +
+    `<span class="ic" style="background:${color}">${icon(ic)}</span><span class="sl">${label}${sub ? `<small>${esc(sub)}</small>` : ""}</span>${extra}</div>`;
+  const ups = PL.filter(p => p.installed && p.update).length;
+  const mine = PL.filter(p => p.installed).sort((a, b) => (b.on - a.on));
+  return it("windows", "Windows", "layout-dashboard", "#3d6fd9") + it("appearance", "Appearance", "palette", "#9b59d0") + it("profiles", "Profiles", "user-round", "#5b6b84") +
+    it("store", "Plugin Store", "shopping-bag", "#1f8fe0", ups ? `<span class="badge">${ups}</span>` : "") +
+    `<div class="sh">Plugins</div>` +
+    mine.map(p => it("plugin:" + p.id, p.name, p.icon, p.on ? p.color : "#3a414d", p.on ? "" : `<span class="sub">Off</span>`, p.on ? "" : "off", p.short)).join("") +
+    `<div class="sh">General</div>` +
+    it("hotkeys", "Hotkeys", "keyboard", "#5b6b84") + it("combat", "Combat & Logs", "swords", "#c0392b") +
+    it("notifications", "Notifications", "bell", "#d9534f") + it("accounts", "Accounts", "key-round", "#c98a12") +
+    it("addons", "Other Addons", "puzzle", "#4a8a5a", S.ctaClash ? `<span class="dot" title="Needs your attention"></span>` : "") +
+    it("update", "Software Update", "refresh-cw", "#5b6b84");
+}
+
+// ---------------- pages ----------------
+function pWindows() {
+  const vis = WINS.filter(winVisible), open = vis.filter(w => w.open), hidden = vis.filter(w => !w.open);
+  const zone = (r, t) => `<div class="zone" style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%">${t}</div>`;
+  const kc = w => w.kind === "plugin" ? P(w.plugin).color : w.kind === "custom" ? "#3fb4ab" : "#7aa2f7";
+  const rect = w => `<div class="wr" style="--k:${kc(w)};left:${w.r[0]}%;top:${w.r[1]}%;width:${w.r[2]}%;height:${w.r[3]}%" ${h(() => go("win:" + w.id))} title="${esc(w.name)}"><b>${esc(w.name)}</b><i style="width:80%"></i><i style="width:62%"></i><i style="width:45%"></i></div>`;
+  const wrow = w => row(esc(w.name), tog(w.open, () => { if (!w.open && open.length >= 14) return toast("14 windows can show at once"); w.open = !w.open; render(); }),
+    {lead: winLead(w), ind: true, sub: w.kind === "custom" ? "Your window" : w.kind === "plugin" ? P(w.plugin).name : "Built in", click: () => go("win:" + w.id)});
+  const L = S.layout;
+  return `<div class="page">` +
+    `<div class="screen">${zone([1, 72, 25, 25], "chat")}${zone([33, 86, 34, 12], "skill bar")}${zone([80, 70, 19, 28], "minimap")}${zone([0.6, 0.8, 11, 4.5], "")}${open.map(rect).join("")}</div>` +
+    `<div class="sbtns"><button class="btn" ${h(() => toast("The hub closes and you drag windows on the game"))}>${icon("move")}Arrange on Screen</button>` +
+    `<button class="btn" ${h(newWindow)}>${icon("plus")}New Window</button><span class="cap">${open.length} of 14 showing</span></div>` +
+    group("On screen", open.map(wrow)) +
+    (hidden.length ? group("Hidden", hidden.map(wrow)) : "") +
+    group("Layout", [
+      row("Players per table", stepper(L.players, d => { L.players = Math.max(1, Math.min(50, L.players + d)); render(); }), {anchor: "players-per-table", sub: "Scroll a table for the rest."}),
+      row("Gap between snapped windows", stepper(L.gap, d => { L.gap = Math.max(0, Math.min(32, L.gap + d * 2)); render(); }, " px"), {anchor: "gap-between-snapped-windows"}),
+      row("Join windows that touch", tog(L.join, () => { L.join = !L.join; render(); }), {anchor: "join-windows-that-touch", sub: "Drop one table against another to make one window."}),
+      row("Hide with the world map", tog(L.worldmap, () => { L.worldmap = !L.worldmap; render(); }), {anchor: "hide-with-world-map"}),
+      row("Where Details opens", popup(["Beside", "Left", "Right", "Where I left it"], L.details, v => { L.details = v; render(); }), {anchor: "where-details-opens"}),
+    ]) +
+    group(null, [row("Welcome tour", `<button class="btn" ${h(() => toast("The tour plays when you close the hub"))}>Show Again</button>`, {anchor: "welcome-tour"})]) +
+    `</div>`;
+}
+
+function newWindow() {
+  S.sheet = {title: "New Window", text: "Start from scratch, or copy one you have.", choices: [["Blank", null], ...WINS.filter(w => w.kind !== "plugin" && winVisible(w)).slice(0, 5).map(w => ["Copy of " + w.name, w])],
+    pick: src => {
+      const id = "c" + Date.now(), base = src ? JSON.parse(JSON.stringify(src)) : JSON.parse(JSON.stringify(W("boons")));
+      Object.assign(base, {id, kind: "custom", name: src ? src.name + " copy" : "New window", open: true, r: [44, 40, 20, 22]});
+      if (!src) base.cols = ["Damage"];
+      WINS.splice(WINS.findIndex(w => !w.open), 0, base); S.sheet = null; go("win:" + id);
+    }};
+  render();
+}
+
+function pWin(id) {
+  const w = W(id), p = w.kind === "plugin" ? P(w.plugin) : null, R = () => render();
+  const kindSub = w.kind === "custom" ? "Your window" : p ? `From <a style="color:var(--acc);cursor:pointer" ${h(() => go("plugin:" + p.id))}>${esc(p.name)}</a>` : "Built-in window";
+  let out = `<div class="page"><div class="hero-row">${winLead(w).replace('class="mini"', 'class="big" ')}<div style="flex:1;min-width:0">` +
+    (w.kind === "plugin" ? `<h2>${esc(w.name)}</h2>` : `<input class="namefield" value="${esc(w.name)}" data-name="${w.id}" title="Click to rename">`) +
+    `<div class="meta">${kindSub}</div></div></div>` +
+    group(null, [row("Show on screen", tog(w.open, () => { w.open = !w.open; R(); }))]);
+  if (p) {
+    out += group("Window", [
+      row("Title bar", tog(w.bar, () => { w.bar = !w.bar; R(); }), {sub: "Shows while you arrange windows either way."}),
+      row("See-through background", tog(w.clear, () => { w.clear = !w.clear; R(); })),
+    ]) + group(null, [row(`${esc(p.name)} settings`, "", {lead: mini(p.color, p.icon), ind: true, sub: "What it shows, hotkeys and permissions", click: () => go("plugin:" + p.id)})],
+      "A window's page sets how it sits on screen. What a plugin does is set on the plugin's page.");
+    return out + `</div>`;
+  }
+  if (w.kind === "custom") {
+    out += group("Data", [
+      row("Each row is", popup(["A player", "A subgroup", "Subgroups and players", "One total", "A boon"], w.rowsAs, v => { w.rowsAs = v; R(); })),
+      row("Count", seg(["Squad", "My subgroup", "Just me"], w.who, v => { w.who = v; R(); })),
+      row("Over", popup(["This fight", "Last 10 s", "Last 30 s", "Last 60 s", "Whole session"], w.over, v => { w.over = v; R(); })),
+      row("Show as", seg(["Table", "Bars", "Number", "Chart"], w.look, v => { w.look = v; R(); })),
+    ]) + group("Columns", w.cols.map((c, i) => row(esc(c), `<span class="colchip">${i < 1 ? "total" : "uptime"}</span><button class="nb" ${h(() => { w.cols.splice(i, 1); R(); })} title="Remove">${icon("minus-circle")}</button>`,
+      {lead: `<span class="grip">${icon("grip-vertical")}</span>`})).concat([
+      row(`<span style="color:var(--acc)">Add Column…</span>`, "", {lead: `<span style="color:var(--acc)">${icon("plus-circle")}</span>`, click: () => { w.cols.push(["Swiftness", "Regeneration", "Vigor", "Resistance", "Aegis"][w.cols.length % 5]); R(); }}),
+    ]), null, `<button ${h(() => { w.cols = ["Might", "Fury", "Quickness", "Alacrity", "Protection", "Regeneration", "Vigor", "Aegis", "Stability", "Swiftness", "Resistance", "Resolution"]; R(); })}>Add Every Boon</button>`) +
+      group("Sort", [row("Sort by", popup(w.cols.concat(["Name"]), w.sort, v => { w.sort = v; R(); })), row("Order", seg(["Highest first", "Lowest first"], w.order, v => { w.order = v; R(); }))]);
+  }
+  if (w.table) {
+    out += group("Size", [
+      row("Width", seg(["Auto", "Fixed"], w.width === "auto" ? "Auto" : "Fixed", v => { w.width = v === "Auto" ? "auto" : w.wv; R(); }) +
+        (w.width !== "auto" ? stepper(w.width, d => { w.width = w.wv = Math.max(160, w.width + d * 10); R(); }) : ""), {anchor: "width", sub: "Auto fits the columns."}),
+      w.width !== "auto" ? row("Line up the others", `<button class="btn" ${h(() => { WINS.forEach(x => { if (x.table) x.width = w.width; }); toast("Every table is " + w.width + " px wide"); })}>Use for All Tables</button>`) : "",
+    ]) + group("Display", [
+      row("Rank numbers", tog(w.rank, () => { w.rank = !w.rank; R(); }), {anchor: "rank-numbers"}),
+      row("Keep empty rows", tog(w.blank, () => { w.blank = !w.blank; R(); }), {sub: "The window keeps its height as players leave."}),
+      row("Footer totals", tog(w.footer, () => { w.footer = !w.footer; R(); }), {anchor: "footer-totals"}),
+      w.id === "meter" ? row("Damage % share", tog(w.share, () => { w.share = !w.share; R(); }), {anchor: "damage-share", sub: "Adds each player's share, as 1.2M (9%)."}) : "",
+    ]);
+  }
+  if (w.kind === "custom") {
+    out += disc("adv-" + id, "Advanced", group(null, [
+      row("Boon headers", seg(["Short names", "Icons"], w.boonHead, v => { w.boonHead = v; R(); })),
+      row("Boon cells", seg(["Numbers", "Bars"], w.boonCells, v => { w.boonCells = v; R(); }), {sub: "Bars run red to green, as in arcdps."}),
+      row("Name length", popup(["Full", "12 letters", "8 letters", "4 letters"], w.nameLen, v => { w.nameLen = v; R(); })),
+      row("Rows at once", popup(["Auto", "5", "10", "15", "25"], w.rows, v => { w.rows = v; R(); }), {sub: "Auto follows Players per table."}),
+      row("Column widths", `<button class="btn">Reset Widths</button>`, {sub: "Drag a column's edge in the window to resize it."}),
+    ]));
+    out += `<div style="margin-top:22px;display:flex;gap:8px"><button class="btn danger" ${h(() => { S.sheet = {title: `Remove “${w.name}”?`, text: "Its columns and settings go with it.", ok: "Remove", danger: true, fn: () => { WINS.splice(WINS.indexOf(w), 1); S.sheet = null; go("windows"); }}; R(); })}>${icon("trash-2")}Remove Window…</button></div>`;
+  } else {
+    out += group(null, [row("Columns", `<span class="val">${w.cols.join(", ")}</span>`)], "Built-in windows keep their columns. Make a copy to choose your own.") +
+      `<div style="margin-top:12px"><button class="btn" ${h(() => { S.sheet = null; const c = JSON.parse(JSON.stringify(w)); Object.assign(c, {id: "c" + Date.now(), kind: "custom", name: w.name + " copy", open: true, r: [44, 40, 20, 22]}); WINS.splice(5, 0, c); go("win:" + c.id); toast("Made an editable copy"); })}>${icon("copy")}Make an Editable Copy</button></div>`;
+  }
+  return out + `</div>`;
+}
+
+const THEMES = {
+  Midnight: {bg: "18,21,27", text: "#e8eaee", dim: "#8d96a5", acc: "#7aa2f7", line: "rgba(52,60,73,.9)", font: "'IBM Plex Sans'", op: 90, blur: "Soft", r: 10},
+  Glass: {bg: "24,30,42", text: "#f2f5fa", dim: "#b4bfcf", acc: "#8bd5ff", line: "rgba(255,255,255,.16)", font: "'IBM Plex Sans'", op: 50, blur: "Strong", r: 12},
+  Terminal: {bg: "0,0,0", text: "#39ff6a", dim: "#21a648", acc: "#39ff6a", line: "#155a2a", font: "'Fira Code'", op: 95, blur: "Off", r: 0, caps: true},
+  Ember: {bg: "38,23,17", text: "#f3e3d6", dim: "#bf9d84", acc: "#f0883e", line: "#4f3226", font: "'Lato'", op: 100, blur: "Off", r: 8, caps: true},
+  Verdant: {bg: "14,28,21", text: "#e3f1e8", dim: "#8db39b", acc: "#7ee787", line: "#21412f", font: "'IBM Plex Sans'", op: 90, blur: "Soft", r: 10},
+  Frost: {bg: "236,241,247", text: "#18202c", dim: "#5d6b80", acc: "#2f6fd6", line: "#cdd6e2", font: "'Lato'", op: 92, blur: "Medium", r: 10},
+  Contrast: {bg: "0,0,0", text: "#ffffff", dim: "#dddddd", acc: "#ffd400", line: "#ffffff", font: "system-ui", op: 100, blur: "Off", r: 4, bw: 2},
+};
+const BLUR = {Off: 0, Soft: 4, Medium: 9, Strong: 16}, CORNER = {Square: 0, Slight: 4, Round: 8, Rounder: 14}, TS = [10, 11, 12, 13, 14.5, 16], TSN = ["Smallest", "Small", "Normal", "Large", "Larger", "Largest"];
+function preview() {
+  const L = S.look, t = THEMES[L.theme], fs = TS[L.text], pad = L.compact ? 3 : 6, rad = L.corners === "Theme" ? t.r : CORNER[L.corners];
+  const rows = [["Kappa", "#72c1d9", "1.24M", 1], ["Break", "#ffd166", "1.02M", .82], ["Axi", "#b679d5", "947K", .76], ["Shadoww", "#f68a87", "811K", .65], ["Larvy", "#52a76f", "640K", .52]];
+  const title = L.names ? `<div class="tt" style="justify-content:${{Left: "flex-start", Centre: "center", Right: "flex-end"}[L.align]};padding:${pad + 2}px ${pad + 6}px;border-bottom:1px solid ${t.line};${t.caps ? "text-transform:uppercase;letter-spacing:.08em;font-size:.88em" : ""}">axidps${L.fight === "Title text" ? `<span style="color:${t.acc};font-weight:400;font-size:.9em">· in combat 1:24</span>` : ""}</div>` : "";
+  return `<div class="pv" style="background:rgba(${t.bg},${L.op / 100});backdrop-filter:blur(${BLUR[L.blur]}px);-webkit-backdrop-filter:blur(${BLUR[L.blur]}px);border:${t.bw || 1}px solid ${t.line};border-radius:${rad}px;color:${t.text};font:${fs}px/1.3 ${t.font},system-ui">` +
+    title + `<div style="padding:${pad}px ${pad + 4}px">` + rows.map(([n, c, v, f], i) => `<div class="r" style="padding:${pad / 2 + 1}px 2px"><span class="b" style="width:${f * 100}%;background:${c}"></span><span style="color:${t.dim};width:1.3em">${i + 1}</span><span class="n">${n}</span><span>${v}</span></div>`).join("") +
+    `</div>` + (L.fight === "Footer light" ? `<div class="ft" style="padding:${pad}px ${pad + 6}px;border-top:1px solid ${t.line};color:${t.dim};font-size:.9em"><span style="width:7px;height:7px;border-radius:50%;background:#4ade80"></span>1:24<span style="flex:1"></span>5 players</div>` : "") + `</div>`;
+}
+function pAppearance() {
+  const L = S.look, R = () => render();
+  const th = Object.entries(THEMES).map(([n, t]) => `<div class="th${L.theme === n ? " on" : ""}" ${h(() => { Object.assign(L, {theme: n, op: t.op, blur: t.blur, corners: "Theme"}); R(); })}>` +
+    `<div class="sw2" style="background:rgb(${t.bg})"><i style="background:${t.acc};width:60%"></i><i style="background:${t.dim};opacity:.6;width:85%"></i><i style="background:${t.dim};opacity:.4;width:45%"></i></div>${n}</div>`).join("");
+  return `<div class="page"><div class="pvwrap" id="pv">${preview()}</div>` +
+    `<h4 class="gh" data-anchor="theme">Theme</h4><div class="themes">${th}</div>` +
+    group("Windows", [
+      row("Transparency", `<input type="range" min="50" max="100" step="10" value="${L.op}" data-in="${H.push(v => { L.op = +v; $("#pv").innerHTML = preview(); $("#opv").textContent = v + "%"; }) - 1}"><span id="opv" class="val" style="width:36px;text-align:right">${L.op}%</span>`, {anchor: "transparency"}),
+      row("Blur behind", seg(["Off", "Soft", "Medium", "Strong"], L.blur, v => { L.blur = v; R(); }), {anchor: "blur"}),
+      row("Corners", seg(["Theme", "Square", "Slight", "Round", "Rounder"], L.corners, v => { L.corners = v; R(); }), {anchor: "corners"}),
+      row("Text size", `<div class="aa"><small>A</small><input type="range" min="0" max="5" step="1" value="${L.text}" data-in="${H.push(v => { L.text = +v; $("#pv").innerHTML = preview(); $("#tsv").textContent = TSN[v]; }) - 1}"><big>A</big></div>`, {anchor: "text-size", sub: `<span id="tsv">${TSN[L.text]}</span>`}),
+      row("Compact", tog(L.compact, () => { L.compact = !L.compact; R(); }), {anchor: "compact-windows", sub: "Tighter rows and title bars. Text keeps its size."}),
+    ]) +
+    group("Titles", [
+      row("Show window names", tog(L.names, () => { L.names = !L.names; R(); }), {anchor: "show-window-names", sub: "Off: names show only while you arrange."}),
+      L.names ? row("Alignment", seg(["Left", "Centre", "Right"], L.align, v => { L.align = v; R(); }), {anchor: "name-alignment"}) : "",
+      row("Fight state", seg(["Footer light", "Title text"], L.fight, v => { L.fight = v; R(); }), {anchor: "fight-state"}),
+    ], "These apply to every AxiDPS window. Plugin windows follow them unless they're see-through.") + `</div>`;
+}
+
+function fieldRow(p, f, i, si) {
+  const R = () => render(), a = `ps-${p.id}-${si}-${i}`;
+  if (f.type === "tog") return row(esc(f.label), tog(f.v, () => { f.v = !f.v; R(); }), {anchor: a, sub: f.sub});
+  if (f.type === "seg") return row(esc(f.label), seg(f.opts, f.v, v => { f.v = v; R(); }), {anchor: a});
+  if (f.type === "step") return row(esc(f.label), stepper(f.v, d => { f.v = Math.max(0, f.v + d * f.step); R(); }, f.unit), {anchor: a});
+  if (f.type === "action") return row(`<span style="color:var(--acc)">${esc(f.label)}</span>`, "", {lead: `<span style="color:var(--acc)">${icon("plus-circle")}</span>`, click: () => toast("Paste a pack's folder or link")});
+}
+function keyRows(list, owner) {
+  return list.map((k, i) => {
+    const rec = S.rec && S.rec.list === list && S.rec.i === i;
+    return row(esc(k.name), keycap(k.key, rec, () => { S.rec = rec ? null : {list, i, owner}; render(); }), {anchor: "hk-" + slug(owner + "-" + k.name)});
+  });
+}
+function pPlugin(id) {
+  const p = P(id), R = () => render();
+  let out = `<div class="page"><div class="phead"><span class="big" style="background:${p.on ? p.color : "#3a414d"}">${icon(p.icon)}</span>` +
+    `<div style="flex:1;min-width:0"><h2>${esc(p.name)}</h2><div style="color:var(--text);margin-top:2px">${esc(p.blurb)}</div><div class="meta">${esc(p.author)} · ${esc(p.ver)} · ${trustHtml(p)}</div></div>` +
+    (p.popout && p.on ? `<button class="btn" ${h(() => toast("The hub shrinks to this page at the side, undimmed"))}>${icon("picture-in-picture-2")}Pop Out</button>` : "") +
+    tog(p.on, () => { p.on = !p.on; R(); toast(p.name + (p.on ? " is on" : " is off")); }) + `</div>` +
+    (p.update ? `<div class="upd">${icon("arrow-down-circle")}<div style="flex:1">Version ${esc(p.newVer)} is ready.<small style="display:block;color:var(--dim)">It asks for nothing new.</small></div><button class="btn pri" ${h(() => { p.update = false; p.ver = p.newVer; R(); toast(p.name + " is up to date"); })}>Update</button></div>` : "");
+  if (!p.on) {
+    out += `<p class="foot" style="margin-top:10px">${esc(p.blurb)} Turn it on to use its windows and settings.</p>`;
+  } else {
+    const ws = WINS.filter(w => w.plugin === id);
+    if (ws.length) out += group("Windows", ws.map(w => row(esc(w.name), tog(w.open, () => { w.open = !w.open; R(); }), {lead: mini(p.color, p.icon), ind: true, sub: w.open ? "On screen" : "Hidden", click: () => go("win:" + w.id)})));
+    p.sections.forEach((s, si) => { out += group(s.title, s.fields.map((f, i) => fieldRow(p, f, i, si))); });
+    if (p.keys.length) out += group("Hotkeys", keyRows(p.keys, p.name), "Also listed in Hotkeys with every other key.");
+    if (!p.bundled || p.notices) out += group("Notifications", [
+      row("Notices", tog(p.notices && S.notices, () => { p.notices = !p.notices; R(); }, !S.notices), {anchor: "notif-" + id, sub: S.notices ? "A short note at the top of the screen." : "Plugin notices are off in Notifications."}),
+      row("Sounds", tog(p.sounds && S.sounds, () => { p.sounds = !p.sounds; R(); }, !S.sounds)),
+    ]);
+  }
+  const perms = p.basic.map(n => row(esc(n), "", {lead: `<span class="mini" style="background:#2a313d">${icon(permIc(n))}</span>`, ind: true}))
+    .concat(p.deep.map(n => row(`<span class="deep">${esc(n)}</span>`, `<span class="trust t-in">Reviewed access</span>`, {lead: `<span class="mini" style="background:#26344f;color:var(--acc)">${icon(permIc(n))}</span>`, ind: true})))
+    .concat(p.hosts.map(n => row(esc(n), `<span class="val">Connects to</span>`, {lead: `<span class="mini" style="background:#2a313d">${icon("globe")}</span>`, ind: true})));
+  out += group("What it can see", perms.length ? perms : [row(`<span class="val">Nothing beyond its own window</span>`)], p.deep.length ? "Highlighted access loads only because the plugin registry reviewed it." : "");
+  out += group(null, [!p.bundled ? row("View in Plugin Store", "", {click: () => go("store:" + id)}) : "", row("Version", `<span class="val">${esc(p.ver)}</span>`)]);
+  if (!p.bundled) out += `<div style="margin-top:16px"><button class="btn danger" ${h(() => { S.sheet = {title: `Remove ${p.name}?`, text: "Its windows and settings go with it.", ok: "Remove", danger: true, fn: () => { p.installed = false; p.on = false; WINS.filter(w => w.plugin === id).forEach(w => w.open = false); S.sheet = null; go("store:" + id); toast(p.name + " removed"); }}; R(); })}>${icon("trash-2")}Remove Plugin…</button></div>`;
+  else out += `<p class="foot" style="margin-top:12px">Comes with AxiDPS. Turn it off if you don't use it.</p>`;
+  return out + `</div>`;
+}
+
+function getBtn(p) {
+  if (p.busy) return `<button class="pill" disabled>…</button>`;
+  if (!p.installed) return `<button class="pill" ${h(() => install(p))}>GET</button>`;
+  if (p.update) return `<button class="pill up" ${h(() => { p.update = false; p.ver = p.newVer; render(); toast(p.name + " updated"); })}>UPDATE</button>`;
+  return `<button class="pill" ${h(() => go("plugin:" + p.id))}>OPEN</button>`;
+}
+function install(p) {
+  p.busy = true; render();
+  setTimeout(() => { p.busy = false; p.installed = true; p.on = true; render(); toast(p.name + " installed · find it in the sidebar"); }, 900);
+}
+function pStore() {
+  const list = PL.filter(p => !p.bundled), q = S.storeQ.toLowerCase();
+  const match = p => !q || (p.name + " " + p.author + " " + (p.tags || []).join(" ") + " " + p.blurb).toLowerCase().includes(q);
+  const ups = list.filter(p => p.installed && p.update);
+  const card = p => `<div class="card" ${h(() => go("store:" + p.id))}><span class="big" style="background:${p.color}">${icon(p.icon)}</span><div class="lab"><b>${esc(p.name)}</b><p>${esc(p.blurb)}</p></div><div class="ctl">${getBtn(p)}</div></div>`;
+  let out = `<div class="page wide"><div class="ssearch"><label class="search">${icon("search")}<input id="sq" placeholder="Search the store" value="${esc(S.storeQ)}"></label>` +
+    seg(["Discover", "Installed", `Updates${ups.length ? " (" + ups.length + ")" : ""}`], S.storeSeg === "updates" ? `Updates${ups.length ? " (" + ups.length + ")" : ""}` : S.storeSeg[0].toUpperCase() + S.storeSeg.slice(1), v => { S.storeSeg = v.split(" ")[0].toLowerCase(); render(); }) + `</div>`;
+  if (S.storeSeg === "discover") {
+    const f = P("wvwobj");
+    if (!q) out += `<div class="hero" style="background:linear-gradient(120deg,${f.color} 0%,#7a2f12 70%,#3b1a0d 100%)" ${h(() => go("store:" + f.id))}><span class="big" style="background:rgba(0,0,0,.25)">${icon(f.icon)}</span><div style="flex:1"><div class="eyebrow">New this week</div><h3>${esc(f.name)}</h3><p>${esc(f.desc)}</p>${getBtn(f)}</div></div>`;
+    out += `<h4 class="gh">${q ? "Results" : "All plugins"}</h4><div class="grid">${list.filter(match).map(card).join("") || `<p class="foot">No plugins match “${esc(S.storeQ)}”.</p>`}</div>`;
+  } else if (S.storeSeg === "installed") {
+    out += group(null, PL.filter(p => p.installed && match(p)).map(p => row(`<b style="font-weight:500">${esc(p.name)}</b>`, getBtn(p), {lead: mini(p.on ? p.color : "#3a414d", p.icon), ind: true, sub: `${esc(p.short)} · ${esc(p.ver)} · ${p.on ? "On" : "Off"}`})));
+  } else {
+    out += ups.length ? group(null, ups.map(p => row(`<b style="font-weight:500">${esc(p.name)}</b>`, getBtn(p), {lead: mini(p.color, p.icon), ind: true, sub: `${esc(p.ver)} → ${esc(p.newVer)}`})), null) +
+      `<div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn pri" ${h(() => { ups.forEach(p => { p.update = false; p.ver = p.newVer; }); render(); toast("Everything is up to date"); })}>Update All</button></div>`
+      : `<div class="empty">${icon("check-circle-2")}<div>Everything is up to date.</div></div>`;
+    out += `<p class="foot" style="margin-top:14px">Updates that ask for nothing new install by themselves. Change that in <a style="color:var(--acc);cursor:pointer" ${h(() => go("update"))}>Software Update</a>.</p>`;
+  }
+  return out + `</div>`;
+}
+function pStoreItem(id) {
+  const p = P(id);
+  const sh = [0, 1, 2].map(i => `<div class="shot" style="background:linear-gradient(${130 + i * 40}deg,${p.color}55,#12151b 75%)">${icon(p.icon)}</div>`).join("");
+  const lst = (arr, none) => arr.length ? arr.map(n => `<div>${icon(n.includes(".") ? "globe" : permIc(n))}${esc(n)}</div>`).join("") : `<div class="none">${none}</div>`;
+  return `<div class="page wide"><div class="hero-row"><span class="big" style="background:${p.color};width:72px;height:72px;border-radius:18px">${icon(p.icon)}</span>` +
+    `<div style="flex:1"><h2 style="font-size:20px">${esc(p.name)}</h2><div class="meta">${esc(p.author)} · ${(p.tags || []).join(" · ")}</div><div style="margin-top:8px;display:flex;gap:10px;align-items:center">${getBtn(p)}${trustHtml(p)}</div></div></div>` +
+    `<div class="shots">${sh}</div><p class="desc">${esc(p.desc || p.blurb)}</p>` +
+    `<h4 class="gh">What it can see</h4><div class="access">` +
+    `<div class="acard"><h5>${icon("eye")}Basic</h5>${lst(p.basic, "Nothing")}</div>` +
+    `<div class="acard"><h5 class="deep">${icon("shield-check")}Reviewed access</h5>${lst(p.deep, "None asked for")}</div>` +
+    `<div class="acard"><h5>${icon("globe")}Connects to</h5>${lst(p.hosts, "No servers")}</div></div>` +
+    `<p class="foot">Installing is your OK for exactly this. A newer version that asks for more waits for you.</p>` +
+    group("Information", [row("Version", `<span class="val">${esc(p.ver)}</span>`), row("Author", `<span class="val">${esc(p.author)}</span>`), row("Trust", trustHtml(p))]) + `</div>`;
+}
+
+function pHotkeys() {
+  let out = `<div class="page">` + group("AxiDPS", keyRows(S.axiKeys, "AxiDPS"), "The hub's key can move but always has one.");
+  PL.filter(p => p.installed && p.on && p.keys.length).forEach(p => { out += `<h4 class="gh">${mini(p.color, p.icon).replace("mini", "mini\" style=\"width:20px;height:20px;border-radius:5px;background:" + p.color)}${esc(p.name)}</h4><div class="group">${keyRows(p.keys, p.name).join("")}</div>`; });
+  return out + `<p class="foot" style="margin-top:14px">Click a shortcut, then press the keys. Esc keeps the old one, Delete clears it. A key belongs to one action at a time. Plugin keys don't fire while you type in chat.</p></div>`;
+}
+function pCombat() {
+  const C = S.counted, R = () => render();
+  return `<div class="page">` + group("What gets counted", [
+    row("WvW siege, gates and walls", tog(C.gadgets, () => { C.gadgets = !C.gadgets; R(); }), {anchor: "count-gadgets", sub: "Off: a fight with only these in it saves no log."}),
+    row("WvW guards and NPCs", tog(C.npcs, () => { C.npcs = !C.npcs; R(); }), {anchor: "count-npcs", sub: "Also the golems in Armistice Bastion."}),
+    row("Share healing and condi damage", tog(C.relay, () => { C.relay = !C.relay; R(); }), {anchor: "share-healing", sub: "Squad members running AxiDPS see each other's exact numbers."}),
+  ]) + group("Logs", [
+    row("Folder", `<span class="val" style="font-family:'Fira Code';font-size:11.5px">~/Documents/axidps/logs</span>`, {anchor: "log-folder"}),
+    row("", `<button class="btn">Paste Folder</button><button class="btn">Use Default</button>`),
+  ], "Log uploaders and Elite Insights need to look in the same folder.") +
+    group("Right now", [
+      row("Clear this fight", `<button class="btn" ${h(() => toast("Windows blank until the next fight"))}>Clear</button>`, {anchor: "clear-fight", sub: "Blanks every window until the next fight starts."}),
+      row("Restart the session", `<button class="btn" ${h(() => toast("Whole-session windows start over"))}>Restart</button>`, {anchor: "restart-session", sub: "Starts Whole session windows over."}),
+    ]) + `</div>`;
+}
+function pNotifications() {
+  const R = () => render();
+  return `<div class="page">` + group(null, [
+    row("Plugin notices", tog(S.notices, () => { S.notices = !S.notices; R(); }), {anchor: "plugin-notices", sub: "A short note at the top of the screen, with the plugin's name."}),
+    row("Plugin sounds", tog(S.sounds, () => { S.sounds = !S.sounds; R(); }), {anchor: "plugin-sounds"}),
+    S.sounds ? row("Volume", `${icon("volume-1")}<input type="range" min="0" max="100" value="${S.vol}" data-in="${H.push(v => { S.vol = +v; }) - 1}">${icon("volume-2")}`, {anchor: "volume"}) : "",
+  ]) + group("Per plugin", PL.filter(p => p.installed && p.on && (p.notices || p.sounds || !p.bundled)).map(p =>
+    row(esc(p.name), `<span class="val">${[p.notices && "Notices", p.sounds && "Sounds"].filter(Boolean).join(", ") || "Off"}</span>`, {lead: mini(p.color, p.icon), ind: true, click: () => go("plugin:" + p.id, "notif-" + p.id)})),
+    "A plugin can also copy text to your clipboard, but only right after you click it.") + `</div>`;
+}
+function pAccounts() {
+  const R = () => render();
+  return `<div class="page"><h4 class="gh">GW2 API keys<span class="grow"></span><button ${h(() => { S.keys.push({id: Date.now(), name: "New key", account: "Axi.7731", masked: "D4E5…0C1B", used: false}); R(); toast("Key pasted from the clipboard"); })}>Paste Key</button></h4>` +
+    `<div class="group">${S.keys.map(k => row(`<b style="font-weight:500">${esc(k.name)}</b>`, (k.used ? `<span class="trust t-ok">${icon("check")}Plugins use this</span>` : "") + `<button class="nb" title="Remove" ${h(() => { S.keys = S.keys.filter(x => x !== k); R(); })}>${icon("minus-circle")}</button>`,
+      {lead: `<span class="mini" style="background:#c98a12">${icon("key-round")}</span>`, ind: true, sub: `${esc(k.account)} · ${esc(k.masked)}`, anchor: "api-keys"})).join("")}</div>` +
+    `<p class="foot">Plugins get the key for the account you're playing, never the key itself: just a one-hour key that reads what their page says. A key needs the account permission.</p></div>`;
+}
+function pAddons() {
+  const A = S.addons, R = () => render();
+  return `<div class="page">` + (S.ctaClash ? `<div class="banner">${icon("alert-triangle")}<div><p><b>Commander Tag Accessibility</b> is loaded, so AxiDPS isn't restyling icons.</p><button class="btn" ${h(() => { S.ctaClash = false; R(); toast("It turns off at the next game start"); })}>Turn It Off Next Start</button> <button class="btn link" style="margin-left:10px" ${h(() => { S.ctaClash = false; R(); })}>Keep Both</button></div></div>` : "") +
+    group("Loaders", [
+      row("Nexus", tog(A.nexus, () => { A.nexus = !A.nexus; R(); }), {anchor: "nexus", sub: "Its addons, arcdps among them, load with it."}),
+      row("arcdps", tog(A.arcdps, () => { A.arcdps = !A.arcdps; R(); }), {anchor: "arcdps", sub: "Its plugins load with it."}),
+    ]) + group("arcdps plugins", [
+      row("arcdps_healing_stats", tog(A.healing && A.arcdps, () => { A.healing = !A.healing; R(); }, !A.arcdps), {sub: A.arcdps ? "" : "Doesn't load while arcdps is off."}),
+      row("arcdps_squad_ready", tog(A.squadready && A.arcdps, () => { A.squadready = !A.squadready; R(); }, !A.arcdps)),
+    ], "Changes take effect at the next game start.") + `</div>`;
+}
+function pProfiles() {
+  const R = () => render();
+  return `<div class="page">` + group(null, S.profiles.map(p => row(`<b style="font-weight:500">${esc(p.name)}</b>`, p.on ? `<span class="trust t-ok">${icon("check")}In use</span>` : `<button class="btn" ${h(() => { S.profiles.forEach(x => x.on = x === p); R(); toast("Switched to " + p.name); })}>Use</button>`,
+    {sub: p.chars.length ? "Switches in for " + p.chars.join(", ") : "Any character", anchor: "profiles"}))) +
+    `<div style="margin-top:12px"><button class="btn" ${h(() => { S.profiles.push({id: Date.now(), name: "Profile " + (S.profiles.length + 1), chars: [], on: false}); R(); })}>${icon("plus")}New Profile from These Windows</button></div>` +
+    `<p class="foot">A profile keeps which windows show, where, and how they look. Tie one to a character to switch in when you play it.</p></div>`;
+}
+function pUpdate() {
+  const R = () => render();
+  return `<div class="page"><div class="uphero"><span class="big" style="background:linear-gradient(135deg,#7aa2f7,#4b6fd1)">${icon("check")}</span><div style="flex:1"><h2 style="margin:0;font-size:17px;color:var(--title)">AxiDPS 1.0.26</h2><div class="meta">Up to date · checked 2 minutes ago</div></div><button class="btn" ${h(() => toast("You have the newest version"))}>Check Now</button></div>` +
+    `<p class="foot">New versions install when you close the game.</p>` +
+    group("Plugins", [row("Update plugins automatically", tog(S.autoUpd, () => { S.autoUpd = !S.autoUpd; R(); }), {anchor: "auto-update", sub: "Only when the new version asks for nothing new."})]) +
+    disc("dev", "Advanced", group(null, [
+      row("Test builds", tog(S.testBuilds, () => { S.testBuilds = !S.testBuilds; R(); }), {anchor: "test-builds", sub: "Get new versions before everyone else."}),
+      row("Developer mode", tog(S.devMode, () => { S.devMode = !S.devMode; R(); }), {anchor: "developer-mode", sub: "Sideload plugins with a developer pass."}),
+    ])) + `</div>`;
+}
+
+// ---------------- search ----------------
+function index() {
+  const I = [], add = (label, where, page, anchor, kw = "") => I.push({label, where, page, anchor, kw});
+  [["Theme", "theme", "midnight glass terminal ember frost colour color"], ["Transparency", "transparency", "opacity see-through alpha"], ["Blur", "blur", ""], ["Corners", "corners", "round radius"], ["Text size", "text-size", "font scale"], ["Compact windows", "compact-windows", "dense padding"], ["Show window names", "show-window-names", "title bar"], ["Name alignment", "name-alignment", "title"], ["Fight state", "fight-state", "combat light timer"]].forEach(([l, a, k]) => add(l, "Appearance", "appearance", a, k));
+  [["Players per table", "players-per-table", "rows how many"], ["Gap between snapped windows", "gap-between-snapped-windows", "snap spacing"], ["Join windows that touch", "join-windows-that-touch", "merge group"], ["Hide with the world map", "hide-with-world-map", "map"], ["Where Details opens", "where-details-opens", "player breakdown"], ["Welcome tour", "welcome-tour", "intro"]].forEach(([l, a, k]) => add(l, "Windows › Layout", "windows", a, k));
+  WINS.filter(winVisible).forEach(w => add(w.name, "Windows · " + (w.kind === "plugin" ? P(w.plugin).name : w.kind === "custom" ? "your window" : "built in"), "win:" + w.id, null, "window"));
+  [["Width", "width", "size line up"], ["Rank numbers", "rank-numbers", ""], ["Footer totals", "footer-totals", ""], ["Damage % share", "damage-share", "percent"]].forEach(([l, a, k]) => add(l, "Windows › Meter", "win:meter", a, k));
+  PL.filter(p => p.installed).forEach(p => {
+    add(p.name, "Plugins", "plugin:" + p.id, null, "plugin " + (p.tags || []).join(" "));
+    if (p.on) p.sections.forEach((s, si) => s.fields.forEach((f, i) => f.type !== "action" && add(f.label, p.name, "plugin:" + p.id, `ps-${p.id}-${si}-${i}`)));
+    p.keys.forEach(k => add(k.name, "Hotkeys › " + p.name, "hotkeys", "hk-" + slug(p.name + "-" + k.name), "key shortcut bind"));
+  });
+  PL.filter(p => !p.installed).forEach(p => add(p.name, "Plugin Store", "store:" + p.id, null, "plugin get install " + p.blurb));
+  S.axiKeys.forEach(k => add(k.name, "Hotkeys", "hotkeys", "hk-" + slug("AxiDPS-" + k.name), "key shortcut bind"));
+  [["Profiles", "profiles", "profiles", "layout character"], ["WvW siege, gates and walls", "combat", "count-gadgets", "counted gadgets"], ["WvW guards and NPCs", "combat", "count-npcs", "counted"], ["Share healing and condi damage", "combat", "share-healing", "relay"], ["Log folder", "combat", "log-folder", "logs elite insights"], ["Clear this fight", "combat", "clear-fight", "reset"], ["Restart the session", "combat", "restart-session", "reset"],
+    ["GW2 API keys", "accounts", "api-keys", "api token account"], ["arcdps", "addons", "arcdps", "dll"], ["Nexus", "addons", "nexus", "dll loader"], ["Plugin notices", "notifications", "plugin-notices", "toast"], ["Plugin sounds", "notifications", "plugin-sounds", "audio"], ["Volume", "notifications", "volume", "sound"], ["Update plugins automatically", "update", "auto-update", ""], ["Test builds", "update", "test-builds", "beta"], ["Developer mode", "update", "developer-mode", "sideload dev pass"]]
+    .forEach(([l, pg, a, k]) => add(l, TITLES[pg], pg, a, k));
+  return I;
+}
+function pSearch() {
+  const words = S.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const res = index().filter(e => words.every(w => (e.label + " " + e.where + " " + e.kw).toLowerCase().includes(w))).slice(0, 30);
+  if (!res.length) return `<div class="page"><div class="empty">${icon("search-x")}<div>No settings match “${esc(S.q)}”.</div></div></div>`;
+  return `<div class="page res">` + group(null, res.map(e => row(`<b>${esc(e.label)}</b>`, "", {sub: esc(e.where), click: () => go(e.page, e.anchor)}))) + `</div>`;
+}
+
+// ---------------- render ----------------
+function render(top) {
+  H = [];
+  $("#nav").innerHTML = side();
+  const p = S.page;
+  $("#bar").innerHTML = `<button class="nb" ${S.back.length ? h(() => nav(-1)) : "disabled"} title="Back">${icon("chevron-left")}</button>` +
+    `<button class="nb" ${S.fwd.length ? h(() => nav(1)) : "disabled"} title="Forward">${icon("chevron-right")}</button>` +
+    `<span class="bt">${esc(titleOf(p))}</span><span class="grow"></span>` +
+    `<button class="tb" ${h(() => toast("The hub closes and you drag windows on the game"))} title="Alt+Shift+L">${icon("move")}Arrange</button>` +
+    `<span class="kbd-hint">Alt+Shift+M</span><button class="nb" title="Close (Esc)" ${h(() => toast("Closes the hub"))}>${icon("x")}</button>`;
+  const body = S.q ? pSearch() : p === "windows" ? pWindows() : p.startsWith("win:") ? pWin(p.slice(4)) : p === "appearance" ? pAppearance()
+    : p.startsWith("plugin:") ? pPlugin(p.slice(7)) : p === "store" ? pStore() : p.startsWith("store:") ? pStoreItem(p.slice(6))
+    : p === "hotkeys" ? pHotkeys() : p === "combat" ? pCombat() : p === "notifications" ? pNotifications() : p === "accounts" ? pAccounts()
+    : p === "addons" ? pAddons() : p === "profiles" ? pProfiles() : p === "update" ? pUpdate() : "";
+  const c = $("#content"), keep = c.scrollTop;
+  c.innerHTML = body;
+  c.scrollTop = top ? 0 : keep;
+  const s = S.sheet;
+  $("#sheet").innerHTML = s ? `<div class="scrim"><div class="sheet"><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p>` +
+    (s.choices ? `<div class="choice">${s.choices.map(([l, src]) => `<button class="btn" style="justify-content:flex-start;height:34px" ${h(() => s.pick(src))}>${icon(src ? "copy" : "file-plus-2")}${esc(l)}</button>`).join("")}</div><div class="acts"><button class="btn" ${h(() => { S.sheet = null; render(); })}>Cancel</button></div>`
+      : `<div class="acts"><button class="btn" ${h(() => { S.sheet = null; render(); })}>Cancel</button><button class="btn ${s.danger ? "danger" : "pri"}" ${h(s.fn)}>${esc(s.ok)}</button></div>`) + `</div></div>` : "";
+  lucide.createIcons();
+  if (S.flash) {
+    const el = c.querySelector(`[data-anchor="${S.flash}"]`);
+    if (el) { el.scrollIntoView({block: "center"}); el.classList.add("flash"); }
+    S.flash = null;
+  }
+  const sq = $("#sq");
+  if (sq) sq.oninput = e => { S.storeQ = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#sq"); n.focus(); n.setSelectionRange(pos, pos); };
+  c.querySelectorAll("[data-name]").forEach(inp => inp.onchange = () => { W(inp.dataset.name).name = inp.value.trim() || W(inp.dataset.name).name; render(); });
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-h]");
+  if (t && !t.disabled) { e.stopPropagation(); H[+t.dataset.h](e); }
+});
+document.addEventListener("input", e => {
+  const t = e.target.closest("[data-in]");
+  if (t) H[+t.dataset.in](t.value);
+});
+$("#q").addEventListener("input", e => { S.q = e.target.value.trim(); render(true); });
+document.addEventListener("keydown", e => {
+  if (!S.rec) return;
+  if (e.target.tagName === "INPUT") return;
+  e.preventDefault();
+  const k = S.rec.list[S.rec.i];
+  if (e.key === "Escape") { S.rec = null; return render(); }
+  if (e.key === "Backspace" || e.key === "Delete") { if (k.keep) toast("The hub's key can move but always has one"); else k.key = ""; S.rec = null; return render(); }
+  if (["Shift", "Alt", "Control", "Meta"].includes(e.key)) return;
+  const name = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const combo = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean).concat(name).join("+");
+  const all = [S.axiKeys, ...PL.map(p => p.keys)];
+  let taken = null;
+  all.forEach(list => list.forEach(x => { if (x !== k && x.key === combo) { if (x.keep) taken = "keep"; else { x.key = ""; taken = x.name; } } }));
+  if (taken === "keep") { toast(combo + " opens the hub; pick another"); S.rec = null; return render(); }
+  k.key = combo; S.rec = null; render();
+  if (taken) toast(`${combo} was taken off “${taken}”`);
+});
+render();
+// ---------------- tools hook ----------------
+// For the workbench's Mock lane and tools/hub-shots (not part of the design): ?page=<an overlay
+// hub page id> opens the mock's page for it. A window, plugin or store page the mock doesn't have
+// shows the mock's sample of that kind.
+(function () {
+  const q = new URLSearchParams(location.search).get("page");
+  if (!q) return;
+  const k = /^(win|plugin|store):(.+)$/.exec(q);
+  let page = q === "updates" ? "update" : q;
+  if (k && k[1] === "win") page = W(k[2]) ? q : "win:meter";
+  if (k && k[1] === "plugin") page = P(k[2]) && P(k[2]).installed ? q : "plugin:sqcd";
+  if (k && k[1] === "store") page = P(k[2]) && !P(k[2]).bundled ? q : "store:wvwobj";
+  if (!k && !TITLES[page]) return;
+  go(page);
+  S.back = [];
+  render(true);
+})();
+</script>
+</body></html>

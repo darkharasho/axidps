@@ -28,6 +28,7 @@ apps/axidps-overlay
 tools/plugin-tests
 tools/overlay-fake-dll.py
 tools/hub-shots
+tools/lucide-icons
 tools/npc-names.py
 tools/public-allowlist
 tools/public-check
@@ -46,5 +47,6 @@ docs/assets
 docs/RELEASING.md
 docs/custom-windows-stats.md
 docs/dev
+docs/design
 docs/guide
 site

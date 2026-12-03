@@ -696,6 +696,10 @@ struct Delegate {
     layers: RefCell<LayerQueue>,
     /// The hub's Paste folder for the log folder (`{"logDir": "paste"}`).
     log_dir_paste: Cell<bool>,
+    /// Options > Profiles' Export: a profile code to put on the clipboard (`{"copyText": code}`).
+    copy_text: RefCell<Option<String>>,
+    /// Options > Profiles' Import (`{"profilePaste": true}`): the clipboard's text goes to the page.
+    profile_paste: Cell<bool>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
     /// run anything, so the host restarts.
     crashed: Cell<bool>,
@@ -819,6 +823,12 @@ impl WebViewDelegate for Delegate {
         }
         if v.get("logDir").and_then(|x| x.as_str()) == Some("paste") {
             self.log_dir_paste.set(true);
+        }
+        if let Some(t) = v.get("copyText").and_then(|x| x.as_str()) {
+            *self.copy_text.borrow_mut() = Some(t.chars().take(notify::MAX_CODE).collect());
+        }
+        if v.get("profilePaste").and_then(|x| x.as_bool()) == Some(true) {
+            self.profile_paste.set(true);
         }
         if let Some(g) = v.get("gw2api") {
             let mut q = self.gw2.borrow_mut();
@@ -1657,6 +1667,16 @@ impl App {
                     Err(e) => ("null".to_string(), serde_json::to_string(e).unwrap_or_default()),
                 };
                 Self::js(st, format!("window.axidps && window.axidps.logDirPasted && window.axidps.logDirPasted({dir}, {why})"));
+            }
+            // Options > Profiles: Export copies a profile code; Import hands the page the clipboard.
+            if let Some(text) = st.delegate.copy_text.take() {
+                let ok = notify::copy_allowed(self.last_click, Instant::now()) && notify::copy(&text);
+                Self::js(st, format!("window.axidps && window.axidps.profileCopied && window.axidps.profileCopied({ok})"));
+            }
+            if st.delegate.profile_paste.take() {
+                let text = notify::paste().map(|t| t.chars().take(notify::MAX_CODE + 1).collect::<String>());
+                let arg = serde_json::to_string(&text).unwrap_or_else(|_| "null".to_string());
+                Self::js(st, format!("window.axidps && window.axidps.profilePasted && window.axidps.profilePasted({arg})"));
             }
             let asks = std::mem::take(&mut *st.delegate.gw2.borrow_mut());
             if !asks.is_empty() && self.gw2.is_none() {

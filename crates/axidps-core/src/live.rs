@@ -422,7 +422,7 @@ const QUIET_SETTLE: usize = 1;
 /// The model's estimates for sharers (peers relaying their own exact ticks) in the stretches
 /// nobody heard from them: a relay dropped mid-fight and came back, or did not. Their ticks
 /// wait in `pending` until settled; those in buckets where the sharer was not heard count.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct Quiet {
     /// Per peer, the buckets its relayed messages landed in this fight.
     seen: BTreeMap<u32, BTreeSet<usize>>,
@@ -634,6 +634,72 @@ pub struct LiveStats {
     name_cache: Option<((usize, usize), Option<String>)>,
     /// The fight that just ended, frozen as our own record of it (saved as its `.axilog`).
     frozen: Option<crate::log_view::LogView>,
+    /// While the fight waits for the squad to come back and something came after the last exit:
+    /// the fight's numbers as of that exit, to go back to if nobody comes back.
+    rewind: Option<Rewind>,
+    /// The last exit while the fight waits for the squad to come back: its clock stays there.
+    waiting: Option<u64>,
+}
+
+/// The per-fight numbers [`LiveStats`] goes back to when a fight that waited for the squad ends
+/// at the last exit (the processor drops what came while waiting from the `.zevtc`, and our
+/// numbers must match it). Everything kept in and out of fights (the stacks, masters, roster,
+/// accounts) stays as it is now. The boon tracker isn't copied: its rows from the wait are held
+/// back instead (`held`), and fed to it only if the squad comes back.
+macro_rules! rewind_fields {
+    ($($f:ident: $t:ty),* $(,)?) => {
+        struct Rewind {
+            /// Boon rows from the wait, by time: the tracker gets them if the wait is cancelled.
+            held: Vec<(u64, Vec<buffs::Row>)>,
+            $($f: $t,)*
+        }
+
+        impl LiveStats {
+            fn rewind_point(&self) -> Rewind {
+                Rewind { held: Vec::new(), $($f: self.$f.clone(),)* }
+            }
+
+            fn rewind_to(&mut self, r: Rewind) {
+                $(self.$f = r.$f;)*
+            }
+        }
+    };
+}
+
+rewind_fields! {
+    acc: BTreeMap<u32, Acc>,
+    states: BTreeMap<u32, AgentState>,
+    recent: BTreeMap<u32, Vec<(u64, u32, u64)>>,
+    full_at: BTreeMap<u32, u64>,
+    reset: BTreeMap<u32, u64>,
+    heal_out: BTreeMap<u32, HealSum>,
+    heal_in: BTreeMap<u32, HealSum>,
+    given: BTreeMap<u32, CopySums>,
+    received: BTreeMap<u32, CopySums>,
+    idents: BTreeMap<u32, Ident>,
+    series: BTreeMap<u32, Series>,
+    skills_out: BTreeMap<u32, BySkill>,
+    skills_in: BTreeMap<u32, BySkill>,
+    skill_series: BTreeMap<u32, SkillSeries>,
+    est_skill_series: BTreeMap<u32, SkillSeries>,
+    state_log: BTreeMap<u32, Vec<(u64, AgentState)>>,
+    casts: BTreeMap<u32, Vec<(u64, u32)>>,
+    uncanon: BTreeSet<u32>,
+    boon_seen: BTreeMap<u32, (bool, Option<u8>)>,
+    boon_squad: BTreeSet<u32>,
+    boon_active: BTreeSet<u32>,
+    boon_targets: BTreeMap<u32, (u8, bool)>,
+    boon_tick: Option<u64>,
+    boon_hist: BTreeMap<u32, BTreeMap<u32, Vec<u64>>>,
+    est_condi: BTreeMap<u32, u64>,
+    est_series: BTreeMap<u32, Vec<u64>>,
+    est_skills: BTreeMap<u32, BySkill>,
+    exact_condi: BTreeSet<u32>,
+    quiet: Quiet,
+    removed: BTreeMap<u32, BTreeMap<u32, u64>>,
+    track: Vec<[f32; 2]>,
+    squad_track: Vec<[f32; 2]>,
+    name_cache: Option<((usize, usize), Option<String>)>,
 }
 
 impl Default for LiveStats {
@@ -707,6 +773,8 @@ impl LiveStats {
             squad_track: Vec::new(),
             name_cache: None,
             frozen: None,
+            rewind: None,
+            waiting: None,
         }
     }
 
@@ -904,6 +972,8 @@ impl LiveStats {
         self.track.clear();
         self.squad_track.clear();
         self.name_cache = None;
+        self.rewind = None;
+        self.waiting = None;
         // The stacks held at the start are the fight's first rows.
         let initial = self.buff_stacks.initial(start_ms);
         self.feed_boons(start_ms, initial);
@@ -945,6 +1015,12 @@ impl LiveStats {
         if self.state != LiveState::Fight {
             return;
         }
+        // It waited for the squad, which didn't come back: it ends at the last exit, without
+        // what came after it (as the processor ends it).
+        if let Some(r) = self.rewind.take() {
+            self.rewind_to(r);
+        }
+        self.waiting = None;
         self.now_ms = end_ms.max(self.start_ms);
         self.tick_boons(reg);
         // Nothing more can cover a quiet sharer's last estimates.
@@ -974,7 +1050,9 @@ impl LiveStats {
     }
 
     /// Game time moved on to `now_ms` during the fight.
+    /// While the fight waits for the squad to come back, the clock stays at the last exit.
     pub fn advance(&mut self, now_ms: u64) {
+        let now_ms = self.waiting.map_or(now_ms, |at| now_ms.min(at));
         if self.state == LiveState::Fight && now_ms > self.now_ms {
             self.now_ms = now_ms;
             self.quiet.settle(Some(self.bucket(now_ms)));
@@ -1582,7 +1660,10 @@ impl LiveStats {
             }
             keep.push(r);
         }
-        self.boons.rows(t, &keep);
+        match self.rewind.as_mut() {
+            Some(w) => w.held.push((t, keep)),
+            None => self.boons.rows(t, &keep),
+        }
     }
 
     /// Bring the boon totals to the latest game time (each feed's totals are as of its
@@ -1795,6 +1876,25 @@ impl LiveStats {
             {
                 self.map = m;
                 self.generation += 1;
+            }
+        }
+        // The regroup wait: the clock stops at the last exit, and from the first step after it
+        // the numbers can go back to it. The squad back (the wait over, the fight going on):
+        // the held boon rows go to the tracker, and what came meanwhile stays counted.
+        let waiting = p.waiting_since().filter(|_| self.state == LiveState::Fight);
+        self.waiting = waiting;
+        match waiting {
+            Some(at) => {
+                if self.rewind.is_none() && time.is_some_and(|t| t > at) {
+                    self.rewind = Some(self.rewind_point());
+                }
+            }
+            None => {
+                if let Some(r) = self.rewind.take() {
+                    for (t, rows) in r.held {
+                        self.boons.rows(t, &rows);
+                    }
+                }
             }
         }
         self.wvw = p.map_type().is_some_and(counts_as_wvw);
@@ -5136,6 +5236,120 @@ mod tests {
         assert_eq!(v["state"], "fight");
         assert_eq!(v["fight"]["duration_ms"], 2000);
         assert_eq!(player(&v, "Char 1").unwrap()["damage"], 750);
+    }
+
+    /// What one run of [`regroup_fight`] gives: the feed while the fight waits for the squad
+    /// (at 6000), the ended fight's feed, our own record of it (its feed), and the `.zevtc`'s
+    /// events.
+    struct Regroup {
+        waiting: Value,
+        last: Value,
+        record: Value,
+        zevtc: Vec<(u64, Event)>,
+    }
+
+    /// Squad member 1 enters combat at 1000, holds Protection from 4 from 1500, hits at 2000 and
+    /// leaves combat at 3000: the fight waits up to 5 s for the squad to come back. `wait` is
+    /// pushed meanwhile, in time order with ticks at 4000, 6000 (the `waiting` feed), 9000 and
+    /// 60 000.
+    fn regroup_fight(wait: &[(u64, Event)]) -> Regroup {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        for e in world_events() {
+            run(&mut p, &mut l, Step::Push(0, e));
+        }
+        run(&mut p, &mut l, Step::Push(0, map_event()));
+        let combat = |id, in_combat| Event::Combat { id, in_combat };
+        run(&mut p, &mut l, Step::Push(1000, combat(1, true)));
+        run(&mut p, &mut l, Step::Push(1500, boon_apply(1, 4, PROTECTION, 900, 600_000)));
+        run(&mut p, &mut l, Step::Push(2000, strike(1, NPC, 400, 0)));
+        run(&mut p, &mut l, Step::Push(3000, combat(1, false)));
+        assert_eq!(p.waiting_since(), Some(3000));
+        let mut steps: Vec<(u64, u8, Step)> = wait.iter().map(|&(t, e)| (t, 0, Step::Push(t, e))).collect();
+        for t in [4000, 6000, 9000, 60_000] {
+            steps.push((t, 1, Step::Tick(t)));
+        }
+        steps.sort_by_key(|s| (s.0, s.1));
+        let (mut waiting, mut record, mut zevtc) = (Value::Null, None, None);
+        for (t, _, s) in steps {
+            let o = crate::replay::apply(&mut p, &s);
+            l.after_step(&p, &s, o.as_ref());
+            if let Some(FightOutcome::Ended { fight, .. }) = &o {
+                zevtc = Some(fight.events.clone());
+                record = l.take_frozen().map(|f| f.feed(Some(":Alpha.0001"), None));
+            }
+            if matches!(s, Step::Tick(6000)) {
+                waiting = l.snapshot(p.registry(), 0);
+            }
+            let _ = t;
+        }
+        assert_eq!(l.state(), LiveState::Last);
+        Regroup {
+            waiting,
+            last: l.snapshot(p.registry(), 0),
+            record: record.expect("the fight was saved"),
+            zevtc: zevtc.expect("the fight ended"),
+        }
+    }
+
+    /// While the fight waits for the squad, its clock stops at the last exit: DPS doesn't sag.
+    #[test]
+    fn the_fight_clock_stops_while_waiting_for_the_squad() {
+        let r = regroup_fight(&[]);
+        assert_eq!(r.waiting["state"], "fight");
+        assert_eq!(r.waiting["fight"]["duration_ms"], 2000);
+        let c1 = player(&r.waiting, "Char 1").unwrap();
+        assert_eq!(c1["damage"], 400);
+        assert_eq!(c1["dps"], 200.0);
+        assert_eq!(r.last["fight"]["duration_ms"], 2000);
+        assert_eq!(player(&r.last, "Char 1").unwrap()["dps"], 200.0);
+    }
+
+    /// Nobody comes back: what happened while waiting (squad heals, boons, other people's
+    /// fighting) is in neither the live numbers, our record nor the `.zevtc`, which all end at the
+    /// last exit. Boon uptime stays within the fight.
+    #[test]
+    fn a_wait_nobody_ends_leaves_out_what_came_during_it() {
+        let quiet = regroup_fight(&[]);
+        let noisy = regroup_fight(&[
+            (3500, local_heal(1, 4, 500)),
+            (4000, boon_apply(4, 1, PROTECTION, 901, 600_000)),
+            (4500, strike(ENEMY, NPC, 900, 0)),
+            (5000, local_heal(4, 1, 300)),
+            (5500, Event::BuffRemoveAll { dst: 1, remover: 4, buff: PROTECTION }),
+        ]);
+        assert!(noisy.zevtc.iter().all(|&(t, _)| t <= 3000));
+        for k in ["players", "timeline", "healing", "fight"] {
+            assert_eq!(noisy.last[k], quiet.last[k], "live {k}");
+            assert_eq!(noisy.record[k], quiet.record[k], "record {k}");
+        }
+        assert_eq!(noisy.record["players"], noisy.last["players"]);
+        let c1 = player(&noisy.last, "Char 1").unwrap();
+        assert_eq!(c1["healing"], 0);
+        assert_eq!(c1["boons"]["717"][0], 1500, "up 1500..3000 of a 2000 ms fight");
+        assert!(c1["boons"]["717"][0].as_u64().unwrap() <= 2000);
+    }
+
+    /// The squad is back (a hit) before the wait is over: the fight goes on, and what came while
+    /// waiting counts, live and in the `.zevtc` alike.
+    #[test]
+    fn a_wait_the_squad_ends_keeps_what_came_during_it() {
+        let r = regroup_fight(&[
+            (3500, local_heal(1, 4, 500)),
+            (4000, boon_apply(4, 1, PROTECTION, 901, 600_000)),
+            (7000, strike(1, NPC, 600, 0)),
+        ]);
+        // Before the hit the clock waited at the last exit; from it, the fight went on.
+        assert_eq!(r.waiting["fight"]["duration_ms"], 2000);
+        assert!(r.zevtc.iter().any(|&(t, e)| t == 3500 && e == local_heal(1, 4, 500)));
+        assert!(r.zevtc.iter().any(|&(t, _)| t == 4000));
+        // It ends by inactivity at its last activity, the hit at 7000.
+        assert_eq!(r.last["fight"]["duration_ms"], 6000);
+        let c1 = player(&r.last, "Char 1").unwrap();
+        assert_eq!(c1["damage"], 1000);
+        assert_eq!(c1["healing"], 500);
+        assert_eq!(player(&r.last, "Char 4").unwrap()["boons"]["717"][0], 3000, "4000..7000");
+        assert_eq!(r.record["players"], r.last["players"]);
     }
 
     #[test]

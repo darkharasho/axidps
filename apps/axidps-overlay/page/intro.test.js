@@ -144,3 +144,42 @@ test("on an ultrawide screen a window past the atlas is shown where the intro ca
   assert.strictEqual(p.wins[0].x, 553, "the Meter stays where it is");
   assert.ok(I.schedule(p).wins[1].back > 0);
 });
+
+test("the tour is due on a fresh install, for older versions and for those who never saw one", () => {
+  assert.strictEqual(I.due(undefined, true), true);
+  assert.strictEqual(I.due(undefined, false), true);
+  assert.strictEqual(I.due(1, false), true);
+  assert.strictEqual(I.due(I.VERSION, false), false);
+  assert.strictEqual(I.due(I.VERSION + 1, false), false);
+});
+
+test("the tour runs about 40% longer", () => {
+  const end = I.schedule(plan()).end;
+  assert.ok(end >= 21000 && end <= 27000, "tour length " + end);
+});
+
+test("the tour arms only when it is due, in the world, and nothing else is going on", () => {
+  const ok = {due: true, inWorld: true, mapOpen: false, editing: false, running: false, hubOpen: false, combat: false};
+  assert.strictEqual(I.mayArm(ok), true);
+  for (const k of ["mapOpen", "editing", "running", "hubOpen", "combat"]) assert.strictEqual(I.mayArm(Object.assign({}, ok, {[k]: true})), false, k);
+  for (const k of ["due", "inWorld"]) assert.strictEqual(I.mayArm(Object.assign({}, ok, {[k]: false})), false, k);
+});
+
+test("the player opening a window after the first moments ends it as seen; the map and Arrange end it unseen", () => {
+  assert.deepStrictEqual(I.endOnOpen("player", 0), {seen: false});
+  assert.deepStrictEqual(I.endOnOpen("player", I.SKIP_AFTER - 1), {seen: false});
+  assert.deepStrictEqual(I.endOnOpen("player", I.SKIP_AFTER), {seen: true});
+  assert.deepStrictEqual(I.endOnOpen("player", 30000), {seen: true});
+  assert.deepStrictEqual(I.endOnOpen("map", 30000), {seen: false});
+  assert.deepStrictEqual(I.endOnOpen("arrange", 30000), {seen: false});
+});
+
+test("a window opened by axidps or a plugin (a toast, window.toggle) doesn't end it", () => {
+  assert.strictEqual(I.endOnOpen("auto", 0), null);
+  assert.strictEqual(I.endOnOpen("auto", 30000), null);
+});
+
+test("the finished tour opens Arrange, but not in combat", () => {
+  assert.strictEqual(I.arrangeAtEnd(false), true);
+  assert.strictEqual(I.arrangeAtEnd(true), false);
+});

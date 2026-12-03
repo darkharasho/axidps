@@ -204,18 +204,22 @@ fn preview(
         .and_then(|e| e.parent().map(|p| p.join("overlay")))
         .unwrap_or_default();
     let page = page.unwrap_or_else(|| installed.join("page"));
+    // A checkout's root: three folders up from apps/axidps-overlay/page.
+    let checkout = page
+        .canonicalize()
+        .ok()
+        .and_then(|p| p.ancestors().nth(3).map(Path::to_path_buf));
+    let mock = checkout
+        .as_ref()
+        .map(|r| r.join("docs/design/hub-mock.html"))
+        .filter(|m| m.is_file());
     // The checkout's tools/overlay-fake-dll.py, three folders up from apps/axidps-overlay/page.
     let servo = match servo {
         None => None,
         Some(host) => {
-            let script = page
-                .canonicalize()
-                .ok()
-                .and_then(|p| {
-                    p.ancestors()
-                        .nth(3)
-                        .map(|r| r.join("tools/overlay-fake-dll.py"))
-                })
+            let script = checkout
+                .as_ref()
+                .map(|r| r.join("tools/overlay-fake-dll.py"))
                 .filter(|s| s.is_file());
             let Some(script) = script else {
                 eprintln!(
@@ -227,12 +231,14 @@ fn preview(
         }
     };
     let servo_on = servo.is_some();
+    let mock_on = mock.is_some();
     let config = crate::preview::Config {
         page,
         sdk: sdk.unwrap_or_else(|| installed.join("sdk")),
         bundled: plugins.unwrap_or_else(|| installed.join("plugins")),
         folder,
         servo,
+        mock,
     };
     for (what, dir) in [("page", &config.page), ("sdk", &config.sdk)] {
         if !dir.is_dir() {
@@ -257,6 +263,9 @@ fn preview(
     println!("Previewing at {url}");
     println!("Saving a file in the page or SDK folder reloads the page.");
     println!("Workbench: http://127.0.0.1:{}/workbench.html", server.port);
+    if mock_on {
+        println!("Mock lane on: the workbench can show the hub's design mockup beside it.");
+    }
     if servo_on {
         println!(
             "Servo lane on: the workbench can render each state through the real overlay host."

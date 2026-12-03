@@ -47,6 +47,7 @@ These show a total with more in brackets, as arcdps's meter does. They can't be 
 | `dmg_pct` | Damage (% share) | Damage dealt, and its share of the damage of everyone the window counts: `1.2M (9%)`. With Who to count on Squad (the default) this is arcdps's damage %; with My subgroup it's the share of your subgroup. Subgroup rows show the subgroup's share | fight outcome, as the arcdps meter reports it |
 | `dmg_dps_pct` | Damage (DPS, % share) | Both: `1.2M (9.8k, 9%)` | fight outcome, as the arcdps meter reports it |
 | `heal_hps` | Healing and barrier (HPS) | Healing and barrier given, and per second in brackets (for others, only what they gave you) | fight outcome, also shown by the built-in windows |
+| `barr_bps` | Barrier (BPS) | Barrier given, and per second in brackets (for others, only what they gave you) | fight outcome, also shown by the built-in windows |
 
 Condition damage (`condi`, and the `damage` and `dps` that include it) is dimmed for a player when part of it is estimated. The game reports exact condition ticks only for you; squadmates running axidps share theirs. For everyone else axidps estimates each tick from their stacks and gear, without their traits, so the estimate usually reads low.
 

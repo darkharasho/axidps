@@ -22,8 +22,8 @@ const axidpsIntro = (() => {
   const BARS = [[6.5, 5, 21, 10], [6.5, 13, 28, 18], [6.5, 21, 16, 26]];
 
   // Timings, ms.
-  const T = {bloom: 300, bloomMs: 1000, wordIn: 900, wordOut: 2500, first: 2800, morph: 1150, read: 1500,
-    tuckK: 0.7, tuckGap: 130, fly: 1150, land: 2400, out: 300};
+  const T = {bloom: 300, bloomMs: 1000, wordIn: 900, wordOut: 2500, first: 3600, morph: 1150, read: 2700,
+    tuckK: 0.7, tuckGap: 130, fly: 1150, land: 3000, out: 300};
 
   const overlaps = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
@@ -207,6 +207,29 @@ const axidpsIntro = (() => {
   };
   const BUTTON = ["The axidps button", "It lives here, by the game's menu. Click it, or press %KEY%, for the other windows, plugins and settings."];
 
-  return {layout, schedule, frame, morph, captionAt, feed, CAPTIONS, BUTTON, T, BARS};
+  // The tour's version: bump it to show a new tour once to everyone who has seen an older one.
+  const VERSION = 2;
+  // Is the tour due? On a fresh install, or while the version the player last saw is older.
+  const due = (savedIntroVersion, isFresh) => !!isFresh || !(Number.isFinite(savedIntroVersion) && savedIntroVersion >= VERSION);
+
+  // May the tour be armed (to start a moment later)? Only while it is due, the player is in the
+  // world, and nothing else has them: not the map, Arrange, the hub, a fight or a running tour.
+  // The tour is modal and ends in Arrange, so it never starts on top of any of those.
+  const mayArm = ({due, inWorld, mapOpen, editing, running, hubOpen, combat}) =>
+    !!due && !!inWorld && !mapOpen && !editing && !running && !hubOpen && !combat;
+  // A click or Esc in the tour's first moments (the click that opened the game, a stray Esc) is
+  // ignored; after them it skips the tour on purpose.
+  const SKIP_AFTER = 1500;
+  // What opening something `at` ms into the tour does to it: null, it runs on; else it ends, and
+  // `seen` says whether it counts as seen. The player opening a window (the hub too: the tour's
+  // last caption says to open it) after the first moments ends it as seen, like a skip. A window
+  // axidps or a plugin opens by itself ("auto": a toast, window.toggle) leaves it running. The
+  // map and Arrange end it unseen, so it runs again later.
+  const endOnOpen = (how, at) => how === "auto" ? null : {seen: how === "player" && at >= SKIP_AFTER};
+  // The finished tour opens Arrange so a new player places the windows, but not mid-fight.
+  const arrangeAtEnd = inCombat => !inCombat;
+
+  return {layout, schedule, frame, morph, captionAt, feed, CAPTIONS, BUTTON, T, BARS, VERSION, due,
+    mayArm, SKIP_AFTER, endOnOpen, arrangeAtEnd};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsIntro;

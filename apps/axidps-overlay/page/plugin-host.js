@@ -282,7 +282,7 @@
   // keys over any plugin's default; the DLL watches for them itself (the host's `ownKeys`).
   const OWN_HOTKEYS = [{id: "hub", name: "Open or close the hub", def: "Shift+Alt+M"},
     {id: "hide", name: "Hide or show the overlay", def: "Shift+Alt+H"},
-    {id: "edit", name: "Move windows", def: "Shift+Alt+L"}];
+    {id: "edit", name: "Arrange windows", def: "Shift+Alt+L"}];
   const HUB_HOTKEY = "axidps:hub";
   const MAX_PLUGIN_HOTKEYS = 8;
   // How long the hub waits for a key to bind.
@@ -409,12 +409,13 @@
   function usesOf(x) {
     const perms = Array.isArray(x && x.permissions) ? x.permissions : [];
     const net = Array.isArray(x && x.network) ? x.network.filter(h => typeof h === "string") : [];
+    // perm: what the line is about (a permission, or combo, net, gw2api, channels), for its icon.
     const out = perms.filter(k => own(PERMISSION_TEXT, k))
-      .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k)}));
-    for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k))});
-    if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false});
-    if (perms.includes("gw2api") && apiScopesOf(x).length) out.push({text: `GW2 API: ${apiScopesOf(x).join(", ")}.`, deep: false});
-    if (channelsOf(x).length) out.push({text: `Shares messages with other plugins on ${andList(channelsOf(x))}.`, deep: false});
+      .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k), perm: k}));
+    for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k)), perm: "combo"});
+    if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false, perm: "net"});
+    if (perms.includes("gw2api") && apiScopesOf(x).length) out.push({text: `GW2 API: ${apiScopesOf(x).join(", ")}.`, deep: false, perm: "gw2api"});
+    if (channelsOf(x).length) out.push({text: `Shares messages with other plugins on ${andList(channelsOf(x))}.`, deep: false, perm: "channels"});
     return out;
   }
 
@@ -477,7 +478,8 @@
         uses, action, note, bad: !!(revoked || err), busy: x.busy === true,
         // The plugin page's: its glyph, repo, tags and media keys; what it can do without the
         // network line (`can`), and the hosts it talks to.
-        icon: ICONS.includes(x.icon) ? x.icon : "plug", repo: str(x.repo, 200), tags: tagsOf(x), media: mediaOf(x),
+        // A glyph name, or a Lucide name the plugin picked (the hub shows a plug for one it lacks).
+        icon: ICONS.includes(x.icon) || (typeof x.icon === "string" && x.icon.length <= 40 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(x.icon)) ? x.icon : "plug", repo: str(x.repo, 200), tags: tagsOf(x), media: mediaOf(x),
         can: usesOf(Object.assign({}, x, {network: []})),
         network: Array.isArray(x.network) ? x.network.filter(h => typeof h === "string").map(h => h.slice(0, MAX_TEXT)) : [],
       };
@@ -575,7 +577,7 @@
   // frames are page/demo-plugin/*.html. `{plugin, store}`: the list entry and its store row.
   function sampleTimer() {
     const plugin = {id: "demo.squad-timer", name: "Squad Timer", version: "1.2.0", author: "demo", api: 1,
-      summary: "Pull timers for your squad", permissions: ["fight", "squad"], network: [], channels: [], gw2api: [],
+      summary: "Pull timers for your squad", accent: "#3d7bf5", icon: "timer", permissions: ["fight", "squad"], network: [], channels: [], gw2api: [],
       demoBase: "demo-plugin/", bundled: false, trust: "verified", granted: [], reason: null, store: true,
       windows: [
         {id: "timer", title: "Squad Timer", entry: "timer.html", description: "pull and phase timers", icon: "activity",
@@ -1472,12 +1474,27 @@
       if (this.env) this.env.renderAll();
     },
     // The key pressed while the hub waited (axidps.hotkeySet; null for Esc): bound, and taken off
-    // any other hotkey that had it.
+    // any other hotkey that had it. Delete or Backspace on its own clears the hotkey instead (the
+    // hub's own key keeps one). What happened, for the hub to say: {taken: the hotkey that lost the
+    // key, key}, {hubKey: key} when the key opens the hub, {keep: true} when the hub's key can't be
+    // cleared; null otherwise.
     hotkeySet(name) {
       const id = this.binding;
-      if (!id) return;
-      if (typeof name === "string" && name) this.bind(id, name);
+      if (!id) return null;
+      let said = null;
+      if (name === "Delete" || name === "Backspace") {
+        if (id === HUB_HOTKEY) said = {keep: true};
+        else this.bind(id, "");
+      } else if (typeof name === "string" && name) {
+        const rows = this.bindings().rows;
+        const hub = rows.find(r => r.fullId === HUB_HOTKEY);
+        const had = rows.find(r => r.key === name && r.fullId !== id);
+        if (id !== HUB_HOTKEY && hub && hub.key === name) said = {hubKey: name};
+        else if (had) said = {taken: had.name, key: name};
+        this.bind(id, name);
+      }
       this.bindStart(null);
+      return said;
     },
     // Put hotkey fullId on key name ("" for none), and save. The hub's key is never left without
     // one (nor taken by another hotkey): with the axidps button closed it is the only way in.

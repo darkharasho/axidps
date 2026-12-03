@@ -44,6 +44,13 @@ const GW2_BUILD: u8 = 15;
 const ARCBUILD: u8 = 54;
 const ARCDPS_BUILD: &[u8; 24] = b"20261115.180220-613-x64\0";
 const TEAM_CHANGE: u8 = 22;
+/// The target of a relayed condition tick that matched no agent here (siege and other gadgets a
+/// peer's description does not single out): an agent of its own, listed only when used, so the
+/// tick still counts for its source in every parser. Below the registry's first addr; its instid
+/// is one no game agent gets in practice.
+const UNMATCHED_ADDR: u64 = 1000;
+const UNMATCHED_INST: u16 = 0xFFFF;
+const UNMATCHED_NAME: &str = "Unmatched target";
 const POSITION: u8 = 19;
 const VELOCITY: u8 = 20;
 const FACING: u8 = 21;
@@ -2073,6 +2080,18 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             .entry(addr)
             .or_insert_with(|| agent_row(addr, &info, squad, wvw));
     }
+    if events
+        .iter()
+        .any(|e| e.dst_agent == UNMATCHED_ADDR && e.dst_instid == UNMATCHED_INST)
+    {
+        // A gadget, as EVTC logs list siege and structures.
+        let info = AgentInfo {
+            kind: AgentKind::Gadget,
+            character: UNMATCHED_NAME.to_string(),
+            ..AgentInfo::placeholder(0)
+        };
+        table.insert(UNMATCHED_ADDR, agent_row(UNMATCHED_ADDR, &info, false, wvw));
+    }
 
     // idtoguid rows for the species, gadgets, markers and effects in the log, before LOG_END.
     let mut guids: BTreeSet<(u8, u32)> = table
@@ -2225,7 +2244,11 @@ fn buff_damage_row(
     barrier: u32,
 ) -> Option<EvtcEvent> {
     let sa = (src != 0).then(|| ctx.addr(src)).flatten()?;
-    let da = ctx.addr(dst)?;
+    // dst 0: a relayed tick whose target did not match (see `UNMATCHED_ADDR`).
+    let (da, dst_instid) = match dst {
+        0 => (UNMATCHED_ADDR, UNMATCHED_INST),
+        _ => (ctx.addr(dst)?, dst as u16),
+    };
     Some(EvtcEvent {
         src_agent: sa,
         dst_agent: da,
@@ -2235,8 +2258,9 @@ fn buff_damage_row(
         is_shields: u8::from(barrier != 0),
         skillid: buff,
         src_instid: src as u16,
-        dst_instid: dst as u16,
-        iff: state.iff(reg, src, dst),
+        dst_instid,
+        // An unmatched target is a foe: condition damage lands on nothing else.
+        iff: if dst == 0 { 1 } else { state.iff(reg, src, dst) },
         buff: 1,
         result: buff_damage_result(buff),
         is_offcycle: u8::from(state.down.contains(&dst)),
@@ -4366,7 +4390,9 @@ mod tests {
     /// written.
     #[test]
     fn relayed_condi_ticks_are_rows() {
-        let r = world();
+        let mut r = world();
+        // The game can name agent 0 (a strike with no source): an unmatched tick is not its row.
+        r.apply(0, &strike(0, 1, 10));
         let relayed = |dst, value, barrier| Event::RelayBuffDamage {
             sender: 3,
             src: 3,
@@ -4385,7 +4411,7 @@ mod tests {
             .iter()
             .filter(|e| e.is_statechange == 0 && e.buff == 1)
             .collect();
-        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.len(), 2);
         let t = rows[0];
         let a = |id| r.addr(id).unwrap();
         assert_eq!(
@@ -4393,6 +4419,20 @@ mod tests {
             (2000, a(3), a(1), 200, 30)
         );
         assert_eq!((t.skillid, t.result, t.is_shields), (736, 14, 1));
+        // A tick whose target matched nothing here still counts for its source: on the
+        // unmatched-target gadget, listed in the agent table.
+        let u = rows[1];
+        assert_eq!(
+            (u.time, u.src_agent, u.dst_agent, u.dst_instid, u.buff_dmg),
+            (2100, a(3), UNMATCHED_ADDR, UNMATCHED_INST, 99)
+        );
+        assert_eq!(u.iff, 1);
+        let g = l.agents.iter().find(|g| g.addr == UNMATCHED_ADDR).unwrap();
+        assert_eq!((g.prof, g.is_elite), (0xFFFF_0000, 0xFFFF_FFFF)); // public-check:ok
+        assert!(g.name.starts_with(b"Unmatched target\0"));
+        // No unmatched tick: no such agent.
+        let l = build_log(&fight(vec![(2000, relayed(1, 200, 30))]), &r);
+        assert!(l.agents.iter().all(|g| g.addr != UNMATCHED_ADDR));
     }
 
     fn relay_heal(sender: u32, src: u32, dst: u32, skill: u32, downed: bool) -> Event {

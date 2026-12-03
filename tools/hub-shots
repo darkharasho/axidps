@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """A contact sheet of the overlay hub: every hub page in two themes, drawn by a browser (Chrome)
-and by the real overlay host (Servo), on one HTML page to look over before an in-game check.
+and by the real overlay host (Servo), beside the design mockup's page, on one HTML page to look
+over before an in-game check.
 
-  tools/hub-shots [--out DIR] [--themes midnight,frost] [--pages REGEX] [--engines browser,servo]
+  tools/hub-shots [--out DIR] [--themes midnight,frost] [--pages REGEX] [--engines mock,browser,servo]
                   [--screen 2560x1440] [--flags hub,sample] [--jobs 3]
                   [--axidps PATH] [--servo-host PATH] [--chrome PATH] [--playwright DIR]
 
 It starts `axidps plugin preview --servo` on this checkout's overlay page (the build in target/,
 or --axidps), asks the workbench for the page list (the hub pages, each plugin's page, each
 window's page and each store page) and draws every page x theme:
+  mock     the design mockup's page for it (docs/design/hub-mock.html; one per page, as the mockup
+           has one look). A window, plugin or store page it doesn't have shows its sample of that kind.
   browser  Chrome through Playwright (playwright-core: --playwright, $PLAYWRIGHT_CORE or a
            node_modules nearby; Chrome: --chrome, $CH or Playwright's own), as the workbench does.
   servo    /_servo.png, the overlay host offscreen under `cage --headless` (about 11 s a page, one
@@ -60,6 +63,25 @@ const mode = process.argv[3], a = JSON.parse(process.argv[4]);
       }
       const themes = await p.$$eval("#theme option", os => os.filter(o => o.value).map(o => ({id: o.value, label: o.textContent})));
       console.log(JSON.stringify({pages, themes}));
+      return;
+    }
+    if (mode === "mock") {
+      // The mockup's hub, alone (it loads Lucide and its fonts from a CDN).
+      for (const j of a.jobs) {
+        const p = await b.newPage({viewport: {width: 1084, height: 724}});
+        const t0 = Date.now();
+        try {
+          await p.goto(a.base + "/_mock.html?page=" + encodeURIComponent(j.page));
+          await p.waitForFunction(() => document.fonts.status === "loaded" && document.querySelector("svg.lucide"), null, {timeout: 15000});
+          await p.waitForTimeout(300);
+          await p.locator("#hub").screenshot({path: j.out});
+          console.log(JSON.stringify({key: j.key, ms: Date.now() - t0}));
+        } catch (e) {
+          console.log(JSON.stringify({key: j.key, ms: Date.now() - t0, error: String(e.message || e).split("\n")[0]}));
+        } finally {
+          await p.close();
+        }
+      }
       return;
     }
     const [w, h] = a.screen.split("x").map(Number);
@@ -158,7 +180,7 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "target", "hub-shots"))
     ap.add_argument("--themes", default="midnight,frost", help="comma-separated theme ids")
     ap.add_argument("--pages", default="", help="only pages whose id matches this regex")
-    ap.add_argument("--engines", default="browser,servo")
+    ap.add_argument("--engines", default="mock,browser,servo")
     ap.add_argument("--screen", default="2560x1440")
     ap.add_argument("--flags", default="hub,sample", help="demo flags (as in the workbench)")
     ap.add_argument("--jobs", type=int, default=3, help="browser pages drawn at once")
@@ -173,8 +195,8 @@ def main():
     themes = [t for t in args.themes.split(",") if t]
     engines = [e for e in args.engines.split(",") if e]
     flags = [f for f in args.flags.split(",") if f and f != "onscreen"]
-    if not themes or any(e not in ("browser", "servo") for e in engines) or not engines:
-        sys.exit("hub-shots: --themes needs one theme, --engines is browser, servo or both")
+    if not themes or any(e not in ("mock", "browser", "servo") for e in engines) or not engines:
+        sys.exit("hub-shots: --themes needs one theme, --engines is mock, browser and/or servo")
     for f in flags:
         if not re.fullmatch(r"[a-z]+", f):
             sys.exit(f"hub-shots: bad flag {f!r}")
@@ -227,6 +249,12 @@ def main():
         if "servo" in engines and not servo_on:
             notes.append("The Servo lane is off: the preview could not start it (see preview.log).")
             engines.remove("servo")
+        if "mock" in engines:
+            try:
+                get(base + "/_mock.html", 5)
+            except (urllib.error.URLError, OSError):
+                notes.append("No mockup: the preview found no docs/design/hub-mock.html.")
+                engines.remove("mock")
 
         env = dict(os.environ)
         cat = subprocess.run([node, script, pw, "catalog", json.dumps({"base": base, "chrome": chrome})],
@@ -306,10 +334,32 @@ def main():
             if lane.wait() and n < len(todo):
                 notes.append("The browser lane stopped early: " + err.strip()[-600:])
 
+        def mock_lane():
+            todo = [{"key": slug(p["id"]), "page": p["id"], "out": os.path.join(shots, slug(p["id"]) + ".mock.png")}
+                    for p in pages]
+            by = {j["key"]: j for j in todo}
+            lane = subprocess.run([node, script, pw, "mock", json.dumps({"base": base, "chrome": chrome, "jobs": todo})],
+                                  capture_output=True, text=True, env=env, timeout=60 + 20 * len(todo))
+            for line in lane.stdout.splitlines():
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                j = by[r["key"]]
+                c = {"ms": r.get("ms", 0)}
+                if r.get("error"):
+                    c["error"] = r["error"]
+                else:
+                    c["file"] = os.path.relpath(j["out"], out)
+                cells[(j["page"], "", "mock")] = c
+            if lane.returncode:
+                notes.append("The mock lane stopped early: " + lane.stderr.strip()[-600:])
+            say(f"mock {sum(1 for k in cells if k[2] == 'mock')}/{len(todo)}")
+
         t0 = time.time()
-        with concurrent.futures.ThreadPoolExecutor(2) as ex:
+        with concurrent.futures.ThreadPoolExecutor(3) as ex:
             futs = [ex.submit(f) for f in ([browser_lane] if "browser" in engines else [])
-                    + ([servo_lane] if "servo" in engines else [])]
+                    + ([servo_lane] if "servo" in engines else []) + ([mock_lane] if "mock" in engines else [])]
             for f in futs:
                 f.result()
         took = time.time() - t0
@@ -340,25 +390,29 @@ def render(pages, themes, labels, engines, cells, crops, notes, args, flags, too
     except OSError:
         rev, dirty = "", ""
     when = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
-    head = "".join(f'<th colspan="{len(engines)}">{e(labels[t])}</th>' for t in themes)
+    mocked = "mock" in engines
+    engines = [x for x in engines if x != "mock"]
+    head = ('<th rowspan="2" class="eng">mockup</th>' if mocked else "") + \
+        "".join(f'<th colspan="{len(engines)}">{e(labels[t])}</th>' for t in themes if engines)
     sub = "".join(f'<th class="eng">{e(x)}</th>' for _ in themes for x in engines)
+    width = int(mocked) + len(themes) * len(engines)
+
+    def cell(c, crop=None):
+        if "file" not in c:
+            return f'<td class="err"><pre>{e(c.get("error", ""))}</pre></td>'
+        w = f'<div class="warn">{e(c["warn"])}</div>' if c.get("warn") else ""
+        dc = f' data-crop="{",".join(map(str, crop))}"' if crop else ""
+        return (f'<td><a class="shot" href="{e(c["file"])}" target="_blank"{dc}><img loading="lazy" '
+                f'src="{e(c["file"])}" alt=""></a><div class="ms">{c["ms"] / 1000:.1f} s</div>{w}</td>')
     rows, group = [], None
     for p in pages:
         if p["group"] != group:
             group = p["group"]
-            rows.append(f'<tr class="grp"><td colspan="{1 + len(themes) * len(engines)}">{e(group)}</td></tr>')
-        tds = []
+            rows.append(f'<tr class="grp"><td colspan="{1 + width}">{e(group)}</td></tr>')
+        tds = [cell(cells.get((p["id"], "", "mock"), {"error": "not drawn"}))] if mocked else []
         for t in themes:
             for x in engines:
-                c = cells.get((p["id"], t, x), {"error": "not drawn"})
-                if "file" in c:
-                    w = f'<div class="warn">{e(c["warn"])}</div>' if c.get("warn") else ""
-                    crop = crops.get(f"{slug(p['id'])}.{t}")
-                    dc = f' data-crop="{",".join(map(str, crop))}"' if crop else ""
-                    tds.append(f'<td><a class="shot" href="{e(c["file"])}" target="_blank"{dc}><img loading="lazy" '
-                               f'src="{e(c["file"])}" alt=""></a><div class="ms">{c["ms"] / 1000:.1f} s</div>{w}</td>')
-                else:
-                    tds.append(f'<td class="err"><pre>{e(c.get("error", ""))}</pre></td>')
+                tds.append(cell(cells.get((p["id"], t, x), {"error": "not drawn"}), crops.get(f"{slug(p['id'])}.{t}")))
         wb = "/workbench.html?" + urllib.parse.urlencode({"page": p["id"], "screen": args.screen})
         rows.append(f'<tr data-id="{e(p["id"])}"><th class="pg">{e(p["label"])}'
                     f'<code title="In the workbench: {e(wb)}">{e(p["id"])}</code></th>' + "".join(tds) + "</tr>")

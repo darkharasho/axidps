@@ -110,11 +110,11 @@ tools/hub-shots --servo-host apps/axidps-overlay/target/release/axidps-overlay
 ```
 
 It starts the preview itself, takes the page list from the workbench, and draws every page in
-Midnight and Frost through Chrome and Servo into `target/hub-shots/index.html`. **Hub only** crops
-each picture to the hub, and **Find** filters the pages. A full run is about 11 minutes, almost all
-of it Servo.
+Midnight and Frost through Chrome and Servo into `target/hub-shots/index.html`, with the design
+mockup's page for it in the first column. **Hub only** crops each picture to the hub, and **Find**
+filters the pages. A full run is about 11 minutes, almost all of it Servo.
 
-- `--engines browser` takes about 30 s.
+- `--engines mock,browser` takes about 30 s.
 - `--pages 'REGEX'` draws only the pages whose id matches.
 - `--themes a,b` picks other themes.
 - `--flags` changes the demo flags (default `hub,sample`).
@@ -123,6 +123,19 @@ of it Servo.
 It needs `node` and `playwright-core` (`--playwright DIR` or `$PLAYWRIGHT_CORE`), and a Chrome
 (`--chrome`, `$CH` or Playwright's own). Any picture that fails shows its error in its cell, and
 the tool exits non-zero.
+
+## The design mockup
+
+The hub follows a design mockup, `docs/design/hub-mock.html`: its look, layout, wording and
+controls. It's a page of its own (it loads Lucide and its fonts from a CDN) and is never shipped.
+Open it directly, or tick **The design mockup beside it** in the workbench to see the mockup's page
+for the one you're on, at the same scale. `?page=<id>` opens a page in it; a window, plugin or store
+page it doesn't have shows its sample of that kind.
+
+The hub's rules use the mockup's design tokens, the `--h-*` custom properties on `.hub` in
+`index.html`. Its icons are Lucide's, copied into `page/icons-lucide.js` and drawn on canvases
+(`icon("lucide:<name>", size, ink)` in `ui.js`). The page loads nothing from the network, so to use
+an icon that isn't there yet, add it with `tools/lucide-icons <name> …`.
 
 ## Known differences
 
