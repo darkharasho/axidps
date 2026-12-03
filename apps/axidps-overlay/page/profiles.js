@@ -28,7 +28,8 @@ const axidpsProfiles = (() => {
     }
   }
 
-  const cleanName = n => String(n == null ? "" : n).trim().slice(0, NAME_MAX);
+  // Text (or a number) only: a crafted name like {toString: 1} would throw in String().
+  const cleanName = n => (typeof n === "string" || typeof n === "number" ? String(n) : "").trim().slice(0, NAME_MAX);
 
   // saved.profiles from disk: [{id, name, chars, layout}], unknown or broken entries dropped.
   function normalize(list) {
@@ -81,6 +82,26 @@ const axidpsProfiles = (() => {
     });
   }
 
+  // Window `id` removed (a custom window): out of every profile's layout too, so a later window
+  // (or an import) that takes the id again doesn't inherit its place, width or merge (in place).
+  function dropId(saved, id) {
+    for (const p of Array.isArray(saved.profiles) ? saved.profiles : []) {
+      const l = isObj(p) && isObj(p.layout) ? p.layout : null;
+      if (!l) continue;
+      for (const k of KEYS) {
+        const v = l[k];
+        if (k === "groups") {
+          if (Array.isArray(v)) l.groups = v.map(g => isObj(g) && Array.isArray(g.cells)
+            ? Object.assign({}, g, {cells: g.cells.filter(c => !(isObj(c) && c.k === id))}) : g);
+        } else if (isObj(v) && id in v) {
+          const n = Object.assign({}, v);
+          delete n[id];
+          l[k] = n;
+        }
+      }
+    }
+  }
+
   // ---- a profile as a text code to send someone: "axidps-profile:1:" + base64(utf8 JSON) ----
   // The JSON is {name, layout, custom, cfg}: the custom window specs the layout uses (they are
   // shared, not part of the layout) and their views (saved.cfg by id), so the windows arrive whole.
@@ -130,7 +151,11 @@ const axidpsProfiles = (() => {
   // A code read against saved (which it never changes): {profile, custom, cfg, idMap} to add, or
   // {error} (a sentence for the player). The profile gets a new id and a free name; its custom
   // windows take free ids c1..c<maxCustom> (idMap old -> new), and every layout key follows.
+  // Never throws: anything unexpected in a crafted code is "not a profile code".
   function importCode(saved, text, maxCustom) {
+    try { return readCode(saved, text, maxCustom); } catch (_) { return {error: ERR.notCode}; }
+  }
+  function readCode(saved, text, maxCustom) {
     const m = /^axidps-profile:(\d+):([\s\S]*)$/.exec(String(text == null ? "" : text).trim());
     if (!m) return {error: ERR.notCode};
     const v = Number(m[1]);
@@ -142,7 +167,7 @@ const axidpsProfiles = (() => {
       if (!b || !/^[A-Za-z0-9+/]+={0,2}$/.test(b)) throw 0;
       data = JSON.parse(fromB64(b));
     } catch (_) { return {error: ERR.notCode}; }
-    if (!isObj(data) || !isObj(data.layout)) return {error: ERR.notCode};
+    if (!isObj(data) || !isObj(data.layout) || (data.name != null && typeof data.name !== "string")) return {error: ERR.notCode};
     const list = Array.isArray(saved.profiles) ? saved.profiles : [];
     if (list.length >= MAX) return {error: ERR.full};
 
@@ -184,6 +209,6 @@ const axidpsProfiles = (() => {
     };
   }
 
-  return {MAX, NAME_MAX, KEYS, snapshot, apply, normalize, create, forCharacter, toggleChar, cleanName, exportCode, importCode};
+  return {MAX, NAME_MAX, KEYS, snapshot, apply, normalize, create, forCharacter, toggleChar, cleanName, dropId, exportCode, importCode};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsProfiles;

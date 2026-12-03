@@ -428,6 +428,7 @@ function importProfile(text) {
   if (r.error) { ui.pfMsg = r.error; renderAll(); return; }
   for (const spec of r.custom) {
     C.dropState(saved, spec.id); // nothing left over from an earlier window with this id
+    PF.dropId(saved, spec.id);   // (in the other profiles either)
     const n = C.normalizeSpec(spec, spec.id);
     if (n) saved.custom.push(n);
   }
@@ -2688,6 +2689,7 @@ function addCustom(from) {
     spec = C.specFromBuiltin({title: nameOf(from), cols: colsOf(from), cfg: from.cfg}, id);
   } else spec = C.blankSpec(id);
   C.dropState(saved, id);
+  PF.dropId(saved, id); // an older window's place in another profile isn't this one's
   if (from) C.copyState(saved, from.key, id, {cfg: !!from.def.custom});
   saved.open[id] = true;
   list.push(spec);
@@ -2696,6 +2698,7 @@ function addCustom(from) {
 function removeCustom(id) {
   saved.custom = saved.custom.filter(s => s.id !== id);
   axidpsCustom.dropState(saved, id);
+  PF.dropId(saved, id); // gone from every profile, not just the active layout
   refit(); syncCustom(); save(); renderAll();
 }
 // Change a custom window's spec: patch is merged, then checked like a saved one.

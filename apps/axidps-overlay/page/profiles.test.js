@@ -140,6 +140,7 @@ test("bad codes change nothing", () => {
     [withProfile(), "axidps-profile:1:%%%"],
     [withProfile(), "axidps-profile:1:" + Buffer.from("not json").toString("base64")],
     [withProfile(), "axidps-profile:1:" + Buffer.from("[1,2]").toString("base64")],
+    [withProfile(), "axidps-profile:1:" + Buffer.from('{"name":{"toString":1},"layout":{}}').toString("base64")],
     [tight, code, 1], [full, code],
   ];
   for (const [s, text, max] of cases) {
@@ -153,4 +154,35 @@ test("bad codes change nothing", () => {
   assert.match(P.importCode(withProfile(), "axidps-profile:9:abc", 16).error, /newer axidps/);
   assert.match(P.importCode(tight, code, 1).error, /no room for 1 more custom window/);
   assert.match(P.importCode(full, code, 16).error, /already have 12 profiles/);
+});
+
+test("dropId takes a removed custom window out of every profile", () => {
+  const s = {profiles: [
+    {id: "p1", name: "a", chars: [], layout: {open: {c3: true, meter: true}, pos: {c3: [1, 2]}, width: {c3: 300}, win: {c3: {}},
+      noFight: {c3: true}, groups: [{id: 1, cells: [{k: "meter", r: 0, c: 0}, {k: "c3", r: 1, c: 0}]}]}},
+    {id: "p2", name: "b", chars: [], layout: {open: {c4: true}}},
+    {id: "p3", name: "c", chars: [], layout: null},
+  ]};
+  P.dropId(s, "c3");
+  const l = s.profiles[0].layout;
+  for (const k of ["open", "pos", "width", "win", "noFight"]) assert.ok(!("c3" in l[k]), k);
+  assert.ok(l.open.meter);
+  assert.deepStrictEqual(l.groups[0].cells.map(c => c.k), ["meter"]);
+  assert.deepStrictEqual(s.profiles[1].layout, {open: {c4: true}});
+  // Once gone, an import that takes c3 again doesn't inherit the old window's place.
+  const r = P.importCode(Object.assign({custom: []}, s), P.exportCode({profiles: [{id: "p1", name: "x", layout: {open: {c9: true}}}],
+    custom: [{id: "c9"}], cfg: {}}, "p1"), 16);
+  assert.strictEqual(r.idMap.c9, "c1");
+  P.dropId({}, "c3"); // no profiles: nothing to do
+});
+
+test("import never throws on a crafted code", () => {
+  const enc = o => "axidps-profile:1:" + Buffer.from(JSON.stringify(o)).toString("base64");
+  for (const o of [{name: {toString: 1}, layout: {}}, {name: [1], layout: {}}, {name: "x", layout: {groups: [{cells: [null, 5]}], pos: 3}, custom: [null, 7]}]) {
+    let r;
+    assert.doesNotThrow(() => { r = P.importCode({profiles: []}, enc(o), 16); });
+    assert.ok(r.profile || typeof r.error === "string");
+  }
+  // Names on disk that aren't text don't throw either.
+  assert.strictEqual(P.normalize([{id: "p1", name: {toString: 1}}])[0].name, "Profile");
 });
