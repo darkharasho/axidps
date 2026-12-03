@@ -3,6 +3,33 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.1.0 — December 2, 2026
+
+A new hub: a sidebar with a page for every area, window and plugin, and a search for any setting. Plus fights that survive a short pause, a Barrier (BPS) column, profile codes you can share, and the tour now ends in Arrange.
+
+## New
+
+- **A new hub.** The Windows, Plugins and Options tabs are now one sidebar. Windows, Appearance (with a live sample meter), Profiles and the Plugin Store sit at the top. Each installed plugin has its own page with its switch, updates, windows, settings, hotkeys and what it can see. Hotkeys, Combat & Logs, Notifications, Accounts, Other Addons and Software Update are under General. Back and forward buttons move between pages, and Arrange is a click away from any of them. (#77)
+- **Search settings.** Type in the box at the top of the sidebar to find any setting, window, hotkey, plugin or store plugin. Press Enter or click a result to go to its page, where the setting lights up. (#77)
+- **Fights survive a short pause.** When the squad leaves combat, a fight now waits 5 seconds for it to come back before ending, so one fight doesn't get split into two logs. Set the wait from 0 to 30 seconds with **Keep a fight going** on the hub's Combat & Logs page; 0 ends the fight at once, like arcdps. (#79)
+- **Barrier (BPS) column.** Your own windows can show barrier given, with barrier per second in brackets. (#79)
+- **Share profiles.** On the Profiles page, Export copies a profile as a text code, and Import adds one from your clipboard as a new profile, its custom windows included. (#79)
+- **More see-through windows.** Window opacity now goes down to 20%. (#79)
+- **The tour ends in Arrange.** The welcome tour runs a little slower and finishes in Arrange, so you can put your windows where you want them right away. It only counts as seen once it finishes or you skip it, and existing players see the new tour once. (#79)
+
+## Fixed
+
+- **Breakdown after a waypoint.** Waypointing or zoning wiped the player breakdown in Details. It now keeps showing the last fight until the next one has numbers. (#81)
+- **Joining windows.** Windows only join when their edges touch or overlap, not when they're just snapped next to each other. With **Drag windows by their title bar** on, you can pull a table out of a joined window by its title bar without opening Arrange. (#79)
+- **Copied windows.** A copy of a window keeps the original's header, footer, width and fight setting. Removing a custom window removes it from every profile. (#79)
+- **Empty rows.** With "Keep every row" on, empty rows are now blank instead of having a dashed outline. (#79)
+- **Your cape in a crowd.** In a big stack, your cape could blink out of your character outline. It now stays.
+- **For plugin authors:** text fields on a plugin's hub page now take typed keys; manifests can set a short `summary` for the sidebar; and the live feed has `held_detail` and `held_ms` for the last fight's breakdown. See the plugin API docs. (#77, #80, #81)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.29 — December 2, 2026
 
 Logs keep your squadmates' condition damage on siege and structures, and the character outline stays on you in a stack.
