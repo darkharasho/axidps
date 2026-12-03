@@ -326,6 +326,11 @@ def settle(shm, run, still=2.0, most=30.0):
     most `most`), then a moment more for the frames to paint: a demo page opens windows and the hub
     over its first few seconds, and a shot taken at the first table catches none of it."""
     key = lambda: [(w["name"], w["sx"], w["sy"], w["atlas"][2], w["atlas"][3]) for w in shm.table()[3]]
+    # A host that starts slowly (a busy machine) shows no window for a while: wait for the first
+    # one (up to a minute) before the `most` seconds start, so the shot isn't of an empty screen.
+    first = time.time() + 60.0
+    while time.time() < first and not key():
+        run(0.1)
     end, last, since = time.time() + most, None, time.time()
     while time.time() < end:
         k = key()

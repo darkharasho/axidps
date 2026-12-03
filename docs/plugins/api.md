@@ -1074,7 +1074,7 @@ The `look` event's other fields: `theme` (the theme id), `style.bar` (`"fill"`, 
 `style.bh` stay the theme's own values; the CSS variables above have the text size and compact
 mode applied.
 
-A page in the hub's Options (the `frame` event's `page`) keeps the hub's text size: its
+A page in the hub (the `frame` event's `page`, shown on your plugin's page) keeps the hub's text size: its
 `--text-scale` is `1` and `--fs` is the theme's, though `textScale` still reports the setting.
 
 The SDK's base styles make the page transparent, set the font, turn off text selection, and make
