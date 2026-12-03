@@ -71,6 +71,9 @@ pub struct Manifest {
     /// A short line for the hub's sidebar (`summary`, at most SUMMARY_MAX characters), or empty:
     /// the hub then uses the first clause of the store description.
     pub summary: String,
+    /// The plugin's colour in the hub (`accent`, "#rrggbb"), or empty: the hub then picks one from
+    /// its id.
+    pub accent: String,
     pub api: u32,
     pub permissions: Vec<String>,
     pub network: Vec<String>,
@@ -302,6 +305,18 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             String::new()
         }
     };
+    let accent = match o.get("accent") {
+        None => String::new(),
+        Some(Value::String(s))
+            if s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()) =>
+        {
+            s.to_ascii_lowercase()
+        }
+        Some(_) => {
+            out.push("accent: a colour as \"#rrggbb\"".into());
+            String::new()
+        }
+    };
     let mut newer_api = false;
     let api = match o.get("api") {
         Some(Value::Number(n)) => match n.as_u64().and_then(|n| u32::try_from(n).ok()) {
@@ -413,6 +428,7 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             version,
             author,
             summary,
+            accent,
             api,
             permissions,
             network,
@@ -792,6 +808,17 @@ mod tests {
         assert_eq!(m.deeper(), vec!["textures".to_string()]);
         m.permissions = vec!["outline".into()];
         assert!(m.deeper().is_empty());
+    }
+
+    #[test]
+    fn reads_accent() {
+        let m = parse(&with(|v| v["accent"] = serde_json::json!("#3D7BF5")), &tmp()).unwrap();
+        assert_eq!(m.accent, "#3d7bf5");
+        assert_eq!(parse(&with(|_| {}), &tmp()).unwrap().accent, "");
+        for bad in ["red", "#3d7bf", "#3d7bf5;x"] {
+            assert!(parse(&with(|v| v["accent"] = serde_json::json!(bad)), &tmp()).is_err(), "{bad}");
+        }
+        assert!(parse(&with(|v| v["accent"] = serde_json::json!(5)), &tmp()).is_err());
     }
 
     #[test]

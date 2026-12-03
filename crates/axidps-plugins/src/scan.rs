@@ -258,7 +258,7 @@ pub fn to_page_json(plugins: &[Plugin]) -> Value {
 fn one(p: &Plugin) -> Value {
     let mut v = match &p.manifest {
         Some(m) => json!({
-            "id": m.id, "name": m.name, "version": m.version, "author": m.author, "summary": m.summary, "api": m.api,
+            "id": m.id, "name": m.name, "version": m.version, "author": m.author, "summary": m.summary, "accent": m.accent, "api": m.api,
             "permissions": m.permissions, "network": m.network,
             "windows": m.windows.iter().map(|w| json!({
                 "id": w.id, "title": w.title, "entry": w.entry, "description": w.description,

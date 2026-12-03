@@ -3456,12 +3456,23 @@ function displayParts(x) {
   return out;
 }
 const displayHtml = x => { const d = displayParts(x); return d.main + d.adv; };
+// A plugin's own colour (its manifest's accent, "#rrggbb"), or "" (hub-model picks one from its id).
+function accentOf(id) {
+  const p = pluginHost.list.find(x => x && typeof x === "object" && String(x.id) === String(id));
+  return p && typeof p.accent === "string" ? p.accent : "";
+}
+// A hotkey as keycaps: click, then press the keys (Esc keeps the old one, Delete clears it).
+// r: a hub-model hotkeyRows row.
+const keycapHtml = r => r.fixed ? `<span class="kc fixed">${G.keys(r.key)}</span>`
+  : r.waiting ? `<button class="kc rec" data-hkset="${esc(r.fullId)}" data-tip="Esc keeps the old one">Type a shortcut…</button>`
+  : r.key ? `<button class="kc" data-hkset="${esc(r.fullId)}" data-tip="click to change">${G.keys(r.key)}</button>`
+  : `<button class="kc none" data-hkset="${esc(r.fullId)}">Add shortcut</button>`;
 // A window's tile (its kind's, or its plugin's) and the colour its box has on the screen in miniature.
 function winTile(v) {
   if (v && v.def.custom) return {icon: "layers", colour: "#2b6f6b", line: "#3fb4ab"};
   if (v && v.def.plugin) {
     const p = pluginOf(v), row = p && (hub.storeRows || []).find(r => r.id === String(p.id));
-    const t = axidpsHub.pluginTile({id: p ? String(p.id) : "", icon: row ? row.icon : p && p.icon, accent: row && row.accent, on: true});
+    const t = axidpsHub.pluginTile({id: p ? String(p.id) : "", icon: row ? row.icon : p && p.icon, accent: accentOf(p ? p.id : ""), on: true});
     return Object.assign(t, {line: t.colour});
   }
   return {icon: "table-2", colour: "#3a4a6b", line: "#7aa2f7"};
@@ -3802,9 +3813,9 @@ function renderOptions(w) {
   putHtml(w.body.querySelector(".notif-plugs"), rows.length ? G.group("Per plugin", rows.map(r => {
     const m = (saved.pluginMute || {})[r.id] || {};
     const what = [!m.toast && "Notices", !m.sound && "Sounds"].filter(Boolean).join(", ") || "Off";
-    const t = axidpsHub.pluginTile({id: r.id, icon: r.icon, accent: r.accent, on: true});
+    const t = axidpsHub.pluginTile({id: r.id, icon: r.icon, accent: accentOf(r.id), on: true});
     return G.row(r.title, `<span class="val">${esc(what)}</span>`, {go: true, ind: true, lead: G.mini(t.colour, t.icon),
-      attrs: `data-page="plugin:${esc(r.id)}"`});
+      attrs: `data-page="plugin:${esc(r.id)}" data-flash="notif:${esc(r.id)}"`});
   })) : "");
 }
 
@@ -3828,6 +3839,19 @@ function lookSample() {
 // top: its header (glyph, name, summary, who made it and how far it is trusted, Update, Pop out,
 // the on/off switch), its windows and its windows' settings. bot: its hotkeys, its notices and
 // sounds, what it can see, the store link and details, and Remove.
+// The icon beside each line of What it can see (plugin-host usesOf's perm).
+const PERM_ICON = {fight: "swords", combat: "swords", squad: "users", combo: "users", position: "crosshair", world: "globe",
+  game: "map", wvw: "castle", gw2api: "key-round", logs: "list", files: "download", build: "hammer", enemies: "eye",
+  textures: "palette", outline: "scan-face", cursors: "mouse-pointer-2", net: "globe", channels: "radio"};
+// A plugin's trust as the mockup shows it after its version: Comes with AxiDPS, Reviewed, or Not reviewed yet.
+function trustHtml(r, p) {
+  if (p && p.bundled) return `<span class="trust t-in">${icon("lucide:package-check", 12, "accent")}Comes with AxiDPS</span>`;
+  if (r.trust === "verified" || r.trust === "approved")
+    return `<span class="trust t-ok" data-tip="${esc(TRUST_TIP[r.trust] || "")}">${icon("lucide:shield-check", 12, "good")}Reviewed</span>`;
+  if (r.trust === "revoked") return `<span class="trust t-bad" data-tip="${esc(TRUST_TIP.revoked)}">${icon("lucide:shield-alert", 12, "bad")}Revoked</span>`;
+  if (r.trust) return `<span class="trust t-warn" data-tip="${esc(TRUST_TIP.unverified || "")}">${icon("lucide:shield-alert", 12, "#e0af68")}Not reviewed yet</span>`;
+  return r.local ? `<span class="trust t-in">Yours</span>` : "";
+}
 function pluginPageHtml(w, id, pages) {
   const r = (w.storeRows || []).find(x => x.id === id) || plugRow(id);
   const p = pluginHost.list.find(x => x && typeof x === "object" && String(x.id) === id);
@@ -3835,32 +3859,36 @@ function pluginPageHtml(w, id, pages) {
   const on = r.toggle === "disable";
   const box = (title, html, foot) => html ? (title ? `<h4 class="gh"><span>${esc(title)}</span></h4>` : "") +
     `<div class="gl gopt">${html}</div>` + (foot ? `<p class="gfoot">${esc(foot)}</p>` : "") : "";
-  // The page has room for the whole store description; the sidebar has the short line.
-  const summary = String(r.description || "").trim() || axidpsHub.pluginSummary(p.summary, "");
-  const trust = (r.dev ? DEV_PILL : "") + (r.trust ? `<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}">${esc(TRUST_PILL[r.trust] || r.trust)}</span>`
-    : `<span class="pill">${p.bundled ? "Comes with AxiDPS" : "Yours"}</span>`);
+  const tile = axidpsHub.pluginTile({id, icon: r.icon, accent: accentOf(id), on});
+  // One line under the name: its summary, else the store description's first sentence.
+  const desc = String(r.description || "").trim();
+  const blurb = String(p.summary || "").trim() || (desc.match(/^.*?[.!?](?=\s|$)/) || [desc])[0];
   const who = p.bundled ? "AxiDPS" : r.local ? "Installed from your computer" : r.author;
-  const ver = r.store === "update" && r.have ? `${esc(r.have)} → <b>${esc(r.version)}</b>` : esc(r.have || r.version || "");
+  const meta = [who ? esc(who) : "", esc(r.have || r.version || "")].filter(Boolean).join(" · ");
   const mineHub = pages.filter(pg => String(pg.id) === id);
   const pop = mineHub.find(pg => pg.popout && pg.on);
   const acts = r.busy ? `<button disabled>Working…</button>` :
     (r.reload ? `<button data-pact="reload" data-tip="reload its windows">Reload</button>` : "") +
-    (PLUGIN_BUTTON[r.store] ? `<button data-sact="${r.store}" class="primary">${esc(PLUGIN_BUTTON[r.store])}</button>` : "") +
-    (pop ? `<button class="quiet" data-popid="${esc(pop.fullId)}" data-tip="see the game change while you set it">Pop out</button>` : "") +
+    (PLUGIN_BUTTON[r.store] && r.store !== "update" ? `<button data-sact="${r.store}" class="primary">${esc(PLUGIN_BUTTON[r.store])}</button>` : "") +
+    (pop ? `<button data-popid="${esc(pop.fullId)}" data-tip="see the game change while you set it">` +
+      `${icon("lucide:picture-in-picture-2", 15, "text")}Pop Out</button>` : "") +
     (r.reason ? `<span class="have off">${esc(r.reason)}</span>`
       : r.toggle ? G.tog(on, `data-pact="${r.toggle}" data-tip="${on ? "turn it off" : "turn it on"}"`) : "");
-  let top = `<div class="phead plhead" data-p="${esc(id)}"><span class="ptile">${icon(GLYPHS[r.icon] ? r.icon : "plug", 26, "accent")}</span>` +
-    `<div class="pht"><h2>${esc(r.title)}</h2>${summary ? `<div class="plsum">${esc(summary)}</div>` : ""}` +
-    `<div class="pmeta">${who ? `<span>${esc(who)}</span>` : ""}${trust}${ver ? `<span class="pver">${ver}</span>` : ""}</div></div>` +
+  let top = `<div class="phead plhead" data-p="${esc(id)}">${G.mini(tile.colour, tile.icon, 56)}` +
+    `<div class="pht"><h2>${esc(r.title)}</h2>${blurb ? `<div class="plsum">${esc(blurb)}</div>` : ""}` +
+    `<div class="pmeta">${r.dev ? DEV_PILL : ""}${meta}${meta ? " · " : ""}${trustHtml(r, p)}</div></div>` +
     `<span class="sa">${acts}</span></div>` +
-    (r.note && r.note !== r.reason ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "") +
-    (!on && !r.reason ? `<p class="gfoot">It's off. Turn it on to use its windows and settings.</p>` : "");
+    // A new version: its strip, with Update.
+    (r.store === "update" && !r.busy ? `<div class="upd" data-p="${esc(id)}">${icon("lucide:arrow-down-circle", 16, "accent")}` +
+      `<div class="grow">Version ${esc(r.version)} is ready.<small>${esc(r.note && r.note !== r.reason ? r.note : "Update when you like.")}</small></div>` +
+      `<button class="primary" data-sact="update">Update</button></div>` : "") +
+    (r.note && r.note !== r.reason && r.store !== "update" ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "") +
+    (!on && !r.reason ? `<p class="gfoot poff">${esc(blurb ? blurb + " " : "")}Turn it on to use its windows and settings.</p>` : "");
   if (on) {
     const wins_ = windowItems().filter(i => i.kind === "plugin" && (pluginOf(winById(i.id)) || {}).id === p.id);
-    top += box("Windows", wins_.map(i => `<div class="gr go wrow${i.open ? "" : " hid"}" data-page="win:${esc(i.id)}">${winIcon(i.open)}` +
-      `<div class="gla">${esc(i.name)}<small>${i.open ? "On screen" : "Hidden"}</small></div><div class="gctl">` +
-      (i.open ? `<button class="show hide" data-hide="${esc(i.id)}">Hide</button>` : `<button class="show" data-show="${esc(i.id)}">Show</button>`) +
-      `${icon("chev-r", 12, "faint")}</div></div>`).join(""));
+    if (wins_.length) top += G.group("Windows", wins_.map(i => G.row(i.name,
+      (i.open ? `<span class="tog on" data-hide="${esc(i.id)}"><i></i></span>` : `<span class="tog" data-show="${esc(i.id)}"><i></i></span>`),
+      {go: true, ind: true, lead: G.mini(tile.colour, tile.icon), sub: i.open ? "On screen" : "Hidden", attrs: `data-page="win:${esc(i.id)}"`})));
     const hubIds = new Set(mineHub.map(pg => pg.fullId));
     const sec = pluginHost.panelModel(p, saved).filter(sc => sc.fields.length && !hubIds.has(sc.fullId));
     top += box("Settings", sec.length ? plugPanel(sec, {winOpts: false}) : "");
@@ -3870,33 +3898,34 @@ function pluginPageHtml(w, id, pages) {
   if (on) {
     const hm = axidpsHub.hotkeyRows(pluginHost.bindings(), pluginHost.binding, pluginHost.canHotkeys === true, pluginHost.canOwnKeys === true);
     const g = hm.groups.find(x => x.plugin === p.id);
-    if (g) bot += box("Hotkeys", g.rows.map(hr => `<div class="opt hk${hr.waiting ? " wait" : ""}"><div>${esc(hr.name)}${hr.waiting ? `<small>Press a key…</small>` : ""}</div>` +
-      `<div class="step"><b class="key${hr.key ? "" : " none"}">${esc(axidpsHub.keyLabel(hr.key) || "Not set")}</b>` +
-      `<button class="wide" data-hkset="${esc(hr.fullId)}">${hr.waiting ? "Cancel" : "Set"}</button>` +
-      (hr.key ? `<button class="wide" data-hkclear="${esc(hr.fullId)}">Clear</button>` : "") + `</div></div>`).join(""),
-      "Hotkeys also lists them, with every other key.");
+    if (g) bot += G.group("Hotkeys", g.rows.map(hr => G.row(hr.name, keycapHtml(hr), {anchor: "hk:" + hr.fullId})),
+      "Also listed in Hotkeys with every other key.");
     const m = (saved.pluginMute || {})[id] || {};
     const allN = saved.pluginNotices !== false, allS = saved.pluginSounds !== false;
     bot += G.group("Notifications", [
       G.row("Notices", G.tog(allN && !m.toast), {attrs: `data-pmute="toast" data-p="${esc(id)}"`, dis: !allN, anchor: "notif:" + id,
-        sub: allN ? "A short note at the top of the screen, with its name on it." : "Off for every plugin, in Notifications."}),
+        sub: allN ? "A short note at the top of the screen." : "Plugin notices are off in Notifications."}),
       G.row("Sounds", G.tog(allS && !m.sound), {attrs: `data-pmute="sound" data-p="${esc(id)}"`, dis: !allS,
-        sub: allS ? "" : "Off for every plugin, in Notifications."}),
+        sub: allS ? "" : "Plugin sounds are off in Notifications."}),
     ]);
   }
-  const can = (r.can || []).map(u => G.row(u.text, u.deep ? `<span class="pill tv">Reviewed access</span>` : ""));
-  const net = (r.network || []).map(h => G.row(h, `<span class="val">Connects to</span>`));
-  bot += G.group("What it can see", can.concat(net).length ? can.concat(net) : [G.row("Nothing beyond its own windows", "")],
-    (r.can || []).some(u => u.deep) ? "Reviewed access loads only because the plugin registry reviewed this plugin." : "");
+  // What it can see: each line with its icon; reviewed (deeper) access in the accent colour.
+  const permTile = (u, deep) => `<span class="mini ptl${deep ? " deep" : ""}">${icon("lucide:" + (PERM_ICON[u.perm] || "circle-dot"), 14, deep ? "accent" : "dim")}</span>`;
+  // From its manifest (each line knows its permission, for the icon), else the store card's lines.
+  const uses = pluginHost.usesOf(p);
+  const can = (uses.length ? uses : r.can || []).filter(u => u.perm !== "net").map(u => G.row(u.deep ? `<span class="deep">${esc(u.text)}</span>` : esc(u.text),
+    u.deep ? `<span class="trust t-in">Reviewed access</span>` : "", {labelHtml: true, ind: true, lead: permTile(u, u.deep)}));
+  const net = (r.network && r.network.length ? r.network : Array.isArray(p.network) ? p.network.filter(h => typeof h === "string") : []).map(h => G.row(h, `<span class="val">Connects to</span>`, {ind: true, lead: permTile({perm: "net"}, false)}));
+  bot += G.group("What it can see", can.concat(net).length ? can.concat(net) : [G.row("Nothing beyond its own window", "")],
+    (uses.length ? uses : r.can || []).some(u => u.deep) ? "Highlighted access loads only because the plugin registry reviewed it." : "");
   const inStore = !p.bundled && !r.local && (w.storeIds || []).includes(id) && r.trust;
   bot += G.group("", [
-    inStore ? G.row("View in the Plugin Store", "", {go: true, attrs: `data-page="store:${esc(id)}"`}) : "",
-    G.row("Version", `<span class="val">${esc(r.have || r.version || "")}</span>`),
-    G.row("Id", `<span class="val">${esc(id)}</span>`),
+    inStore ? G.row("View in Plugin Store", "", {go: true, attrs: `data-page="store:${esc(id)}"`}) : "",
+    G.row("Version", `<span class="val" data-tip="${esc(id)}">${esc(r.have || r.version || "")}</span>`),
   ]);
-  if (r.remove) bot += `<div class="acts" data-p="${esc(id)}"><button class="quiet danger" data-sact="uninstall">Remove plugin…</button></div>` +
-    `<p class="gfoot">Its windows and settings go with it.</p>`;
-  else if (p.bundled) bot += `<p class="gfoot">It comes with AxiDPS. Turn it off if you don't use it.</p>`;
+  if (r.remove) bot += `<div class="wacts" data-p="${esc(id)}"><button class="danger" data-sact="uninstall">` +
+    `${icon("lucide:trash-2", 15, "bad")}Remove Plugin…</button></div>`;
+  else if (p.bundled) bot += `<p class="gfoot pbund">Comes with AxiDPS. Turn it off if you don't use it.</p>`;
   return {top, bot};
 }
 
@@ -4379,7 +4408,7 @@ function sidebarHtml(w) {
   const rows = (w.storeRows || []).filter(r => r.installed);
   const sec = axidpsHub.sidebar({
     plugins: rows.map(r => ({id: r.id, title: r.title, summary: r.summary || "", description: r.description,
-      icon: GLYPHS[r.icon] ? r.icon : "plug", accent: r.accent, on: r.toggle === "disable", dev: r.dev})),
+      icon: GLYPHS[r.icon] ? r.icon : "plug", accent: accentOf(r.id), on: r.toggle === "disable", dev: r.dev})),
     updates: w.nUpd || 0, clash: axidpsHub.clashNotes(ui.clash, saved.clashOk).length > 0});
   const act = axidpsHub.sidebarFor(w.nav.page);
   return sec.map(s => (s.title ? `<div class="sh">${esc(s.title)}</div>` : "") + s.items.map(i => {
@@ -4740,7 +4769,10 @@ const hub = defineWindow({
       if (fr) { const hit = (w.findRes || [])[Number(fr.dataset.findi)]; if (hit) hubFind(w, hit); return; }
       const pg = e.target.closest("[data-page]");
       const ctl = pg && e.target.closest("button, .tog, .seg, .step");
-      if (pg && !(ctl && ctl !== pg && pg.contains(ctl))) { hubGo(w, pg.dataset.page); return; }
+      if (pg && !(ctl && ctl !== pg && pg.contains(ctl))) {
+        if (pg.dataset.flash) hubFind(w, {page: pg.dataset.page, anchor: pg.dataset.flash}); else hubGo(w, pg.dataset.page);
+        return;
+      }
       const nb = e.target.closest("[data-nav]");
       if (nb) {
         const ok = p => hubPageOk(w, p);
@@ -5199,13 +5231,10 @@ const hub = defineWindow({
     hmsg.textContent = hm.msg;
     hmsg.style.display = hm.msg ? "" : "none";
     // Each hotkey as keycaps: click, then press the keys (Esc keeps the old one, Delete clears it).
-    const kcap = r => r.fixed ? `<span class="kc fixed">${G.keys(r.key)}</span>`
-      : r.waiting ? `<button class="kc rec" data-hkset="${esc(r.fullId)}" data-tip="Esc keeps the old one">Type a shortcut…</button>`
-      : r.key ? `<button class="kc" data-hkset="${esc(r.fullId)}" data-tip="click to change">${G.keys(r.key)}</button>`
-      : `<button class="kc none" data-hkset="${esc(r.fullId)}">Add shortcut</button>`;
+    const kcap = keycapHtml;
     putHtml(w.body.querySelector(".hks"), hm.groups.map((g, gi) => {
       const row = g.plugin && (w.storeRows || []).find(x => x.id === g.plugin);
-      const t = g.plugin ? axidpsHub.pluginTile({id: g.plugin, icon: row && row.icon, accent: row && row.accent, on: true}) : null;
+      const t = g.plugin ? axidpsHub.pluginTile({id: g.plugin, icon: row && row.icon, accent: accentOf(g.plugin), on: true}) : null;
       return `<h4 class="gh">${t ? G.mini(t.colour, t.icon, 20) : ""}<span>${esc(g.name)}</span></h4>` +
         `<div class="gl">${g.rows.map(r => G.row(r.name, kcap(r), {anchor: "hk:" + r.fullId})).join("")}</div>` +
         (gi === 0 ? `<p class="gfoot">The hub's key can move but always has one.</p>` : "");

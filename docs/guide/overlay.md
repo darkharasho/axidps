@@ -345,16 +345,20 @@ by hand, see [Installing](../plugins/README.md#installing) in the plugin guide.
 
 Each plugin you have has a page, from the sidebar's **Plugins**. From the top:
 
-- Its name, what it does, who made it and how far it is trusted, with **Update** when there is
-  one and a switch to turn it on or off.
-- **Windows**: its windows, with **Show** or **Hide**. Click one for that window's page.
+- Its tile, name and what it does, who made it, its version and how far it is trusted
+  (**Reviewed**, **Not reviewed yet**, or **Comes with AxiDPS**), and a switch to turn it on or
+  off. When a new version is ready, a strip under it says so, with **Update**.
+- **Windows**: its windows, each with a switch to show or hide it. Click one for that window's
+  page.
 - **Settings**: what the plugin lets you set. A plugin with its own settings page shows it
   here too.
-- **Hotkeys**, and **Notifications**: whether this plugin may show notices and play sounds.
-- **What it can see**: what it asked for, and any sites it connects to.
-- **View in the Plugin Store**, its version and id, and **Remove plugin…**, which uninstalls it
-  with its windows and settings.
+- **Hotkeys** (click a shortcut, then press the keys), and **Notifications**: whether this
+  plugin may show notices and play sounds.
+- **What it can see**: what it asked for, and any sites it connects to. Highlighted lines are
+  access the plugin registry reviewed.
+- **View in Plugin Store**, its version, and **Remove Plugin…**, which uninstalls it with its
+  windows and settings.
 
-Some settings pages have **Pop out**: the hub shrinks to just that page, at the side of the
-screen and not dimmed, so you can watch the game change while you set it. Click the axidps
-button, or **All settings**, to get the full hub back.
+Some plugins have **Pop Out** at the top: the hub shrinks to just that plugin's settings page,
+at the side of the screen and not dimmed, so you can watch the game change while you set it.
+Click the axidps button, or **All Settings**, to get the full hub back.

@@ -409,12 +409,13 @@
   function usesOf(x) {
     const perms = Array.isArray(x && x.permissions) ? x.permissions : [];
     const net = Array.isArray(x && x.network) ? x.network.filter(h => typeof h === "string") : [];
+    // perm: what the line is about (a permission, or combo, net, gw2api, channels), for its icon.
     const out = perms.filter(k => own(PERMISSION_TEXT, k))
-      .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k)}));
-    for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k))});
-    if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false});
-    if (perms.includes("gw2api") && apiScopesOf(x).length) out.push({text: `GW2 API: ${apiScopesOf(x).join(", ")}.`, deep: false});
-    if (channelsOf(x).length) out.push({text: `Shares messages with other plugins on ${andList(channelsOf(x))}.`, deep: false});
+      .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k), perm: k}));
+    for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k)), perm: "combo"});
+    if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false, perm: "net"});
+    if (perms.includes("gw2api") && apiScopesOf(x).length) out.push({text: `GW2 API: ${apiScopesOf(x).join(", ")}.`, deep: false, perm: "gw2api"});
+    if (channelsOf(x).length) out.push({text: `Shares messages with other plugins on ${andList(channelsOf(x))}.`, deep: false, perm: "channels"});
     return out;
   }
 
@@ -575,7 +576,7 @@
   // frames are page/demo-plugin/*.html. `{plugin, store}`: the list entry and its store row.
   function sampleTimer() {
     const plugin = {id: "demo.squad-timer", name: "Squad Timer", version: "1.2.0", author: "demo", api: 1,
-      summary: "Pull timers for your squad", permissions: ["fight", "squad"], network: [], channels: [], gw2api: [],
+      summary: "Pull timers for your squad", accent: "#3d7bf5", permissions: ["fight", "squad"], network: [], channels: [], gw2api: [],
       demoBase: "demo-plugin/", bundled: false, trust: "verified", granted: [], reason: null, store: true,
       windows: [
         {id: "timer", title: "Squad Timer", entry: "timer.html", description: "pull and phase timers", icon: "activity",

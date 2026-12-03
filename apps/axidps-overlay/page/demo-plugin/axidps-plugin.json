@@ -4,6 +4,7 @@
   "version": "1.2.0",
   "author": "demo",
   "summary": "Pull timers for your squad",
+  "accent": "#3d7bf5",
   "api": 1,
   "permissions": ["fight", "squad"],
   "windows": [

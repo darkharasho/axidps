@@ -655,7 +655,7 @@ test("usesOf adds a line for squad with position", () => {
 test("usesOf: files says it keeps files on the PC, marked deep", () => {
   const s = storePayload([listing("s.files", { permissions: ["files"] })]);
   assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses,
-    [{ text: "Downloads and keeps files on your PC (up to 1 GB).", deep: true }]);
+    [{ text: "Downloads and keeps files on your PC (up to 1 GB).", deep: true, perm: "files" }]);
 });
 
 test("build: only to build frames, on change only, null without a character", () => {
@@ -717,7 +717,7 @@ test("build is a deeper permission with its own card line", () => {
   assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["fight", "build"] })),
     ["Reads your fight data", "Sees your gear and build"]);
   const s = storePayload([listing("s.gear", { permissions: ["build"] })]);
-  assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses, [{ text: "Sees your gear and build.", deep: true }]);
+  assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses, [{ text: "Sees your gear and build.", deep: true, perm: "build" }]);
 });
 
 test("worldMarker checks and clamps a plugin's marker", () => {
@@ -854,8 +854,8 @@ test("storeModel rows: trust, uses sentence, action and note", () => {
   ]);
   const c = Object.fromEntries(ph.storeModel(s, "").cards.map(x => [x.id, x]));
   assert.strictEqual(c["v.ok"].trust, "verified");
-  assert.deepStrictEqual(c["v.ok"].uses, [{ text: "Reads your fight data.", deep: false },
-    { text: "Talks to api.example.com.", deep: false }]);
+  assert.deepStrictEqual(c["v.ok"].uses, [{ text: "Reads your fight data.", deep: false, perm: "fight" },
+    { text: "Talks to api.example.com.", deep: false, perm: "net" }]);
   assert.strictEqual(c["v.ok"].action, "install");
   assert.strictEqual(c["v.ok"].note, "");
   assert.strictEqual(c["u.new"].trust, "unverified");
@@ -890,13 +890,13 @@ test("storeModel rows: trust, uses sentence, action and note", () => {
 test("storeModel uses sentence: deeper permissions are marked, network hosts named", () => {
   const s = storePayload([listing("d.eep", { permissions: ["fight", "textures", "squad"], network: ["a.example.com", "b.example.com"] })]);
   assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses, [
-    { text: "Reads your fight data.", deep: false },
-    { text: "Changes how the game's icons look (commander tags, markers, targets).", deep: true },
-    { text: "Reads your squad and party.", deep: false },
-    { text: "Talks to a.example.com and b.example.com.", deep: false },
+    { text: "Reads your fight data.", deep: false, perm: "fight" },
+    { text: "Changes how the game's icons look (commander tags, markers, targets).", deep: true, perm: "textures" },
+    { text: "Reads your squad and party.", deep: false, perm: "squad" },
+    { text: "Talks to a.example.com and b.example.com.", deep: false, perm: "net" },
   ]);
   const none = storePayload([listing("n.one", { permissions: [], network: ["x.com", "y.com", "z.com"] })]);
-  assert.deepStrictEqual(ph.storeModel(none, "").cards[0].uses, [{ text: "Talks to x.com, y.com and z.com.", deep: false }]);
+  assert.deepStrictEqual(ph.storeModel(none, "").cards[0].uses, [{ text: "Talks to x.com, y.com and z.com.", deep: false, perm: "net" }]);
 });
 
 test("storeModel filters: All, Installed and Updates, with counts", () => {
