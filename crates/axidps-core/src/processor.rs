@@ -543,6 +543,12 @@ impl Processor {
         &self.registry
     }
 
+    /// While the recording fight waits for the squad to come back (`regroup_ms`): when the last
+    /// squad member left combat. `None` otherwise (always with no grace).
+    pub fn waiting_since(&self) -> Option<u64> {
+        self.active.as_ref()?.empty_since
+    }
+
     pub fn tick(&mut self, now_ms: u64) -> Option<FightOutcome> {
         self.check_inactive(now_ms)
     }
