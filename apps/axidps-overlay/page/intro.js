@@ -207,6 +207,11 @@ const axidpsIntro = (() => {
   };
   const BUTTON = ["The axidps button", "It lives here, by the game's menu. Click it, or press %KEY%, for the other windows, plugins and settings."];
 
-  return {layout, schedule, frame, morph, captionAt, feed, CAPTIONS, BUTTON, T, BARS};
+  // The tour's version: bump it to show a new tour once to everyone who has seen an older one.
+  const VERSION = 2;
+  // Is the tour due? On a fresh install, or while the version the player last saw is older.
+  const due = (savedIntroVersion, isFresh) => !!isFresh || !(Number.isFinite(savedIntroVersion) && savedIntroVersion >= VERSION);
+
+  return {layout, schedule, frame, morph, captionAt, feed, CAPTIONS, BUTTON, T, BARS, VERSION, due};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsIntro;

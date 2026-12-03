@@ -299,7 +299,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", corners: "theme", width: {}, noFight: {}, names: {},
   win: {}, dragFree: false, dragDetails: false, mapHide: true, detailAt: "beside", profiles: [], profile: "",
-  clashOk: [], introSeen: true};
+  clashOk: [], introVersion: axidpsIntro.VERSION};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
@@ -583,7 +583,7 @@ function hubRoom() {
 }
 const hubSizeNow = sc => { const [w, h] = axidpsHub.hubSize(sc); return [w, hubFitH ? Math.min(h, hubFitH) : h]; };
 function setOpen(w, on) {
-  if (on && ui.intro) endIntro();
+  if (on && ui.intro) endIntro({seen: false});
   if (on && capped(w) && !isOpen(w) && wins.filter(x => capped(x) && isOpen(x)).length >= CAP) {
     ui.capRefused = true;
     renderAll();
@@ -4712,7 +4712,7 @@ const intro = defineWindow({
     w.body.innerHTML = `<div class="intro"><div class="halo"></div><div class="word">axidps<small>Welcome. Here's what you get.</small></div>` +
       `<div class="iwins"></div><canvas class="logo accent"></canvas><canvas class="logo rest" width="32" height="32"></canvas>` +
       `<div class="ring"></div><div class="skip">Esc or click to skip</div></div>`;
-    w.body.onclick = () => endIntro();
+    w.body.onclick = () => skipIntro();
   },
 });
 const introCap = ([title, text]) => {
@@ -4833,30 +4833,41 @@ function startIntro() {
     // `at`: held on one moment (screenshots, tools/overlay-fake-dll.py).
     const f = axidpsIntro.frame(plan, sched, ui.intro.at != null ? ui.intro.at : now - ui.intro.t0);
     apply(f);
-    if (f.done) { endIntro(); return; }
+    if (f.done) { endIntro({seen: true}); return; }
     ui.intro.timer = setTimeout(step, Math.max(1, 16 - (performance.now() - now)));
   };
   ui.intro.timer = setTimeout(step, 0);
 }
-// Over (or skipped): the windows come back as they were, and it isn't shown again by itself.
-function endIntro() {
+// Over: the windows come back as they were. It counts as seen (and isn't shown again by itself)
+// only when `seen`: the tour finished or the player skipped it on purpose. Opening the map, a
+// window or Arrange ends it unseen, so it runs again. A second call does nothing.
+function endIntro({seen}) {
   if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
-  if (!saved.introSeen) { saved.introSeen = true; save(); }
   if (!ui.intro) return;
+  if (seen && saved.introVersion !== axidpsIntro.VERSION) { saved.introVersion = axidpsIntro.VERSION; save(); }
   clearTimeout(ui.intro.timer);
   ui.intro = null;
   intro.body.querySelector(".iwins").innerHTML = "";
   for (const w of wins) if (INTRO_TOUR.includes(w.id)) w.drawn = undefined;
   renderAll();
 }
-// Due (a fresh install): starts a moment after the player is first in the world, map closed.
+// A click or Esc skips the tour on purpose, but not in its first moments (the click that opened
+// the game, a stray Esc): those are ignored.
+function skipIntro() {
+  if (!ui.intro) return;
+  const at = ui.intro.at != null ? ui.intro.at : ui.intro.t0 ? performance.now() - ui.intro.t0 : 0;
+  if (at < INTRO_SKIP_AFTER) return;
+  endIntro({seen: true});
+}
+const INTRO_SKIP_AFTER = 1500;
+// Due (a fresh install: starts a moment after the player is first in the world, map closed.
 let introTimer = 0;
 function introWhenReady(inWorld) {
-  if (saved.introSeen || ui.intro || !inWorld || ui.mapOpen || ui.editing) {
+  if (!axidpsIntro.due(saved.introVersion, false) || ui.intro || !inWorld || ui.mapOpen || ui.editing) {
     if (introTimer && (!inWorld || ui.mapOpen)) { clearTimeout(introTimer); introTimer = 0; }
     return;
   }
-  if (!introTimer) introTimer = setTimeout(() => { introTimer = 0; if (!saved.introSeen && !ui.mapOpen) startIntro(); }, 2500);
+  if (!introTimer) introTimer = setTimeout(() => { introTimer = 0; if (axidpsIntro.due(saved.introVersion, false) && !ui.mapOpen) startIntro(); }, 2500);
 }
 
 // ---- host calls ----------------------------------------------------------------------------
@@ -4872,7 +4883,7 @@ window.axidps = {
   game(g) {
     pluginHost.game(g);
     const m = !!(g && g.map_open);
-    if (m !== ui.mapOpen) { ui.mapOpen = m; if (m && ui.intro) endIntro(); renderAll(); }
+    if (m !== ui.mapOpen) { ui.mapOpen = m; if (m && ui.intro) endIntro({seen: false}); renderAll(); }
     introWhenReady(!!(g && g.in_world));
   },
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
@@ -4925,13 +4936,13 @@ window.axidps = {
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
         clashOk: Array.isArray(s.clashOk) ? s.clashOk.filter(k => typeof k === "string") : [],
-        // The first-run intro: due only on a fresh install (false is written then), never for a
-        // settings file from before it.
-        introSeen: s.introSeen !== false,
+        // The first-run intro: the version of the tour the player last saw (0: none). The old
+        // introSeen: true counts as version 1, so the current tour shows once.
+        introVersion: Number.isFinite(s.introVersion) ? s.introVersion : s.introSeen === true ? 1 : 0,
         rows: s.rows ?? Math.max(15, ...Object.values(s.cfg || {}).map(c => (c && c.maxRows) || 0))};
     }
     // A fresh install (nothing saved): the intro is due, and stays due until it has run.
-    if (!(s && s.v === 1)) { saved.introSeen = false; migrated = true; }
+    if (!(s && s.v === 1)) { saved.introVersion = 0; migrated = true; }
     // Details was a window of its own, saved open and placed: now it opens only from a click.
     if (saved.open.details !== undefined || saved.pos.details) {
       delete saved.open.details; delete saved.pos.details; migrated = true;
@@ -5003,7 +5014,7 @@ window.axidps = {
     renderAll();
   },
   edit(on) {
-    if (on && ui.intro) endIntro();
+    if (on && ui.intro) endIntro({seen: false});
     ui.editing = !!on;
     if (!on) {
       if (mdrag) endPreview();
@@ -5046,7 +5057,7 @@ window.axidps = {
   // A click outside the hub, or Esc (the DLL's modal handling). While the name field has focus Esc
   // arrives as a key instead; a click outside then only ends the typing.
   dismiss() {
-    if (ui.intro) { endIntro(); return; }
+    if (ui.intro) { skipIntro(); return; }
     if (ui.text) { endText(true); return; }
     if (hub.ask) { const a = hub.ask; hub.ask = null; renderAll(); if (a.cancel) a.cancel(); return; }
     // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).

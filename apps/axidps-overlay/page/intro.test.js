@@ -144,3 +144,11 @@ test("on an ultrawide screen a window past the atlas is shown where the intro ca
   assert.strictEqual(p.wins[0].x, 553, "the Meter stays where it is");
   assert.ok(I.schedule(p).wins[1].back > 0);
 });
+
+test("the tour is due on a fresh install, for older versions and for those who never saw one", () => {
+  assert.strictEqual(I.due(undefined, true), true);
+  assert.strictEqual(I.due(undefined, false), true);
+  assert.strictEqual(I.due(1, false), true);
+  assert.strictEqual(I.due(I.VERSION, false), false);
+  assert.strictEqual(I.due(I.VERSION + 1, false), false);
+});
