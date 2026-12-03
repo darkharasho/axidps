@@ -31,6 +31,13 @@ SECTIONS = [
     ('Plugins', [
         ('docs/plugins/README.md', 'Plugin-Guide'),
         ('docs/plugins/api.md', 'Plugin-API'),
+        ('docs/plugins/api/sdk.md', 'Plugin-API-SDK'),
+        ('docs/plugins/api/fight-feeds.md', 'Plugin-API-Fight-Feeds'),
+        ('docs/plugins/api/game-feeds.md', 'Plugin-API-Game-Feeds'),
+        ('docs/plugins/api/hotkeys-channels-gw2api.md', 'Plugin-API-Hotkeys-Channels-GW2-API'),
+        ('docs/plugins/api/world-and-files.md', 'Plugin-API-World-and-Files'),
+        ('docs/plugins/api/theming.md', 'Plugin-API-Theming'),
+        ('docs/plugins/api/protocol.md', 'Plugin-API-Wire-Protocol'),
         ('docs/plugins/permissions.md', 'Plugin-Permissions'),
     ]),
     ('Development', [

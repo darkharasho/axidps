@@ -28,6 +28,13 @@ const SECTIONS = [
   {title: "Plugins", pages: [
     {file: "plugins/README.md", url: "/docs/plugins/", nav: "Writing plugins"},
     {file: "plugins/api.md", url: "/docs/plugins/api/", nav: "API reference"},
+    {file: "plugins/api/sdk.md", url: "/docs/plugins/api/sdk/", nav: "The SDK", sub: true},
+    {file: "plugins/api/fight-feeds.md", url: "/docs/plugins/api/fight-feeds/", nav: "Fight feeds", sub: true},
+    {file: "plugins/api/game-feeds.md", url: "/docs/plugins/api/game-feeds/", nav: "Game feeds", sub: true},
+    {file: "plugins/api/hotkeys-channels-gw2api.md", url: "/docs/plugins/api/hotkeys-channels-gw2api/", nav: "Hotkeys, channels, GW2 API", sub: true},
+    {file: "plugins/api/world-and-files.md", url: "/docs/plugins/api/world-and-files/", nav: "Icons, world and files", sub: true},
+    {file: "plugins/api/theming.md", url: "/docs/plugins/api/theming/", nav: "Theming", sub: true},
+    {file: "plugins/api/protocol.md", url: "/docs/plugins/api/protocol/", nav: "Wire protocol", sub: true},
     {file: "plugins/permissions.md", url: "/docs/plugins/permissions/", nav: "Permissions and trust"},
   ]},
 ];
@@ -49,14 +56,14 @@ function renderer(page) {
       if (lang && hljs.getLanguage(lang)) return `<pre class="hl"><code>${hljs.highlight(code, {language: lang}).value}</code></pre>`;
       return `<pre class="hl"><code>${esc(code)}</code></pre>`;
     }});
-  const seen = new Map(), toc = [];
+  const seen = new Map(), toc = [], ids = [];
   md.core.ruler.push("anchors", state => {
     const t = state.tokens;
     for (let i = 0; i < t.length; i++) {
       if (t[i].type !== "heading_open") continue;
       const text = t[i + 1].children.filter(c => c.type === "text" || c.type === "code_inline").map(c => c.content).join("");
       const id = slug(text, seen);
-      t[i].attrSet("id", id);
+      t[i].attrSet("id", id); ids.push(id);
       const level = Number(t[i].tag.slice(1));
       if (level === 2 || level === 3) toc.push({level, id, text});
     }
@@ -88,7 +95,20 @@ function renderer(page) {
   // Tables scroll on their own on narrow screens instead of widening the page.
   md.renderer.rules.table_open = () => '<div class="table"><table>';
   md.renderer.rules.table_close = () => "</table></div>";
-  return {md, toc};
+  return {md, toc, ids};
+}
+
+// The API reference was one page; its sub pages took its sections. Old links like
+// /docs/plugins/api/#the-wvw-feed go to the sub page that now has that heading.
+function movedAnchors(page) {
+  const map = {};
+  for (const p of PAGES) {
+    if (!p.file.startsWith(page.file.replace(/\.md$/, "/"))) continue;
+    const r = renderer(p);
+    r.md.render(readFileSync(join(DOCS, p.file), "utf8"));
+    for (const id of r.ids) map[id] ??= p.url + "#" + id;
+  }
+  return map;
 }
 
 const head = (title, desc) => `<!doctype html>
@@ -128,7 +148,7 @@ const footer = `<footer class="foot">
 
 const sidebar = current => `<nav class="docnav" id="docnav" aria-label="Docs">
 ${SECTIONS.map(s => `  <p>${s.title}</p>
-  <ul>${s.pages.map(p => `<li><a href="${p.url}"${p.url === current ? ' aria-current="page"' : ""}>${p.nav}</a></li>`).join("")}</ul>`).join("\n")}
+  <ul>${s.pages.map(p => `<li${p.sub ? ' class="sub"' : ""}><a href="${p.url}"${p.url === current ? ' aria-current="page"' : ""}>${p.nav}</a></li>`).join("")}</ul>`).join("\n")}
   <p>Theme</p>
   <div class="theme-mini" role="radiogroup" aria-label="Site theme"></div>
 </nav>`;
@@ -143,6 +163,7 @@ function docPage(page) {
   const i = PAGES.indexOf(page), prev = PAGES[i - 1], next = PAGES[i + 1];
   const editUrl = `${REPO}/edit/main/docs/${page.file}`;
   const hasMermaid = html.includes('class="mermaid"');
+  const moved = page.file === "plugins/api.md" ? movedAnchors(page) : null;
   return `${head(`${title}: axidps docs`, firstPara || `axidps ${page.section.toLowerCase()}: ${page.nav}`)}
 <body class="docs">
 ${header(page.section)}
@@ -164,6 +185,10 @@ ${toc.length > 2 ? `<aside class="toc" aria-label="On this page"><p>On this page
 </div>
 ${footer}
 <script src="/docs.js" type="module"></script>
+${moved ? `<script>
+(() => { const m = ${JSON.stringify(moved)}, h = decodeURIComponent(location.hash.slice(1));
+  if (h && !document.getElementById(h) && m[h]) location.replace(m[h]); })();
+</script>` : ""}
 ${hasMermaid ? `<script type="module">
 import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
 const light = document.documentElement.hasAttribute("data-light");

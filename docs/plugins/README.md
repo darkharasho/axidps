@@ -51,7 +51,7 @@ in your plugin folder, its windows reload. Your plugin gets the same Content-Sec
 in the overlay, so anything it blocks there is blocked here too.
 
 Options: `--port <n>` (default 8711), `--no-open` (don't open the browser). The page takes the
-demo's own options after `?demo`: `&theme=frost` (any theme id, see [Theming](api.md#theming)) and
+demo's own options after `?demo`: `&theme=frost` (any theme id, see [Theming](api/theming.md)) and
 `&edit` (arrange mode).
 
 ### Work in the game
@@ -173,9 +173,9 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `permissions` | no | A list from `fight`, `squad`, `game`, `gw2api`, `wvw` (basic) and `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build`, `files` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
 | `network` | no | Host names your plugin may reach over HTTPS on port 443, like `api.example.com`, or `*.example.com` for any subdomain (not the bare domain). No scheme, port or path. Public names only: no IP addresses, no single-label names like `localhost`, no `*.com`, and nothing under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. |
 | `windows` | yes | 1 to 4 windows. |
-| `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api.md#channels). Shown on the plugin's page in the hub. |
-| `gw2api` | with the `gw2api` permission | The GW2 API permissions your tokens may use: any of `account`, `builds`, `characters`, `guilds`, `inventories`, `progression`, `pvp`, `tradingpost`, `unlocks`, `wallet`, `wvw`. See [The GW2 API](api.md#the-gw2-api). |
-| `hotkeys` | no | Up to 8 keys the player can bind for your plugin, each `{"id", "name", "default", "passThrough"}`: `id` is `a-z 0-9 -` (at most 32), `name` says what it does in the hub's Hotkeys page, `default` (optional) is the key it starts on, like `"Ctrl+Shift+K"` or `"F7"`, when no other plugin has that key, and `passThrough` (optional, `true` or `false`) lets the game get the key too. The game sees a bound key only when its hotkey is `passThrough`. Your windows get a [`hotkey` event](api.md#hotkeys) when it's pressed. Needs no permission. |
+| `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api/hotkeys-channels-gw2api.md#channels). Shown on the plugin's page in the hub. |
+| `gw2api` | with the `gw2api` permission | The GW2 API permissions your tokens may use: any of `account`, `builds`, `characters`, `guilds`, `inventories`, `progression`, `pvp`, `tradingpost`, `unlocks`, `wallet`, `wvw`. See [The GW2 API](api/hotkeys-channels-gw2api.md#the-gw2-api). |
+| `hotkeys` | no | Up to 8 keys the player can bind for your plugin, each `{"id", "name", "default", "passThrough"}`: `id` is `a-z 0-9 -` (at most 32), `name` says what it does in the hub's Hotkeys page, `default` (optional) is the key it starts on, like `"Ctrl+Shift+K"` or `"F7"`, when no other plugin has that key, and `passThrough` (optional, `true` or `false`) lets the game get the key too. The game sees a bound key only when its hotkey is `passThrough`. Your windows get a [`hotkey` event](api/hotkeys-channels-gw2api.md#hotkeys) when it's pressed. Needs no permission. |
 
 Each window:
 
@@ -190,8 +190,8 @@ Each window:
 | `place` | no | Where the window first appears: `beside-meter` (default; in a row to the right of the Support window) or `below-meter`. The player can move it; its position is saved. |
 | `in` | no | `overlay` (default) or `hub`. A `hub` window is drawn on the plugin's page in the hub, under its settings, below the plugin's on/off switch. `open` and `place` are ignored for it, it isn't listed on the Windows page, and it keeps running while the hub is closed. Its frame is as wide as the page; `resize` sets only its height. axidps versions before 0.2.0-rc.18 ignore this key and show the window as an ordinary window. |
 | `popout` | no | `true` gives a hub page a **Pop out** button (while the plugin is on): the hub shrinks to just this page in a small window over the game, not dimmed, so the player can watch your changes take effect. Ignored on other windows. Versions before 0.2.0-rc.21 ignore it. |
-| `popup` | no | `true` makes the window a [pop-up](api.md#pop-up-windows): centred over the game, no title bar, clicks pass through it, hidden until your page calls `axidps.window.show()`. At most one per plugin, not with `"in": "hub"`; `open` and `place` are ignored on it. Versions before 1.0.12 ignore it. |
-| `settings` | no | Options the player sets on the plugin's page in the hub, at most 16. See [Settings in the hub](api.md#settings-in-the-hub). |
+| `popup` | no | `true` makes the window a [pop-up](api/sdk.md#pop-up-windows): centred over the game, no title bar, clicks pass through it, hidden until your page calls `axidps.window.show()`. At most one per plugin, not with `"in": "hub"`; `open` and `place` are ignored on it. Versions before 1.0.12 ignore it. |
+| `settings` | no | Options the player sets on the plugin's page in the hub, at most 16. See [Settings in the hub](api/sdk.md#settings-in-the-hub). |
 
 Text the page shows (titles, names, statuses) is cut to 80 characters.
 
