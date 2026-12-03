@@ -27,6 +27,7 @@ crates/axidps-mock-producer
 apps/axidps-overlay
 tools/plugin-tests
 tools/overlay-fake-dll.py
+tools/hub-shots
 tools/npc-names.py
 tools/public-allowlist
 tools/public-check
@@ -44,5 +45,6 @@ docs/plugins
 docs/assets
 docs/RELEASING.md
 docs/custom-windows-stats.md
+docs/dev
 docs/guide
 site
