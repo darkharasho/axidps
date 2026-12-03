@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.1.2 — December 2, 2026
+
+Plugins that store files or draw in the game world work again, so Marker Packs can install packs and show markers.
+
+## Fixed
+
+- **Plugins that store files or draw markers.** Plugins couldn't save files, download, or draw icons and trails in the game world: their requests got no answer. In Marker Packs this kept the Install buttons greyed out and showed no markers. They work now. (#87)
+- **For plugin authors:** the store can now show hidden plugins and preview versions to testers only. Testers are listed in the registry with their dev key, and `axidps plugin dev-key` says whether you're one. See "Store testers" in the permissions docs. (#86)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.1.1 — December 2, 2026
 
 The screen picture on the hub's Windows page is easier to read, and plugin windows can open their plugin's page in the hub.
