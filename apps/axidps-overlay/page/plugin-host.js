@@ -1146,9 +1146,15 @@
     // A window asking (window.toggle) for another of its plugin's windows: opened beside it, or
     // closed when it is open from the same window with the same data, as a player click opens
     // Details. The opened window hears why (`opened`), and {from: null, data: null} once closed.
+    // One of the plugin's hub pages instead: the hub opens on the plugin's page (`data` unused).
     toggleBeside(ent, id, data) {
       const env = this.env;
-      const t = this.entries.find(e => e !== ent && !e.hub && e.w && e.plugin.id === ent.plugin.id && e.win.id === id);
+      const page = this.entries.find(e => e.hub && e.plugin.id === ent.plugin.id && e.win.id === id);
+      if (page) {
+        if (!ent.hub && ent.w && env.openPage) env.openPage(String(ent.plugin.id));
+        return;
+      }
+      const t =this.entries.find(e => e !== ent && !e.hub && e.w && e.plugin.id === ent.plugin.id && e.win.id === id);
       if (!t || ent.hub || !ent.w) return;
       const key = JSON.stringify(data);
       if (env.isOpen(t.w) && t.beside && t.beside.from === ent.win.id && t.beside.key === key) {
