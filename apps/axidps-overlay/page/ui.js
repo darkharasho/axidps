@@ -3524,11 +3524,20 @@ function miniScreen(items) {
   const [sw, sh] = ui.screen, name = new Map(items.map(i => [i.id, i]));
   const pc = (v, t) => (Math.max(0, Math.min(1, v / t)) * 100).toFixed(2) + "%";
   const box = r => `left:${pc(r.x, sw)};top:${pc(r.y, sh)};width:${pc(r.w, sw)};height:${pc(r.h, sh)}`;
+  // A window is drawn at least big enough for its name (an empty one out of combat is little more
+  // than its title bar). Windows in the right or lower half are anchored by that edge, so the
+  // extra size grows inwards and the box stays on the screen.
+  const winBox = r => {
+    const x = Math.max(0, Math.min(r.x, sw - r.w)), y = Math.max(0, Math.min(r.y, sh - r.h));
+    const h = x + r.w / 2 > sw / 2 ? `right:${pc(sw - x - r.w, sw)}` : `left:${pc(x, sw)}`;
+    const v = y + r.h / 2 > sh / 2 ? `bottom:${pc(sh - y - r.h, sh)}` : `top:${pc(y, sh)}`;
+    return `${h};${v};width:${pc(r.w, sw)};height:${pc(r.h, sh)}`;
+  };
   const zones = (ui.zones || []).filter(z => z && z.w > 0 && z.h > 0).map(z =>
     `<i class="mz" style="${box(z)}">${esc(String(z.label || "").toLowerCase())}</i>`).join("");
   const shown = movable().filter(v => isOpen(v) && name.has(v.id)).map(v => {
     const it = name.get(v.id), k = winTile(v).line;
-    return `<div class="mw" data-page="win:${esc(v.id)}" data-tip="${esc(it.name)}" style="${box(rectOf(v))};border-color:${k}">` +
+    return `<div class="mw" data-page="win:${esc(v.id)}" data-tip="${esc(it.name)}" style="${winBox(rectOf(v))};border-color:${k}">` +
       `<b style="background:${alpha(k, 0.35)}">${esc(it.name)}</b>` +
       [80, 62, 45].map(f => `<i style="width:${f}%;background:${alpha(k, 0.45)}"></i>`).join("") + `</div>`;
   }).join("");
