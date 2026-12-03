@@ -42,6 +42,8 @@ A sidebar on the left lists its pages; the page you pick fills the rest. The arr
 go back and forward through the pages you've opened, as in a browser, and **Arrange** starts
 [moving windows](#moving-windows) from any page.
 
+The hub keeps its own dark look whatever theme you pick; themes style your windows.
+
 The sidebar has three parts:
 
 - At the top: **Windows**, **Appearance**, **Profiles** and the **Plugin Store**. A number on

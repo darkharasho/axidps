@@ -279,7 +279,7 @@ const axidpsHub = (() => {
   }
   // The hub's line about its own key (k: the hub key's name).
   function hubKeyNote(k) {
-    return (keyLabel(k) || "Alt+Shift+M") + " opens and closes this";
+    return keyLabel(k) || "Alt+Shift+M";
   }
 
   // The arcdps page: the host's state (axidps.addons: {can, dir, arcdps: {on, want} | null,
@@ -400,17 +400,48 @@ const axidpsHub = (() => {
     return clip(first);
   }
 
+  // The sidebar's tiles, as the design mockup draws them: a Lucide icon (icons-lucide.js) on a colour.
+  const PAGE_TILE = {windows: ["layout-dashboard", "#3d6fd9"], appearance: ["palette", "#9b59d0"],
+    profiles: ["user-round", "#5b6b84"], store: ["shopping-bag", "#1f8fe0"], hotkeys: ["keyboard", "#5b6b84"],
+    combat: ["swords", "#c0392b"], notifications: ["bell", "#d9534f"], accounts: ["key-round", "#c98a12"],
+    addons: ["puzzle", "#4a8a5a"], updates: ["refresh-cw", "#5b6b84"]};
+  // A plugin's glyph (plugin-host's ICONS) as the Lucide icon the hub draws for it.
+  const GLYPH_LUCIDE = {chart: "bar-chart-3", users: "users", shield: "shield-check", swords: "swords",
+    activity: "activity", "maximize-2": "maximize-2", "trash-2": "trash-2", x: "x", grid: "layout-grid",
+    layers: "layers", sliders: "sliders-horizontal", plug: "plug", download: "download", columns: "columns-3",
+    plus: "plus", history: "history", list: "list", alert: "alert-triangle", search: "search",
+    bag: "shopping-bag", keyboard: "keyboard", bell: "bell", key: "key-round"};
+  // The plugins that come with axidps keep the mockup's own icon and colour.
+  const BUNDLED_TILE = {"axidps.perf": ["gauge", "#c98a12"], "axidps.cursors": ["mouse-pointer-2", "#1a92a8"],
+    "axidps.outline": ["scan-face", "#c04a8f"]};
+  // Other plugins: their accent ("#rrggbb") if they give one, else one of these picked by their id, so
+  // a plugin keeps its colour. A plugin that is off is grey.
+  const TILE_COLOURS = ["#3d7bf5", "#8957e5", "#2ea043", "#d1453b", "#c98a12", "#1a92a8", "#c04a8f", "#c8652a", "#5865f2"];
+  const TILE_OFF = "#3a414d";
+  function pluginTile({id, icon, accent, on} = {}) {
+    const own = BUNDLED_TILE[id];
+    const lucide = own ? own[0] : own === undefined && Object.prototype.hasOwnProperty.call(GLYPH_LUCIDE, icon) ? GLYPH_LUCIDE[icon] : "plug";
+    let colour = typeof accent === "string" && /^#[0-9a-fA-F]{6}$/.test(accent) ? accent.toLowerCase() : own ? own[1] : "";
+    if (!colour) {
+      let h = 0;
+      for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      colour = TILE_COLOURS[h % TILE_COLOURS.length];
+    }
+    return {icon: lucide, colour: on === false ? TILE_OFF : colour};
+  }
+  const pageTile = id => ({icon: PAGE_TILE[id][0], colour: PAGE_TILE[id][1]});
+
   // The sidebar: the top pages (the store with its update count), the installed plugins (on ones
   // first, each with its summary line and Off when off) and the General pages (Other Addons with a dot
   // while a clash needs the player). plugins: [{id, title, summary, description, icon, on, dev}].
   function sidebar({plugins, updates, clash} = {}) {
-    const top = TOP_PAGES.map(([id, label]) => ({id, label, icon: id,
+    const top = TOP_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id),
       badge: id === "store" && updates > 0 ? Number(updates) : 0}));
     const list = (Array.isArray(plugins) ? plugins : []).filter(p => p && p.id != null);
     const mine = list.filter(p => p.on).concat(list.filter(p => !p.on)).map(p => ({id: "plugin:" + p.id,
       label: String(p.title || p.id), sub: pluginSummary(p.summary, p.description), icon: p.icon || "plug",
-      off: !p.on, dev: !!p.dev}));
-    const general = GENERAL_PAGES.map(([id, label]) => ({id, label, icon: id, dot: id === "addons" && !!clash}));
+      tile: pluginTile({id: p.id, icon: p.icon, accent: p.accent, on: !!p.on}), off: !p.on, dev: !!p.dev}));
+    const general = GENERAL_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id), dot: id === "addons" && !!clash}));
     return [{title: "", items: top}].concat(mine.length ? [{title: "Plugins", items: mine}] : [], [{title: "General", items: general}]);
   }
 
@@ -526,7 +557,7 @@ const axidpsHub = (() => {
   }
 
   return {TABS, tabFor, addonRows,
-    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
+    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
 })();

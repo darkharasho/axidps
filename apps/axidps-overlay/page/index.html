@@ -80,7 +80,6 @@
   body.bar-flat .bar { background: transparent; }
   body.bar-line .bar { background: transparent; border-bottom: 2px solid var(--accent-line); }
   body.bar-line .bar b { color: var(--accent); }
-  body.caps .hub h3 { text-transform: uppercase; letter-spacing: .1em; font-size: .88em; }
   body.caps .bar b { text-transform: uppercase; letter-spacing: .1em; font-size: calc(.88em * var(--title-scale, 1)); }
   /* Fight state: a small chip after the title. */
   .bar .state { flex: 1; white-space: nowrap; overflow: hidden; color: var(--faint); font-size: calc(11px * var(--ts, 1)); }
@@ -240,36 +239,53 @@
     --h-r-big: 14px; --h-side-w: 232px; --h-bar-h: 52px; --h-row-h: 42px; --h-ctl-h: 28px; --h-item-h: 32px;
     --h-page-w: 600px; --h-page-wide: 720px; --h-pad: 22px 28px 40px;
     --h-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.4); }
-  .hub { width: 1040px; height: 680px; display: flex; font-size: 13.5px; }
+  /* The hub keeps the design mockup's look in every theme: opaque, its own colours and type (the theme
+     tokens its rules use are set to the mockup's here), 14px corners (ui.js HUB_R for the DLL). */
+  .win[data-id="hub"] { --bg: #12151b; --bar: #12151b; --raise: #1b1f28; --raise-hi: #222833; --btn: #2a313d;
+    --btn-hi: #333b49; --line: #262c37; --line-hi: #343c49; --text: #e8eaee; --title: #f4f6f9; --dim: #8d96a5;
+    --faint: #646d7a; --accent: #7aa2f7; --accent-hi: #90b2f9; --accent-line: #34456a; --accent-soft: rgba(122,162,247,.14);
+    --good: #9ece6a; --bad: #f7768e; --font: "IBM Plex Sans", system-ui, sans-serif; --fs: 13px; --r: 10px; --rs: 7px;
+    --bw: 1px; --bg-modal: #12151b; --nav-modal: #161a21;
+    border: 1px solid var(--h-frame); border-radius: var(--h-r-hub); background: var(--h-bg); overflow: hidden;
+    --h-frame: #2a303b; --h-r-hub: 14px; --h-bg: #12151b; }
+  .hub { width: 1040px; height: 680px; display: flex; font: var(--h-fs)/var(--h-lh) var(--h-font); color: var(--h-text);
+    -webkit-font-smoothing: antialiased; }
   /* The sidebar hub: the sidebar (left) and a column with the toolbar, the clash notes and the page. */
-  .hside { width: 216px; flex: none; display: flex; flex-direction: column; min-height: 0;
-    background: var(--nav-modal); border-right: 1px solid var(--line); }
-  .hside .brand { height: 52px; flex: none; padding: 0 16px; box-sizing: border-box; cursor: move; }
-  .snav { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 8px 14px; }
-  .snav .sh { margin: 14px 8px 4px; font-size: 11px; font-weight: 600; color: var(--faint); letter-spacing: .06em; text-transform: uppercase; }
-  body.caps .snav .sh { letter-spacing: .1em; font-size: 10px; }
-  .si { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 4px 8px; border-radius: var(--rs);
-    cursor: pointer; color: var(--text); box-sizing: border-box; }
-  .si:hover { background: var(--raise-hi); }
-  .si.on { background: var(--accent-soft); color: var(--title); box-shadow: inset 0 0 0 1px var(--accent-line); }
-  .si.two { min-height: 40px; }
-  .si .sic { width: 24px; height: 24px; flex: none; border-radius: 6px; display: flex; align-items: center; justify-content: center;
-    background: var(--raise-hi); border: 1px solid var(--line-hi); box-sizing: border-box; }
-  .si.on .sic { border-color: var(--accent-line); }
+  .hside { width: var(--h-side-w); flex: none; display: flex; flex-direction: column; min-height: 0;
+    background: var(--h-side); border-right: 1px solid var(--h-line); }
+  .hside .brand { flex: none; padding: 16px 16px 10px; cursor: move; font-weight: 600; font-size: 14px; color: var(--h-title); }
+  .hside .brand .logo { width: 22px; height: 22px; border-radius: 6px; flex: none; display: flex; align-items: center;
+    justify-content: center; background: linear-gradient(135deg, #7aa2f7, #4b6fd1); font-size: 12px; font-weight: 700; color: #0b1020; }
+  .hside .brand b { font-size: 14px; font-weight: 600; color: var(--h-title); letter-spacing: 0; }
+  .hside .brand small { margin-left: auto; font-weight: 400; color: var(--h-faint); font-size: var(--h-fs-xs); }
+  .snav { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 8px 12px; }
+  .snav .sh { padding: 12px 8px 4px; font-size: var(--h-fs-xs); font-weight: 600; color: var(--h-faint); }
+  .si { display: flex; align-items: center; gap: 9px; height: var(--h-item-h); padding: 5px 8px; border-radius: var(--h-r-ctl);
+    cursor: pointer; color: var(--h-text); box-sizing: border-box; }
+  .si:hover { background: var(--h-hover); }
+  .si.on { background: var(--h-acc); color: var(--h-on-acc); }
+  .si.two { height: auto; min-height: 40px; }
+  .si .sic { width: 22px; height: 22px; flex: none; border-radius: var(--h-r-tile); display: flex; align-items: center;
+    justify-content: center; }
+  .si.two .sic { width: 26px; height: 26px; border-radius: var(--h-r-ctl); }
   .si .sl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .si .sl small { display: block; font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; }
-  .si.off .sl { color: var(--dim); }
-  .si .soff { font-size: 11px; color: var(--faint); }
-  .si .sdev { font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 4px; color: var(--bg); background: var(--dev); }
-  .si .sbadge { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; font-size: 11px;
-    line-height: 18px; text-align: center; color: var(--bg); background: var(--accent); font-variant-numeric: tabular-nums; }
-  .si .sdot { width: 8px; height: 8px; border-radius: 4px; background: var(--accent); flex: none; }
+  .si .sl small { display: block; font-size: var(--h-fs-xs); line-height: 1.25; color: var(--h-faint); overflow: hidden; text-overflow: ellipsis; }
+  .si.on .sl small { color: rgba(11,16,32,.7); }
+  .si.off .sl { color: var(--h-dim); }
+  .si .soff { font-size: var(--h-fs-xs); color: var(--h-faint); }
+  .si.on .soff { color: rgba(11,16,32,.65); }
+  .si .sdev { font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 4px; color: var(--h-bg); background: var(--dev); }
+  .si .sbadge { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; font-size: 10.5px;
+    font-weight: 600; line-height: 18px; text-align: center; color: #fff; background: var(--h-bad); font-variant-numeric: tabular-nums; }
+  .si.on .sbadge { background: var(--h-on-acc); color: var(--h-acc); }
+  .si .sdot { width: 8px; height: 8px; border-radius: 4px; background: var(--h-warn); flex: none; }
   /* The settings search: its field under the name, and its results in the pages' place. */
-  .sfind { flex: none; padding: 0 10px 4px; }
-  .ffield { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 6px 0 9px; box-sizing: border-box;
-    border: 1px solid var(--line-hi); border-radius: var(--rs); background: var(--bg); cursor: text; font-size: 12.5px; color: var(--title); }
-  .ffield:hover { border-color: var(--accent-line); }
-  .ffield.focus { border-color: var(--accent); }
+  .sfind { flex: none; padding: 2px 12px 8px; }
+  .ffield { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 8px; box-sizing: border-box;
+    border: 1px solid var(--h-line); border-radius: var(--h-r-well); background: var(--h-well); cursor: text;
+    font-size: var(--h-fs); color: var(--h-text); }
+  .ffield:hover { border-color: var(--h-line-hi); }
+  .ffield.focus { border-color: var(--h-acc); box-shadow: 0 0 0 3px var(--h-acc-soft); }
   .ffield .fft { flex: 1; min-width: 0; white-space: pre; overflow: hidden; }
   .ffield .ph { color: var(--faint); }
   .ffield .caret { display: inline-block; width: 1px; height: 1.1em; margin: 0 -0.5px; vertical-align: text-bottom;
@@ -285,24 +301,24 @@
   @keyframes flash { 0%, 35% { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
     100% { background: transparent; box-shadow: inset 0 0 0 1px transparent; } }
   .hcol { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .hub .top { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 10px;
-    background: var(--nav-modal); border-bottom: 1px solid var(--line); }
+  .hub .top { height: var(--h-bar-h); flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 14px;
+    background: var(--h-bg); border-bottom: 1px solid var(--h-line); }
   .hub .top .nb { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
-    background: transparent; border-color: transparent; }
-  .hub .top .nb:hover:not(:disabled) { background: var(--raise-hi); }
-  .hub .top .nb:disabled { opacity: .35; }
-  .hub .top .ptitle { margin-left: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--title); font-size: 15px; }
-  .hub .top .arrange { display: inline-flex; align-items: center; gap: 6px; height: 28px; }
-  .hub .top .x { background: transparent; color: var(--dim); height: 28px; }
-  .hub .top .x:hover { background: var(--raise-hi); }
+    background: transparent; border: 0; border-radius: var(--h-r-ctl); color: var(--h-dim); }
+  .hub .top .nb:hover:not(:disabled) { background: var(--h-grp-hi); }
+  .hub .top .nb:disabled { opacity: .3; }
+  .hub .top .ptitle { margin-left: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--h-title); font-size: var(--h-fs-bar); font-weight: 600; }
+  /* The toolbar's buttons (Arrange, Centre, All Settings): filled, as the mockup's. */
+  .hub .top .tb { height: 28px; padding: 0 10px; border: 0; border-radius: var(--h-r-ctl); display: inline-flex;
+    align-items: center; gap: 6px; color: var(--h-text); background: var(--h-grp-hi); font: inherit; }
+  .hub .top .tb:hover { background: #2b3240; }
   .hub .top .grow { flex: 1; }
   .brand { display: flex; align-items: center; gap: 9px; }
   /* The hub drags by its name (ui.js hubGrip); Centre shows once it has been moved. */
-  .hub .top .recentre { display: none; height: 28px; }
-  .win.moved .hub .top .recentre { display: inline-flex; align-items: center; }
-  .brand b { font-size: 16px; color: var(--title); letter-spacing: .02em; }
-  .hub .top .kbd { color: var(--faint); font-size: 11.5px; margin-right: 4px; }
+  .hub .top .recentre { display: none; }
+  .win.moved .hub .top .recentre { display: inline-flex; }
+  .hub .top .kbd { color: var(--h-faint); font-size: var(--h-fs-xs); margin: 0 4px 0 8px; white-space: nowrap; }
   /* Another addon stopping one of ours: a line per clash under the toolbar, on every page. */
   .hub .clash { flex: none; }
   .hub .clash .cl { display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 20px; color: var(--text);
@@ -319,7 +335,7 @@
   .win.popped .hub .top .nb, .win.popped .hub .top .kbd, .win.popped .hub .top .arrange,
   .win.popped .hub .top .recentre, .win.popped .hub .top .grow { display: none !important; }
   .win.popped .hub .top .ptitle { display: block; flex: 1; margin-left: 0; font-size: 14px; cursor: move; }
-  .win.popped .hub .top .unpop { display: inline-flex; align-items: center; height: 28px; }
+  .win.popped .hub .top .unpop { display: inline-flex; }
   .win.popped .hub .opane { padding: 14px 16px 16px; }
   .win.popped .hpage .otop h3, .win.popped .hpage .odesc, .win.popped .hpage .olines { display: none; }
   .win.popped .hpage .otop { justify-content: flex-end; }

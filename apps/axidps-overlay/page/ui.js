@@ -207,9 +207,21 @@ const GLYPHS = {
 // Glyphs are drawn on canvases, not inline SVG: Servo rasterises new SVG asynchronously, so the
 // first frame after one is inserted paints its window white. A canvas draws synchronously.
 // ink: a theme token name (dim, accent, ...), resolved when drawn, so a theme change repaints, or a
-// "#rrggbb" colour. name "lucide:<icon>" draws a Lucide icon (icons-lucide.js), as the design mockup does.
-function icon(name, size, ink = "dim") {
-  return `<canvas class="ico" data-g="${name}" data-ink="${ink}" width="${size}" height="${size}"></canvas>`;
+// "#rrggbb" colour. name "lucide:<icon>" draws a Lucide icon (icons-lucide.js), as the design mockup does,
+// with strokes `weight` wide on its 24-unit grid (Lucide's own is 2).
+function icon(name, size, ink = "dim", weight) {
+  return `<canvas class="ico" data-g="${name}" data-ink="${ink}"${weight ? ` data-w="${Number(weight)}"` : ""}` +
+    ` width="${size}" height="${size}"></canvas>`;
+}
+// The hub has its own colours (the design mockup's, index.html's .win[data-id="hub"]), whatever the
+// theme: a token there is read from the page's style, not the theme.
+function inkColour(cv, ink) {
+  if (/^#[0-9a-f]{3,8}$/i.test(ink)) return ink;
+  if (cv.closest('.win[data-id="hub"]')) {
+    const v = getComputedStyle(cv).getPropertyValue("--" + ink).trim();
+    if (v) return v;
+  }
+  return T(ink);
 }
 // Draw every glyph canvas under root whose glyph or ink changed.
 function paintIcons(root) {
@@ -217,10 +229,13 @@ function paintIcons(root) {
     const key = cv.dataset.g + cv.dataset.ink + theme.id;
     if (cv.dataset.drawn === key) return;
     cv.dataset.drawn = key;
-    const g = cv.getContext("2d"), k = cv.width / 24, ink = cv.dataset.ink;
-    const colour = /^#[0-9a-f]{3,8}$/i.test(ink) ? ink : T(ink);
+    const g = cv.getContext("2d"), k = cv.width / 24;
+    const colour = inkColour(cv, cv.dataset.ink);
     g.clearRect(0, 0, cv.width, cv.height);
-    if (cv.dataset.g.startsWith("lucide:")) { axidpsLucide.draw(g, cv.dataset.g.slice(7), cv.width, colour); return; }
+    if (cv.dataset.g.startsWith("lucide:")) {
+      axidpsLucide.draw(g, cv.dataset.g.slice(7), cv.width, colour, Number(cv.dataset.w) || 2);
+      return;
+    }
     if (!GLYPHS[cv.dataset.g]) return;
     g.save(); g.scale(k, k);
     g.strokeStyle = colour; g.lineWidth = 3; g.lineJoin = "miter"; g.lineCap = "butt";
@@ -854,7 +869,7 @@ function report() {
       drag: w.grab ? [w.grab[0], w.grab[1], 0, 0]
         : w.def.group && ui.editing ? [0, 0, Math.ceil(r.width), w.bar.offsetHeight]
         : w === hub ? hubGrip(r) : freeDrag(w) ? barGrip(w, r) : [0, 0, 0, 0],
-      r: flat ? 0 : cornerR(),
+      r: flat ? 0 : w === hub ? HUB_R : cornerR(),
       blur: flat ? 0 : w.def.modal ? Math.max(2, blurLevel()) : blurLevel(),
       flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)
         | (w.def.popup ? FLAG_PASS : 0) | (pullAsk && pullAsk.on && pullAsk.g === w ? FLAG_PULL : 0)};
@@ -4252,8 +4267,8 @@ function scrollBarEvents(root) {
 // window's page (win:<id>) the Windows section.
 const OPT_PAGE = {appearance: "look", profiles: "profiles", hotkeys: "hotkeys", combat: "counted", accounts: "gw2api",
   addons: "addons", updates: "updates", notifications: "notifications"};
-const SIDE_ICON = {windows: "grid", appearance: "sliders", profiles: "users", store: "bag", hotkeys: "keyboard",
-  combat: "swords", notifications: "bell", accounts: "key", addons: "layers", updates: "download"};
+// The hub's corners (the design mockup's), for its window and the DLL's backdrop behind it.
+const HUB_R = 14;
 // Go to `page` (a hub-model page id): history, then what that page needs asked for.
 function hubGo(w, page) {
   if (!w.nav) w.nav = axidpsHub.navStart();
@@ -4316,13 +4331,16 @@ function sidebarHtml(w) {
   const rows = (w.storeRows || []).filter(r => r.installed);
   const sec = axidpsHub.sidebar({
     plugins: rows.map(r => ({id: r.id, title: r.title, summary: r.summary || "", description: r.description,
-      icon: GLYPHS[r.icon] ? r.icon : "plug", on: r.toggle === "disable", dev: r.dev})),
+      icon: GLYPHS[r.icon] ? r.icon : "plug", accent: r.accent, on: r.toggle === "disable", dev: r.dev})),
     updates: w.nUpd || 0, clash: axidpsHub.clashNotes(ui.clash, saved.clashOk).length > 0});
   const act = axidpsHub.sidebarFor(w.nav.page);
   return sec.map(s => (s.title ? `<div class="sh">${esc(s.title)}</div>` : "") + s.items.map(i => {
     const on = i.id === act;
+    // Each item's tile: hub-model's Lucide icon, white on the page's or plugin's colour (always "#rrggbb").
+    const tile = i.tile || {icon: "plug", colour: "#3a414d"};
     return `<div class="si${on ? " on" : ""}${i.off ? " off" : ""}${i.sub ? " two" : ""}" data-page="${esc(i.id)}"` +
-      `${i.sub ? ` data-tip="${esc(i.sub)}"` : ""}><span class="sic">${icon(SIDE_ICON[i.icon] || i.icon, 14, on ? "accent" : "dim")}</span>` +
+      `${i.sub ? ` data-tip="${esc(i.sub)}"` : ""}><span class="sic" style="background:${tile.colour}">` +
+      `${icon("lucide:" + tile.icon, i.sub ? 14 : 13, "#ffffff", 2.2)}</span>` +
       `<span class="sl">${esc(i.label)}${i.sub ? `<small>${esc(i.sub)}</small>` : ""}</span>` +
       (i.dev ? `<span class="sdev">DEV</span>` : "") + (i.off ? `<span class="soff">Off</span>` : "") +
       (i.badge ? `<span class="sbadge">${i.badge}</span>` : "") + (i.dot ? `<span class="sdot"></span>` : "") + `</div>`;
@@ -4360,8 +4378,8 @@ function findFieldHtml(w) {
   const t = ui.text && ui.text.id === HUB_SEARCH ? ui.text : null, q = t ? t.value : w.findQuery || "";
   const text = t ? `${esc(t.value.slice(0, t.caret))}<i class="caret"></i>${esc(t.value.slice(t.caret))}`
     : q ? esc(q) : `<span class="ph">Search settings</span>`;
-  return `<div class="ffield${t ? " focus" : ""}" data-find>${icon("search", 12, "dim")}<span class="fft">${text}</span>` +
-    (q ? `<button class="ffx" data-findclear data-tip="clear (Esc)">${icon("x", 10, "dim")}</button>` : "") + `</div>`;
+  return `<div class="ffield${t ? " focus" : ""}" data-find>${icon("lucide:search", 14, "faint")}<span class="fft">${text}</span>` +
+    (q ? `<button class="ffx" data-findclear data-tip="clear (Esc)">${icon("lucide:x", 12, "dim")}</button>` : "") + `</div>`;
 }
 // What matches, in the sidebar's place: the setting and where it is; the first is what Enter opens.
 function findResultsHtml(w) {
@@ -4477,18 +4495,20 @@ const hub = defineWindow({
     w.disc = {};
     w.body.innerHTML = `<div class="hub">` +
       // The sidebar: the name (the drag grip) and the pages (sidebarHtml)
-      `<aside class="hside"><div class="brand" data-tip="drag to move · double-click to centre">${icon("chart", 18, "accent")}<b>axidps</b></div>` +
+      `<aside class="hside"><div class="brand" data-tip="drag to move · double-click to centre"><span class="logo">ax</span>` +
+      `<b>AxiDPS</b><small>${esc(BUILD)}</small></div>` +
       `<div class="sfind"></div><div class="snav"></div></aside>` +
       `<div class="hcol"><div class="top">` +
-      `<button class="nb" data-nav="back" data-tip="back">${icon("chev-l", 12, "dim")}</button>` +
-      `<button class="nb" data-nav="fwd" data-tip="forward">${icon("chev-r", 12, "dim")}</button>` +
+      `<button class="nb" data-nav="back" data-tip="back">${icon("lucide:chevron-left", 15, "dim")}</button>` +
+      `<button class="nb" data-nav="fwd" data-tip="forward">${icon("lucide:chevron-right", 15, "dim")}</button>` +
       `<b class="ptitle" data-tip="drag to move · double-click to put it back"></b>` +
-      `<span class="grow"></span><span class="devn"></span><span class="kbd hubkey">Alt+Shift+M opens and closes this</span>` +
-      `<button class="quiet recentre" data-act="recentre" data-tip="put it back in the middle">Centre</button>` +
-      `<button class="quiet unpop" data-act="unpop" data-tip="back to the whole hub">All settings</button>` +
-      `<button class="quiet arrange" data-act="arrange" data-tip="move windows on screen (Esc or Done to finish)">` +
-      `${icon("maximize-2", 12, "text")}Arrange</button>` +
-      `<button class="x" data-act="close" data-tip="close (Esc)">${icon("x", 12)}</button></div>` +
+      `<span class="grow"></span><span class="devn"></span>` +
+      `<button class="tb recentre" data-act="recentre" data-tip="put it back in the middle">Centre</button>` +
+      `<button class="tb unpop" data-act="unpop" data-tip="back to the whole hub">All Settings</button>` +
+      `<button class="tb arrange" data-act="arrange" data-tip="move windows on screen (Esc or Done to finish)">` +
+      `${icon("lucide:move", 15, "text")}Arrange</button>` +
+      `<span class="kbd hubkey" data-tip="opens and closes the hub">Alt+Shift+M</span>` +
+      `<button class="nb x" data-act="close" data-tip="close (Esc)">${icon("lucide:x", 15, "dim")}</button></div>` +
       `<main>` +
       // Windows: the screen in miniature, the windows (On screen, Hidden) and Layout; or one window's page
       `<section data-tab="windows" class="wsec"><div class="wov opane"><div class="gpage">` +
