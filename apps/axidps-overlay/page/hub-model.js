@@ -485,6 +485,7 @@ const axidpsHub = (() => {
     ["Show window names", "appearance", "names", "title bar"],
     ["Name size", "appearance", "name-size", "title font"],
     ["Name alignment", "appearance", "name-align", "title centre center left right"],
+    ["Column headers", "appearance", "head-align", "header alignment align centre center left right table"],
     ["Fight state", "appearance", "fight-state", "combat light timer footer"],
     ["Clear trails around your character", "appearance", "trail-clear", "markers paths plugins cover character world fade"],
     ["Players per table", "windows", "players", "rows how many scroll"],
@@ -519,18 +520,29 @@ const axidpsHub = (() => {
     ["Developer mode", "updates", "dev-mode", "sideload developer pass"],
     ["Install AxiDPS updates", "updates", "check", "automatically check version new update"],
   ].map(([label, page, anchor, kw]) => ({label, where: PAGE_TITLE[page], page, anchor, kw}));
+  // The settings each window has on its own page (searchEntries' windows[].sets): label, anchor, words.
+  const WINDOW_SETTINGS = {
+    width: ["Width", "width", "size wider narrower resize fixed"],
+    height: ["Height", "height", "size taller shorter resize fixed"],
+    grow: ["Rows grow", "grow", "up down upward downward bottom top anchor edge empty rows"],
+  };
 
   // The whole search list: SETTINGS, then the windows (each its own page), axidps's own hotkeys, the
   // installed plugins (their page, settings and hotkeys) and the store's other plugins.
-  // windows: [{id, name, note}]; ownKeys: [{name, fullId}]; plugins: [{id, title, summary, description,
+  // windows: [{id, name, note, sets: [WINDOW_SETTINGS keys]}]; ownKeys: [{name, fullId}]; plugins: [{id, title, summary, description,
   // tags, fields: [label | {label, anchor}], keys: [{name, fullId}]}]; storeOnly: [{id, title,
   // description, tags}]. A field given as just its label is anchored by its place, "pf:<i>".
   function searchEntries({windows, ownKeys, plugins, storeOnly} = {}) {
     const out = SETTINGS.slice(), arr = v => Array.isArray(v) ? v : [];
     const key = (k, title) => ({label: String(k.name), where: "Hotkeys · " + title, page: "hotkeys",
       anchor: "hk:" + (k.fullId || ""), kw: "key shortcut keybind"});
-    for (const w of arr(windows)) if (w && w.id != null)
+    for (const w of arr(windows)) if (w && w.id != null) {
       out.push({label: String(w.name || w.id), where: "Windows" + (w.note ? " · " + w.note : ""), page: "win:" + w.id, anchor: "", kw: "window"});
+      for (const k of arr(w.sets)) {
+        const s = own(WINDOW_SETTINGS, k) ? WINDOW_SETTINGS[k] : null;
+        if (s) out.push({label: s[0], where: "Windows · " + String(w.name || w.id), page: "win:" + w.id, anchor: s[1], kw: s[2]});
+      }
+    }
     for (const k of arr(ownKeys)) if (k && k.name) out.push(key(k, "AxiDPS"));
     for (const p of arr(plugins)) {
       if (!p || p.id == null) continue;
@@ -580,7 +592,7 @@ const axidpsHub = (() => {
   }
 
   return {TABS, tabFor, addonRows,
-    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
+    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot,
     minEnemies, minEnemiesStep, minEnemiesText};

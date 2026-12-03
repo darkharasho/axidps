@@ -739,3 +739,15 @@ test("searchSettings finds plugins by their store words", () => {
   // The setting named Install… first, then the store plugin found by its "install" word.
   assert.deepStrictEqual(H.searchSettings("install", all).map(e => e.page), ["updates", "store:b"]);
 });
+
+test("search finds column header alignment and each window's own size settings", () => {
+  const all = H.searchEntries({windows: [{id: "meter", name: "Meter", note: "Damage", sets: ["width", "grow", "nope"]},
+    {id: "fights", name: "Fights", sets: ["width", "height", "grow"]}]});
+  assert.deepStrictEqual(H.searchSettings("column headers", all)[0], H.SETTINGS.find(e => e.anchor === "head-align"));
+  assert.strictEqual(H.searchSettings("header", all)[0].page, "appearance");
+  assert.deepStrictEqual(H.searchSettings("grow up", all).map(e => [e.label, e.where, e.page, e.anchor]),
+    [["Rows grow", "Windows · Meter", "win:meter", "grow"], ["Rows grow", "Windows · Fights", "win:fights", "grow"]]);
+  assert.deepStrictEqual(H.searchSettings("height", all).map(e => [e.page, e.anchor]), [["win:fights", "height"]]);
+  // Two windows and five of their settings (an unknown one is left out).
+  assert.strictEqual(all.length, H.SETTINGS.length + 2 + 5);
+});

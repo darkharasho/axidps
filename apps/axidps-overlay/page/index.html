@@ -109,6 +109,9 @@
   th:hover { color: var(--text); }
   th.sort { color: var(--accent); }
   th.l, td.l { text-align: left; }
+  /* Column headers (Options: Column headers): right by default, as the numbers under them. */
+  body.head-left .win th:not(.l) { text-align: left; }
+  body.head-center .win th:not(.l) { text-align: center; }
   td { height: var(--rh); padding: 0 6px; text-align: right; white-space: nowrap; overflow: hidden;
     font-variant-numeric: tabular-nums; }
   tr.p td:first-child { color: var(--faint); font-size: calc(11px * var(--ts, 1)); }
@@ -883,6 +886,10 @@
   .fstep:disabled { opacity: 0.35; }
   .fwin { padding: 6px 8px; box-sizing: border-box; }
   .flist { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; max-height: 20em; overflow-y: auto; }
+  /* A fixed height (its page's Height): the list stays open and fills the rest. */
+  .fwin.fixh { display: flex; flex-direction: column; overflow: hidden; }
+  .fwin.fixh .fnavs { flex: none; }
+  .fwin.fixh .flist { flex: 1; min-height: 0; max-height: none; }
   .frow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; background: transparent;
     color: var(--text); padding: 3px 6px; border-radius: var(--rs); }
   .frow:hover { background: var(--raise-hi); }
