@@ -142,6 +142,14 @@ test("pieceOf: a piece's name back to its merged window and index", () => {
   assert.strictEqual(M.pieceOf("meter"), null);
 });
 
+test("freePull: outside Arrange a merged table pulls off only with Drag windows on", () => {
+  assert.strictEqual(M.freePull(false, true), true);
+  assert.strictEqual(M.freePull(false, false), false);
+  assert.strictEqual(M.freePull(false, undefined), false);
+  // In Arrange the press itself pulls; this path stays out of it.
+  assert.strictEqual(M.freePull(true, true), false);
+});
+
 test("pieces: an L-shaped group draws each table, not its empty corner", () => {
   // Murderers top-left (short), Cleaning Crew top-right, Pole Dancers bottom-right; 1px border.
   const g = {w: 602, h: 402};

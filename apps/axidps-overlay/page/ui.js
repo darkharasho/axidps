@@ -1258,7 +1258,7 @@ function onPull(name, x, y) {
     if (!p) return;
     off = [p.x, p.y];
   } else if (!g && pc && mpull) g = mpull.g, off = mpull.off;
-  if (!g || !g.def.group || !(ui.editing || freeDrag(g))) return;
+  if (!g || !g.def.group || !(ui.editing || XM.freePull(ui.editing, saved.dragFree))) return;
   x += off[0]; y += off[1];
   if (!mpull) {
     const a = g.el.getBoundingClientRect();
@@ -1325,7 +1325,7 @@ addEventListener("pointerdown", e => {
   if (e.button || ui.editing) return;
   const m = wins.find(v => v.inGroup && v.bar && v.bar.contains(e.target));
   const g = groupOf(m);
-  if (!g || !freeDrag(g) || (m.tools && m.tools.contains(e.target))) return;
+  if (!g || !XM.freePull(ui.editing, saved.dragFree) || (m.tools && m.tools.contains(e.target))) return;
   pullAsk = {g, x: e.clientX, y: e.clientY, on: false};
 }, true);
 addEventListener("pointermove", e => {

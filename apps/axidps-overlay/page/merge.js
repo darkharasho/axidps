@@ -171,7 +171,13 @@ const axidpsMerge = (() => {
     return m ? {id: m[1], i: Number(m[2])} : null;
   }
 
-  return {compact, place, removeKey, dockAt, normalizeGroups, pieces, pieceOf, SPR, SPR_MS, GL, GL_MS, squish,
+  // Outside Arrange, whether a merged table pulls off by its title bar: the Drag windows option.
+  // Not freeDrag(g): a merged window's own bar is hidden outside Arrange, so it never qualifies.
+  function freePull(editing, dragFree) {
+    return !editing && !!dragFree;
+  }
+
+  return {compact, place, removeKey, dockAt, normalizeGroups, pieces, pieceOf, freePull, SPR, SPR_MS, GL, GL_MS, squish,
     TEAR: 70, BAND: 1};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsMerge;
