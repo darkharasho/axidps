@@ -794,7 +794,8 @@ axidps 1.0.7 or later: check `(axidps.events || []).includes("game")`.
 ## The wvw feed
 
 The `wvw` event's value: who owns each WvW objective on your map, and when it last flipped, plus
-the current matchup (your team and each colour's world). It comes from the game's own messages
+the current matchup (your team and each colour's world), the supply you carry, and the tactics
+slotted in your own team's objectives with their cooldowns. It comes from the game's own messages
 as they arrive, so a flip shows here at once, where the GW2 API takes a while to catch up, and
 the matchup needs no API key. It is `null` off WvW maps. It comes when anything in it changes and
 once when your window loads.
@@ -802,11 +803,15 @@ once when your window loads.
 ```json
 {
   "map": 38,
-  "you": {"team": 2780, "colour": "green", "world": 11006},
+  "you": {"team": 2780, "colour": "green", "world": 11006, "supply": 10},
   "worlds": {"red": 11005, "blue": 11001, "green": 11006},
   "objectives": [
-    {"id": "38-6", "owner": "red", "team": 2780, "progress": 0, "flipped_at": 1764680000000},
-    {"id": "38-9", "owner": "green", "team": 2701, "progress": 40, "flipped_at": null}
+    {"id": "38-6", "owner": "red", "team": 2701, "progress": 0, "flipped_at": 1764680000000},
+    {"id": "38-9", "owner": "green", "team": 2780, "progress": 40, "flipped_at": null,
+     "tactics": [
+       {"slot": 0, "upgrade": 329, "ready_at": null},
+       {"slot": 2, "upgrade": 583, "ready_at": 1764680600000}
+     ]}
   ]
 }
 ```
@@ -814,7 +819,7 @@ once when your window loads.
 | Field | Meaning |
 | --- | --- |
 | `map` | The map id, as in the GW2 API. |
-| `you` | Your own WvW team: `{team, colour, world}`, the same as the game's WvW panel shows. `team` is your team id, `colour` `"red"`, `"blue"` or `"green"` and `world` that colour's world id (the 11001.. ids the GW2 API uses in `/v2/wvw/matches`). `colour` and `world` are `null` until the game has said; `you` is `null` before the game has named your team. |
+| `you` | Your own WvW team: `{team, colour, world, supply}`, the same as the game's WvW panel shows. `team` is your team id, `colour` `"red"`, `"blue"` or `"green"` and `world` that colour's world id (the 11001.. ids the GW2 API uses in `/v2/wvw/matches`). `supply` is the supply you carry, the number on the game's supply counter. `colour`, `world` and `supply` are `null` until the game has said; `you` is `null` before the game has named your team. |
 | `worlds` | The matchup: each colour's world id, `{red, blue, green}`, each `null` until the game has said. Find the match with `/v2/wvw/matches?world=<id>` (no API key needed). |
 | `objectives` | The objectives the game has sent news of since you came to this map; it starts over on each map change. Objectives the game hasn't mentioned yet aren't listed: get the rest from the GW2 API (`/v2/wvw/matches`). |
 | `id` | The objective's id in the GW2 API (`/v2/wvw/objectives`), `"<map>-<objective>"`. Look its name, type and position up there. |
@@ -822,12 +827,19 @@ once when your window loads.
 | `team` | The owner's WvW team id, or `null` before the game has said. |
 | `progress` | The game's upgrade progress number for it, or `null` before the game has sent one. |
 | `flipped_at` | When axidps saw it change owner, Unix time in milliseconds (compare with `Date.now()`), or `null` if it hasn't flipped since you came to the map. The owners the game sends just after you arrive aren't counted as flips: for those, use `last_flipped` from `/v2/wvw/matches`. |
+| `tactics` | Only on objectives your own team owns: the upgrades slotted there (guild tactics and improvements), one `{slot, upgrade, ready_at}` per slot the game has sent, by slot number. `upgrade` is the slotted upgrade's id (`null` while not known); `ready_at` is when its cooldown ends, Unix time in milliseconds, or `null` when it is ready. An empty list means nothing is slotted that the game has told axidps of. Other teams' objectives never have this field, whatever the game holds. |
 
 A recently flipped objective is under Righteous Indignation for a few minutes after
 `flipped_at`, so a plugin can count that down itself.
 
 The feed needs axidps 1.0.25 or later: check `(axidps.events || []).includes("wvw")`. `you` and
-`worlds` are missing with an axidps older than 1.1.4.
+`worlds` are missing with an axidps older than 1.1.4; `you.supply` and `tactics` with one older
+than 1.1.5 (and until the game is restarted after updating, since they come from the in-game
+part): treat a missing `tactics` as "not known", not "nothing slotted".
+
+The `upgrade` ids are the game's own. They are expected to be the GW2 API's guild upgrade ids
+(`/v2/guild/upgrades`, the ids `/v2/wvw/matches` lists in `guild_upgrades`), but this hasn't been
+confirmed in game yet.
 
 ## Hotkeys
 

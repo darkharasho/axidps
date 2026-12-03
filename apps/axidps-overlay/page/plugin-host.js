@@ -21,7 +21,7 @@
   const PERMISSION_TEXT = {fight: "Reads your fight data", world: "Draws over the game world",
     position: "Reads your position and camera", squad: "Reads your squad and party",
     game: "Knows your map, game mode, character name and instance",
-    wvw: "Knows who owns each WvW objective on your map, and when it flipped",
+    wvw: "Knows who owns each WvW objective on your map and when it flipped, your team's tactics and your supply",
     gw2api: "Uses your GW2 API key, through a limited key that lasts an hour",
     combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
     logs: "Reads the fight logs axidps saves",

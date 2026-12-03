@@ -13,6 +13,11 @@
 //! It also names the matchup as the game's WvW panel shows it: your own team with its colour and
 //! world, and each colour's world (the GW2 API's 11001.. ids), so a plugin needs no API key for
 //! it. Nothing about other players: only your own team, never the deeper `enemies` feed's rows.
+//!
+//! Your own side only, as the game's own UI shows it to you: the supply you carry
+//! (`Event::WvwSupply`), and for the objectives your team owns, the upgrades slotted in them
+//! (guild tactics and improvements) with each slot's cooldown (`Event::WvwSlot`). The game may
+//! also hold slots of other teams' objectives; those never leave core.
 
 use std::collections::BTreeMap;
 
@@ -26,6 +31,14 @@ use crate::replay::Step;
 const SYNC_MS: u64 = 15_000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Slot {
+    /// The slotted upgrade's id, 0 = empty or not known.
+    upgrade: u32,
+    /// When its cooldown ends, on the event clock (ring ms); `None` = ready.
+    ready_t: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Entry {
     /// From the progress messages; 0 until one named it.
     map: u32,
@@ -34,6 +47,8 @@ struct Entry {
     owner: u32,
     progress: Option<u32>,
     flipped_at: Option<u64>,
+    /// Upgrade slots by slot number, whoever owns the objective (shown only for your own team).
+    slots: BTreeMap<u8, Slot>,
 }
 
 #[derive(Debug, Default)]
@@ -45,6 +60,14 @@ pub struct WvwFeed {
     entered_at: u64,
     /// Your own team id when last seen, so a change bumps the generation.
     you: Option<u32>,
+    /// The supply you carry, from the last `WvwSupply`.
+    supply: Option<u8>,
+    /// Any `WvwSlot` seen: the DLL sends them (an older one never does, and then `tactics`
+    /// stays out of the feed rather than claiming nothing is slotted).
+    slots_seen: bool,
+    /// The event clock (ring ms) and Unix ms at the last live step, to turn a cooldown's end
+    /// into Unix ms.
+    clock: Option<(u64, u64)>,
     generation: u64,
 }
 
@@ -71,11 +94,20 @@ impl WvwFeed {
             self.you = you;
             self.generation += 1;
         }
-        let (live, ev) = match step {
-            Step::Push(_, ev) => (true, ev),
-            Step::Prime(_, ev) => (false, ev),
+        let (live, t, ev) = match *step {
+            Step::Push(t, ref ev) => (true, t, ev),
+            Step::Prime(t, ref ev) => (false, t, ev),
+            Step::Tick(t) => {
+                self.clock = Some((t, unix_ms));
+                self.expire(t);
+                return;
+            }
             _ => return,
         };
+        if live {
+            self.clock = Some((t, unix_ms));
+            self.expire(t);
+        }
         match *ev {
             Event::Map { map_id, .. } => {
                 // The DLL re-sends the same map every 10 s: only a different one starts over.
@@ -95,7 +127,7 @@ impl WvwFeed {
                 ..
             } => {
                 let e = self.entries.entry(guid).or_default();
-                let before = *e;
+                let before = e.clone();
                 match op {
                     0 => {
                         if map_id != 0 {
@@ -119,6 +151,10 @@ impl WvwFeed {
                         if objective_id != 0 && e.id == 0 {
                             e.id = objective_id;
                         }
+                        // A new owner starts with nothing slotted.
+                        if e.owner != 0 && value != e.owner {
+                            e.slots.clear();
+                        }
                         e.owner = value;
                     }
                     _ => {}
@@ -127,18 +163,84 @@ impl WvwFeed {
                     self.generation += 1;
                 }
             }
+            Event::WvwSlot {
+                op,
+                guid,
+                map_id,
+                objective_id,
+                slot,
+                value,
+                ..
+            } => {
+                if !self.slots_seen {
+                    self.slots_seen = true;
+                    self.generation += 1;
+                }
+                if op == 4 {
+                    if self.entries.remove(&guid).is_some() {
+                        self.generation += 1;
+                    }
+                    return;
+                }
+                let e = self.entries.entry(guid).or_default();
+                let before = e.clone();
+                if map_id != 0 && e.map == 0 {
+                    e.map = map_id;
+                }
+                if objective_id != 0 && e.id == 0 {
+                    e.id = objective_id;
+                }
+                match op {
+                    0 => e.slots.entry(slot).or_default().upgrade = value,
+                    1 => {
+                        e.slots.entry(slot).or_default().ready_t =
+                            (value != 0).then(|| t.saturating_add(u64::from(value) * 1000));
+                    }
+                    2 => e.slots.values_mut().for_each(|s| s.ready_t = None),
+                    3 => e.slots.values_mut().for_each(|s| s.upgrade = 0),
+                    _ => {}
+                }
+                e.slots.retain(|_, s| s.upgrade != 0 || s.ready_t.is_some());
+                if *e != before {
+                    self.generation += 1;
+                }
+            }
+            Event::WvwSupply { supply } if self.supply != Some(supply) => {
+                self.supply = Some(supply);
+                self.generation += 1;
+            }
             Event::WvwTeam { .. } | Event::WvwWorld { .. } => self.generation += 1,
             _ => {}
         }
     }
 
+    /// Cooldowns that ended by event time `t` are ready now.
+    fn expire(&mut self, t: u64) {
+        let mut changed = false;
+        for e in self.entries.values_mut() {
+            for s in e.slots.values_mut() {
+                if s.ready_t.is_some_and(|r| r <= t) {
+                    s.ready_t = None;
+                    changed = true;
+                }
+            }
+            e.slots.retain(|_, s| s.upgrade != 0 || s.ready_t.is_some());
+        }
+        if changed {
+            self.generation += 1;
+        }
+    }
+
     /// The `wvw` object: `{map, you, worlds, objectives: [{id, owner, team, progress,
-    /// flipped_at}]}`, where `id` is the GW2 API's (`"<map>-<objective>"`, as in
+    /// flipped_at, tactics?}]}`, where `id` is the GW2 API's (`"<map>-<objective>"`, as in
     /// `/v2/wvw/objectives`), `owner` the colour (`"red"`, `"blue"`, `"green"`, or null when not
-    /// known) and `team` the owner's team id. `you` is `{team, colour, world}` for your own team
-    /// (null before the game named it; colour and world null until known), `worlds` the world id
-    /// per colour (`{red, blue, green}`, each null until known). `null` off WvW maps or before a
-    /// map.
+    /// known) and `team` the owner's team id. `you` is `{team, colour, world, supply}` for your
+    /// own team (null before the game named it; colour, world and supply null until known),
+    /// `worlds` the world id per colour (`{red, blue, green}`, each null until known). `tactics`
+    /// is there only on objectives your own team owns (and only once the DLL has sent any slot
+    /// data): `[{slot, upgrade, ready_at}]` by slot,
+    /// `upgrade` the slotted upgrade's id (null when not known), `ready_at` Unix ms when its
+    /// cooldown ends (null = ready). `null` off WvW maps or before a map.
     pub fn value(&self, p: &Processor) -> Value {
         let Some(map) = self.map else {
             return Value::Null;
@@ -146,29 +248,48 @@ impl WvwFeed {
         let crate::wvw::Teams { teams, worlds } = p.wvw_teams();
         let slot = |team: u32| teams.iter().position(|&t| t != 0 && t == team);
         let world = |i: usize| (worlds[i] != 0).then_some(worlds[i]);
+        let mine = own_team(p);
+        let unix = |t: u64| self.clock.map(|(ct, cu)| (cu + t).saturating_sub(ct));
         let objectives: Vec<Value> = self
             .entries
             .values()
             .filter(|e| e.map == map && e.id != 0)
             .map(|e| {
-                json!({
+                let mut o = json!({
                     "id": format!("{}-{}", e.map, e.id),
                     "owner": slot(e.owner).map(|i| COLOURS[i]),
                     "team": (e.owner != 0).then_some(e.owner),
                     "progress": e.progress,
                     "flipped_at": e.flipped_at,
-                })
+                });
+                // Your own team's objectives only: never another team's tactics or cooldowns.
+                if self.slots_seen && mine.is_some_and(|t| t == e.owner) {
+                    let tactics: Vec<Value> = e
+                        .slots
+                        .iter()
+                        .map(|(&n, s)| {
+                            json!({
+                                "slot": n,
+                                "upgrade": (s.upgrade != 0).then_some(s.upgrade),
+                                "ready_at": s.ready_t.and_then(unix),
+                            })
+                        })
+                        .collect();
+                    o["tactics"] = Value::Array(tactics);
+                }
+                o
             })
             .collect();
         if objectives.is_empty() && !crate::fight_name::is_wvw_map(map) {
             return Value::Null;
         }
-        let you = own_team(p).map(|team| {
+        let you = mine.map(|team| {
             let i = slot(team);
             json!({
                 "team": team,
                 "colour": i.map(|i| COLOURS[i]),
                 "world": i.and_then(world),
+                "supply": self.supply,
             })
         });
         json!({
@@ -229,8 +350,24 @@ mod tests {
     #[test]
     fn flips_seen_live_are_stamped() {
         let (mut p, mut f) = (processor(), WvwFeed::new());
-        push(&mut p, &mut f, Event::WvwTeam { team: 708, colour: 1 }, 0);
-        push(&mut p, &mut f, Event::WvwTeam { team: 2780, colour: 3 }, 0);
+        push(
+            &mut p,
+            &mut f,
+            Event::WvwTeam {
+                team: 708,
+                colour: 1,
+            },
+            0,
+        );
+        push(
+            &mut p,
+            &mut f,
+            Event::WvwTeam {
+                team: 2780,
+                colour: 3,
+            },
+            0,
+        );
         push(&mut p, &mut f, map(38), 1_000);
         // The map's state right after loading: no flip.
         push(&mut p, &mut f, obj(0, 1, 38, 16, 70), 1_100);
@@ -264,13 +401,20 @@ mod tests {
         push(&mut p, &mut f, obj(1, 2, 95, 33, 9), 1_000 + SYNC_MS + 1);
         let v = f.value(&p);
         assert_eq!(v["objectives"][0]["flipped_at"], 1_000 + SYNC_MS + 1);
-        assert!(v["objectives"][0]["owner"].is_null(), "team 9 has no colour yet");
+        assert!(
+            v["objectives"][0]["owner"].is_null(),
+            "team 9 has no colour yet"
+        );
     }
 
     #[test]
     fn primed_events_are_never_flips_and_a_new_map_starts_over() {
         let (mut p, mut f) = (processor(), WvwFeed::new());
-        for (ev, t) in [(map(38), 0), (obj(0, 1, 38, 16, 0), 0), (obj(1, 1, 38, 16, 708), 0)] {
+        for (ev, t) in [
+            (map(38), 0),
+            (obj(0, 1, 38, 16, 0), 0),
+            (obj(1, 1, 38, 16, 708), 0),
+        ] {
             let step = Step::Prime(0, ev);
             crate::replay::apply(&mut p, &step);
             f.after_step(&p, &step, 99_000 + t);
@@ -294,7 +438,10 @@ mod tests {
         // Nothing known yet: the fields are there, all null.
         let v = f.value(&p);
         assert!(v["you"].is_null());
-        assert_eq!(v["worlds"], json!({"red": null, "blue": null, "green": null}));
+        assert_eq!(
+            v["worlds"],
+            json!({"red": null, "blue": null, "green": null})
+        );
 
         // Your own team comes first, its colour later.
         let g = f.generation();
@@ -303,11 +450,27 @@ mod tests {
         assert!(f.generation() > g, "your team changed");
         assert_eq!(
             f.value(&p)["you"],
-            json!({"team": 2780, "colour": null, "world": null})
+            json!({"team": 2780, "colour": null, "world": null, "supply": null})
         );
 
-        push(&mut p, &mut f, Event::WvwTeam { team: 708, colour: 1 }, 1_200);
-        push(&mut p, &mut f, Event::WvwTeam { team: 2780, colour: 3 }, 1_200);
+        push(
+            &mut p,
+            &mut f,
+            Event::WvwTeam {
+                team: 708,
+                colour: 1,
+            },
+            1_200,
+        );
+        push(
+            &mut p,
+            &mut f,
+            Event::WvwTeam {
+                team: 2780,
+                colour: 3,
+            },
+            1_200,
+        );
         let g = f.generation();
         for (colour, world) in [(1, 11005), (2, 11001), (3, 11006)] {
             push(&mut p, &mut f, Event::WvwWorld { colour, world }, 1_300);
@@ -316,7 +479,7 @@ mod tests {
         let v = f.value(&p);
         assert_eq!(
             v["you"],
-            json!({"team": 2780, "colour": "green", "world": 11006})
+            json!({"team": 2780, "colour": "green", "world": 11006, "supply": null})
         );
         assert_eq!(
             v["worlds"],
@@ -333,12 +496,243 @@ mod tests {
         assert_eq!(f.generation(), g);
     }
 
+    fn slot(op: u8, g: u8, slot: u8, value: u32) -> Event {
+        Event::WvwSlot {
+            op,
+            guid: [g; 16],
+            map_id: 38,
+            objective_id: u32::from(g) + 10,
+            slot,
+            value,
+            extra: 0,
+        }
+    }
+
+    /// `ev` at event time `t` (ring ms), with the Unix clock 1_000_000 ms ahead of it.
+    fn at(p: &mut Processor, f: &mut WvwFeed, ev: Event, t: u64) {
+        let step = Step::Push(t, ev);
+        crate::replay::apply(p, &step);
+        f.after_step(p, &step, t + 1_000_000);
+    }
+
+    fn tick(p: &Processor, f: &mut WvwFeed, t: u64) {
+        f.after_step(p, &Step::Tick(t), t + 1_000_000);
+    }
+
+    /// You (agent 10) are on team 2780 (green); 708 is red. Objective 1 is yours, 2 is red's.
+    fn matchup() -> (Processor, WvwFeed) {
+        let (mut p, mut f) = (processor(), WvwFeed::new());
+        at(&mut p, &mut f, Event::Pov { id: 10 }, 0);
+        at(&mut p, &mut f, Event::Team { id: 10, team: 2780 }, 0);
+        at(
+            &mut p,
+            &mut f,
+            Event::WvwTeam {
+                team: 708,
+                colour: 1,
+            },
+            0,
+        );
+        at(
+            &mut p,
+            &mut f,
+            Event::WvwTeam {
+                team: 2780,
+                colour: 3,
+            },
+            0,
+        );
+        at(&mut p, &mut f, map(38), 1_000);
+        at(&mut p, &mut f, obj(1, 1, 38, 11, 2780), 1_100);
+        at(&mut p, &mut f, obj(1, 2, 38, 12, 708), 1_100);
+        (p, f)
+    }
+
+    fn find<'a>(v: &'a Value, id: &str) -> &'a Value {
+        v["objectives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == id)
+            .unwrap()
+    }
+
+    #[test]
+    fn tactics_show_only_on_your_own_objectives() {
+        let (mut p, mut f) = matchup();
+        // The map's slots arrive for both teams.
+        for ev in [
+            slot(0, 1, 0, 329),
+            slot(0, 1, 2, 583),
+            slot(0, 2, 0, 178),
+            slot(1, 2, 0, 600),
+        ] {
+            at(&mut p, &mut f, ev, 1_200);
+        }
+        let v = f.value(&p);
+        assert_eq!(
+            find(&v, "38-11")["tactics"],
+            json!([
+                {"slot": 0, "upgrade": 329, "ready_at": null},
+                {"slot": 2, "upgrade": 583, "ready_at": null},
+            ])
+        );
+        let red = find(&v, "38-12");
+        assert!(red.get("tactics").is_none(), "never another team's: {red}");
+        assert!(
+            !v.to_string().contains("178"),
+            "red's upgrade id never shows"
+        );
+
+        // A tactic used: its cooldown ends 10 minutes on, in Unix ms.
+        let g = f.generation();
+        at(&mut p, &mut f, slot(1, 1, 2, 600), 5_000);
+        assert!(f.generation() > g);
+        let v = f.value(&p);
+        assert_eq!(
+            find(&v, "38-11")["tactics"][1]["ready_at"],
+            5_000 + 600_000 + 1_000_000
+        );
+
+        // It is ready again once the time passes, with no message.
+        tick(&p, &mut f, 600_000);
+        assert!(!find(&f.value(&p), "38-11")["tactics"][1]["ready_at"].is_null());
+        let g = f.generation();
+        tick(&p, &mut f, 605_000);
+        assert!(f.generation() > g, "the cooldown's end is a change");
+        assert!(find(&f.value(&p), "38-11")["tactics"][1]["ready_at"].is_null());
+
+        // The server says a cooldown ended (0), or all of them.
+        at(&mut p, &mut f, slot(1, 1, 0, 300), 700_000);
+        at(&mut p, &mut f, slot(1, 1, 2, 300), 700_000);
+        at(&mut p, &mut f, slot(1, 1, 0, 0), 701_000);
+        let v = f.value(&p);
+        assert!(find(&v, "38-11")["tactics"][0]["ready_at"].is_null());
+        assert!(!find(&v, "38-11")["tactics"][1]["ready_at"].is_null());
+        at(&mut p, &mut f, slot(2, 1, 0, 0), 702_000);
+        let v = f.value(&p);
+        assert!(find(&v, "38-11")["tactics"][1]["ready_at"].is_null());
+
+        // A slot emptied, then every slot.
+        at(&mut p, &mut f, slot(0, 1, 0, 0), 703_000);
+        assert_eq!(
+            find(&f.value(&p), "38-11")["tactics"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        at(&mut p, &mut f, slot(3, 1, 0, 0), 704_000);
+        assert_eq!(find(&f.value(&p), "38-11")["tactics"], json!([]));
+    }
+
+    #[test]
+    fn a_cooldown_without_a_known_upgrade_still_shows() {
+        let (mut p, mut f) = matchup();
+        at(&mut p, &mut f, slot(1, 1, 4, 90), 2_000);
+        assert_eq!(
+            find(&f.value(&p), "38-11")["tactics"],
+            json!([{"slot": 4, "upgrade": null, "ready_at": 2_000 + 90_000 + 1_000_000}])
+        );
+    }
+
+    #[test]
+    fn tactics_follow_ownership() {
+        let (mut p, mut f) = matchup();
+        // Red's objective has a tactic slotted and cooling down; you take it.
+        at(&mut p, &mut f, slot(0, 2, 1, 178), 1_200);
+        at(&mut p, &mut f, slot(1, 2, 1, 600), 1_300);
+        assert!(
+            find(&f.value(&p), "38-11").get("tactics").is_some(),
+            "yours, nothing slotted"
+        );
+        at(&mut p, &mut f, obj(1, 2, 38, 12, 2780), 60_000);
+        // Red's slots don't carry over to the new owner.
+        assert_eq!(find(&f.value(&p), "38-12")["tactics"], json!([]));
+        // Then red takes yours: the field goes away.
+        at(&mut p, &mut f, slot(0, 1, 0, 329), 61_000);
+        at(&mut p, &mut f, obj(1, 1, 38, 11, 708), 62_000);
+        assert!(find(&f.value(&p), "38-11").get("tactics").is_none());
+        // Removed objectives leave the list.
+        at(&mut p, &mut f, slot(4, 1, 0, 0), 63_000);
+        assert!(
+            f.value(&p)["objectives"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|o| o["id"] != "38-11")
+        );
+    }
+
+    #[test]
+    fn tactics_need_your_team_known() {
+        let (mut p, mut f) = (processor(), WvwFeed::new());
+        at(&mut p, &mut f, map(38), 1_000);
+        at(&mut p, &mut f, obj(1, 1, 38, 11, 2780), 1_100);
+        at(&mut p, &mut f, slot(0, 1, 0, 329), 1_200);
+        assert!(find(&f.value(&p), "38-11").get("tactics").is_none());
+        // Once the game names your team, they show.
+        at(&mut p, &mut f, Event::Pov { id: 10 }, 1_300);
+        at(&mut p, &mut f, Event::Team { id: 10, team: 2780 }, 1_300);
+        assert_eq!(find(&f.value(&p), "38-11")["tactics"][0]["upgrade"], 329);
+    }
+
+    #[test]
+    fn your_supply() {
+        let (mut p, mut f) = matchup();
+        assert!(f.value(&p)["you"]["supply"].is_null(), "not known yet");
+        let g = f.generation();
+        at(&mut p, &mut f, Event::WvwSupply { supply: 10 }, 2_000);
+        assert!(f.generation() > g);
+        assert_eq!(f.value(&p)["you"]["supply"], 10);
+        // The DLL's re-push of the same number changes nothing.
+        let g = f.generation();
+        at(&mut p, &mut f, Event::WvwSupply { supply: 10 }, 32_000);
+        assert_eq!(f.generation(), g);
+        at(&mut p, &mut f, Event::WvwSupply { supply: 3 }, 33_000);
+        assert_eq!(f.value(&p)["you"]["supply"], 3);
+        // Off WvW the whole feed is null.
+        at(&mut p, &mut f, map(15), 40_000);
+        assert!(f.value(&p).is_null());
+    }
+
+    #[test]
+    fn an_old_dll_leaves_the_new_fields_empty() {
+        // No WvwSupply or WvwSlot events at all: supply null, no tactics field anywhere.
+        let (p, f) = matchup();
+        let v = f.value(&p);
+        assert!(v["you"]["supply"].is_null());
+        assert!(find(&v, "38-11").get("tactics").is_none());
+    }
+
+    #[test]
+    fn primed_cooldowns_use_the_event_clock() {
+        let (mut p, mut f) = matchup();
+        // Replayed at start: a cooldown sent at ring time 50_000 with 600 s left.
+        let step = Step::Prime(50_000, slot(1, 1, 0, 600));
+        crate::replay::apply(&mut p, &step);
+        f.after_step(&p, &step, 9_999_999_999);
+        tick(&p, &mut f, 60_000);
+        assert_eq!(
+            find(&f.value(&p), "38-11")["tactics"][0]["ready_at"],
+            50_000 + 600_000 + 1_000_000
+        );
+    }
+
     #[test]
     fn the_matchup_is_null_off_wvw() {
         let (mut p, mut f) = (processor(), WvwFeed::new());
         push(&mut p, &mut f, Event::Pov { id: 10 }, 0);
         push(&mut p, &mut f, Event::Team { id: 10, team: 2780 }, 0);
-        push(&mut p, &mut f, Event::WvwTeam { team: 2780, colour: 3 }, 0);
+        push(
+            &mut p,
+            &mut f,
+            Event::WvwTeam {
+                team: 2780,
+                colour: 3,
+            },
+            0,
+        );
         push(&mut p, &mut f, map(15), 1_000);
         assert!(f.value(&p).is_null());
     }

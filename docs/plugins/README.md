@@ -212,8 +212,8 @@ Text the page shows (titles, names, statuses) is cut to 80 characters.
 
 A plugin names what it needs in `permissions` and `network`. `fight` (the live feed), `squad`
 (your squad or party), `game` (your map, game mode and combat state), `gw2api` (a limited
-GW2 API token) and `wvw` (WvW objective owners and flips) are basic permissions: they work for
-any plugin. `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build` and `files`
+GW2 API token) and `wvw` (WvW objective owners and flips, your supply and your team's tactics)
+are basic permissions: they work for any plugin. `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build` and `files`
 are deeper ones and need the plugin to be verified first. The player sees every permission on the plugin's page and allows them all when they
 turn it on.
 

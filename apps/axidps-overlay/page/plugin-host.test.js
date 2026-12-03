@@ -628,7 +628,7 @@ test("wvw: objective owners to wvw frames only, once per change, never in the fi
 
 test("wvw is a basic permission", () => {
   assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["wvw"] })),
-    ["Knows who owns each WvW objective on your map, and when it flipped"]);
+    ["Knows who owns each WvW objective on your map and when it flipped, your team's tactics and your supply"]);
 });
 
 test("game is a basic permission", () => {
