@@ -1,17 +1,17 @@
 # axidps
 
-## Design language and usability
+## Usability: think like Apple, look like axidps
 
-Take design and usability cues from Apple's apps and the Human Interface Guidelines. That approach is what made the sidebar hub redesign (#77, v1.1.0) work, and new UI should feel like it belongs next to it.
+Take Apple's approach to usability (the Human Interface Guidelines way of thinking), not its look. The sidebar hub redesign (#77, v1.1.0) worked because of how it behaves: one clear place for each thing, plain names, and settings you can find. New UI should work that well. Visually it stays axidps: our own theme, icons, layout and components. Don't copy Apple's visual styling, controls, icons or wording.
 
-- **Clarity first.** One page per area, plain names, and a short line saying what something does. Prefer a sidebar with focused pages (System Settings style) over tabs that pile up controls.
-- **Deference.** The content and the game come first. Keep chrome quiet: restrained colour, soft grouping, no borders or ornament that don't help.
-- **Grouped settings.** Related options sit together in inset groups with a short heading and, where needed, a one-line footnote under the group. Rarely used options go under an Advanced disclosure, not on the main page.
-- **Sensible defaults.** Things should work without configuration. Settings change things straight away; avoid Save/Apply steps.
-- **Show, don't describe.** Live previews (like the Appearance sample or the screen in miniature) beat paragraphs of explanation.
-- **Findable.** Anything a user can set should be reachable by settings search and by following the obvious path.
-- **Consistent controls.** Switches for on/off, segmented controls for a few exclusive choices, menus for longer lists. Reuse existing hub components before making new ones.
-- **Forgiving.** Destructive actions (Remove, Reset) are clearly marked and confirmed; navigation has Back and Forward.
-- **Plain, short wording.** Sentence case labels, no jargon where a plain word works.
+What to take from Apple:
 
-This is about taking cues, not cloning Apple: keep axidps's own look, icons and theme, and use no Apple assets or trademarks.
+- **Clarity.** Each area has one obvious home with a plain name and a short line saying what it does. Don't cram unrelated controls onto one page.
+- **Deference.** The game and the content come first. The interface stays quiet and stays out of the way.
+- **Progressive disclosure.** Common options up front, rarely used ones tucked under Advanced.
+- **Sensible defaults.** Things work without configuration. Changes take effect straight away, with no Save or Apply step.
+- **Direct feedback.** Show the result live (like the Appearance sample or the screen in miniature) instead of explaining it.
+- **Findable.** Anything a user can set can be reached by settings search and by the obvious path.
+- **Consistency.** The same kind of choice always uses the same kind of control. Reuse existing hub components before making new ones.
+- **Forgiving.** Destructive actions (Remove, Reset) are clearly marked and confirmed, and navigation can always go Back.
+- **Plain wording.** Short, sentence-case labels, and no jargon where a plain word works.
