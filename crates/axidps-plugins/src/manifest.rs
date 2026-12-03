@@ -74,6 +74,9 @@ pub struct Manifest {
     /// The plugin's colour in the hub (`accent`, "#rrggbb"), or empty: the hub then picks one from
     /// its id.
     pub accent: String,
+    /// The plugin's icon in the hub (`icon`: a Lucide name the hub has, docs/plugins/icons.md), or
+    /// empty. The hub shows a plug for a name it doesn't have.
+    pub icon: String,
     pub api: u32,
     pub permissions: Vec<String>,
     pub network: Vec<String>,
@@ -317,6 +320,20 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             String::new()
         }
     };
+    let icon = match o.get("icon") {
+        None => String::new(),
+        Some(Value::String(s))
+            if !s.is_empty()
+                && s.len() <= 40
+                && s.split('-').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())) =>
+        {
+            s.clone()
+        }
+        Some(_) => {
+            out.push("icon: an icon's name, like \"timer\" (docs/plugins/icons.md)".into());
+            String::new()
+        }
+    };
     let mut newer_api = false;
     let api = match o.get("api") {
         Some(Value::Number(n)) => match n.as_u64().and_then(|n| u32::try_from(n).ok()) {
@@ -429,6 +446,7 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             author,
             summary,
             accent,
+            icon,
             api,
             permissions,
             network,
@@ -819,6 +837,17 @@ mod tests {
             assert!(parse(&with(|v| v["accent"] = serde_json::json!(bad)), &tmp()).is_err(), "{bad}");
         }
         assert!(parse(&with(|v| v["accent"] = serde_json::json!(5)), &tmp()).is_err());
+    }
+
+    #[test]
+    fn reads_plugin_icon() {
+        let m = parse(&with(|v| v["icon"] = serde_json::json!("alarm-clock")), &tmp()).unwrap();
+        assert_eq!(m.icon, "alarm-clock");
+        assert_eq!(parse(&with(|_| {}), &tmp()).unwrap().icon, "");
+        for bad in ["Timer", "alarm--clock", "-x", "x y", "a\"b", ""] {
+            assert!(parse(&with(|v| v["icon"] = serde_json::json!(bad)), &tmp()).is_err(), "{bad}");
+        }
+        assert!(parse(&with(|v| v["icon"] = serde_json::json!("x".repeat(41))), &tmp()).is_err());
     }
 
     #[test]

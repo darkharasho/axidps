@@ -169,6 +169,7 @@ mod tests {
             author: String::new(),
             summary: String::new(),
             accent: String::new(),
+            icon: String::new(),
             api: 1,
             permissions: vec!["fight".into()],
             network: network.iter().map(|s| s.to_string()).collect(),

@@ -478,7 +478,8 @@
         uses, action, note, bad: !!(revoked || err), busy: x.busy === true,
         // The plugin page's: its glyph, repo, tags and media keys; what it can do without the
         // network line (`can`), and the hosts it talks to.
-        icon: ICONS.includes(x.icon) ? x.icon : "plug", repo: str(x.repo, 200), tags: tagsOf(x), media: mediaOf(x),
+        // A glyph name, or a Lucide name the plugin picked (the hub shows a plug for one it lacks).
+        icon: ICONS.includes(x.icon) || (typeof x.icon === "string" && x.icon.length <= 40 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(x.icon)) ? x.icon : "plug", repo: str(x.repo, 200), tags: tagsOf(x), media: mediaOf(x),
         can: usesOf(Object.assign({}, x, {network: []})),
         network: Array.isArray(x.network) ? x.network.filter(h => typeof h === "string").map(h => h.slice(0, MAX_TEXT)) : [],
       };
@@ -576,7 +577,7 @@
   // frames are page/demo-plugin/*.html. `{plugin, store}`: the list entry and its store row.
   function sampleTimer() {
     const plugin = {id: "demo.squad-timer", name: "Squad Timer", version: "1.2.0", author: "demo", api: 1,
-      summary: "Pull timers for your squad", accent: "#3d7bf5", permissions: ["fight", "squad"], network: [], channels: [], gw2api: [],
+      summary: "Pull timers for your squad", accent: "#3d7bf5", icon: "timer", permissions: ["fight", "squad"], network: [], channels: [], gw2api: [],
       demoBase: "demo-plugin/", bundled: false, trust: "verified", granted: [], reason: null, store: true,
       windows: [
         {id: "timer", title: "Squad Timer", entry: "timer.html", description: "pull and phase timers", icon: "activity",

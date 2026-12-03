@@ -418,9 +418,16 @@ const axidpsHub = (() => {
   // a plugin keeps its colour. A plugin that is off is grey.
   const TILE_COLOURS = ["#3d7bf5", "#8957e5", "#2ea043", "#d1453b", "#c98a12", "#1a92a8", "#c04a8f", "#c8652a", "#5865f2"];
   const TILE_OFF = "#3a414d";
-  function pluginTile({id, icon, accent, on} = {}) {
+  const defaultHas = n => typeof axidpsLucide !== "undefined" && axidpsLucide.has(n);
+  // pick: the icon the plugin chose (its manifest's `icon`, a Lucide name), first if the page has
+  // it; icon: its window's glyph or its store listing's icon (a glyph name, or a Lucide name).
+  // has(name): whether the page can draw Lucide icon `name` (icons-lucide.js).
+  function pluginTile({id, icon, pick, accent, on} = {}, has = defaultHas) {
     const own = BUNDLED_TILE[id];
-    const lucide = own ? own[0] : own === undefined && Object.prototype.hasOwnProperty.call(GLYPH_LUCIDE, icon) ? GLYPH_LUCIDE[icon] : "plug";
+    const known = n => typeof n !== "string" || !n ? ""
+      : Object.prototype.hasOwnProperty.call(GLYPH_LUCIDE, n) ? GLYPH_LUCIDE[n]
+      : typeof has === "function" && has(n) ? n : "";
+    const lucide = known(pick) || (own ? own[0] : "") || known(icon) || "plug";
     let colour = typeof accent === "string" && /^#[0-9a-fA-F]{6}$/.test(accent) ? accent.toLowerCase() : own ? own[1] : "";
     if (!colour) {
       let h = 0;
@@ -440,7 +447,7 @@ const axidpsHub = (() => {
     const list = (Array.isArray(plugins) ? plugins : []).filter(p => p && p.id != null);
     const mine = list.filter(p => p.on).concat(list.filter(p => !p.on)).map(p => ({id: "plugin:" + p.id,
       label: String(p.title || p.id), sub: pluginSummary(p.summary, p.description), icon: p.icon || "plug",
-      tile: pluginTile({id: p.id, icon: p.icon, accent: p.accent, on: !!p.on}), off: !p.on, dev: !!p.dev}));
+      tile: pluginTile({id: p.id, icon: p.icon, pick: p.pick, accent: p.accent, on: !!p.on}), off: !p.on, dev: !!p.dev}));
     const general = GENERAL_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id), dot: id === "addons" && !!clash}));
     return [{title: "", items: top}].concat(mine.length ? [{title: "Plugins", items: mine}] : [], [{title: "General", items: general}]);
   }

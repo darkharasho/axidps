@@ -162,6 +162,7 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `id` | yes | 3–48 characters of `a-z 0-9 . -`. Unique: if your id is the same as a bundled plugin's, yours is ignored (the log says so). |
 | `name` | yes | Shown in the hub's sidebar and on the plugin's page. |
 | `summary` | no | At most 40 characters on what the plugin does, like `"Your DPS, big"`. The hub's sidebar shows it under the name. Without it the sidebar shows the start of your store description, cut to fit. Older versions of axidps ignore it. |
+| `icon` | no | Your plugin's icon in the hub, by name: one of the [plugin icons](icons.md), like `"alarm-clock"`. It's your tile in the sidebar, on your plugin's page and in the store. Without it the hub uses your first window's icon. Older versions of axidps ignore it. |
 | `accent` | no | Your plugin's colour in the hub, as `"#rrggbb"`: its tile in the sidebar and on its page. Without it the hub picks one from your plugin's id. Older versions of axidps ignore it. |
 | `version` | yes | A semantic version, like `1.0.0`. |
 | `author` | no | Shown on the plugin's page in the hub. |

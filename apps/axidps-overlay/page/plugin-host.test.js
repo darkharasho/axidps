@@ -1129,7 +1129,7 @@ test("storeModel carries a listing's icon, tags, repo and cleaned media keys", (
     permissions: ["fight", "position"], network: ["x.example"],
     media: { thumbnail: "thumb", screenshots: ["shot0", "bad key", 5, "shot1"], readme: "readme",
       readmeImages: { "docs/a.png": "img0", "b.png": "has space", "": "img2" } } }),
-  listing("a.two", { icon: "nope" })]);
+  listing("a.two", { icon: "No pe!" }), listing("a.three", { icon: "alarm-clock" })]);
   const [a, b] = ph.storeModel(s, "").cards;
   assert.strictEqual(a.icon, "shield");
   assert.strictEqual(a.repo, "o/one");
@@ -1140,7 +1140,9 @@ test("storeModel carries a listing's icon, tags, repo and cleaned media keys", (
   assert.ok(a.uses.some(u => u.text.startsWith("Talks to")));
   assert.ok(!a.can.some(u => u.text.startsWith("Talks to")));
   assert.ok(a.can.some(u => u.deep));
-  assert.strictEqual(b.icon, "plug");
+  assert.strictEqual(b.icon, "plug", "not an icon name");
+  // A Lucide name the plugin picked goes through (the hub shows a plug for one it doesn't have).
+  assert.strictEqual(ph.storeModel(s, "").cards.find(c => c.id === "a.three").icon, "alarm-clock");
   assert.deepStrictEqual(b.media, { thumbnail: null, screenshots: [], readme: null, readmeImages: {} });
   assert.deepStrictEqual(b.tags, []);
 });

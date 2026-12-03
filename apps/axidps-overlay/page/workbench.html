@@ -36,6 +36,9 @@
   .cap { display: flex; gap: 8px; align-items: baseline; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--dim); }
   .cap small { font-weight: 400; color: var(--dim); }
   .cap small.bad { color: #f7768e; white-space: pre-wrap; }
+  .cap small { flex: 1; }
+  .cap .shut { padding: 0 7px; line-height: 18px; font-size: 14px; color: var(--dim); background: none; border-color: transparent; }
+  .cap .shut:hover { color: var(--text); border-color: var(--line); }
   .screen { position: relative; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 8px 30px #0008;
     background: linear-gradient(#26303c, #5b6574); }
   #simg { display: block; width: 100%; height: 100%; }
@@ -85,8 +88,8 @@
 <main>
   <div id="stage">
     <div class="pane" id="pb"><div class="cap">Browser</div><div class="screen" id="wrap"><iframe id="ov" title="overlay"></iframe></div></div>
-    <div class="pane" id="ps"><div class="cap">Servo <small id="sstat"></small></div><div class="screen" id="swrap"><img id="simg" alt="" hidden></div></div>
-    <div class="pane" id="pm"><div class="cap">Mockup <small id="mstat"></small></div><div class="screen mock" id="mwrap"><iframe id="mf" title="design mockup"></iframe></div></div>
+    <div class="pane" id="ps"><div class="cap">Servo <small id="sstat"></small><button class="shut" id="sclose" title="close the Servo view">×</button></div><div class="screen" id="swrap"><img id="simg" alt="" hidden></div></div>
+    <div class="pane" id="pm"><div class="cap">Mockup <small id="mstat"></small><button class="shut" id="mclose" title="close the mockup">×</button></div><div class="screen mock" id="mwrap"><iframe id="mf" title="design mockup"></iframe></div></div>
   </div>
   <footer id="size"></footer>
 </main>
@@ -297,6 +300,14 @@ $("view").onchange = e => { state.view = e.target.value; writeState(state); fit(
 $("render").onclick = () => { if (state.view === "browser") { state.view = "both"; $("view").value = "both"; writeState(state); fit(); } servo(); };
 $("find").onchange = e => { state.find = e.target.value.trim(); load(); };
 $("flags").onchange = e => { const k = e.target.dataset.flag; if (k) { state.flags[k] = e.target.checked; load(); } };
+// × on the Servo view: back to the browser alone (a render on its way is dropped).
+$("sclose").onclick = () => {
+  servoN++;
+  state.view = "browser"; $("view").value = "browser";
+  $("sstat").className = ""; $("sstat").textContent = "";
+  writeState(state); fit();
+};
+$("mclose").onclick = () => { state.mock = false; $("mock").checked = false; writeState(state); fit(); };
 $("mock").onchange = e => { state.mock = e.target.checked; writeState(state); fit(); mock(); };
 $("reload").onclick = () => { mockAt = ""; load(); };
 $("alone").onclick = () => open(overlayUrl(state), "_blank");

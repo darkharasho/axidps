@@ -592,6 +592,16 @@ test("sidebar tiles: the mockup's per page, a plugin's from its glyph and id, gr
   assert.strictEqual(H.pluginTile({id: "x.y", icon: "__proto__"}).icon, "plug");
 });
 
+test("a plugin's chosen icon comes first, if the page has it", () => {
+  const has = n => ["timer", "gauge"].includes(n);
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "chart", pick: "timer"}, has).icon, "timer");
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "chart", pick: "nope"}, has).icon, "bar-chart-3", "unknown pick: its glyph");
+  assert.strictEqual(H.pluginTile({id: "axidps.perf", icon: "activity", pick: "timer"}, has).icon, "timer", "even over a bundled default");
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "gauge"}, has).icon, "gauge", "a listing's Lucide name");
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "nope"}, has).icon, "plug");
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "chart", pick: "__proto__"}, () => false).icon, "bar-chart-3");
+});
+
 test("every tile icon is one the page has", () => {
   const L = require("./icons-lucide.js");
   for (const [icon] of Object.values(H.PAGE_TILE)) assert.ok(L.has(icon), icon);

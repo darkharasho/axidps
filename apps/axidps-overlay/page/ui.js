@@ -3456,6 +3456,12 @@ function displayParts(x) {
   return out;
 }
 const displayHtml = x => { const d = displayParts(x); return d.main + d.adv; };
+// A plugin's tile: its manifest's icon and accent if it chose them, else hub-model's pick.
+// icon: its window glyph or store listing icon.
+function plugTile(id, icon, on = true) {
+  const p = pluginHost.list.find(x => x && typeof x === "object" && String(x.id) === String(id));
+  return axidpsHub.pluginTile({id: String(id), icon, pick: p && typeof p.icon === "string" ? p.icon : "", accent: accentOf(id), on});
+}
 // A plugin's own colour (its manifest's accent, "#rrggbb"), or "" (hub-model picks one from its id).
 function accentOf(id) {
   const p = pluginHost.list.find(x => x && typeof x === "object" && String(x.id) === String(id));
@@ -3472,7 +3478,7 @@ function winTile(v) {
   if (v && v.def.custom) return {icon: "layers", colour: "#2b6f6b", line: "#3fb4ab"};
   if (v && v.def.plugin) {
     const p = pluginOf(v), row = p && (hub.storeRows || []).find(r => r.id === String(p.id));
-    const t = axidpsHub.pluginTile({id: p ? String(p.id) : "", icon: row ? row.icon : p && p.icon, accent: accentOf(p ? p.id : ""), on: true});
+    const t = plugTile(p ? String(p.id) : "", row ? row.icon : "");
     return Object.assign(t, {line: t.colour});
   }
   return {icon: "table-2", colour: "#3a4a6b", line: "#7aa2f7"};
@@ -3831,7 +3837,7 @@ function renderOptions(w) {
   putHtml(w.body.querySelector(".notif-plugs"), rows.length ? G.group("Per plugin", rows.map(r => {
     const m = (saved.pluginMute || {})[r.id] || {};
     const what = [!m.toast && "Notices", !m.sound && "Sounds"].filter(Boolean).join(", ") || "Off";
-    const t = axidpsHub.pluginTile({id: r.id, icon: r.icon, accent: accentOf(r.id), on: true});
+    const t = plugTile(r.id, r.icon);
     return G.row(r.title, `<span class="val">${esc(what)}</span>`, {go: true, ind: true, lead: G.mini(t.colour, t.icon),
       attrs: `data-page="plugin:${esc(r.id)}" data-flash="notif:${esc(r.id)}"`});
   })) : "");
@@ -3877,7 +3883,7 @@ function pluginPageHtml(w, id, pages) {
   const on = r.toggle === "disable";
   const box = (title, html, foot) => html ? (title ? `<h4 class="gh"><span>${esc(title)}</span></h4>` : "") +
     `<div class="gl gopt">${html}</div>` + (foot ? `<p class="gfoot">${esc(foot)}</p>` : "") : "";
-  const tile = axidpsHub.pluginTile({id, icon: r.icon, accent: accentOf(id), on});
+  const tile = plugTile(id, r.icon, on);
   // One line under the name: its summary, else the store description's first sentence.
   const desc = String(r.description || "").trim();
   const blurb = String(p.summary || "").trim() || (desc.match(/^.*?[.!?](?=\s|$)/) || [desc])[0];
@@ -4172,7 +4178,7 @@ function renderPlugins(w) {
   msg.textContent = text;
   msg.style.display = text ? "" : "none";
   const bundled = id => pluginHost.list.some(x => x && typeof x === "object" && String(x.id) === id && x.bundled === true);
-  const tileOf = r => axidpsHub.pluginTile({id: r.id, icon: r.icon, accent: accentOf(r.id), on: r.installed ? r.toggle === "disable" : true});
+  const tileOf = r => plugTile(r.id, r.icon, r.installed ? r.toggle === "disable" : true);
   let html = "";
   if (filter === "all") {
     const rows = pm.rows.filter(r => !bundled(r.id));
@@ -4263,7 +4269,7 @@ function renderPluginPage(w, r) {
   const el = w.body.querySelector(".ppage");
   if (!r) return;
   const p = pluginHost.list.find(x => x && typeof x === "object" && String(x.id) === r.id) || null;
-  const tl = axidpsHub.pluginTile({id: r.id, icon: r.icon, accent: accentOf(r.id), on: true});
+  const tl = plugTile(r.id, r.icon);
   const who = r.local ? "Installed from your computer" : r.author;
   const head = `<div class="hero-row">${G.mini(tl.colour, tl.icon, 72)}<div class="grow"><h2 class="hbig">${esc(r.title)}</h2>` +
     `<div class="meta">${[who, ...(r.tags || [])].filter(Boolean).map(esc).join(" · ")}</div>` +
@@ -4446,7 +4452,8 @@ function sidebarHtml(w) {
   const rows = (w.storeRows || []).filter(r => r.installed);
   const sec = axidpsHub.sidebar({
     plugins: rows.map(r => ({id: r.id, title: r.title, summary: r.summary || "", description: r.description,
-      icon: GLYPHS[r.icon] ? r.icon : "plug", accent: accentOf(r.id), on: r.toggle === "disable", dev: r.dev})),
+      icon: r.icon, pick: (pluginHost.list.find(x => x && typeof x === "object" && String(x.id) === r.id) || {}).icon,
+      accent: accentOf(r.id), on: r.toggle === "disable", dev: r.dev})),
     updates: w.nUpd || 0, clash: axidpsHub.clashNotes(ui.clash, saved.clashOk).length > 0});
   const act = axidpsHub.sidebarFor(w.nav.page);
   return sec.map(s => (s.title ? `<div class="sh">${esc(s.title)}</div>` : "") + s.items.map(i => {
@@ -4627,7 +4634,7 @@ const hub = defineWindow({
     w.disc = {};
     w.body.innerHTML = `<div class="hub">` +
       // The sidebar: the name (the drag grip) and the pages (sidebarHtml)
-      `<aside class="hside"><div class="brand" data-tip="drag to move · double-click to centre"><span class="logo">ax</span>` +
+      `<aside class="hside"><div class="brand" data-tip="drag to move · double-click to centre"><span class="logo"><canvas width="18" height="18"></canvas></span>` +
       `<b>AxiDPS</b><small>${esc(BUILD)}</small></div>` +
       `<div class="sfind"></div><div class="snav"></div></aside>` +
       `<div class="hcol"><div class="top">` +
@@ -4780,6 +4787,8 @@ const hub = defineWindow({
       `</main><div class="htoast">${icon("lucide:check-circle-2", 15, "good")}<span></span></div></div>`;
     const q = sel => w.body.querySelector(sel);
     scrollBarEvents(w.body);
+    // The AxiDPS logo at the top of the sidebar, as the axidps button draws it (lit).
+    paintLauncher(q(".hside .brand canvas"), true, false);
     // Thumbnails are asked for as their rows scroll into view.
     q(".pmain").addEventListener("scroll", () => askThumbs(w));
     // A click anywhere in the hub but the focused name field ends the typing (keeps it) first.
@@ -5275,7 +5284,7 @@ const hub = defineWindow({
     const kcap = keycapHtml;
     putHtml(w.body.querySelector(".hks"), hm.groups.map((g, gi) => {
       const row = g.plugin && (w.storeRows || []).find(x => x.id === g.plugin);
-      const t = g.plugin ? axidpsHub.pluginTile({id: g.plugin, icon: row && row.icon, accent: accentOf(g.plugin), on: true}) : null;
+      const t = g.plugin ? plugTile(g.plugin, row && row.icon) : null;
       return `<h4 class="gh">${t ? G.mini(t.colour, t.icon, 20) : ""}<span>${esc(g.name)}</span></h4>` +
         `<div class="gl">${g.rows.map(r => G.row(r.name, kcap(r), {anchor: "hk:" + r.fullId})).join("")}</div>` +
         (gi === 0 ? `<p class="gfoot">The hub's key can move but always has one.</p>` : "");
