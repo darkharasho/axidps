@@ -29,6 +29,15 @@ pub struct Config {
     pub bundled: PathBuf,
     /// The plugin folder being developed.
     pub folder: Option<PathBuf>,
+    /// The Servo lane (`--servo`): renders a demo state through the real overlay host.
+    pub servo: Option<Servo>,
+}
+
+/// How `/_servo.png` renders: `tools/overlay-fake-dll.py --shot` from a checkout, with the overlay
+/// host it should run (its own default when None).
+pub struct Servo {
+    pub script: PathBuf,
+    pub host: Option<PathBuf>,
 }
 
 pub struct Server {
@@ -45,6 +54,9 @@ struct State {
     bundled: PathBuf,
     /// The canonical plugin folder, and its parent (the "player" folder the scan reads).
     mine: Option<(PathBuf, PathBuf)>,
+    servo: Option<Servo>,
+    /// One Servo render at a time (each runs a whole overlay host).
+    servo_lock: Mutex<()>,
     subscribers: Subscribers,
     port: u16,
 }
@@ -110,6 +122,8 @@ pub fn start(config: Config, port: u16) -> io::Result<Server> {
         sdk: config.sdk,
         bundled: config.bundled,
         mine,
+        servo: config.servo,
+        servo_lock: Mutex::new(()),
         subscribers: Arc::default(),
         port,
     });
@@ -147,6 +161,8 @@ enum Reply {
     File { path: PathBuf, csp: Option<String> },
     Json(String),
     Events,
+    /// A Servo render of `index.html?<query>`.
+    Servo(String),
 }
 
 fn handle(mut stream: TcpStream, state: &State) -> io::Result<()> {
@@ -177,7 +193,17 @@ fn handle(mut stream: TcpStream, state: &State) -> io::Result<()> {
         return respond(&mut stream, 400, "text/plain", &[], b"bad host");
     };
     let path = target.split(['?', '#']).next().unwrap_or("");
-    match route(state, path, &host) {
+    let query = target
+        .split('#')
+        .next()
+        .and_then(|t| t.split_once('?'))
+        .map_or("", |(_, q)| q);
+    let reply = if path == "/_servo.png" {
+        Reply::Servo(query.to_owned())
+    } else {
+        route(state, path, &host)
+    };
+    match reply {
         Reply::Status(code, text) => respond(&mut stream, code, "text/plain", &[], text.as_bytes()),
         Reply::Json(body) => respond(&mut stream, 200, "application/json", &[], body.as_bytes()),
         Reply::File { path, csp } => match std::fs::read(&path) {
@@ -192,6 +218,10 @@ fn handle(mut stream: TcpStream, state: &State) -> io::Result<()> {
             Err(_) => respond(&mut stream, 404, "text/plain", &[], b"not found"),
         },
         Reply::Events => events(stream, state),
+        Reply::Servo(q) => match servo_shot(state, &q) {
+            Ok(png) => respond(&mut stream, 200, "image/png", &[], &png),
+            Err((code, why)) => respond(&mut stream, code, "text/plain", &[], why.as_bytes()),
+        },
     }
 }
 
@@ -231,6 +261,7 @@ fn route(state: &State, path: &str, host: &str) -> Reply {
             Reply::Json(json.to_string())
         }
         "/_events" => Reply::Events,
+        "/_servo.json" => Reply::Json(serde_json::json!({"on": state.servo.is_some()}).to_string()),
         "/" => file(&state.page, "index.html", None),
         _ => {
             let Some(rest) = path.strip_prefix('/') else {
@@ -299,6 +330,8 @@ fn respond(
     let reason = match code {
         200 => "OK",
         400 => "Bad Request",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
@@ -316,6 +349,109 @@ fn respond(
     stream.write_all(head.as_bytes())?;
     stream.write_all(body)?;
     stream.flush()
+}
+
+/// The longest a Servo render may take (the host starts, the page settles, the shot is drawn).
+const SERVO_TIMEOUT: Duration = Duration::from_secs(150);
+
+/// A demo query the Servo lane passes on: what the workbench builds (`demo&hub&page=plugin:a.b`),
+/// nothing that could reach a shell or another path.
+fn servo_query_ok(q: &str) -> bool {
+    !q.is_empty()
+        && q.len() <= 512
+        && q.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"=&:._%+-".contains(&b))
+}
+
+/// `screen=WxH` from a demo query, else 2560x1440.
+fn servo_screen(q: &str) -> String {
+    q.split('&')
+        .find_map(|kv| kv.strip_prefix("screen="))
+        .filter(|v| {
+            v.split_once('x').is_some_and(|(w, h)| {
+                !w.is_empty()
+                    && !h.is_empty()
+                    && (w.len() + h.len()) <= 10
+                    && w.bytes().chain(h.bytes()).all(|b| b.is_ascii_digit())
+            })
+        })
+        .unwrap_or("2560x1440")
+        .to_owned()
+}
+
+/// Renders `index.html?<q>` through the real overlay host (`overlay-fake-dll.py --shot`) and
+/// returns the PNG. `?sample` installs the page's sample plugin (`demo-plugin/`) first.
+fn servo_shot(state: &State, q: &str) -> Result<Vec<u8>, (u16, String)> {
+    let Some(servo) = &state.servo else {
+        return Err((
+            404,
+            "the Servo lane is off: start the preview with --servo".into(),
+        ));
+    };
+    if !servo_query_ok(q) {
+        return Err((400, "bad demo query".into()));
+    }
+    let _one = state.servo_lock.lock().unwrap_or_else(|e| e.into_inner());
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let out = std::env::temp_dir().join(format!(
+        "axidps-servo-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let page = state.page.join("index.html");
+    let mut cmd = std::process::Command::new("python3");
+    cmd.arg(&servo.script)
+        .args([
+            "--shot",
+            "--headless",
+            "--screen",
+            &servo_screen(q),
+            "--out",
+        ])
+        .arg(&out)
+        .arg("--page")
+        .arg(format!("{}?{q}", page.display()));
+    if let Some(h) = &servo.host {
+        cmd.arg("--host").arg(h);
+    }
+    if q.split('&').any(|kv| kv == "sample") {
+        cmd.arg("--plugin").arg(state.page.join("demo-plugin"));
+    }
+    let mut child = cmd
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| (500, format!("cannot run {}: {e}", servo.script.display())))?;
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if start.elapsed() > SERVO_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(200)),
+            Err(_) => break None,
+        }
+    };
+    let png = std::fs::read(out.join("shot.png"));
+    let log = std::fs::read_to_string(out.join("host.log")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&out);
+    match (status, png) {
+        (Some(st), Ok(png)) if st.success() => Ok(png),
+        (None, _) => Err((503, "the Servo render took too long".into())),
+        _ => {
+            let tail: Vec<&str> = log.lines().rev().take(12).collect();
+            Err((
+                500,
+                format!(
+                    "the Servo render failed; host log:\n{}",
+                    tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+                ),
+            ))
+        }
+    }
 }
 
 /// A `changed` event per changed plugin id, or a `reload` event (data `page` or `sdk`) when the
@@ -390,6 +526,7 @@ mod tests {
                 sdk: root.join("sdk"),
                 bundled: root.join("bundled"),
                 folder: Some(root.join("mine/x.y")),
+                servo: None,
             },
             0,
         )
@@ -604,6 +741,7 @@ mod tests {
                 sdk: root.join("sdk"),
                 bundled: root.join("bundled"),
                 folder: None,
+                servo: None,
             },
             0,
         )
@@ -611,6 +749,40 @@ mod tests {
         let mut r = feed(server.port);
         fs::write(root.join("page/index.html"), "<p>page, changed").unwrap();
         assert!(until(&mut r, "page").contains("event: reload"));
+    }
+
+    #[test]
+    fn servo_query_rules() {
+        assert!(servo_query_ok(
+            "demo&hub&sample&page=plugin:demo.squad-timer&screen=1920x1080&find=blur+x"
+        ));
+        for bad in [
+            "",
+            "demo;rm -rf",
+            "demo&page=/etc/passwd",
+            "demo&x=a b",
+            "demo&x=$(id)",
+            "demo&x=`id`",
+            "a\\b",
+        ] {
+            assert!(!servo_query_ok(bad), "{bad}");
+        }
+        assert!(!servo_query_ok(&"a".repeat(513)));
+        assert_eq!(servo_screen("demo&screen=1920x1080"), "1920x1080");
+        assert_eq!(servo_screen("demo&screen=19x"), "2560x1440");
+        assert_eq!(servo_screen("demo&screen=1920x10;80"), "2560x1440");
+        assert_eq!(servo_screen("demo"), "2560x1440");
+    }
+
+    #[test]
+    fn servo_off_by_default() {
+        let f = fixture();
+        let (s, _, b) = get(f.port, "/_servo.json");
+        assert_eq!(s, 200);
+        assert_eq!(b, br#"{"on":false}"#);
+        let (s, _, b) = get(f.port, "/_servo.png?demo&hub");
+        assert_eq!(s, 404);
+        assert!(String::from_utf8_lossy(&b).contains("--servo"));
     }
 
     #[test]

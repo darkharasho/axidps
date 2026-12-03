@@ -1,10 +1,11 @@
 <!doctype html>
-<!-- The browser demo's sample plugin (?demo&sample, plugin-host.js sampleTimer): an overlay window
-     with settings. Not shipped as a plugin; the demo loads it from the page folder. -->
+<!-- The demo's sample plugin (?demo&sample): an overlay window with settings. The browser demo
+     loads it from the page folder (plugin-host.js sampleTimer, kept in step with axidps-plugin.json);
+     the Servo lane installs this folder as a player plugin. Needs a server for /_sdk/. -->
 <html>
 <head>
 <meta charset="utf-8">
-<script src="../../sdk/axidps.js"></script>
+<script src="/_sdk/axidps.js"></script>
 <style>
   .t { padding: 6px 12px 8px; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
   .t b { display: block; font-size: calc(22px * var(--text-scale, 1)); font-weight: 600; }
@@ -14,19 +15,6 @@
 </head>
 <body>
 <div class="t"><b class="clock">0:45</b><small class="next">Next: phase 2 · warning at 10 s</small></div>
-<script>
-  "use strict";
-  let left = 45, lead = 10;
-  axidps.on("settings", s => {
-    document.body.classList.toggle("big", s.big === true);
-    lead = Number.isFinite(s.lead) ? s.lead : 10;
-    document.querySelector(".next").textContent = `Next: phase 2 · warning at ${lead} s` + (s.sound && s.sound !== "None" ? ` (${s.sound})` : "");
-  });
-  axidps.on("hotkey", h => { if (h && h.id === "reset") left = 45; });
-  setInterval(() => {
-    left = left > 0 ? left - 1 : 45;
-    document.querySelector(".clock").textContent = `0:${String(left).padStart(2, "0")}`;
-  }, 1000);
-</script>
+<script src="timer.js"></script>
 </body>
 </html>

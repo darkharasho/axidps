@@ -5466,7 +5466,7 @@ if (DEMO.includes("demo")) {
   // After the demo's windows and plugins are in (a window's page needs its window).
   // A plugin's or store page may wait for the plugin list (the preview server's): ask again until
   // it's there, unless the player has gone somewhere since.
-  if (pq) [0, 500, 1500, 3000].forEach(t => setTimeout(() => {
+  if (pq) [0, 500, 1500, 3000, 6000, 10000].forEach(t => setTimeout(() => {
     if (t && (hub.nav.back.length || hub.nav.page === pq[1])) return;
     hub.nav = axidpsHub.navStart(pq[1]);
     renderAll();
