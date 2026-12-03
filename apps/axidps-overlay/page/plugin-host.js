@@ -690,6 +690,7 @@
     const num = v => typeof v === "number" && Number.isFinite(v);
     switch (m.type) {
       case "hello": case "close": case "show": case "hide": return true;
+      case "typing": return typeof m.on === "boolean";
       case "resize": return num(m.w) && num(m.h);
       case "place": return (num(m.x) && num(m.y)) || (m.x === null && m.y === null);
       case "title": return text(m.text);
@@ -1291,6 +1292,7 @@
       if (ent.cw) this.sources.set(ent.cw, ent);
     },
     drop(ent) {
+      if (this.typing === ent) this.endTyping(false);
       if (ent.cw) this.sources.delete(ent.cw);
       clearTimeout(ent.popTimer);
       // The plugin's last window is gone (disabled or removed): its rules go too.
@@ -1320,6 +1322,26 @@
       if (i >= 0) this.entries.splice(i, 1);
       this.syncCombatFlag();
       this.debug();
+    },
+    // Whether the page whose field has focus is still on screen (its hub page shown).
+    typingShown() {
+      const f = this.typing && this.typing.frame;
+      return !!f && f.isConnected !== false && f.offsetParent !== null;
+    },
+    // A key for the hub page whose text field has focus (true: it took it).
+    key(k) {
+      if (!this.typing) return false;
+      this.post(this.typing, "key", {key: k});
+      return true;
+    },
+    // Typing ends on axidps's side (the hub closed, a click outside it, another field took the
+    // keys): the page's field loses focus. `tell`: tell the page too (false: it is going away).
+    endTyping(tell = true) {
+      const ent = this.typing;
+      if (!ent) return;
+      this.typing = null;
+      if (tell) this.post(ent, "unfocus");
+      if (this.env && this.env.typing) this.env.typing(false);
     },
     post(ent, type, body) {
       try {
@@ -1842,6 +1864,15 @@
           break;
         }
         case "pong":
+          break;
+        case "typing":
+          // One of a hub page's text fields took or lost focus: axidps forwards keys to it (the DLL
+          // sends keys only while the hub is up, so a window or a popped-out page can't type).
+          if (m.on && ent.hub && env.typing) {
+            if (this.typing && this.typing !== ent) this.endTyping();
+            this.typing = ent; // first: the page's redraw checks it
+            if (!env.typing(true)) this.typing = null;
+          } else if (!m.on && this.typing === ent) { this.typing = null; if (env.typing) env.typing(false); }
           break;
         case "close":
           // A pop-up closing itself only hides: closing would switch it off in the Windows tab.

@@ -279,8 +279,72 @@ b, strong { font-weight: 600; }
           if (done) { copies.delete(m.n); done(m.ok === true); }
           break;
         }
+        case "key": typeKey(m.key); break;
+        case "unfocus": if (doc && typable(doc.activeElement)) doc.activeElement.blur(); break;
       }
     });
+
+    // Typing in a page in the hub. The game keeps the keyboard, so while one of the page's text
+    // fields has focus (an <input> of type text, search, url or tel, or a <textarea>) the page
+    // says so ("typing") and axidps sends it each key: a character or an editing key's name
+    // (Backspace, Delete, ArrowLeft, ArrowRight, Home, End, Enter, Escape). Each one fires a
+    // keydown on the field first (preventDefault skips it), then edits the field and fires
+    // "input", as a browser would. Escape also takes the focus away.
+    const typable = el => !!el && !el.disabled && !el.readOnly && (el.tagName === "TEXTAREA" ||
+      (el.tagName === "INPUT" && /^(text|search|url|tel)?$/i.test(el.getAttribute("type") || "")));
+    let typing = false;
+    const typingNow = () => {
+      const on = !!doc && typable(doc.activeElement);
+      if (on !== typing) { typing = on; post("typing", {on}); }
+    };
+    if (doc && doc.addEventListener) {
+      doc.addEventListener("focusin", typingNow);
+      // After the blur, focus may land on another field of the page.
+      doc.addEventListener("focusout", () => setTimeout(typingNow, 0));
+    }
+    function typeKey(k) {
+      const el = doc && doc.activeElement;
+      if (!typable(el) || typeof k !== "string" || !k) return;
+      const KE = win.KeyboardEvent || win.Event;
+      if (!el.dispatchEvent(new KE("keydown", {key: k, bubbles: true, cancelable: true}))) return;
+      const v = String(el.value);
+      let a = typeof el.selectionStart === "number" ? el.selectionStart : v.length;
+      let b = typeof el.selectionEnd === "number" ? el.selectionEnd : a;
+      if (b < a) [a, b] = [b, a];
+      const caret = c => { try { el.setSelectionRange(c, c); } catch (e) { /* no selection on this field */ } };
+      const edit = (nv, c) => {
+        el.value = nv;
+        caret(c);
+        el.dispatchEvent(new win.Event("input", {bubbles: true}));
+      };
+      switch (k) {
+        case "Backspace":
+          if (a !== b) edit(v.slice(0, a) + v.slice(b), a);
+          else if (a > 0) edit(v.slice(0, a - 1) + v.slice(a), a - 1);
+          return;
+        case "Delete":
+          if (a !== b) edit(v.slice(0, a) + v.slice(b), a);
+          else if (a < v.length) edit(v.slice(0, a) + v.slice(a + 1), a);
+          return;
+        case "ArrowLeft": return caret(a !== b ? a : Math.max(0, a - 1));
+        case "ArrowRight": return caret(a !== b ? b : Math.min(v.length, b + 1));
+        case "Home": return caret(0);
+        case "End": return caret(v.length);
+        case "Escape": el.blur(); return;
+        case "Enter":
+          if (el.tagName !== "TEXTAREA") {
+            // As a browser does: Enter in a form's field submits it.
+            const f = el.form;
+            if (f && typeof f.requestSubmit === "function") f.requestSubmit();
+            return;
+          }
+          k = "\n";
+      }
+      if ([...k].length !== 1) return;
+      const max = typeof el.maxLength === "number" && el.maxLength >= 0 ? el.maxLength : Infinity;
+      if (v.length - (b - a) + k.length > max) return;
+      edit(v.slice(0, a) + k + v.slice(b), a + k.length);
+    }
 
     // console.warn / console.error and uncaught errors reach the axidps log as `plugin <id>: ...`.
     const con = win.console;
