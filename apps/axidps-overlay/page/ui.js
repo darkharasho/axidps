@@ -805,7 +805,7 @@ function report() {
       r: flat ? 0 : cornerR(),
       blur: flat ? 0 : w.def.modal ? Math.max(2, blurLevel()) : blurLevel(),
       flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)
-        | (w.def.popup ? FLAG_PASS : 0)};
+        | (w.def.popup ? FLAG_PASS : 0) | (pullAsk && pullAsk.on && pullAsk.g === w ? FLAG_PULL : 0)};
     // A merged window with an empty cell (an L shape) goes as its tables, square-cornered, so
     // nothing is drawn in the gap. In Arrange it stays one window: its bar moves it.
     const parts = w.def.group && !ui.editing ? groupPieces(w, r) : null;
@@ -863,9 +863,12 @@ function groupPieces(g, r) {
 // of its own ("g<id>") whose grid holds its members' elements; each member's bar is its table's
 // header. Only the merged window reaches the DLL (FLAG_GROUP, its bar the drag zone): in Arrange a
 // press on a table pulls it, and past TEAR px it tears off into its own window (FLAG_GRAB hands
-// the drag over). While a window is dragged the DLL reports where (`dragging`), and the window it
-// would join opens a slot for it; dropping there merges.
-const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16, FLAG_PASS = 32;
+// the drag over). Outside Arrange, with Drag windows on, a table's title bar pulls it too: the
+// press goes to the page as usual, and once it moves the page asks the DLL to make it a pull
+// (FLAG_PULL), so clicks in the tables still work. While a window is dragged in Arrange the DLL
+// reports where (`dragging`), and the window it would join opens a slot for it; dropping there
+// merges (only in Arrange: a table pulled off outside it never joins another).
+const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16, FLAG_PASS = 32, FLAG_PULL = 64;
 
 // ---- world markers' sprite sheet (plugins with `world`) -------------------------------------
 //
@@ -905,6 +908,9 @@ const groupOf = w => w && w.inGroup ? groups.get(w.inGroup) : null;
 const memberWin = k => wins.find(w => w.key === k);
 // The drag in progress: {name, key (of the dock), d (dock), gid (target), temp (made for the preview)}.
 let mdrag = null, mpull = null, sawDragging = false;
+// Outside Arrange: a left press held on a merged table's title bar, {g, x, y, on}; on once it has
+// moved, when the group is reported with FLAG_PULL.
+let pullAsk = null;
 
 // A frame-by-frame tween (Servo has no Element.animate): fn(frame) -> style props, set each frame
 // and cleared at the end. A new tween on the same element cancels the last.
@@ -1240,15 +1246,27 @@ function pullXf(dx, dy) {
     transformOrigin: h ? (ux > 0 ? "left center" : "right center") : (uy > 0 ? "center top" : "center bottom"), h};
 }
 function onPull(name, x, y) {
-  const g = wins.find(v => v.id === name);
-  if (!g || !g.def.group || !ui.editing) return;
+  // Outside Arrange an L-shaped group goes to the DLL as pieces ("g1.0", groupPieces), each with
+  // its own origin: the pull's points are the piece's, kept from the first one (a stretched table
+  // moves its piece).
+  let g = wins.find(v => v.id === name), off = [0, 0];
+  const pc = XM.pieceOf(name);
+  if (!g && pc && !mpull) {
+    g = wins.find(v => v.id === pc.id);
+    const ps = g && g.def.group && !ui.editing ? groupPieces(g, g.el.getBoundingClientRect()) : null;
+    const p = ps && ps[pc.i];
+    if (!p) return;
+    off = [p.x, p.y];
+  } else if (!g && pc && mpull) g = mpull.g, off = mpull.off;
+  if (!g || !g.def.group || !(ui.editing || freeDrag(g))) return;
+  x += off[0]; y += off[1];
   if (!mpull) {
     const a = g.el.getBoundingClientRect();
     const m = g.cells.map(c => !c.ghost && memberWin(c.k)).filter(Boolean).find(m => {
       const r = m.el.getBoundingClientRect();
       return x >= r.left - a.left && x < r.right - a.left && y >= r.top - a.top && y < r.bottom - a.top;
     });
-    mpull = {g, m, x0: x, y0: y};
+    mpull = {g, m, x0: x, y0: y, off};
     if (m && m.el._tw) m.el._tw();
     return;
   }
@@ -1289,6 +1307,7 @@ function onPull(name, x, y) {
 function onPullEnd() {
   const p = mpull;
   mpull = null;
+  if (pullAsk) { pullAsk = null; scheduleReport(); }
   if (p) refit();
   for (const w of wins) if (w.grab) { w.grab = null; scheduleReport(); }
   if (!p || !p.m || p.torn) return;
@@ -1297,6 +1316,30 @@ function onPullEnd() {
   el.style.zIndex = "";
   spring(el, ({p: k}) => { const t = pullXf(dx * (1 - k), dy * (1 - k)); return {transform: t.transform, transformOrigin: t.transformOrigin}; });
 }
+
+// Drag windows, outside Arrange: a left press on a merged table's title bar (not its buttons) that
+// moves past a few px asks the DLL to pull that table (FLAG_PULL). The DLL then ends the press off
+// every window and sends `pull` from the press point, as in Arrange.
+addEventListener("pointerdown", e => {
+  if (pullAsk) { pullAsk = null; scheduleReport(); }
+  if (e.button || ui.editing) return;
+  const m = wins.find(v => v.inGroup && v.bar && v.bar.contains(e.target));
+  const g = groupOf(m);
+  if (!g || !freeDrag(g) || (m.tools && m.tools.contains(e.target))) return;
+  pullAsk = {g, x: e.clientX, y: e.clientY, on: false};
+}, true);
+addEventListener("pointermove", e => {
+  const a = pullAsk;
+  if (!a || a.on || Math.hypot(e.clientX - a.x, e.clientY - a.y) < 4) return;
+  a.on = true;
+  scheduleReport();
+}, true);
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => {
+  if (!pullAsk) return;
+  const on = pullAsk.on;
+  pullAsk = null;
+  if (on) scheduleReport();
+}, true);
 
 // Tooltips for [data-tip], drawn inside the hovered window (only window rects reach the game).
 addEventListener("mouseover", e => {

@@ -135,6 +135,13 @@ test("dockAt by edge picks the nearest edge of several tables", () => {
   assert.deepStrictEqual(M.dockAt(900, 900, [T1, T2], M.BAND, { x: 110, y: 160, w: 280, h: 170 }), { id: "b", k: "b", side: "top" });
 });
 
+test("pieceOf: a piece's name back to its merged window and index", () => {
+  assert.deepStrictEqual(M.pieceOf("g1.0"), {id: "g1", i: 0});
+  assert.deepStrictEqual(M.pieceOf("g12.3"), {id: "g12", i: 3});
+  assert.strictEqual(M.pieceOf("g1"), null);
+  assert.strictEqual(M.pieceOf("meter"), null);
+});
+
 test("pieces: an L-shaped group draws each table, not its empty corner", () => {
   // Murderers top-left (short), Cleaning Crew top-right, Pole Dancers bottom-right; 1px border.
   const g = {w: 602, h: 402};

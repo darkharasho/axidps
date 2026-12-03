@@ -164,7 +164,14 @@ const axidpsMerge = (() => {
     });
   }
 
-  return {compact, place, removeKey, dockAt, normalizeGroups, pieces, SPR, SPR_MS, GL, GL_MS, squish,
+  // A piece's name as the DLL has it ("g1.0": groupPieces' entries) -> {id: "g1", i: 0}; null when
+  // it isn't one.
+  function pieceOf(name) {
+    const m = /^(.+)\.(\d+)$/.exec(String(name));
+    return m ? {id: m[1], i: Number(m[2])} : null;
+  }
+
+  return {compact, place, removeKey, dockAt, normalizeGroups, pieces, pieceOf, SPR, SPR_MS, GL, GL_MS, squish,
     TEAR: 70, BAND: 1};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsMerge;
