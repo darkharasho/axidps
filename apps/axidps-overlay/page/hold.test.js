@@ -60,3 +60,16 @@ test("details stay with the held fight only for the same player", () => {
   assert.deepStrictEqual(h.view(feed("fight", zero, {detail: {account: "a.1", v: "new"}})).detail, {account: "a.1", v: "old"});
   assert.strictEqual(h.view(feed("fight", zero, {detail: {account: "b.2", v: "new"}})).detail, null);
 });
+
+test("details of the held fight come from core's copy, for any player", () => {
+  const h = H.create();
+  const last = feed("last", hit, {detail: {account: "a.1", v: "old"}});
+  last.fight = {duration_ms: 42000};
+  h.view(last);
+  // A player clicked after the fight ended: core sends their breakdown of the kept fight.
+  const now = feed("fight", zero, {detail: {account: "b.2", v: "new"}, held_detail: {account: "b.2", v: "held"}, held_ms: 42000});
+  assert.deepStrictEqual(h.view(now).detail, {account: "b.2", v: "held"});
+  // Core's copy is of another fight (a too-short one kept nothing): not used.
+  const other = feed("fight", zero, {detail: {account: "a.1", v: "new"}, held_detail: {account: "a.1", v: "x"}, held_ms: 900});
+  assert.deepStrictEqual(h.view(other).detail, {account: "a.1", v: "old"});
+});

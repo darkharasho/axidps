@@ -54,7 +54,7 @@ pub struct LogView {
 }
 
 /// One player's Details window, apart from the selected skill or boon.
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Detail {
     pub(crate) base: Value,
     pub(crate) buckets: usize,
@@ -134,7 +134,7 @@ impl LogView {
 }
 
 impl Detail {
-    fn value(&self, skill: Option<u32>) -> Value {
+    pub(crate) fn value(&self, skill: Option<u32>) -> Value {
         let mut v = self.base.clone();
         let dense = |s: Option<&Vec<(u32, u64)>>| {
             let mut out = vec![0u64; self.buckets];
