@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+// Copies Lucide icons into the overlay page (apps/axidps-overlay/page/icons-lucide.js), which loads
+// nothing from the network. The page draws them on canvases (see that file).
+//
+//   tools/lucide-icons [name ...]   add these icons (Lucide's kebab-case names) to the ones there
+//   tools/lucide-icons --list       the icons there
+//
+// Fetches lucide@<version> (the version in the file) from unpkg, so it needs the network; the
+// fetched script is only read as data, never run.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const https = require("https");
+
+const FILE = path.join(__dirname, "..", "apps", "axidps-overlay", "page", "icons-lucide.js");
+const src = fs.readFileSync(FILE, "utf8");
+const m = /(\/\/ <icons lucide="([\d.]+)">\n)([\s\S]*?)(\n\s*\/\/ <\/icons>)/.exec(src);
+if (!m) { console.error("lucide-icons: no <icons> block in " + FILE); process.exit(1); }
+const version = m[2];
+const have = new Function(m[3].replace(/^\s*const ICONS =/, "return") )();
+
+const args = process.argv.slice(2);
+if (args[0] === "--list") { console.log(Object.keys(have).sort().join("\n")); process.exit(0); }
+for (const a of args) if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(a)) { console.error(`lucide-icons: bad name ${a}`); process.exit(2); }
+
+const get = url => new Promise((ok, no) => https.get(url, r => {
+  if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) return get(new URL(r.headers.location, url).href).then(ok, no);
+  if (r.statusCode !== 200) return no(new Error(`${url}: ${r.statusCode}`));
+  let b = ""; r.setEncoding("utf8"); r.on("data", c => { b += c; }); r.on("end", () => ok(b));
+}).on("error", no));
+
+(async () => {
+  // The ESM build lists each icon as `const Name = ["svg", defaultAttributes, [[tag, attrs], ...]]`;
+  // read those literals as JSON-ish data with a strict pattern, never by running the script.
+  const js = await get(`https://unpkg.com/lucide@${version}/dist/umd/lucide.js`);
+  const want = [...new Set(Object.keys(have).concat(args))].sort();
+  const pas = s => s.split("-").map(p => p[0].toUpperCase() + p.slice(1)).join("");
+  const out = {};
+  for (const name of want) {
+    const re = new RegExp(`const ${pas(name)} = \\[\\s*"svg",\\s*defaultAttributes,\\s*(\\[[\\s\\S]*?\\])\\s*\\];`);
+    const hit = re.exec(js);
+    if (!hit) { console.error(`lucide-icons: lucide ${version} has no icon ${name}`); process.exit(1); }
+    const body = hit[1].replace(/(\w[\w-]*):/g, '"$1":');
+    let els;
+    try { els = JSON.parse(body.replace(/,\s*\]/g, "]").replace(/,\s*\}/g, "}")); }
+    catch (e) { console.error(`lucide-icons: can't read ${name}: ${e.message}`); process.exit(1); }
+    out[name] = els.map(([tag, attrs]) => [tag, Object.fromEntries(Object.entries(attrs).filter(([k]) => k !== "key"))]);
+  }
+  const lines = Object.entries(out).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)},`);
+  const block = `  const ICONS = {\n${lines.join("\n")}\n  };`;
+  fs.writeFileSync(FILE, src.slice(0, m.index) + m[1] + block + m[4] + src.slice(m.index + m[0].length));
+  console.log(`lucide-icons: ${Object.keys(out).length} icons in ${path.relative(process.cwd(), FILE)}`);
+})().catch(e => { console.error("lucide-icons: " + e.message); process.exit(1); });

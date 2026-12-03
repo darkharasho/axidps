@@ -225,6 +225,21 @@
 
   /* ---- hub: a full window over the dimmed game ---- */
   .win.modal { border: var(--bw) solid var(--line-hi); border-radius: var(--r); background: var(--bg-modal); }
+  /* The hub's design tokens: the design mockup's (docs/design/hub-mock.html) colours, corners, type
+     and sizes, as --h-* custom properties for the hub's own rules. */
+  .hub { --h-bg: #12151b; --h-side: #161a21; --h-grp: #1b1f28; --h-grp-hi: #222833; --h-line: #262c37;
+    --h-line-hi: #343c49; --h-frame: #2a303b; --h-text: #e8eaee; --h-title: #f4f6f9; --h-dim: #8d96a5;
+    --h-faint: #646d7a; --h-acc: #7aa2f7; --h-acc-hi: #90b2f9; --h-acc-soft: rgba(122,162,247,.14);
+    --h-acc-line: #34456a; --h-on-acc: #0b1020; --h-good: #9ece6a; --h-bad: #f7768e; --h-warn: #e0af68;
+    --h-well: #0f1217; --h-btn: #2a313d; --h-btn-hi: #333b49; --h-sw-off: #39414f; --h-seg-on: #323a48;
+    --h-hover: rgba(255,255,255,.04); --h-scrim: rgba(5,7,10,.55); --h-sheet: #1d222b;
+    --h-font: "IBM Plex Sans", system-ui, sans-serif; --h-mono: "Fira Code", monospace;
+    --h-fs: 13px; --h-fs-sm: 11.5px; --h-fs-xs: 11px; --h-fs-seg: 12px; --h-fs-btn: 12.5px; --h-fs-gh: 12.5px;
+    --h-fs-bar: 15px; --h-fs-h2: 18px; --h-fs-hero: 20px; --h-lh: 1.35;
+    --h-r-hub: 14px; --h-r-card: 12px; --h-r-group: 10px; --h-r-well: 8px; --h-r-ctl: 7px; --h-r-tile: 6px;
+    --h-r-big: 14px; --h-side-w: 232px; --h-bar-h: 52px; --h-row-h: 42px; --h-ctl-h: 28px; --h-item-h: 32px;
+    --h-page-w: 600px; --h-page-wide: 720px; --h-pad: 22px 28px 40px;
+    --h-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.4); }
   .hub { width: 1040px; height: 680px; display: flex; font-size: 13.5px; }
   /* The sidebar hub: the sidebar (left) and a column with the toolbar, the clash notes and the page. */
   .hside { width: 216px; flex: none; display: flex; flex-direction: column; min-height: 0;
@@ -980,6 +995,7 @@
 <script src="merge.js"></script>
 <script src="atlas.js"></script>
 <script src="hub-model.js"></script>
+<script src="icons-lucide.js"></script>
 <script src="readme.js"></script>
 <script src="sharing.js"></script>
 <script src="profiles.js"></script>

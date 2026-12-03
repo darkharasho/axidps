@@ -3,7 +3,8 @@
      real screen size, scaled to fit, beside controls for the state it shows. The state is this
      page's own address, so a view can be bookmarked or pasted in an issue. Served by
      `axidps plugin preview` at /workbench.html; reloads on save come from the overlay page itself.
-     With `--servo` the same state can be drawn by the real overlay host (Servo) beside it. -->
+     With `--servo` the same state can be drawn by the real overlay host (Servo) beside it, and from a
+     checkout the hub's design mockup (docs/design/hub-mock.html) can sit beside both. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -38,6 +39,8 @@
   .screen { position: relative; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 8px 30px #0008;
     background: linear-gradient(#26303c, #5b6574); }
   #simg { display: block; width: 100%; height: 100%; }
+  .screen.mock { background: #0d1013; }
+  label.ck { display: flex; align-items: center; gap: 7px; margin: -2px 0 8px; color: var(--dim); font-size: 12px; cursor: pointer; }
   #simg[hidden] { display: none; }
   /* The overlay page is light-scheme: matching it keeps the frame see-through (no white backdrop). */
   iframe { color-scheme: normal; position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: transparent; }
@@ -63,6 +66,7 @@
     <option value="servo">Servo (the overlay host)</option>
     <option value="both">Browser and Servo, side by side</option>
   </select></label>
+  <label class="ck"><input type="checkbox" id="mock">The design mockup beside it</label>
   <label class="f">Zoom<select id="zoom">
     <option value="fit">Fit</option><option value="25">25%</option><option value="50">50%</option>
     <option value="75">75%</option><option value="100">100% (real size)</option>
@@ -82,6 +86,7 @@
   <div id="stage">
     <div class="pane" id="pb"><div class="cap">Browser</div><div class="screen" id="wrap"><iframe id="ov" title="overlay"></iframe></div></div>
     <div class="pane" id="ps"><div class="cap">Servo <small id="sstat"></small></div><div class="screen" id="swrap"><img id="simg" alt="" hidden></div></div>
+    <div class="pane" id="pm"><div class="cap">Mockup <small id="mstat"></small></div><div class="screen mock" id="mwrap"><iframe id="mf" title="design mockup"></iframe></div></div>
   </div>
   <footer id="size"></footer>
 </main>
@@ -105,12 +110,15 @@ const FLAGS = [
 const $ = id => document.getElementById(id);
 const frame = $("ov");
 let catalog = null;
+// The mockup's own size: its 1040×680 hub inside 22px of padding.
+const MOCK_W = 1084, MOCK_H = 724;
 
 // The view: this page's address, with defaults.
 function readState() {
   const q = new URLSearchParams(location.search);
   const s = {page: q.get("page") || "windows", theme: q.get("theme") || "", screen: q.get("screen") || "2560x1440",
-    find: q.get("find") || "", zoom: q.get("zoom") || "fit", view: q.get("view") || "browser", flags: {}};
+    find: q.get("find") || "", zoom: q.get("zoom") || "fit", view: q.get("view") || "browser", mock: q.get("mock") === "1",
+    flags: {}};
   for (const [k, , , dflt] of FLAGS) s.flags[k] = q.has(k) ? q.get(k) !== "0" : !!dflt;
   return s;
 }
@@ -122,6 +130,7 @@ function writeState(s) {
   if (s.find) q.set("find", s.find);
   if (s.zoom !== "fit") q.set("zoom", s.zoom);
   if (s.view !== "browser") q.set("view", s.view);
+  if (s.mock) q.set("mock", "1");
   for (const [k, , , dflt] of FLAGS) if (s.flags[k] !== !!dflt) q.set(k, s.flags[k] ? "1" : "0");
   history.replaceState(null, "", "?" + q.toString());
 }
@@ -175,19 +184,44 @@ function fillFlags() {
   }
 }
 
-// Scale the frame (at the screen's real size), and the Servo picture beside it, into the stage.
+// Scale the frame (at the screen's real size), the Servo picture and the mockup beside it into the
+// stage, all at one zoom, so the mockup's hub and the overlay's are drawn at the same scale.
 function fit() {
   const [w, h] = state.screen.split("x").map(Number);
   const both = state.view === "both";
   $("pb").hidden = state.view === "servo";
   $("ps").hidden = state.view === "browser";
-  const stage = $("stage"), pad = 32, gap = 16, cap = 24, n = both ? 2 : 1;
+  $("pm").hidden = !state.mock;
+  const stage = $("stage"), pad = 32, gap = 16, cap = 24, n = both ? 2 : 1, panes = n + (state.mock ? 1 : 0);
   const z = state.zoom === "fit"
-    ? Math.min((stage.clientWidth - pad - gap * (n - 1)) / n / w, (stage.clientHeight - pad - cap) / h, 1)
+    ? Math.min((stage.clientWidth - pad - gap * (panes - 1)) / (n * w + (state.mock ? MOCK_W : 0)),
+      (stage.clientHeight - pad - cap) / Math.max(h, state.mock ? MOCK_H : 0), 1)
     : Number(state.zoom) / 100;
   Object.assign(frame.style, {width: w + "px", height: h + "px", transform: `scale(${z})`});
   for (const id of ["wrap", "swrap"]) Object.assign($(id).style, {width: Math.round(w * z) + "px", height: Math.round(h * z) + "px"});
+  Object.assign($("mf").style, {width: MOCK_W + "px", height: MOCK_H + "px", transform: `scale(${z})`});
+  Object.assign($("mwrap").style, {width: Math.round(MOCK_W * z) + "px", height: Math.round(MOCK_H * z) + "px"});
   $("size").textContent = `${w} × ${h} at ${Math.round(z * 100)}%`;
+}
+
+// The Mock lane: the design mockup (the preview serves a checkout's docs/design/hub-mock.html at
+// /_mock.html) on the same page. Pages the mockup doesn't have show its sample of that kind.
+let mockOn = null, mockAt = "";
+async function mock() {
+  if (!state.mock) return;
+  if (mockOn === null) {
+    try { mockOn = (await fetch("/_mock.html")).ok; } catch { mockOn = false; }
+  }
+  const stat = $("mstat");
+  if (!mockOn) {
+    stat.className = "bad";
+    stat.textContent = "Not found. Run the preview from a checkout (--page <checkout>/apps/axidps-overlay/page).";
+    return;
+  }
+  stat.className = ""; stat.textContent = "";
+  if (mockAt === state.page) return;
+  mockAt = state.page;
+  $("mf").src = "/_mock.html?page=" + encodeURIComponent(state.page);
 }
 
 // The Servo lane (`axidps plugin preview --servo`): the same state drawn by the real overlay host.
@@ -238,6 +272,7 @@ function load() {
   frame.src = url;
   fit();
   servo();
+  mock();
 }
 
 // The overlay says where it went (a click in the hub) or which theme it picked: follow without
@@ -251,6 +286,7 @@ addEventListener("message", e => {
   writeState(state);
   $("url").textContent = overlayUrl(state);
   servoStale();
+  mock();
 });
 
 $("page").onchange = e => { state.page = e.target.value; load(); };
@@ -261,7 +297,8 @@ $("view").onchange = e => { state.view = e.target.value; writeState(state); fit(
 $("render").onclick = () => { if (state.view === "browser") { state.view = "both"; $("view").value = "both"; writeState(state); fit(); } servo(); };
 $("find").onchange = e => { state.find = e.target.value.trim(); load(); };
 $("flags").onchange = e => { const k = e.target.dataset.flag; if (k) { state.flags[k] = e.target.checked; load(); } };
-$("reload").onclick = () => load();
+$("mock").onchange = e => { state.mock = e.target.checked; writeState(state); fit(); mock(); };
+$("reload").onclick = () => { mockAt = ""; load(); };
 $("alone").onclick = () => open(overlayUrl(state), "_blank");
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(location.href); $("note").textContent = "Link copied."; }
@@ -274,6 +311,7 @@ if (![...$("screen").options].some(o => o.value === state.screen)) $("screen").a
 $("screen").value = state.screen;
 $("zoom").value = state.zoom;
 $("view").value = state.view;
+$("mock").checked = state.mock;
 $("find").value = state.find;
 fillPages(); fillThemes(); fillFlags();
 load();

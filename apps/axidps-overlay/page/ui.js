@@ -206,7 +206,8 @@ const GLYPHS = {
 };
 // Glyphs are drawn on canvases, not inline SVG: Servo rasterises new SVG asynchronously, so the
 // first frame after one is inserted paints its window white. A canvas draws synchronously.
-// ink: a theme token name (dim, accent, ...), resolved when drawn, so a theme change repaints.
+// ink: a theme token name (dim, accent, ...), resolved when drawn, so a theme change repaints, or a
+// "#rrggbb" colour. name "lucide:<icon>" draws a Lucide icon (icons-lucide.js), as the design mockup does.
 function icon(name, size, ink = "dim") {
   return `<canvas class="ico" data-g="${name}" data-ink="${ink}" width="${size}" height="${size}"></canvas>`;
 }
@@ -216,10 +217,13 @@ function paintIcons(root) {
     const key = cv.dataset.g + cv.dataset.ink + theme.id;
     if (cv.dataset.drawn === key) return;
     cv.dataset.drawn = key;
-    const g = cv.getContext("2d"), k = cv.width / 24;
+    const g = cv.getContext("2d"), k = cv.width / 24, ink = cv.dataset.ink;
+    const colour = /^#[0-9a-f]{3,8}$/i.test(ink) ? ink : T(ink);
     g.clearRect(0, 0, cv.width, cv.height);
+    if (cv.dataset.g.startsWith("lucide:")) { axidpsLucide.draw(g, cv.dataset.g.slice(7), cv.width, colour); return; }
+    if (!GLYPHS[cv.dataset.g]) return;
     g.save(); g.scale(k, k);
-    g.strokeStyle = T(cv.dataset.ink); g.lineWidth = 3; g.lineJoin = "miter"; g.lineCap = "butt";
+    g.strokeStyle = colour; g.lineWidth = 3; g.lineJoin = "miter"; g.lineCap = "butt";
     for (const d of GLYPHS[cv.dataset.g]) {
       g.beginPath();
       for (const [, op, x, y] of d.matchAll(/([MLZ])\s*(?:([-\d.]+)\s+([-\d.]+))?/g)) {
