@@ -11,8 +11,12 @@ const axidpsHold = (() => {
   const hasNumbers = d => Array.isArray(d.players) && d.players.some(p => p && COUNTED.some(k => Number(p[k]) > 0));
 
   // The stats of `kept` with everything else (fights, relay, plugin extras, ...) from `d`.
+  // Details: core's copy of the kept fight's breakdown (`held_detail`, for whoever is open now;
+  // matched by the fight's length), else the one kept with the fight if it is the same player.
   function heldView(kept, d) {
-    const detail = d.detail && kept.detail && d.detail.account === kept.detail.account ? kept.detail : null;
+    const fightMs = kept.fight && kept.fight.duration_ms;
+    const detail = d.held_detail && d.held_ms != null && d.held_ms === fightMs ? d.held_detail
+      : d.detail && kept.detail && d.detail.account === kept.detail.account ? kept.detail : null;
     return Object.assign({}, d, {state: "last", fight: kept.fight, players: kept.players,
       timeline: kept.timeline, healing: kept.healing, detail, held: true});
   }

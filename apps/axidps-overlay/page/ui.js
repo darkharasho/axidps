@@ -776,6 +776,8 @@ function renderAll() {
   // Plugin notices make way for the hub (they would take its window slot).
   if (ui.session.toasts && isOpen(hub)) ui.session.toasts = false;
   if (ui.text && !isOpen(hub)) endText(true); // the hub closed: keep what was typed
+  // A plugin page's field: only while that page shows in the hub (keys come only then).
+  if (ui.text && ui.text.plugin && (ui.popout || !pluginHost.typingShown())) endText(true);
   syncNames();
   layoutGroups();
   applyCap();
@@ -2832,10 +2834,24 @@ function startText(id) {
   ui.text = {id, value: spec.name, caret: spec.name.length, orig: spec.name};
   renderAll();
 }
+// A field of a plugin's hub page (plugin-host's `typing`): the page edits it, axidps only
+// forwards the keys. `on`: the page's field took focus; false if it can't type now.
+function pluginTyping(on) {
+  if (!on) {
+    if (ui.text && ui.text.plugin) { ui.text = null; renderAll(); }
+    return false;
+  }
+  if (!isOpen(hub) || ui.popout) return false;
+  if (ui.text && !ui.text.plugin) endText(true);
+  ui.text = {id: "plugin", plugin: true, value: "", caret: 0, orig: ""};
+  renderAll();
+  return true;
+}
 function endText(commit) {
   const t = ui.text;
   if (!t) return;
   ui.text = null;
+  if (t.plugin) { pluginHost.endTyping(); renderAll(); return; }
   if (SEARCH_QUERY[t.id]) {
     if (!commit) hub[SEARCH_QUERY[t.id]] = t.id === HUB_SEARCH ? "" : t.orig;
     renderAll();
@@ -5735,6 +5751,7 @@ window.axidps = {
   },
   // A key for the focused name field (DLL, while the page reports text_focus).
   key(k) {
+    if (ui.text && ui.text.plugin) { pluginHost.key(k); return; }
     textKey(k);
   },
   // A plugin hotkey was pressed (DLL), the key pressed while the hub waited for one (null: Esc),
@@ -5782,7 +5799,7 @@ window.axidps = {
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
   posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm,
-  hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast});
+  hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast, typing: pluginTyping});
 renderAll();
 
 // index.html?demo: sample data, for working on the page without a game (?demo&edit: edit mode).

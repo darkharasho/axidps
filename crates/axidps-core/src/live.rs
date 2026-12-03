@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io;
+use std::sync::Arc;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -634,6 +635,11 @@ pub struct LiveStats {
     name_cache: Option<((usize, usize), Option<String>)>,
     /// The fight that just ended, frozen as our own record of it (saved as its `.axilog`).
     frozen: Option<crate::log_view::LogView>,
+    /// The last ended fight's Details for every account, and its length: while a new fight has
+    /// no numbers yet the overlay still shows that one, so the feed carries its Details too.
+    held: Option<(u64, Arc<HashMap<String, crate::log_view::Detail>>)>,
+    /// The last `held_detail` made, by (account, skill).
+    held_cache: Option<((String, Option<u32>), Value)>,
     /// While the fight waits for the squad to come back and something came after the last exit:
     /// the fight's numbers as of that exit, to go back to if nobody comes back.
     rewind: Option<Rewind>,
@@ -773,6 +779,8 @@ impl LiveStats {
             squad_track: Vec::new(),
             name_cache: None,
             frozen: None,
+            held: None,
+            held_cache: None,
             rewind: None,
             waiting: None,
         }
@@ -995,6 +1003,8 @@ impl LiveStats {
         self.last_timeline = Value::Null;
         self.last_healing = Value::Null;
         self.last_character.clear();
+        self.held = None;
+        self.held_cache = None;
         self.generation += 1;
     }
 
@@ -1034,7 +1044,10 @@ impl LiveStats {
         self.boons.clear();
         self.last_timeline = self.timeline();
         self.last_healing = self.healing(reg);
-        self.frozen = Some(self.freeze(reg));
+        let view = self.freeze(reg);
+        self.held = Some((view.summary.duration_ms, Arc::new(view.details.clone())));
+        self.held_cache = None;
+        self.frozen = Some(view);
         self.heal_out.clear();
         self.heal_in.clear();
         self.given.clear();
@@ -2338,6 +2351,28 @@ impl LiveStats {
         }
     }
 
+    /// While a fight records: the selected account's Details in the last ended fight, and that
+    /// fight's length (the overlay shows that fight until the new one has numbers); else nulls.
+    fn held_value(&mut self) -> (Value, Value) {
+        let (Some((ms, details)), Some(account), LiveState::Fight) =
+            (&self.held, self.detail.as_deref(), self.state)
+        else {
+            return (Value::Null, Value::Null);
+        };
+        let Some(d) = details.get(account) else {
+            return (Value::Null, json!(ms));
+        };
+        let key = (account.to_owned(), self.detail_skill);
+        if let Some((k, v)) = &self.held_cache
+            && *k == key
+        {
+            return (v.clone(), json!(ms));
+        }
+        let v = d.value(self.detail_skill);
+        self.held_cache = Some((key, v.clone()));
+        (v, json!(ms))
+    }
+
     /// The selected account's breakdown this fight (or the last): damage dealt and taken per
     /// bucket and by skill, and its downs and deaths. Every id the account had is summed (a
     /// player that left and came back has a new one).
@@ -2721,6 +2756,7 @@ impl LiveStats {
         } else {
             self.map
         };
+        let (held_detail, held_ms) = self.held_value();
         json!({
             "v": 1,
             "t": unix_ms,
@@ -2730,6 +2766,8 @@ impl LiveStats {
             "timeline": timeline,
             "healing": healing,
             "detail": self.detail_value(reg),
+            "held_detail": held_detail,
+            "held_ms": held_ms,
             "relay": self.relay,
         })
     }
@@ -4171,7 +4209,17 @@ mod tests {
         assert_eq!(
             keys(&v),
             [
-                "detail", "fight", "healing", "players", "relay", "state", "t", "timeline", "v"
+                "detail",
+                "fight",
+                "healing",
+                "held_detail",
+                "held_ms",
+                "players",
+                "relay",
+                "state",
+                "t",
+                "timeline",
+                "v"
             ]
         );
         assert_eq!(v["v"], 1);
@@ -5386,6 +5434,71 @@ mod tests {
         assert_eq!(v["fight"]["map"], 38);
         assert_eq!(player(&v, "Char 1").unwrap()["damage"], 100);
         assert_eq!(v["players"].as_array().unwrap().len(), 2);
+    }
+
+    /// A waypoint (a map change) after the fight leaves its Details as they were: the
+    /// breakdown of the fight the meter still shows, for a player clicked after the move too.
+    #[test]
+    fn last_fight_keeps_its_details_after_a_map_change() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        for e in world_events() {
+            run(&mut p, &mut l, Step::Push(0, e));
+        }
+        let map = |map_id| Event::Map {
+            map_id,
+            map_type: 11,
+            shard: 0,
+            gw2_build: 1,
+        };
+        run(&mut p, &mut l, Step::Push(0, map(38)));
+        run(
+            &mut p,
+            &mut l,
+            Step::Push(
+                1000,
+                Event::Combat {
+                    id: 1,
+                    in_combat: true,
+                },
+            ),
+        );
+        run(&mut p, &mut l, Step::Push(1500, strike(1, NPC, 100, 0)));
+        let v = l.snapshot(p.registry(), 0);
+        let account = player(&v, "Char 1").unwrap()["account"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        run(&mut p, &mut l, Step::Push(2000, map(95)));
+        assert_eq!(l.state(), LiveState::Last);
+        l.set_detail(Some(account.clone()));
+        let d = l.snapshot(p.registry(), 0)["detail"].clone();
+        assert_eq!(d["account"], json!(account), "{d}");
+        assert_eq!(d["out"].as_array().map(|a| a.iter().filter_map(Value::as_u64).sum::<u64>()), Some(100), "{d}");
+        // A new fight starts (zoning in, a stray tick) with nothing in it yet: the page still
+        // shows the last fight, so the feed carries that fight's Details too (`held_detail`),
+        // for whoever is picked now.
+        for e in world_events() {
+            run(&mut p, &mut l, Step::Push(4000, e));
+        }
+        run(
+            &mut p,
+            &mut l,
+            Step::Push(
+                5000,
+                Event::Combat {
+                    id: 1,
+                    in_combat: true,
+                },
+            ),
+        );
+        run(&mut p, &mut l, Step::Push(5500, strike(1, NPC, 0, 0)));
+        assert_eq!(l.state(), LiveState::Fight);
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(v["held_detail"]["account"], json!(account), "{v}");
+        assert!(v["held_ms"].as_u64().is_some(), "{v}");
+        l.set_detail(None);
+        assert!(l.snapshot(p.registry(), 0)["held_detail"].is_null());
     }
 
     /// Swapping characters ends the last fight: the meter shows the squad as it is now, with

@@ -210,6 +210,29 @@ ordinary window (closed unless `open` says otherwise), so check
 `typeof axidps.window.show === "function"` and have another way to show what it would. With an
 axidps DLL older than 1.0.12, clicks over a pop-up go to it rather than to the game.
 
+### Text fields
+
+The game keeps the keyboard, so a plugin page only gets typed keys while axidps asks for them.
+On a page in the hub, a plain text field works: an `<input>` of type `text`, `search`, `url` or
+`tel` (or no type), or a `<textarea>`. While one has focus, axidps sends it each key. The field
+gets a `keydown` first (`preventDefault()` skips the key), then the edit, then an `input` event,
+as in a browser. The keys are characters, Backspace, Delete, the left and right arrows, Home,
+End, Enter and Escape. Enter submits the field's form (a `<textarea>` gets a new line) and Escape
+takes the focus away. `maxlength` is kept. There is no selecting with the keyboard and no
+clipboard.
+
+```html
+<input id="q" type="search" placeholder="Search skills">
+<script>
+  document.getElementById("q").addEventListener("input", e => filter(e.target.value));
+</script>
+```
+
+Only a page in the hub (a window with `"in": "hub"`) can type, and only while it shows in the hub,
+not popped out: axidps takes the keys only while the hub is up. A field in a window or a popped-out
+page still takes focus but gets no keys, so offer another way there (buttons to filter, say).
+Text fields need axidps 1.0.30 or later; an older one sends no keys.
+
 ### Notices, sounds and the clipboard
 
 None of these needs a permission. axidps draws and plays them itself, so a plugin can't make one
@@ -564,6 +587,7 @@ changes, and the page passes it on.
 | `timeline` | `{bucket_ms, out, in}`: the squad's damage dealt (`out`) and taken (`in`) per second (`bucket_ms` is `1000`), or `null` when idle. |
 | `healing` | `{out, in}`: your healing given by target and received by source, largest first. Each entry is `{name, prof, elite, me, healing, barrier}`. `null` when idle. |
 | `detail` | The breakdown of the player open in the built-in Details window, or `null` when it is closed: `{account, name, prof, spec, bucket_ms, out, in, skills_out, skills_in, states, out_condi, heal_full, heal_out, heal_in, heals, heals_in, heal_targets, heal_sources, strip_series, cleanse_series, strips, cleanses, casts, skill, boon}`. `out`/`in` are that player's damage dealt and taken per second, `out_condi` the condition part of `out`; `skills_out`/`skills_in` list up to 60 skills each as `{id, name, damage, hits, condi}` (`condi`: a condition), largest first, with any of `min`, `max` (the smallest and largest hit), `crit`, `glance`, `block`, `evade`, `interrupt`, `absorb`, `miss` (strikes by result) and `barrier` (damage that hit barrier) that are above zero; `states` lists `[ms into the fight, "down" \| "dead" \| "up"]`. `heal_out`/`heal_in` are healing plus barrier given and received per second; `heals`/`heals_in` list skills as `{id, name, healing, barrier, hits}`, `heal_targets`/`heal_sources` players as `{name, account, prof, healing, barrier}`; for anyone but you and players sharing their heals (`heal_full` false) these hold only what passed between them and you. `strips`/`cleanses` list the boons stripped and conditions cleansed from others as `{id, name, count}` (removals, not stacks), and `strip_series`/`cleanse_series` count them per second. `casts` lists the player's cast starts as `[ms into the fight, skill id]`, oldest first; `skill` is the skill selected in the Details window as `{id, out, heal}` (its damage dealt and healing given per second), or `null`; when the selection is a squad boon, `boon` is `{id, up}`: the player's uptime of it per second in milliseconds (stack-milliseconds for Might and Stability), else `null`. |
+| `held_detail`, `held_ms` | While a new fight records (`state` `"fight"`): `held_detail` is the open player's `detail` from the last ended fight (`null` if they weren't in it), and `held_ms` that fight's length. The built-in windows keep showing the last fight until a new one has numbers of its own, and Details uses these then. Both are `null` otherwise. axidps 1.0.30 and later. |
 | `relay` | Who shares over the relay, or `null` when core runs without it: `{state, peers}`. `state` is your own connection: `"connected"`, `"reconnecting"` (connecting, or retrying after a lost connection), `"idle"` (sharing is on but you are not in a squad or party) or `"off"` (the setting is off). `peers` lists, by account as `{account, fresh}`, every other squad member connected to the relay in your group, as the relay reports it (with a relay that does not report it, the members whose relayed data reached you, forgotten after 10 minutes of silence). In a group axidps stays connected between fights, so the list shows everyone running it with sharing on, fighting or not. `fresh` is `true` when data came from them in the last 5 seconds (sharing now), `false` when they are online but sending nothing. A new group starts the list again. |
 
 Each player row:
@@ -1104,6 +1128,7 @@ Frame to page:
 | `channel` | `channel`, `data` | A message on one of the manifest's `channels` (data at most 16 KB as JSON). |
 | `gw2token` | `n` | Ask for a GW2 API token (only with the `gw2api` permission); `n` comes back in `gw2token`. |
 | `copy` | `n`, `text` | Text for the clipboard (at most 4096 characters); `n` comes back in `copied`. |
+| `typing` | `on` | One of the page's text fields took (`true`) or lost (`false`) focus. |
 
 Page to frame:
 
@@ -1126,6 +1151,8 @@ Page to frame:
 | `channel` | `channel`, `from`, `data` | A message from plugin `from` on one of the manifest's `channels`. |
 | `gw2token` | `n`, `token`, `error` | The answer to `gw2token`: `{token, permissions, expires}` or `null` with an `error`. |
 | `copied` | `n`, `ok` | Whether the `copy` numbered `n` reached the clipboard. |
+| `key` | `key` | A key for the focused text field: a character or an editing key's name (hub pages only). |
+| `unfocus` | | axidps stopped sending keys (a click outside the hub, the hub closed): the field loses focus. |
 
 After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players`, `squad`, `position`, `build` and `game` (each only with its permission). The page drops
 any message that isn't one of these with fields of the right types.
