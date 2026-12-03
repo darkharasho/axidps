@@ -315,7 +315,10 @@ turn it off at the next game start. See
 ## Software Update
 
 The **Software Update** page shows the axidps version, whether an update is waiting, and
-whether core is connected.
+whether core is connected. When a version waits for the game to close and can install while you
+play, **Update now** installs it at once. It asks first: the fight in progress is cut in two, the
+overlay is gone for a few seconds, and the in-game part updates the next time you start the game.
+See [Update now](install.md#update-now).
 
 | Setting | What it does |
 | --- | --- |

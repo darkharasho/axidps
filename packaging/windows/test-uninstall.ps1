@@ -3,6 +3,8 @@
 #   - installed into a shared folder (/D=...\Games), only AxiDPS's files go and everything else
 #     in that folder stays;
 #   - installed into its own folder (named axidps), the folder goes.
+# And the game check: while a Gw2-64.exe runs, a silent install refuses (exit 2) unless it has
+# /INGAME=1 (the launcher's Update now), and the uninstaller always refuses.
 # Needs makensis (NSIS >= 3.08) and rustc. Exits 1 if a check fails.
 #   pwsh packaging/windows/test-uninstall.ps1 [-Makensis <path>]
 param([string]$Makensis = 'C:\Program Files (x86)\NSIS\makensis.exe')
@@ -14,6 +16,11 @@ New-Item -ItemType Directory $work | Out-Null
 # A stub for every binary: exits 0, so `--install-game` and `--uninstall` succeed.
 Set-Content "$work\stub.rs" 'fn main() {}'
 & rustc -O -o "$work\stub.exe" "$work\stub.rs"
+if ($LASTEXITCODE -ne 0) { throw "rustc failed" }
+# A stand-in for the running game: a process named Gw2-64.exe that waits.
+Set-Content "$work\game.rs" 'fn main() { std::thread::sleep(std::time::Duration::from_secs(300)) }'
+New-Item -ItemType Directory "$work\fakegame" | Out-Null
+& rustc -O -o "$work\fakegame\Gw2-64.exe" "$work\game.rs"
 if ($LASTEXITCODE -ne 0) { throw "rustc failed" }
 $stage = "$work\stage"
 New-Item -ItemType Directory "$stage\overlay\page", "$stage\game" | Out-Null
@@ -61,6 +68,19 @@ try {
     # Only the in-place uninstaller is left (a normal uninstall runs from a temp copy).
     $left = @(Get-ChildItem -Force $own | Where-Object Name -ne 'uninstall.exe')
     Check 'own folder emptied' ($left.Count -eq 0)
+
+    $game = Start-Process "$work\fakegame\Gw2-64.exe" -PassThru
+    try {
+        $live = "$work\drive\Live\axidps"
+        $p = Start-Process $setup -ArgumentList '/S', '/LAUNCH=0', "/D=$live" -Wait -PassThru
+        Check 'install refuses while the game runs' ($p.ExitCode -eq 2 -and -not (Test-Path "$live\axidps.exe"))
+        $p = Start-Process $setup -ArgumentList '/S', '/INGAME=1', '/LAUNCH=0', "/D=$live" -Wait -PassThru
+        Check 'Update now (/INGAME=1) installs while the game runs' ($p.ExitCode -eq 0 -and (Test-Path "$live\axidps.exe"))
+        $p = Start-Process "$live\uninstall.exe" -ArgumentList '/S', "_?=$live" -Wait -PassThru
+        Check 'uninstall refuses while the game runs' ($p.ExitCode -eq 2 -and (Test-Path "$live\axidps.exe"))
+    } finally {
+        Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue
+    }
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

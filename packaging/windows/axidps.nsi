@@ -123,7 +123,10 @@ SetCompressor /SOLID lzma
   ${EndIf}
 !macroend
 
-; Refuses (before anything is killed or changed) while Guild Wars 2 runs.
+; Refuses (before anything is killed or changed) while Guild Wars 2 runs. The install skips it
+; only for /INGAME=1: the launcher's Update now, offered when the new app works with the DLL the
+; game has loaded. The game folder is still left alone while the game runs (`--install-game`
+; answers 11), and the new launcher copies the DLL there once the game has closed.
 !macro GameGuard un
 Function ${un}GameGuard
   loop:
@@ -191,7 +194,12 @@ Function ReportInstallGame
 FunctionEnd
 
 Section "Install"
-  Call GameGuard
+  ${GetParameters} $1
+  ClearErrors
+  ${GetOptions} $1 "/INGAME=" $2
+  ${If} $2 != "1"
+    Call GameGuard
+  ${EndIf}
   !insertmacro StopApp
 
   ; drop stale Servo/page files from earlier versions (only from a folder that holds our overlay)

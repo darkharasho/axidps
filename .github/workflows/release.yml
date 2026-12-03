@@ -466,6 +466,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" out/axidps-*.AppImage -R "$RELEASES_REPO" --clobber
 
+      # What the in-game DLL and the app must agree on (crates/axidps-app/src/compat.rs), from the
+      # constants this build was compiled with; the DLL is built from the same public crates. A
+      # launcher offers Update now (install while the game runs) only when this matches its own.
+      # finalize lists it in SHA256SUMS, so it is checked (and on Linux signed) like the rest.
+      - name: Upload the compat record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          target/release/axidps --compat > compat.json
+          cat compat.json
+          gh release upload "$RELEASE_TAG" compat.json -R "$RELEASES_REPO" --clobber
+
   # Every shared library the AppImage's programs link must be bundled or present on any desktop.
   # The build runner has every -dev package installed, so ldd there finds everything; this runs
   # ldd in a bare ubuntu:24.04 container instead, with only the libraries an AppImage may expect
@@ -526,8 +538,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir release && cd release
-          gh release download "$RELEASE_TAG" -R "$RELEASES_REPO" -p 'axidps-*-Setup.exe' -p 'axidps-*.AppImage'
-          sha256sum axidps-*-Setup.exe axidps-*.AppImage > SHA256SUMS
+          gh release download "$RELEASE_TAG" -R "$RELEASES_REPO" -p 'axidps-*-Setup.exe' -p 'axidps-*.AppImage' -p compat.json
+          sha256sum axidps-*-Setup.exe axidps-*.AppImage compat.json > SHA256SUMS
           cat SHA256SUMS
           # Only those still there: a rerun after a later failure finds them gone.
           present="$(gh release view "$RELEASE_TAG" -R "$RELEASES_REPO" --json assets -q '.assets[].name')"
@@ -562,10 +574,10 @@ jobs:
           version="${RELEASE_TAG#v}"
           assets="$(gh release view "$RELEASE_TAG" -R "$RELEASES_REPO" --json assets -q '.assets[].name')"
           echo "$assets"
-          for want in "axidps-$version-Setup.exe" "axidps-$version.AppImage" SHA256SUMS; do
+          for want in "axidps-$version-Setup.exe" "axidps-$version.AppImage" compat.json SHA256SUMS; do
             grep -qxF "$want" <<<"$assets" || { echo "::error::$RELEASE_TAG has no $want"; exit 1; }
           done
-          if grep -v -x -F -e "axidps-$version-Setup.exe" -e "axidps-$version.AppImage" -e SHA256SUMS -e SHA256SUMS.sig <<<"$assets"; then
+          if grep -v -x -F -e "axidps-$version-Setup.exe" -e "axidps-$version.AppImage" -e compat.json -e SHA256SUMS -e SHA256SUMS.sig <<<"$assets"; then
             echo "::error::$RELEASE_TAG has assets of another version (listed above)"
             exit 1
           fi

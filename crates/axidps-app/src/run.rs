@@ -363,8 +363,14 @@ impl<'a> Keeper<'a> {
 /// create it (with core's own stop file) before falling back to killing the processes.
 const LAUNCHER_STOP: &str = "launcher.stop";
 
-/// Whether `file` asks this launcher to stop; it is removed, so it is acted on once.
-fn stop_requested(file: &Path) -> bool {
+/// A file in the config folder that asks the running launcher to install the waiting update now,
+/// although the game runs (the hub's **Update now**, written by the overlay host). Acted on only
+/// when the update status offers it (see `Updater::apply_now`).
+const UPDATE_NOW: &str = "update-now";
+
+/// Whether `file` (a [`LAUNCHER_STOP`] or [`UPDATE_NOW`] request) is there; it is removed, so it
+/// is acted on once.
+fn take_request(file: &Path) -> bool {
     if !file.exists() {
         return false;
     }
@@ -387,6 +393,8 @@ fn keep_waiting(now: Instant, deadline: Instant, from_game: bool, marker_up: boo
 struct DllCaps {
     seen: Option<(PathBuf, u64, Option<std::time::SystemTime>)>,
     starts_launcher: bool,
+    /// The file's version marker (`None`: no file, or not an axidps DLL with one).
+    version: Option<String>,
 }
 
 impl DllCaps {
@@ -398,19 +406,31 @@ impl DllCaps {
         let Ok(meta) = std::fs::metadata(&file) else {
             self.seen = None;
             self.starts_launcher = false;
+            self.version = None;
             return false;
         };
         let key = (file.clone(), meta.len(), meta.modified().ok());
         if self.seen.as_ref() != Some(&key) {
-            self.starts_launcher = std::fs::read(&file).is_ok_and(|bytes| {
+            let bytes = std::fs::read(&file).ok();
+            self.starts_launcher = bytes.as_deref().is_some_and(|bytes| {
                 axidps_protocol::ident::dll_has_cap(
-                    &bytes,
+                    bytes,
                     axidps_protocol::ident::CAP_STARTS_LAUNCHER,
                 )
             });
+            self.version = bytes
+                .as_deref()
+                .and_then(axidps_protocol::ident::find_dll_version);
             self.seen = Some(key);
         }
         self.starts_launcher
+    }
+
+    /// Whether the game folder's DLL, as last read by [`DllCaps::starts_launcher`], is the one
+    /// `version` ships. The game folder changes only while the game is closed, so while it runs
+    /// this is the DLL it has loaded.
+    fn is_version(&self, version: &str) -> bool {
+        self.version.as_deref() == Some(version)
     }
 }
 
@@ -465,6 +485,9 @@ pub fn run(
     // Left from a stop request no launcher saw; it must not stop this one.
     let launcher_stop = store.dir().join(LAUNCHER_STOP);
     let _ = std::fs::remove_file(&launcher_stop);
+    // Likewise: an Update now from an earlier session must not install anything now.
+    let update_now = store.dir().join(UPDATE_NOW);
+    let _ = std::fs::remove_file(&update_now);
     let version = axidps_protocol::ident::build_version();
     let log = crate::applog::init(store.dir(), version);
     // Before the overlay host's window first appears.
@@ -583,6 +606,7 @@ pub fn run(
             // After `ensure`: the DLL it just installed may be the first that starts the
             // launcher.
             let now_lifetime = starter.keep(caps.starts_launcher(game.as_deref()));
+            updater.set_dll_current(caps.is_version(version));
             if now_lifetime != lifetime {
                 lifetime = now_lifetime;
                 log_lifetime(lifetime);
@@ -616,9 +640,13 @@ pub fn run(
         }
         if now >= next_tick {
             next_tick = now + TICK;
-            if stop_requested(&launcher_stop) {
+            if take_request(&launcher_stop) {
                 eprintln!("axidps: asked to stop ({LAUNCHER_STOP})");
                 break;
+            }
+            if take_request(&update_now) {
+                // Exits when it installs; otherwise the loop goes on.
+                updater.apply_now(now, &mut supervisor);
             }
             supervisor.tick(now);
             updater.tick(now, &mut supervisor);
@@ -1080,6 +1108,12 @@ mod tests {
         )
         .unwrap();
         assert!(caps.starts_launcher(Some(&e.game)));
+        // Update now needs to know the loaded DLL is this build's.
+        assert!(caps.is_version("0.3.0"));
+        assert!(!caps.is_version("0.3.1"));
+        fs::remove_file(e.game.join("d3d11.dll")).unwrap();
+        assert!(!caps.starts_launcher(Some(&e.game)));
+        assert!(!caps.is_version("0.3.0"));
     }
 
     #[test]
@@ -1135,14 +1169,16 @@ mod tests {
     }
 
     #[test]
-    fn stop_request_is_acted_on_once() {
+    fn requests_are_acted_on_once() {
         let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join(LAUNCHER_STOP);
-        assert!(!stop_requested(&file));
-        fs::write(&file, b"").unwrap();
-        assert!(stop_requested(&file));
-        assert!(!file.exists());
-        assert!(!stop_requested(&file));
+        for name in [LAUNCHER_STOP, UPDATE_NOW] {
+            let file = tmp.path().join(name);
+            assert!(!take_request(&file));
+            fs::write(&file, b"").unwrap();
+            assert!(take_request(&file));
+            assert!(!file.exists());
+            assert!(!take_request(&file));
+        }
     }
 
     #[test]
