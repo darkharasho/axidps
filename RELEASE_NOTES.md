@@ -3,6 +3,26 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.1.4 — December 3, 2026
+
+Windows that grow upwards, column header alignment, a resizable Fights window, and a WvW option to skip logs of small skirmishes.
+
+## New
+
+- **Rows that grow up.** On a window's page, under Size, **Rows grow** can now be **Up**: the window keeps its bottom edge in place and grows upwards, like arcdps. Down is still the default. A joined window grows up only when every table in it is set to Up. (#109)
+- **Column header alignment.** Appearance → Titles has a new **Column headers** choice: Left, Centre or Right (the default, as before). The Name column stays on the left. (#109)
+- **Resize the Fights window.** The Fights window now has **Width** and **Height** controls like the tables, so it can sit beside your other windows. With a fixed height the list stays open and fills the window. (#109)
+- **Enemies for a log.** On Combat & Logs, set how many enemy players a WvW fight needs before AxiDPS saves a log, from 1 to 50, like arcdps. Only enemies your squad actually fought count, not everyone in view. It's Off by default, and it doesn't apply outside WvW. A smaller fight still shows in the live meter; it just isn't saved. (#108)
+- **For plugin authors:** the basic `wvw` feed now includes the current matchup without an API key: `you` (your team, colour and world) and `worlds` (each colour's world id). See the plugin API docs. (#107)
+
+## Changed
+
+- **Drag windows by their title bar** is now on by default for new installs. If you already use AxiDPS, your setting stays as it is; turn it on under Windows → Advanced. (#109)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.1.3 — December 3, 2026
 
 Marker Packs trails no longer cover your character, pack icons are sharper, and Tag Colours' Size leaves the squad panel's tag alone.
