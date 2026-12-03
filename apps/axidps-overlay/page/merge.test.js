@@ -62,6 +62,12 @@ test("dockAt just outside an edge snaps to it, within the band only", () => {
   assert.strictEqual(M.dockAt(1000, 1000, [target], 36), null);
 });
 
+test("the default band joins only windows that touch", () => {
+  // Snapped 6px apart is not joined; a pointer 8px outside an edge docks, 20px does not.
+  assert.deepStrictEqual(M.dockAt(508, 170, [target], M.BAND), { id: "g1", k: "b", side: "right" });
+  assert.strictEqual(M.dockAt(520, 170, [target], M.BAND), null);
+});
+
 test("dockAt in an empty grid cell fills it", () => {
   const t = Object.assign({}, target, {
     cells: [cell("a", 0, 0), cell("b", 0, 1), cell("c", 1, 1)],
@@ -98,8 +104,8 @@ test("the spring overshoots a little and settles; the glide never does", () => {
 // wherever the pointer is on it.
 const T1 = { id: "a", cells: [{ k: "a", r: 0, c: 0 }], rects: { a: { x: 100, y: 100, w: 300, h: 200 } }, grid: null };
 test("dockAt joins by the dragged window's edge, not the pointer", () => {
-  // Its left edge 10px right of the table, the pointer far inside it (its title bar).
-  const rect = { x: 410, y: 120, w: 300, h: 200 };
+  // Its left edge 8px right of the table, the pointer far inside it (its title bar).
+  const rect = { x: 408, y: 120, w: 300, h: 200 };
   assert.deepStrictEqual(M.dockAt(560, 130, [T1], M.BAND, rect), { id: "a", k: "a", side: "right" });
   // Overlapping the table by 40px still joins on that side.
   assert.deepStrictEqual(M.dockAt(560, 130, [T1], M.BAND, { x: 360, y: 120, w: 300, h: 200 }).side, "right");

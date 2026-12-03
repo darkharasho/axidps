@@ -163,6 +163,6 @@ const axidpsMerge = (() => {
   }
 
   return {compact, place, removeKey, dockAt, normalizeGroups, pieces, SPR, SPR_MS, GL, GL_MS, squish,
-    TEAR: 70, BAND: 36};
+    TEAR: 70, BAND: 10};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsMerge;
