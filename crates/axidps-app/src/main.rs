@@ -7,6 +7,7 @@
 
 mod applog;
 mod autostart;
+mod compat;
 mod config;
 mod firstrun;
 mod game;
@@ -53,6 +54,9 @@ struct Cli {
     /// Check for an update and exit.
     #[arg(long)]
     check_update: bool,
+    /// Print the in-game interfaces this build was made with (the release's compat.json) and exit.
+    #[arg(long, hide = true)]
+    compat: bool,
     /// Started by a Linux update: wait for the old launcher to exit instead of exiting at once.
     #[arg(long, hide = true)]
     after_update: bool,
@@ -110,6 +114,9 @@ fn main() -> ExitCode {
     }
     if cli.check_update {
         return update::check_once();
+    }
+    if cli.compat {
+        return compat::print();
     }
     let Some(dir) = axidps_protocol::paths::config_dir() else {
         eprintln!("axidps: no config folder (APPDATA, HOME or XDG_CONFIG_HOME is unset)");

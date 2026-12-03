@@ -4818,8 +4818,9 @@ const hub = defineWindow({
       `<p class="gfoot">A plugin can also copy text to your clipboard, but only right after you click it.</p></div>` +
       // Software Update: the version and its state, plugin updates, then automatic updates, test builds and developer mode
       `<div class="opage" data-op="updates"><div class="uphero"><span class="big upbig"></span>` +
-      `<div class="grow"><h2>AxiDPS ${esc(BUILD)}</h2><div class="meta upmeta"></div></div></div>` +
-      `<p class="gfoot upfoot">New versions install when you close the game.</p>` +
+      `<div class="grow"><h2>AxiDPS ${esc(BUILD)}</h2><div class="meta upmeta"></div></div>` +
+      `<button class="primary upnow" data-updatenow>Update now</button></div>` +
+      `<p class="gfoot upfoot"></p>` +
       G.group("Plugins", [G.row("Update plugins automatically", G.tog(false), {attrs: "data-storeauto", anchor: "auto-update",
         sub: "Only when the new version asks for nothing new."})]) +
       `<div class="gdisc" data-gdisc="updates-adv">${icon("lucide:chevron-right", 15, "dim")}<span>Advanced</span></div>` +
@@ -5189,6 +5190,12 @@ const hub = defineWindow({
       if (pageEl) { popOut(pageEl.dataset.op.replace(/^p:/, "")); return; }
       if (plugActClick(e)) return;
       if (plugSettingClick(e)) return;
+      // Update now: installs the waiting version while the game runs, after the warning. The host
+      // asks the launcher, which installs only if it still can (see canUpdateNow).
+      if (e.target.closest("[data-updatenow]")) {
+        if (canUpdateNow(ui.update)) hubConfirm(UPDATE_NOW_ASK, "Update now", () => send({updateNow: true}));
+        return;
+      }
       if (e.target.closest("[data-autoupdate]")) {
         saved.app = Object.assign({}, saved.app, {autoUpdate: !autoUpdate()});
         save(); renderAll(); return;
@@ -5397,7 +5404,10 @@ const hub = defineWindow({
     const ut = updateText(ui.update), coming = !!ui.update && /^(available|waiting_for_game|applying|managed_by_axiom)$/.test(ui.update.state);
     putHtml(w.body.querySelector(".upbig"), icon("lucide:" + (coming ? "arrow-down-circle" : "check"), 28, "#ffffff", 1.9));
     w.body.querySelector(".upmeta").textContent = [ut || "Checks when the game starts", ui.live ? "" : "Core not connected"].filter(Boolean).join(" · ");
-    w.body.querySelector(".upfoot").style.display = autoUpdate() ? "" : "none";
+    const note = updateNote(ui.update, autoUpdate());
+    w.body.querySelector(".upfoot").textContent = note;
+    w.body.querySelector(".upfoot").style.display = note ? "" : "none";
+    w.body.querySelector(".upnow").style.display = canUpdateNow(ui.update) ? "" : "none";
     const vs = w.body.querySelector(".vslide");
     vs.querySelector("em").style.width = vs.querySelector("u").style.left = pluginVolume() + "%";
     putHtml(w.body.querySelector(".lookpv"), lookSample());

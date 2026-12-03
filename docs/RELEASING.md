@@ -68,7 +68,8 @@ After changing the private crates: push `private/`, then run `tools/bump-private
    rather than workflow artifacts, so the account's shared artifact quota can't block a release.
    If any job fails, the draft stays unpublished (rerunning the failed jobs reuses it).
 4. When all are green, `finalize` adds `SHA256SUMS` and removes the hand-off DLLs, leaving the
-   installer, the AppImage and `SHA256SUMS`. `publish` then stops with "waiting for its
+   installer, the AppImage, `compat.json` (the in-game interfaces, from `axidps --compat` in the
+   `linux` job; launchers offer **Update now** only when it matches theirs) and `SHA256SUMS`. `publish` then stops with "waiting for its
    signature" until step 5; once `SHA256SUMS.sig` is there and verifies under
    `SUMS_PUBLIC_KEY`, it takes the release out of draft. `mirror` then
    copies it to the old `darkharasho/axidps-releases` (see below). `publish` also

@@ -702,6 +702,9 @@ struct Delegate {
     copy_text: RefCell<Option<String>>,
     /// Options > Profiles' Import (`{"profilePaste": true}`): the clipboard's text goes to the page.
     profile_paste: Cell<bool>,
+    /// Software Update's **Update now** (`{"updateNow": true}`): asks the launcher to install the
+    /// waiting update although the game runs.
+    update_now: Cell<bool>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
     /// run anything, so the host restarts.
     crashed: Cell<bool>,
@@ -832,6 +835,9 @@ impl WebViewDelegate for Delegate {
         }
         if v.get("profilePaste").and_then(|x| x.as_bool()) == Some(true) {
             self.profile_paste.set(true);
+        }
+        if v.get("updateNow").and_then(|x| x.as_bool()) == Some(true) {
+            self.update_now.set(true);
         }
         if let Some(g) = v.get("gw2api") {
             let mut q = self.gw2.borrow_mut();
@@ -973,6 +979,10 @@ impl LiveFeed {
         });
     }
 }
+
+/// The request file the launcher installs a waiting update on, although the game runs
+/// (`UPDATE_NOW` in crates/axidps-app/src/run.rs).
+const UPDATE_NOW_FILE: &str = "update-now";
 
 /// The launcher's self-update status (`update-status.json` in the config folder): re-read when its
 /// modification time changes, checked every 5 s.
@@ -1684,6 +1694,14 @@ impl App {
                 let text = notify::paste().map(|t| t.chars().take(notify::MAX_CODE + 1).collect::<String>());
                 let arg = serde_json::to_string(&text).unwrap_or_else(|_| "null".to_string());
                 Self::js(st, format!("window.axidps && window.axidps.profilePasted && window.axidps.profilePasted({arg})"));
+            }
+            // Update now: the launcher picks up `update-now` in the config folder within a second
+            // and installs only if its status offers it (the right release, the right DLL).
+            if st.delegate.update_now.take()
+                && let Some(dir) = axidps_protocol::paths::config_dir()
+                && let Err(e) = std::fs::write(dir.join(UPDATE_NOW_FILE), b"")
+            {
+                println!("update now: cannot ask the launcher ({e})");
             }
             let asks = std::mem::take(&mut *st.delegate.gw2.borrow_mut());
             if !asks.is_empty() && self.gw2.is_none() {

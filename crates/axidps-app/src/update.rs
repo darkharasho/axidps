@@ -122,6 +122,10 @@ pub struct Status {
     pub current: String,
     pub latest: Option<String>,
     pub state: State,
+    /// While [`State::WaitingForGame`]: the update can install now, with the game running (the
+    /// hub's **Update now**). Only when the release's in-game interfaces match the DLL the game
+    /// has loaded (see [`crate::compat`]).
+    pub update_now: bool,
 }
 
 /// How a request's body is fetched: `fetch` returns it whole (API JSON, SHA256SUMS), `download`
@@ -220,6 +224,7 @@ pub fn check(current: &str, os: Os, beta: bool, fetch: Fetch) -> (Status, Option
         current: current.to_owned(),
         latest,
         state,
+        update_now: false,
     };
     let releases = fetch(RELEASES_URL).and_then(|body| {
         serde_json::from_slice::<Vec<Release>>(&body).map_err(|e| UpdateError::Parse(e.to_string()))
@@ -455,8 +460,25 @@ pub fn appimage_target(current: &Path, asset_name: &str) -> PathBuf {
 /// keepalive pipe has closed it, and this launcher inherited that pipe (it is not close-on-exec).
 /// So the new AppImage is not `exec`'d in this process, and every inherited descriptor is marked
 /// close-on-exec before it starts: once this process exits, the old image unmounts.
-#[cfg_attr(windows, allow(unused_variables))]
 pub fn apply(os: Os, file: &Path, appimage: Option<&Path>) -> io::Result<()> {
+    apply_args(os, file, appimage, &["/S"])
+}
+
+/// The installer flag that skips its "close Guild Wars 2 first" check, for **Update now**. The
+/// installer still leaves the game folder alone while the game runs (`--install-game` defers
+/// the DLL), and the new launcher copies the DLL once the game has closed.
+pub const INGAME_FLAG: &str = "/INGAME=1";
+
+/// [`apply`] while the game runs (**Update now**): the Windows installer gets [`INGAME_FLAG`].
+/// Linux is the same AppImage swap: the new launcher changes the game folder only while the
+/// game is closed.
+pub fn apply_in_game(os: Os, file: &Path, appimage: Option<&Path>) -> io::Result<()> {
+    apply_args(os, file, appimage, &["/S", INGAME_FLAG])
+}
+
+/// [`apply`], with the Windows installer's arguments (each platform leaves the other's unused).
+#[allow(unused_variables)]
+fn apply_args(os: Os, file: &Path, appimage: Option<&Path>, win_args: &[&str]) -> io::Result<()> {
     match os {
         #[cfg(windows)]
         Os::Windows => {
@@ -465,7 +487,7 @@ pub fn apply(os: Os, file: &Path, appimage: Option<&Path>) -> io::Result<()> {
             const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000; // public-check:ok
             let spawn = |flags| {
                 std::process::Command::new(file)
-                    .arg("/S")
+                    .args(win_args)
                     .creation_flags(flags)
                     .spawn()
             };
@@ -679,6 +701,9 @@ struct Ready {
     tag: String,
     /// Its SHA-256, checked again right before the apply.
     sha: String,
+    /// The release's `compat.json` is in its verified `SHA256SUMS` and matches this build's
+    /// in-game interfaces: it may install while the game runs.
+    compat: bool,
 }
 
 struct Plan {
@@ -715,7 +740,7 @@ fn cycle(plan: &Plan, fetch: Fetch, download: Download) -> Msg {
     if plan.have.as_deref() == Some(release.tag.as_str()) {
         return Msg::Idle;
     }
-    let verified: Result<(PathBuf, String), UpdateError> = (|| {
+    let verified: Result<(PathBuf, String, bool), UpdateError> = (|| {
         let asset = asset_for(&release, plan.os).ok_or(UpdateError::VerifyFailed)?;
         // Never apply an unverified file: no SHA256SUMS means no update.
         let sums = release
@@ -736,15 +761,16 @@ fn cycle(plan: &Plan, fetch: Fetch, download: Download) -> Msg {
         let sums = parse_sha256sums(&String::from_utf8_lossy(&sums));
         let file = download_verified(asset, &sums, &plan.dir, download)?;
         let sha = sums[&asset.name].clone();
-        Ok((file, sha))
+        Ok((file, sha, compat_matches(&release, &sums, fetch)))
     })();
     match verified {
-        Ok((file, sha)) => Msg::Ready(
+        Ok((file, sha, compat)) => Msg::Ready(
             status,
             Ready {
                 file,
                 tag: release.tag,
                 sha,
+                compat,
             },
         ),
         Err(e) => {
@@ -756,6 +782,27 @@ fn cycle(plan: &Plan, fetch: Fetch, download: Download) -> Msg {
             Msg::Status(status)
         }
     }
+}
+
+/// Whether `release` carries a [`crate::compat::ASSET`] that `sums` (already verified) vouches
+/// for and that matches this build's in-game interfaces. Missing, unlisted, unreadable or
+/// different: false, and the update waits for the game to close as before.
+fn compat_matches(release: &Release, sums: &HashMap<String, String>, fetch: Fetch) -> bool {
+    use crate::compat;
+    let (Some(asset), Some(want)) = (
+        release.assets.iter().find(|a| a.name == compat::ASSET),
+        sums.get(compat::ASSET),
+    ) else {
+        return false;
+    };
+    let Ok(bytes) = fetch(&asset.url) else {
+        return false;
+    };
+    let hex: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    hex.eq_ignore_ascii_case(want.trim()) && compat::matches(&bytes, &compat::current())
 }
 
 /// Where to download: beside the AppImage (same filesystem, so the swap is a rename) when that
@@ -797,6 +844,8 @@ pub struct Updater {
     apply_blocked: bool,
     /// A check the user asked for; the next `tick` starts it.
     check_requested: bool,
+    /// The DLL in the game folder (the one a running game has loaded) is this build's.
+    dll_current: bool,
 }
 
 impl Updater {
@@ -823,7 +872,52 @@ impl Updater {
             next_wait: now,
             apply_blocked: false,
             check_requested: false,
+            dll_current: false,
         }
+    }
+
+    /// Tells the updater whether the game folder's DLL is this build's (its version marker is
+    /// [`axidps_protocol::ident::build_version`]). Only then do this build's interfaces describe
+    /// the DLL a running game has loaded, so only then can **Update now** be offered.
+    pub fn set_dll_current(&mut self, current: bool) {
+        if self.dll_current == current {
+            return;
+        }
+        self.dll_current = current;
+        if let Some(s) = self.status.clone()
+            && s.state == State::WaitingForGame
+        {
+            let update_now = self.can_update_now();
+            self.set_status(Status { update_now, ..s });
+        }
+    }
+
+    /// Whether the waiting update may install while the game runs.
+    fn can_update_now(&self) -> bool {
+        self.dll_current && !self.apply_blocked && self.ready.as_ref().is_some_and(|r| r.compat)
+    }
+
+    /// **Update now** (the hub, through the `update-now` file): installs the waiting update
+    /// although the game runs, when the status offers it. On success the process exits.
+    pub fn apply_now(&mut self, now: Instant, supervisor: &mut Supervisor) {
+        self.apply_now_with(now, supervisor, Os::current(), &apply_in_game);
+    }
+
+    /// `apply_now` with the platform and the apply step passed in.
+    fn apply_now_with(&mut self, now: Instant, supervisor: &mut Supervisor, os: Os, apply: Apply) {
+        self.receive(now);
+        let offered = self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.state == State::WaitingForGame && s.update_now);
+        if !offered || !self.can_update_now() {
+            eprintln!("axidps: update now asked, but no update can install while the game runs");
+            return;
+        }
+        eprintln!(
+            "axidps: installing the update now, while the game runs; the game folder's DLL follows at the next game start"
+        );
+        self.try_apply_with(now, supervisor, os, false, apply);
     }
 
     /// Makes the next `tick` start a check now, as the timer would. Ignored while a check runs.
@@ -945,6 +1039,7 @@ impl Updater {
             current: self.current.clone(),
             latest: None,
             state: State::UpToDate,
+            update_now: false,
         })
     }
 
@@ -965,7 +1060,11 @@ impl Updater {
             return;
         };
         let (file, sha) = (ready.file.clone(), ready.sha.clone());
-        let with = |s: Status, state| Status { state, ..s };
+        let with = |s: Status, state| Status {
+            state,
+            update_now: false,
+            ..s
+        };
         if os == Os::Linux && self.appimage.is_none() {
             eprintln!("axidps: not running from an AppImage; update downloaded but not applied");
             self.apply_blocked = true;
@@ -974,7 +1073,12 @@ impl Updater {
         }
         if game_running {
             self.next_wait = now + WAIT_RECHECK;
-            self.set_status(with(self.status_now(), State::WaitingForGame));
+            let update_now = self.can_update_now();
+            let waiting = with(self.status_now(), State::WaitingForGame);
+            self.set_status(Status {
+                update_now,
+                ..waiting
+            });
             return;
         }
         // The file sat in a user-writable folder: check it is still what was verified.
@@ -1368,10 +1472,11 @@ mod tests {
             current: "0.1.9".into(),
             latest: Some("0.2.0".into()),
             state: State::WaitingForGame,
+            update_now: true,
         };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"current":"0.1.9","latest":"0.2.0","state":"waiting_for_game"}"#
+            r#"{"current":"0.1.9","latest":"0.2.0","state":"waiting_for_game","update_now":true}"#
         );
     }
 
@@ -1382,12 +1487,13 @@ mod tests {
             current: "1.0.0".into(),
             latest: None,
             state: State::UpToDate,
+            update_now: false,
         };
         write_status(tmp.path(), &s).unwrap();
         let text = fs::read_to_string(tmp.path().join("update-status.json")).unwrap();
         assert_eq!(
             text,
-            r#"{"current":"1.0.0","latest":null,"state":"up_to_date"}"#
+            r#"{"current":"1.0.0","latest":null,"state":"up_to_date","update_now":false}"#
         );
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
@@ -1602,6 +1708,7 @@ mod tests {
             current: "0.1.9".into(),
             latest: Some("0.2.0".into()),
             state,
+            update_now: false,
         }
     }
 
@@ -1613,6 +1720,7 @@ mod tests {
             current: "0.2.0".into(),
             latest: None,
             state: State::UpToDate,
+            update_now: false,
         };
         u.set_status(s.clone());
         let text = fs::read_to_string(tmp.path().join(STATUS_FILE)).unwrap();
@@ -1663,9 +1771,146 @@ mod tests {
             file,
             tag: "v0.2.0".into(),
             sha: sha_hex(b"genuine"),
+            compat: true,
         });
         u.set_status(status(State::Available));
         u
+    }
+
+    /// The apply step of a test that must not apply.
+    fn no_apply(_: Os, _: &Path, _: Option<&Path>) -> io::Result<()> {
+        panic!("must not apply")
+    }
+
+    #[test]
+    fn update_now_is_offered_only_when_the_release_and_the_dll_match() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut sup = Supervisor::new(vec![]);
+        let now = Instant::now();
+        let offered = |u: &Updater| {
+            let s = u.status.as_ref().unwrap();
+            (s.state, s.update_now)
+        };
+        // A matching release, but the game folder's DLL is not this build's: not offered.
+        let mut u = ready_updater(tmp.path(), b"genuine");
+        u.try_apply_with(now, &mut sup, Os::Linux, true, &no_apply);
+        assert_eq!(offered(&u), (State::WaitingForGame, false));
+        // The DLL turns out to be this build's: offered at once, and written for the hub.
+        u.set_dll_current(true);
+        assert_eq!(offered(&u), (State::WaitingForGame, true));
+        let text = fs::read_to_string(tmp.path().join(STATUS_FILE)).unwrap();
+        assert!(text.contains(r#""update_now":true"#), "{text}");
+        u.set_dll_current(false);
+        assert_eq!(offered(&u), (State::WaitingForGame, false));
+        // The release's compat record is missing or different: never offered.
+        u.set_dll_current(true);
+        u.ready.as_mut().unwrap().compat = false;
+        u.try_apply_with(now, &mut sup, Os::Linux, true, &no_apply);
+        assert_eq!(offered(&u), (State::WaitingForGame, false));
+        // Not waiting for the game: nothing to offer.
+        let mut idle = Updater::with(Some(tmp.path().into()), None, now);
+        idle.set_dll_current(true);
+        assert!(idle.status.is_none());
+    }
+
+    #[test]
+    fn update_now_applies_with_the_game_running_only_when_offered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut sup = Supervisor::new(vec![]);
+        let now = Instant::now();
+        // Not offered (the DLL is not this build's): the request is ignored.
+        let mut u = ready_updater(tmp.path(), b"genuine");
+        u.try_apply_with(now, &mut sup, Os::Linux, true, &no_apply);
+        u.apply_now_with(now, &mut sup, Os::Linux, &no_apply);
+        assert_eq!(u.status.as_ref().unwrap().state, State::WaitingForGame);
+        // Offered: applied although the game still runs.
+        u.set_dll_current(true);
+        let applied = std::cell::Cell::new(false);
+        let apply = |_: Os, f: &Path, _: Option<&Path>| -> io::Result<()> {
+            applied.set(f.exists());
+            Err(io::Error::other("test: no exit"))
+        };
+        u.apply_now_with(now, &mut sup, Os::Linux, &apply);
+        assert!(applied.get());
+        // A failed apply is not offered again.
+        let s = u.status.as_ref().unwrap();
+        assert_eq!((s.state, s.update_now), (State::Available, false));
+        u.apply_now_with(now, &mut sup, Os::Linux, &no_apply);
+        // A tampered file is still refused.
+        let tmp2 = tempfile::tempdir().unwrap();
+        let mut t = ready_updater(tmp2.path(), b"tampered");
+        t.set_dll_current(true);
+        t.try_apply_with(now, &mut sup, Os::Linux, true, &no_apply);
+        assert!(t.status.as_ref().unwrap().update_now);
+        t.apply_now_with(now, &mut sup, Os::Linux, &no_apply);
+        assert_eq!(t.status.unwrap().state, State::VerifyFailed);
+    }
+
+    /// The release list with a `compat.json`, its SHA256SUMS (signed) listing `listed` as the
+    /// record's hash, and the record `served`.
+    fn compat_fetch(
+        served: Vec<u8>,
+        listed: Option<String>,
+    ) -> impl Fn(&str) -> Result<Vec<u8>, UpdateError> {
+        let mut sums = format!("{}  axidps.AppImage\n", sha_hex(b"bits"));
+        if let Some(h) = listed {
+            sums.push_str(&format!("{h}  compat.json\n"));
+        }
+        let sig = sign_sums(&test_key(), sums.as_bytes());
+        let list = format!(
+            "[{}]",
+            rel(
+                "v0.2.0",
+                false,
+                &[
+                    "axidps.AppImage",
+                    "SHA256SUMS",
+                    "SHA256SUMS.sig",
+                    "compat.json"
+                ]
+            )
+        );
+        move |url: &str| {
+            Ok(if url.ends_with("SHA256SUMS") {
+                sums.clone().into_bytes()
+            } else if url.ends_with("SHA256SUMS.sig") {
+                sig.clone()
+            } else if url.ends_with("compat.json") {
+                served.clone()
+            } else {
+                list.clone().into_bytes()
+            })
+        }
+    }
+
+    #[test]
+    fn cycle_reads_the_compat_record_through_sha256sums() {
+        let dl = |_: &str, w: &mut dyn Write| w.write_all(b"bits").map_err(UpdateError::Io);
+        let compat_of = |fetch: &dyn Fn(&str) -> Result<Vec<u8>, UpdateError>| {
+            let tmp = tempfile::tempdir().unwrap();
+            match cycle(&plan(tmp.path(), true, false), fetch, &dl) {
+                Msg::Ready(_, r) => r.compat,
+                _ => panic!("expected Ready"),
+            }
+        };
+        let ours = serde_json::to_vec(&crate::compat::current()).unwrap();
+        let mut other = crate::compat::current();
+        *other.interfaces.get_mut("overlay").unwrap() += 1;
+        let other = serde_json::to_vec(&other).unwrap();
+        // Listed and the same interfaces.
+        assert!(compat_of(&compat_fetch(ours.clone(), Some(sha_hex(&ours)))));
+        // Not listed in SHA256SUMS, or not the listed bytes: not trusted.
+        assert!(!compat_of(&compat_fetch(ours.clone(), None)));
+        assert!(!compat_of(&compat_fetch(ours.clone(), Some(sha_hex(b"x")))));
+        // Listed, but other interfaces.
+        assert!(!compat_of(&compat_fetch(
+            other.clone(),
+            Some(sha_hex(&other))
+        )));
+        // A release without the asset at all (every release before this one).
+        let sums = format!("{}  axidps.AppImage\n", sha_hex(b"bits"));
+        let plain = signed_fetch(Some(sign_sums(&test_key(), sums.as_bytes())));
+        assert!(!compat_of(&plain));
     }
 
     #[test]

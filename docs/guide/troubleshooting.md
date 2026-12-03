@@ -126,6 +126,11 @@ The hub's Software Update page says what the updater is doing. See
   release isn't signed yet. Nothing was installed.
 - `not running from an AppImage; update downloaded but not applied` (Linux): run axidps from the
   AppImage.
+- `installing the update now, while the game runs; …`: **Update now** was pressed. The game
+  folder's DLL updates when the game next starts.
+- `update now asked, but no update can install while the game runs`: **Update now** was pressed,
+  but the update no longer fits the DLL the game has loaded (or nothing waits any more). It
+  installs when you close the game.
 
 ## Uninstalling fails
 

@@ -123,6 +123,22 @@ pre-releases until it reaches the next stable version.
 An update is downloaded in the background and installs **when you close the game**. The new
 launcher then updates the DLL in the game folder, also while the game is closed.
 
+### Update now
+
+You don't have to close the game: while a version waits, the hub's Software Update page has an
+**Update now** button. It installs the new version while you play:
+
+- The fight in progress is cut in two: its log ends there, and a new one starts after.
+- The overlay disappears for a few seconds (up to about half a minute) while AxiDPS restarts.
+- The in-game part (`d3d11.dll` in the game folder) can't change while the game runs. It updates
+  the next time you start the game; until then the new version works with the one loaded.
+
+**Update now** shows only when that works: when the new version's in-game interfaces (the
+overlay's shared files and the event ring) are the same as the one the game has loaded. Each
+release lists them in a `compat.json` file, checked against `SHA256SUMS` like the downloads.
+When they differ, or the game folder's DLL is from another version (you already used Update now
+this session, for example), the update waits for you to close the game as before.
+
 An update installs only if it passes its checks:
 
 - Every download must match the release's `SHA256SUMS`.
@@ -143,7 +159,7 @@ What the hub's Software Update page shows:
 | --- | --- |
 | Up to date | You have the newest release. |
 | Version *x* available | A newer release is out. Automatic updates are off, or it can't be installed here (see below). |
-| Version *x* installs when you close the game | It's downloaded and checked, and waits for the game to close. |
+| Version *x* installs when you close the game | It's downloaded and checked, and waits for the game to close. With **Update now** beside it, you can install it while you play (see [Update now](#update-now)). |
 | Installing *x*… | It's being installed now. |
 | Couldn't check for updates | The release list couldn't be fetched. It tries again later. |
 | Download failed its check; will retry | The download didn't match its checksum or signature. |
