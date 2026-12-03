@@ -4,6 +4,8 @@
 // the next start (winopts.test.js checks ui.js against it).
 const axidpsWinOpts = (() => {
   const COMPACT_PARTS = ["head", "foot", "rows"];
+  // A fixed height's bounds (the Fights window's Height), px.
+  const MIN_H = 60, MAX_H = 1200;
   const FIELDS = {
     rank: v => v === false ? false : undefined, // no rank numbers
     foot: v => v === false ? false : undefined, // no footer
@@ -11,6 +13,8 @@ const axidpsWinOpts = (() => {
     bar: v => v === false ? false : undefined, // no title bar (Fights)
     clear: v => v === true ? true : undefined, // see-through background (Fights)
     share: v => v === true ? true : undefined, // damage with its % share of the rows counted (tables with Dmg)
+    up: v => v === true ? true : undefined, // rows grow up: the window keeps its bottom edge in place
+    h: v => Number.isFinite(v) ? Math.max(MIN_H, Math.min(MAX_H, Math.round(v))) : undefined, // fixed height, px (Fights)
     footKeys: v => Array.isArray(v) ? v.filter(x => typeof x === "string").slice(0, 6) : undefined,
     compact: v => {
       if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
@@ -36,6 +40,18 @@ const axidpsWinOpts = (() => {
     return out;
   }
 
-  return {normalize, FIELDS, COMPACT_PARTS};
+  // A window's saved place (saved.pos[key]): [x, y], its top left; or [x, y, "b"], y its bottom
+  // edge, for a window whose rows grow up (up: true), so it grows and shrinks upwards.
+  const posOk = p => Array.isArray(p) && (p.length === 2 || (p.length === 3 && p[2] === "b")) &&
+    Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  // Its top left on screen, `h` px tall (a bottom edge kept on screen: never above the top).
+  const topLeft = (p, h) => p[2] === "b" ? [p[0], Math.max(0, p[1] - h)] : [p[0], p[1]];
+  // The saved place for a window with its top left at [x, y], `h` px tall: by its bottom edge if up.
+  const placeFor = ([x, y], h, up) => up ? [Math.round(x), Math.round(y + h), "b"] : [Math.round(x), Math.round(y)];
+  // Does saved place `p` need saving again for `up`? A window growing up with no place yet takes
+  // one (its default spot, held by the bottom edge); one growing down needs none.
+  const reanchor = (p, up) => posOk(p) ? (p[2] === "b") !== up : up;
+
+  return {normalize, FIELDS, COMPACT_PARTS, MIN_H, MAX_H, posOk, topLeft, placeFor, reanchor};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsWinOpts;

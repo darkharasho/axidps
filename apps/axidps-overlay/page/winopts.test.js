@@ -31,3 +31,41 @@ test("every option ui.js sets is kept by restore", () => {
   assert.ok(keys.size >= 5, "found the setWin calls");
   for (const k of keys) assert.ok(W.FIELDS[k], `saved.win.${k} is set but not kept on restore`);
 });
+
+test("rows growing up and a fixed height survive a restart; the height is kept in bounds", () => {
+  assert.deepStrictEqual(W.normalize({meter: {up: true}, fights: {h: 250.4}, a: {up: "yes", h: "300"}, b: {h: 5}, c: {h: 99999}}),
+    {meter: {up: true}, fights: {h: 250}, b: {h: W.MIN_H}, c: {h: W.MAX_H}});
+});
+
+test("a window growing up is placed by its bottom edge, so its bottom stays put as it grows", () => {
+  // Top left [100, 400], 200 px tall: its bottom edge is at 600.
+  const p = W.placeFor([100, 400], 200, true);
+  assert.deepStrictEqual(p, [100, 600, "b"]);
+  assert.ok(W.posOk(p));
+  assert.deepStrictEqual(W.topLeft(p, 200), [100, 400]);
+  // Grown to 300 px: the top moves up, the bottom stays at 600.
+  assert.deepStrictEqual(W.topLeft(p, 300), [100, 300]);
+  // Taller than the room above: it stays on screen.
+  assert.deepStrictEqual(W.topLeft(p, 900), [100, 0]);
+  // Growing down: the top left, whatever its height.
+  assert.deepStrictEqual(W.placeFor([100.4, 400.6], 200, false), [100, 401]);
+  assert.deepStrictEqual(W.topLeft([100, 401], 999), [100, 401]);
+});
+
+test("a saved place is saved again only when it is held by the wrong edge", () => {
+  assert.strictEqual(W.reanchor([1, 2], false), false);
+  assert.strictEqual(W.reanchor([1, 2, "b"], true), false);
+  assert.strictEqual(W.reanchor([1, 2], true), true);
+  assert.strictEqual(W.reanchor([1, 2, "b"], false), true);
+  // No place yet: a window growing up takes its default spot's bottom edge; one growing down needs none.
+  assert.strictEqual(W.reanchor(undefined, true), true);
+  assert.strictEqual(W.reanchor(undefined, false), false);
+  for (const bad of [[1], [1, "2"], [1, 2, "x"], [1, 2, "b", 4], null, {}]) assert.strictEqual(W.posOk(bad), false);
+});
+
+// New installs drag by the title bar; an install saved before keeps its choice (off if never set).
+test("drag by the title bar is on for a new install only", () => {
+  const src = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  assert.match(src, /win: \{\}, dragFree: true,/, "the fresh-install default");
+  assert.match(src, /dragFree: s\.dragFree === true,/, "restore keeps a saved install's choice");
+});

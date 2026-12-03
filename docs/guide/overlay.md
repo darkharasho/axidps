@@ -84,7 +84,7 @@ Lower down, the settings for all windows:
 | Join windows that touch | See [Moving windows](#moving-windows). Off by default. |
 | Hide with the world map | Windows go while the world map is open. The hub stays. |
 | Where Details opens | Click to step through: **Beside** the window you clicked (on whichever side has room), always to its **Right** or **Left**, or **Where I last put it**. |
-| Drag windows by their title bar (Advanced) | Move a window any time, not just while arranging. Needs window names shown. |
+| Drag windows by their title bar (Advanced) | Move a window any time, not just while arranging. Needs window names shown. On for a new install; an install from before keeps its setting. |
 | Drag Details by its title bar (Advanced) | The [Details](#details) breakdown stays where you drop it. |
 | Welcome tour | **Show Again** plays the intro from your first start. |
 
@@ -96,7 +96,12 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
 - **Show on screen**: open or close it.
 - **Size**: tables, bars and number windows fit their columns (**Auto**), or take a width you set
   (**Fixed**, then − and +, or click the number to type one). **Use for All Tables** gives every
-  such window this width, so they line up.
+  such window this width, so they line up. The Fights window takes a **Width** the same way, and a
+  **Height**: with **Fixed**, its list of fights stays open and fills that height, so it can sit
+  beside other windows at their size. **Rows grow** (tables, bars and Fights): **Down** keeps the
+  window's top edge in place as rows come and go; **Up** keeps its bottom edge in place, so the
+  window grows and shrinks upwards, as arcdps's grow upwards does. A joined window grows up when
+  every table in it does.
 - **Display**: **Rank numbers**, **Keep empty rows** (the window keeps its height as players
   leave), **Footer totals**, and on the Meter **Damage % share**: each damage cell adds its share
   of the damage of everyone the window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup
@@ -231,6 +236,7 @@ change afterwards.
 | --- | --- |
 | Show window names | Off: no title bar at all, just the rows. The names come back while you move windows. |
 | Alignment | Left, Centre, Right (while names show) |
+| Column headers | Left, Centre, Right (default). Where each column's name sits over its numbers, in every table. The Name column's stays on the left. |
 | Fight state | **Footer light** (green in combat, red out of it, beside the fight time) or **Title text** |
 | Name size (Advanced) | The same steps as Text size. |
 
