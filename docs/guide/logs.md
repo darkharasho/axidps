@@ -44,6 +44,14 @@ It ends when:
 A fight is kept only if it lasted at least **10 s** and at least **5 squad members** were seen
 in it. Shorter fights, and fights with fewer squad members, are discarded.
 
+On a WvW map you can also ask for a number of enemies (**Enemies for a log** on the hub's Combat &
+Logs page, 1 to 50; off by default), as arcdps's WvW option does: a fight in which your squad
+fought fewer enemy players saves no log, so small skirmishes don't fill the folder. An enemy
+player counts once they hit, or were hit by, someone in your squad (a pet's or minion's hit counts
+for its owner; a blocked or evaded hit counts too), and counts once even if they left view and
+came back. The meter still shows such a fight while it lasts and after it ends; with no log, it
+isn't listed among past fights. Outside WvW the setting does nothing.
+
 The options on the hub's Combat & Logs page (**WvW siege, gates and walls**,
 **WvW guards and NPCs**) change what the meter shows, not what a saved log holds. They do decide
 whether a WvW fight is saved at all: with one switched off, a fight in which your squad only

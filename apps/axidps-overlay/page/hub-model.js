@@ -503,6 +503,7 @@ const axidpsHub = (() => {
     ["Share healing and condi damage", "combat", "relay", "squad heals condition"],
     ["Log folder", "combat", "logdir", "logs elite insights evtc uploader"],
     ["Keep a fight going", "combat", "regroup", "regroup wait split log end pause squad leaves combat"],
+    ["Enemies for a log", "combat", "min-enemies", "minimum fewest enemy players wvw skirmish small fight save zevtc arcdps"],
     ["Clear this fight", "combat", "clear-fight", "reset blank"],
     ["Restart the session", "combat", "clear-session", "reset clear whole session"],
     ["Hotkeys", "hotkeys", "", "keys keybind shortcut"],
@@ -548,6 +549,19 @@ const axidpsHub = (() => {
         kw: ["plugin install get", p.description || ""].concat(arr(p.tags)).join(" ")});
     return out;
   }
+  // Fewest enemy players a WvW fight needs for its log to be saved (saved.core.min_enemies, 0-50;
+  // 0, the default, is off). Core reads the same key (rules::min_enemies_from_ui_json).
+  const MIN_ENEMIES_MAX = 50;
+  function minEnemies(core) {
+    const c = core || {}, v = Number(c.min_enemies);
+    return c.min_enemies === undefined || c.min_enemies === null || typeof c.min_enemies === "string" || !Number.isFinite(v)
+      ? 0 : Math.max(0, Math.min(MIN_ENEMIES_MAX, Math.round(v)));
+  }
+  // One press of the stepper from `n` (`d` +1 or -1): ones up to 10, fives above.
+  const minEnemiesStep = (n, d) =>
+    Math.max(0, Math.min(MIN_ENEMIES_MAX, d > 0 ? n + (n < 10 ? 1 : 5) : n - (n <= 10 ? 1 : 5)));
+  const minEnemiesText = n => n > 0 ? String(n) : "Off";
+
   // The entries matching `query`: every word in the label, where it is or its other words (any case).
   // Best first: a label that starts with the query, then one with a word starting with it, then a label
   // holding it, then the rest; ties keep the list's order. At most `limit`.
@@ -568,6 +582,7 @@ const axidpsHub = (() => {
   return {TABS, tabFor, addonRows,
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
-    pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
+    pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot,
+    minEnemies, minEnemiesStep, minEnemiesText};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;

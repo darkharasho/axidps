@@ -661,6 +661,37 @@ test("SETTINGS entries all point at a known page with its title", () => {
   }
 });
 
+test("minEnemies reads saved.core.min_enemies as core does: 0 (off) unless a number, clamped 0-50", () => {
+  assert.strictEqual(H.minEnemies(undefined), 0);
+  assert.strictEqual(H.minEnemies({}), 0);
+  assert.strictEqual(H.minEnemies({min_enemies: 12}), 12);
+  assert.strictEqual(H.minEnemies({min_enemies: 999}), 50);
+  assert.strictEqual(H.minEnemies({min_enemies: -3}), 0);
+  assert.strictEqual(H.minEnemies({min_enemies: 2.6}), 3);
+  assert.strictEqual(H.minEnemies({min_enemies: "7"}), 0);
+  assert.strictEqual(H.minEnemies({min_enemies: null}), 0);
+  assert.strictEqual(H.minEnemiesText(0), "Off");
+  assert.strictEqual(H.minEnemiesText(15), "15");
+});
+
+test("minEnemiesStep goes by ones up to 10, fives above, within 0-50", () => {
+  assert.strictEqual(H.minEnemiesStep(0, 1), 1);
+  assert.strictEqual(H.minEnemiesStep(0, -1), 0);
+  assert.strictEqual(H.minEnemiesStep(9, 1), 10);
+  assert.strictEqual(H.minEnemiesStep(10, 1), 15);
+  assert.strictEqual(H.minEnemiesStep(15, -1), 10);
+  assert.strictEqual(H.minEnemiesStep(10, -1), 9);
+  assert.strictEqual(H.minEnemiesStep(50, 1), 50);
+  assert.strictEqual(H.minEnemiesStep(1, -1), 0);
+});
+
+test("the enemies minimum is in the settings search, on Combat & Logs", () => {
+  const all = H.searchEntries({});
+  const hit = H.searchSettings("minimum enemies", all);
+  assert.strictEqual(hit[0].anchor, "min-enemies");
+  assert.strictEqual(hit[0].page, "combat");
+});
+
 test("searchEntries adds windows, plugin settings, hotkeys and store plugins", () => {
   const all = H.searchEntries({
     windows: [{id: "meter", name: "Meter", note: "Damage"}],

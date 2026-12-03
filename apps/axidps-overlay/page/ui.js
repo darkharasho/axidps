@@ -4780,7 +4780,10 @@ const hub = defineWindow({
         G.row("Keep a fight going", `<div class="step"><button data-regroup="-1">&minus;</button><b class="regroup-n"></b>` +
           `<button data-regroup="1">+</button></div>`, {anchor: "regroup",
           sub: "After the squad leaves combat, so a short pause doesn't split the log. 0 ends it at once, as arcdps does."}),
-      ], "Log uploaders and Elite Insights need to look in the same folder.") +
+        G.row("Enemies for a log", `<div class="step"><button data-minenemies="-1">&minus;</button><b class="minenemies-n"></b>` +
+          `<button data-minenemies="1">+</button></div>`, {anchor: "min-enemies",
+          sub: "WvW: a fight with fewer enemy players saves no log. The meter still shows it."}),
+      ],"Log uploaders and Elite Insights need to look in the same folder.") +
       `<p class="note logdir-msg"></p>` +
       G.group("Right now", [
         G.row("Clear this fight", `<button data-act="clear">Clear</button>`, {anchor: "clear-fight",
@@ -5138,6 +5141,11 @@ const hub = defineWindow({
         const n = Math.max(0, Math.min(30, regroupS() + Number(rg.dataset.regroup)));
         saved.core = Object.assign({}, saved.core, {regroup_s: n}); save(); renderAll(); return;
       }
+      const me = e.target.closest("[data-minenemies]");
+      if (me) {
+        const n = axidpsHub.minEnemiesStep(axidpsHub.minEnemies(saved.core), Number(me.dataset.minenemies));
+        saved.core = Object.assign({}, saved.core, {min_enemies: n}); save(); renderAll(); return;
+      }
       const gk = e.target.closest("[data-gw2new],[data-gw2name],[data-gw2add],[data-gw2del]");
       if (gk) {
         const d = gk.dataset;
@@ -5327,6 +5335,7 @@ const hub = defineWindow({
     w.body.querySelectorAll("[data-opt]").forEach(o =>
       o.querySelector(".tog").classList.toggle("on", coreOpt(o.dataset.opt)));
     w.body.querySelector(".regroup-n").textContent = regroupS() + " s";
+    w.body.querySelector(".minenemies-n").textContent = axidpsHub.minEnemiesText(axidpsHub.minEnemies(saved.core));
     w.body.querySelector(".rows-n").textContent = maxRows();
     w.body.querySelector("[data-compact] .tog").classList.toggle("on", !!saved.compact);
     w.body.querySelector("[data-trailclear] .tog").classList.toggle("on", saved.trailClear !== false);
