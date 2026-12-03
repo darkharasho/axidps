@@ -570,6 +570,30 @@
       error: "Revoked: sent your account name to a third party"}];
   }
 
+  // The browser demo's sample plugin (?demo&sample), on and as full as a plugin gets: an overlay
+  // window with settings, a hub page with Pop out, two hotkeys, and (store) an update waiting. Its
+  // frames are page/demo-plugin/*.html. `{plugin, store}`: the list entry and its store row.
+  function sampleTimer() {
+    const plugin = {id: "demo.squad-timer", name: "Squad Timer", version: "1.2.0", author: "demo", api: 1,
+      summary: "Pull timers for your squad", permissions: ["fight", "squad"], network: [], channels: [], gw2api: [],
+      demoBase: "demo-plugin/", bundled: false, trust: "verified", granted: [], reason: null, store: true,
+      windows: [
+        {id: "timer", title: "Squad Timer", entry: "timer.html", description: "pull and phase timers", icon: "activity",
+          open: true, place: "below-meter", in: "overlay", popout: false, popup: false, settings: [
+            {key: "big", type: "toggle", label: "Large numbers", default: false},
+            {key: "sound", type: "choice", label: "Warning sound", options: ["None", "Chime", "Horn"], default: "Chime"},
+            {key: "lead", type: "number", label: "Warn seconds before", min: 0, max: 30, step: 5, default: 10}]},
+        {id: "setup", title: "Timer setup", entry: "setup.html", description: "", icon: "sliders",
+          open: false, place: "beside-meter", in: "hub", popout: true, popup: false, settings: []}],
+      hotkeys: [{id: "start", name: "Start or stop the timer", default: "Ctrl+Shift+T", passThrough: false},
+        {id: "reset", name: "Reset the timer", default: null, passThrough: false}]};
+    const store = {id: plugin.id, name: plugin.name, author: "demo", description: "Pull timers for your squad, with a warning before each phase.",
+      icon: "activity", repo: "demo/squad-timer", version: "1.3.0", trust: "verified", awaiting: false,
+      permissions: plugin.permissions, network: [], installed: "1.2.0", handInstalled: false, update: "1.3.0", busy: false,
+      tags: ["timers", "squad"], media: {thumbnail: null, screenshots: [], readme: null, readmeImages: {}}};
+    return {plugin, store};
+  }
+
   // Move the saved position and open state of Fight, Timeline and Healing from their plugin ids
   // back to the built-in windows' ids (the plugin ids were the newer ones, so they win), and drop
   // the plugin keys so this happens once. Their plugin settings don't fit the built-in windows.
@@ -891,6 +915,8 @@
   const host = {
     env: null,
     list: [],
+    // The browser demo's own plugins (sampleTimer): kept through every list the preview server sends.
+    demoExtra: [],
     want: [],
     entries: [],
     sources: new Map(),
@@ -939,8 +965,15 @@
     // The host's plugin list (axidps.plugins): define the windows of enabled plugins, remove those
     // of plugins that are gone or disabled.
     setList(list) {
-      this.list = Array.isArray(list) ? list : [];
+      const base = Array.isArray(list) ? list.filter(p => !this.demoExtra.includes(p)) : [];
+      this.list = this.env && !this.env.hosted ? base.concat(this.demoExtra) : base;
       this.refresh();
+    },
+    // The browser demo adds a plugin of its own (never with a host).
+    addDemo(p) {
+      if (!this.env || this.env.hosted || !p) return;
+      this.demoExtra.push(p);
+      this.setList(this.list);
     },
     refresh() {
       const env = this.env;
@@ -1145,6 +1178,8 @@
     },
     srcOf(w) {
       const path = w.win.entry.split("/").map(encodeURIComponent).join("/");
+      // A demo plugin (addDemo) loads from the page's own folder.
+      if (!this.env.hosted && typeof w.plugin.demoBase === "string") return w.plugin.demoBase + path;
       return this.env.hosted ? `axidps-plugin://${w.plugin.id}/${path}` : `/plugins/${w.plugin.id}/${path}`;
     },
     // Default spot: beside-meter windows chain right of Support in list order; below-meter ones
@@ -2164,7 +2199,7 @@
     },
   };
 
-  const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleMedia, migrateSaved, clampSize, accept,
+  const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleTimer, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
     panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, notifyAllowed, muteToggle, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
   Object.assign(host, pure);

@@ -5535,6 +5535,20 @@ if (DEMO.includes("demo")) {
     {file: "arcdps_player_outline.dll", on: false, want: false}, {file: "d3d9_arcdps_sct.dll", on: false, want: true}]});
   // ?demo&...&tab=store: the Store tab with a canned list (pluginHost.sampleStore).
   if (DEMO.includes("store")) { axidps.plugins(pluginHost.sampleStoreList()); axidps.store(pluginHost.sampleStore()); }
+  // ?demo&sample: a plugin that is on and has everything a plugin page can show (pluginHost.sampleTimer):
+  // settings, a hub page with Pop out, hotkeys, an update waiting in the store, and a notice.
+  if (DEMO.includes("sample")) {
+    const st = pluginHost.sampleTimer();
+    saved.plugins = Object.assign({}, saved.plugins, {[st.plugin.id]: {enabled: true, granted: pluginHost.grantsOf(st.plugin)}});
+    pluginHost.addDemo(st.plugin);
+    const store = pluginHost.store || {state: "ok", fetched: Date.now(), plugins: []};
+    axidps.store(Object.assign({}, store, {plugins: store.plugins.filter(r => r.id !== st.plugin.id).concat(st.store)}));
+    axidps.hotkeysCan(true);
+    axidps.ownKeysCan(true);
+    showToast({plugin: st.plugin.name, text: "Pull in 10 seconds", kind: "info"});
+    ui.toasts.forEach(t => { t.until += 600000; });
+    syncToasts();
+  }
   axidps.cursors(sampleCursors());
   for (const k of ["support", "defense", "fight", "timeline", "healing"]) {
     saved.open[k] = true;

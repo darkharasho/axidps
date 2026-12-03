@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- The browser demo's sample plugin (?demo&sample): its page in the hub (with Pop out). -->
+<html>
+<head>
+<meta charset="utf-8">
+<script src="../../sdk/axidps.js"></script>
+<style>
+  body { margin: 0; color: var(--text); }
+  .p { padding: 4px 2px 8px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); }
+  .row:last-child { border-bottom: 0; }
+  .row span { flex: 1; }
+  .row small { color: var(--faint); }
+  button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line, rgba(255,255,255,.15));
+    border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="p">
+  <div class="row"><span>Phase 1<br><small>Pull to first split</small></span><b>1:30</b><button>Edit</button></div>
+  <div class="row"><span>Phase 2<br><small>Split to burn</small></span><b>0:45</b><button>Edit</button></div>
+  <div class="row"><span>Phase 3<br><small>Burn to kill</small></span><b>2:00</b><button>Edit</button></div>
+  <div class="row"><span>Add a phase</span><button>+ Add</button></div>
+</div>
+</body>
+</html>
