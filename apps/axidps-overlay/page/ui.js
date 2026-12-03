@@ -35,7 +35,7 @@ const chartPads = () => [Math.round(40 * textScale()), Math.round(16 * textScale
 //   s.bar: title bar "fill" | "flat" (window colour) | "line" (accent underline)
 //   s.rows: meter row bars "fill" (behind the name) | "line" (thin bar under it)
 //   s.caps: uppercase titles and headers
-//   look: [opacity 0.5-1, backdrop blur 0-3]
+//   look: [opacity 0.2-1, backdrop blur 0-3]
 const TOKENS = ["bg", "bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi", "text", "title",
   "dim", "faint", "accent", "accent-hi", "accent-line", "accent-soft", "good", "bad", "tip"];
 // The tokens that are window surfaces: the opacity setting applies to them.
@@ -77,7 +77,8 @@ const THEMES = [
     "rgba(255,212,0,.18)", "#3dff7a", "#ff4d6a", "#000000"],
   s: {font: SYS, fs: 13, r: 0, rs: 0, bw: 2, rh: 21, bh: 30, bar: "fill", rows: "fill"}, look: [1, 0]},
 ];
-const OPACITY = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
+const OPACITY = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2];
+const STEP = 100 / (OPACITY.length - 1); // each step's share of the slider width
 const BLUR = ["Off", "Soft", "Medium", "Strong"];
 let theme = THEMES[0];
 // The token values applyTheme last set on :root (opacity applied); plugin frames get the same.
@@ -93,7 +94,7 @@ function alpha(hex, a) {
 // Apply the saved theme and look (saved.theme, saved.opacity, saved.blur).
 function applyTheme() {
   theme = THEMES.find(t => t.id === saved.theme) || THEMES[0];
-  const op = Math.max(0.5, Math.min(1, Number(saved.opacity) || 1));
+  const op = Math.max(0.2, Math.min(1, Number(saved.opacity) || 1));
   const root = document.documentElement.style;
   lookTokens = {};
   TOKENS.forEach((k, i) => {
@@ -270,6 +271,8 @@ const ui = {
   live: null,          // core's live feed
   popShown: {},        // plugin pop-ups their plugin showed (window.show), by window key
   mapOpen: false,      // the world map is open (the game feed): pop-ups stay hidden
+  combat: false,       // the player is in combat (the game feed): the first-run intro waits
+  inWorld: false,      // the player is in the world (the game feed)
   cleared: false,      // Clear fight (hub): blank until the next fight starts
   screen: [2560, 1440],
   hubMoved: null,      // where the hub was dragged to (this session; null = centred), and when
@@ -278,6 +281,7 @@ const ui = {
   popMovedAt: 0,       // when the popped hub was last dropped (its double-click), apart from the full hub's
   editing: false,      // the DLL's edit mode, as reported by the host
   editSeq: 0,          // our edit requests: odd = on, even = off
+  arrangeHint: false,  // Arrange opened by the first-run intro: its banner says what to do
   session: {},         // open state of windows that always start closed (the hub, Details)
   detailFrom: "",      // the window whose player click opened Details (it sits beside it)
   update: null,        // the launcher's self-update status (host, from update-status.json)
@@ -298,7 +302,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", corners: "theme", width: {}, noFight: {}, names: {},
   win: {}, dragFree: false, dragDetails: false, mapHide: true, detailAt: "beside", profiles: [], profile: "",
-  clashOk: [], introSeen: true};
+  clashOk: [], introVersion: axidpsIntro.VERSION};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
@@ -406,6 +410,32 @@ function newProfile() {
   saved.profiles = list.concat(p);
   saved.profile = p.id;
   save(); renderAll();
+}
+// Export: the profile as a code on the clipboard (the host answers profileCopied).
+const MAX_CODE = 65536;
+function exportProfile(id) {
+  syncProfile();
+  const code = PF.exportCode(saved, id);
+  if (!code) return;
+  if (code.length > MAX_CODE) { ui.pfMsg = "That profile is too big to copy."; renderAll(); return; }
+  send({copyText: code});
+}
+// Import: the host reads the clipboard and answers profilePasted. It adds the profile (and its
+// custom windows) without switching to it.
+function importProfile(text) {
+  if (typeof text !== "string" || !text.trim()) { ui.pfMsg = "There's no profile code on the clipboard. Copy one first."; renderAll(); return; }
+  const C = axidpsCustom, r = PF.importCode(saved, text, C.MAX_CUSTOM);
+  if (r.error) { ui.pfMsg = r.error; renderAll(); return; }
+  for (const spec of r.custom) {
+    C.dropState(saved, spec.id); // nothing left over from an earlier window with this id
+    PF.dropId(saved, spec.id);   // (in the other profiles either)
+    const n = C.normalizeSpec(spec, spec.id);
+    if (n) saved.custom.push(n);
+  }
+  saved.cfg = Object.assign({}, saved.cfg, r.cfg);
+  saved.profiles = (saved.profiles || []).concat(r.profile);
+  ui.pfMsg = `Added ${r.profile.name}.`;
+  syncCustom(); save(); renderAll();
 }
 function removeProfile(id) {
   saved.profiles = (saved.profiles || []).filter(p => p.id !== id);
@@ -556,8 +586,13 @@ function hubRoom() {
   return ATLAS - Math.floor(hub.el.getBoundingClientRect().top) - (hub.el.offsetHeight - page.offsetHeight);
 }
 const hubSizeNow = sc => { const [w, h] = axidpsHub.hubSize(sc); return [w, hubFitH ? Math.min(h, hubFitH) : h]; };
-function setOpen(w, on) {
-  if (on && ui.intro) endIntro();
+// `how`: "player" (a click, a hotkey) or "auto" (axidps or a plugin opening it by itself: a toast,
+// window.toggle), for the first-run intro (axidpsIntro.endOnOpen).
+function setOpen(w, on, how = "player") {
+  // The player opening a window during the tour ends it; after its first moments that counts as
+  // seen (the tour's last caption says to open the hub), so it doesn't come back over it.
+  const ends = on && ui.intro ? axidpsIntro.endOnOpen(how, introAt()) : null;
+  if (ends) endIntro(ends);
   if (on && capped(w) && !isOpen(w) && wins.filter(x => capped(x) && isOpen(x)).length >= CAP) {
     ui.capRefused = true;
     renderAll();
@@ -578,6 +613,8 @@ function setOpen(w, on) {
   }
   renderAll();
   if (on) clearOthers(w);
+  // The hub closed: a tour waiting for it may start now (the game feed only says when the game changes).
+  if (w === hub && !on) introWhenReady();
 }
 // A window the player just opened that landed on another open window (its default spot, taken by
 // a window they moved there) moves beside it, so it isn't hidden underneath. Measured once drawn.
@@ -716,7 +753,7 @@ function feedView() {
 // The theme and display settings (plugin `look`).
 function lookOf() {
   return {theme: theme.id, tokens: Object.assign({}, lookTokens), style: Object.assign({}, theme.s),
-    opacity: Math.max(0.5, Math.min(1, Number(saved.opacity) || 1)), compact: !!saved.compact, rows: maxRows(),
+    opacity: Math.max(0.2, Math.min(1, Number(saved.opacity) || 1)), compact: !!saved.compact, rows: maxRows(),
     textScale: textScale()};
 }
 const sentToPlugins = {look: "", edit: false, live: undefined, cleared: false};
@@ -779,7 +816,7 @@ function report() {
       r: flat ? 0 : cornerR(),
       blur: flat ? 0 : w.def.modal ? Math.max(2, blurLevel()) : blurLevel(),
       flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)
-        | (w.def.popup ? FLAG_PASS : 0)};
+        | (w.def.popup ? FLAG_PASS : 0) | (pullAsk && pullAsk.on && pullAsk.g === w ? FLAG_PULL : 0)};
     // A merged window with an empty cell (an L shape) goes as its tables, square-cornered, so
     // nothing is drawn in the gap. In Arrange it stays one window: its bar moves it.
     const parts = w.def.group && !ui.editing ? groupPieces(w, r) : null;
@@ -837,9 +874,12 @@ function groupPieces(g, r) {
 // of its own ("g<id>") whose grid holds its members' elements; each member's bar is its table's
 // header. Only the merged window reaches the DLL (FLAG_GROUP, its bar the drag zone): in Arrange a
 // press on a table pulls it, and past TEAR px it tears off into its own window (FLAG_GRAB hands
-// the drag over). While a window is dragged the DLL reports where (`dragging`), and the window it
-// would join opens a slot for it; dropping there merges.
-const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16, FLAG_PASS = 32;
+// the drag over). Outside Arrange, with Drag windows on, a table's title bar pulls it too: the
+// press goes to the page as usual, and once it moves the page asks the DLL to make it a pull
+// (FLAG_PULL), so clicks in the tables still work. While a window is dragged in Arrange the DLL
+// reports where (`dragging`), and the window it would join opens a slot for it; dropping there
+// merges (only in Arrange: a table pulled off outside it never joins another).
+const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16, FLAG_PASS = 32, FLAG_PULL = 64;
 
 // ---- world markers' sprite sheet (plugins with `world`) -------------------------------------
 //
@@ -879,6 +919,9 @@ const groupOf = w => w && w.inGroup ? groups.get(w.inGroup) : null;
 const memberWin = k => wins.find(w => w.key === k);
 // The drag in progress: {name, key (of the dock), d (dock), gid (target), temp (made for the preview)}.
 let mdrag = null, mpull = null, sawDragging = false;
+// Outside Arrange: a left press held on a merged table's title bar, {g, x, y, on}; on once it has
+// moved, when the group is reported with FLAG_PULL.
+let pullAsk = null;
 
 // A frame-by-frame tween (Servo has no Element.animate): fn(frame) -> style props, set each frame
 // and cleared at the end. A new tween on the same element cancels the last.
@@ -1154,8 +1197,9 @@ function onDragging(name, x, y, gx, gy) {
   animateGroup(g, before, d.side, null, box);
 }
 
-// Without drag progress (an older DLL): try the dropped window's edges, just inside each, as the
-// pointer; a window snapped beside a table has that edge within the dock band.
+// Without drag progress (an older DLL): run the drop through onDragging from the dropped window's
+// edges, just inside each. Its own rect is still used, so only a window touching or overlapping a
+// table's edge joins (a window snapped a 6px gap away does not).
 function dockOnDrop(w) {
   if (!saved.merge || !ui.editing || !w || !(mergeable(w) || w.def.group) || w.inGroup) return;
   const W = w.el.offsetWidth, H = w.el.offsetHeight, [x, y] = posOf(w);
@@ -1213,15 +1257,27 @@ function pullXf(dx, dy) {
     transformOrigin: h ? (ux > 0 ? "left center" : "right center") : (uy > 0 ? "center top" : "center bottom"), h};
 }
 function onPull(name, x, y) {
-  const g = wins.find(v => v.id === name);
-  if (!g || !g.def.group || !ui.editing) return;
+  // Outside Arrange an L-shaped group goes to the DLL as pieces ("g1.0", groupPieces), each with
+  // its own origin: the pull's points are the piece's, kept from the first one (a stretched table
+  // moves its piece).
+  let g = wins.find(v => v.id === name), off = [0, 0];
+  const pc = XM.pieceOf(name);
+  if (!g && pc && !mpull) {
+    g = wins.find(v => v.id === pc.id);
+    const ps = g && g.def.group && !ui.editing ? groupPieces(g, g.el.getBoundingClientRect()) : null;
+    const p = ps && ps[pc.i];
+    if (!p) return;
+    off = [p.x, p.y];
+  } else if (!g && pc && mpull) g = mpull.g, off = mpull.off;
+  if (!g || !g.def.group || !(ui.editing || XM.freePull(ui.editing, saved.dragFree))) return;
+  x += off[0]; y += off[1];
   if (!mpull) {
     const a = g.el.getBoundingClientRect();
     const m = g.cells.map(c => !c.ghost && memberWin(c.k)).filter(Boolean).find(m => {
       const r = m.el.getBoundingClientRect();
       return x >= r.left - a.left && x < r.right - a.left && y >= r.top - a.top && y < r.bottom - a.top;
     });
-    mpull = {g, m, x0: x, y0: y};
+    mpull = {g, m, x0: x, y0: y, off};
     if (m && m.el._tw) m.el._tw();
     return;
   }
@@ -1262,6 +1318,7 @@ function onPull(name, x, y) {
 function onPullEnd() {
   const p = mpull;
   mpull = null;
+  if (pullAsk) { pullAsk = null; scheduleReport(); }
   if (p) refit();
   for (const w of wins) if (w.grab) { w.grab = null; scheduleReport(); }
   if (!p || !p.m || p.torn) return;
@@ -1270,6 +1327,30 @@ function onPullEnd() {
   el.style.zIndex = "";
   spring(el, ({p: k}) => { const t = pullXf(dx * (1 - k), dy * (1 - k)); return {transform: t.transform, transformOrigin: t.transformOrigin}; });
 }
+
+// Drag windows, outside Arrange: a left press on a merged table's title bar (not its buttons) that
+// moves past a few px asks the DLL to pull that table (FLAG_PULL). The DLL then ends the press off
+// every window and sends `pull` from the press point, as in Arrange.
+addEventListener("pointerdown", e => {
+  if (pullAsk) { pullAsk = null; scheduleReport(); }
+  if (e.button || ui.editing) return;
+  const m = wins.find(v => v.inGroup && v.bar && v.bar.contains(e.target));
+  const g = groupOf(m);
+  if (!g || !XM.freePull(ui.editing, saved.dragFree) || (m.tools && m.tools.contains(e.target))) return;
+  pullAsk = {g, x: e.clientX, y: e.clientY, on: false};
+}, true);
+addEventListener("pointermove", e => {
+  const a = pullAsk;
+  if (!a || a.on || Math.hypot(e.clientX - a.x, e.clientY - a.y) < 4) return;
+  a.on = true;
+  scheduleReport();
+}, true);
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => {
+  if (!pullAsk) return;
+  const on = pullAsk.on;
+  pullAsk = null;
+  if (on) scheduleReport();
+}, true);
 
 // Tooltips for [data-tip], drawn inside the hovered window (only window rects reach the game).
 addEventListener("mouseover", e => {
@@ -2610,15 +2691,19 @@ function addCustom(from) {
     const src = JSON.parse(JSON.stringify(from.def.spec));
     spec = C.normalizeSpec(Object.assign(src, {name: ("Copy of " + src.name).slice(0, C.NAME_MAX)}), id);
   } else if (from && from.def.table) {
-    spec = C.specFromBuiltin({title: from.def.blurb[0], cols: colsOf(from), cfg: from.cfg}, id);
+    spec = C.specFromBuiltin({title: nameOf(from), cols: colsOf(from), cfg: from.cfg}, id);
   } else spec = C.blankSpec(id);
-  delete saved.pos[id]; delete saved.cfg[id]; saved.open[id] = true;
+  C.dropState(saved, id);
+  PF.dropId(saved, id); // an older window's place in another profile isn't this one's
+  if (from) C.copyState(saved, from.key, id, {cfg: !!from.def.custom});
+  saved.open[id] = true;
   list.push(spec);
   refit(); syncCustom(); save(); renderAll();
 }
 function removeCustom(id) {
   saved.custom = saved.custom.filter(s => s.id !== id);
-  delete saved.pos[id]; delete saved.cfg[id]; delete saved.open[id];
+  axidpsCustom.dropState(saved, id);
+  PF.dropId(saved, id); // gone from every profile, not just the active layout
   refit(); syncCustom(); save(); renderAll();
 }
 // Change a custom window's spec: patch is merged, then checked like a saved one.
@@ -2779,6 +2864,7 @@ defineWindow({
       `<span class="bh"></span><span class="grow"></span>` +
       `<button data-act="more" data-tip="show the other controls">More</button>` +
       `<button class="primary" data-act="done">Done</button></div>` +
+      `<div class="ahint" style="display:none"></div>` +
       `<div class="more"><div class="list"></div>` +
       `<label data-act="zones" class="zl"><span class="tog"><i></i></span>Show the game's UI<small></small></label>` +
       `<div class="row"><button data-act="unblock" data-tip="move windows off the minimap, skill bar, chat and the rest">` +
@@ -2802,6 +2888,10 @@ defineWindow({
   },
   render(w) {
     w.body.querySelector(".bh").innerHTML = "<b>Drag</b> a window to move it" + (saved.merge ? " · <b>Drop</b> a table on another to join them" : "");
+    const ah = w.body.querySelector(".ahint");
+    ah.style.display = ui.arrangeHint ? "" : "none";
+    ah.innerHTML = ui.arrangeHint
+      ? esc("Drag your windows where you want them, then press Done. %KEY% brings this back.").replace("%KEY%", `<kbd>${esc(ownKeyText("axidps:edit", "Alt+Shift+L"))}</kbd>`) : "";
     w.body.querySelector(".more").style.display = w.more ? "" : "none";
     w.body.querySelector('[data-act="more"]').classList.toggle("on", !!w.more);
     // Pop-ups aren't arranged: axidps places them, and their plugin shows them.
@@ -2955,7 +3045,7 @@ function syncToasts() {
   const now = Date.now();
   ui.toasts = (ui.toasts || []).filter(t => t.until > now);
   const on = ui.toasts.length > 0 && !isOpen(hub);
-  if (!!ui.session.toasts !== on) setOpen(toasts, on);
+  if (!!ui.session.toasts !== on) setOpen(toasts, on, "auto");
   else if (on) renderAll();
   clearTimeout(ui.toastTimer);
   if (ui.toasts.length) ui.toastTimer = setTimeout(syncToasts, Math.max(50, Math.min(...ui.toasts.map(t => t.until)) - now));
@@ -2969,6 +3059,11 @@ const CORE_OPTS = [
   ["wvw_npcs", "WvW: count NPCs", "Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log.", true],
   ["relay", "Share healing and condition damage with my squad", "Sends your heals and your exact condition damage to squad and party members running axidps and shows theirs, so everyone sees the group's healing and condition damage that any axidps user sees.", true],
 ];
+// Seconds a fight waits for the squad to come back (saved.core.regroup_s, 0-30, default 5).
+function regroupS() {
+  const v = Number((saved.core || {}).regroup_s);
+  return (saved.core || {}).regroup_s === undefined || !Number.isFinite(v) ? 5 : Math.max(0, Math.min(30, Math.round(v)));
+}
 function coreOpt(k) {
   const o = CORE_OPTS.find(x => x[0] === k), c = saved.core || {};
   return c[k] === undefined ? o[3] : !!c[k];
@@ -3193,11 +3288,14 @@ function profilesHtml() {
       (me ? chip(`data-pfchar="${esc(p.id)}"`, mine ? `For ${me}` : `Use for ${me}`, mine,
         mine ? "it switches to this profile when you play this character; click to stop" : "switch to this profile whenever you play this character") : "") +
       (on ? `<b class="pact">In use</b>` : `<button data-pfuse="${esc(p.id)}">Use</button>`) +
+      `<button class="quiet" data-pfexp="${esc(p.id)}" data-tip="copy a code for this profile to send someone">Export</button>` +
       `<button class="quiet" data-pfdel="${esc(p.id)}">Remove</button></div>`;
   }).join("");
   return (list.length ? rows : `<p class="note">No profiles yet. Every change to your windows is just your layout.</p>`) +
     `<div class="acts"><button class="primary" data-pfnew${list.length >= PF.MAX ? ` disabled data-tip="You can have ${PF.MAX} profiles."` : ""}>` +
-    `+ New profile from these windows</button></div>`;
+    `+ New profile from these windows</button>` +
+    `<button data-pfimp data-tip="add a profile from a code someone sent you (copy it first)">Import</button></div>` +
+    (ui.pfMsg ? `<p class="note">${esc(ui.pfMsg)}</p>` : "");
 }
 // The GW2 API keys page: the name for the next key and Paste key at the top, then one row per
 // saved key (its name to click and rename, account, masked key, whether plugins use it, Remove).
@@ -4039,7 +4137,7 @@ const hub = defineWindow({
       `<section data-tab="options" class="psec"><div class="pfcol"><div class="onav"></div></div>` +
       `<div class="opane"><div class="optpage"><div class="opage" data-op="look"><h3>Look</h3><div class="themes">${THEMES.map(themeCard).join("")}</div>` +
       `<div class="opt"><div>How see-through<small>Lower is more see-through. Picking a theme brings its own look.</small></div>` +
-      `<div class="slide" data-slide="opacity">${OPACITY.map((o, i) => `<i data-v="${o}" style="left:${i * 20}%"></i>`).join("")}` +
+      `<div class="slide" data-slide="opacity">${OPACITY.map((o, i) => `<i data-v="${o}" style="left:${i * STEP}%"></i>`).join("")}` +
       `<u></u><em></em></div><b class="slide-n"></b></div>` +
       `<div class="opt"><div>Blur<small>Softens the game behind see-through windows.</small></div>` +
       `<div class="seg" data-look="blur">${BLUR.map((b, i) => `<button data-v="${i}">${b}</button>`).join("")}</div></div>` +
@@ -4097,7 +4195,11 @@ const hub = defineWindow({
       `<h3 class="gap">Logs</h3><p class="odesc">Where AxiDPS saves fight logs. Copy a folder's path, then press ` +
       `Paste folder. Log uploaders and Elite Insights need to look in the same folder.</p>` +
       `<div class="opt"><div class="logdir-state"></div><div class="step"><button class="wide" data-logdir="paste">Paste folder</button>` +
-      `<button class="wide" data-logdir="default">Use default</button></div></div><p class="note logdir-msg"></p></div>` +
+      `<button class="wide" data-logdir="default">Use default</button></div></div><p class="note logdir-msg"></p>` +
+      `<div class="opt"><div>Keep a fight going after the squad leaves combat<small>Waits this long for your squad to ` +
+      `fight again before the log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does.</small></div>` +
+      `<div class="step"><button data-regroup="-1">&minus;</button><b class="regroup-n"></b>` +
+      `<button data-regroup="1">+</button></div></div></div>` +
       `<div class="opage" data-op="hotkeys"><h3>Hotkeys</h3><p class="odesc">Keys for AxiDPS and your plugins: click Set, ` +
       `then press the key, or Esc to keep the one it has. A key you give one hotkey is taken off any other, ` +
       `but the hub's key always has one and stays its own. A plugin's key reaches the game only if the plugin ` +
@@ -4400,6 +4502,11 @@ const hub = defineWindow({
         else { saved.core = Object.assign({}, saved.core, {log_dir: ""}); save(); }
         renderAll(); return;
       }
+      const rg = e.target.closest("[data-regroup]");
+      if (rg) {
+        const n = Math.max(0, Math.min(30, regroupS() + Number(rg.dataset.regroup)));
+        saved.core = Object.assign({}, saved.core, {regroup_s: n}); save(); renderAll(); return;
+      }
       const gk = e.target.closest("[data-gw2new],[data-gw2name],[data-gw2add],[data-gw2del]");
       if (gk) {
         const d = gk.dataset;
@@ -4453,11 +4560,13 @@ const hub = defineWindow({
       const gp = e.target.closest("[data-gap]");
       if (gp) { saved.snapGap = Math.max(0, Math.min(MAX_GAP, snapGap() + Number(gp.dataset.gap))); save(); renderAll(); return; }
       if (e.target.closest("[data-merge]")) { saved.merge = !saved.merge; save(); renderAll(); return; }
-      const pf = e.target.closest("[data-pfname],[data-pfuse],[data-pfdel],[data-pfchar],[data-pfnew]");
+      const pf = e.target.closest("[data-pfname],[data-pfuse],[data-pfdel],[data-pfchar],[data-pfnew],[data-pfexp],[data-pfimp]");
       if (pf) {
         const d = pf.dataset;
         if (d.pfname) return startText(PF_TEXT + d.pfname);
         if (d.pfuse) return switchProfile(d.pfuse);
+        if (d.pfexp) return exportProfile(d.pfexp);
+        if (pf.hasAttribute("data-pfimp")) { ui.pfMsg = ""; send({profilePaste: true}); return; }
         if (d.pfchar && myChar()) { saved.profiles = PF.toggleChar(saved.profiles || [], d.pfchar, myChar()); save(); renderAll(); return; }
         if (d.pfdel) {
           const p = (saved.profiles || []).find(x => x.id === d.pfdel);
@@ -4529,8 +4638,8 @@ const hub = defineWindow({
     const near = OPACITY.reduce((x, y) => Math.abs(y - op) < Math.abs(x - op) ? y : x);
     const oi = OPACITY.indexOf(near);
     const sl = w.body.querySelector(".slide");
-    sl.querySelector("em").style.width = oi * 20 + "%";
-    sl.querySelector("u").style.left = oi * 20 + "%";
+    sl.querySelector("em").style.width = oi * STEP + "%";
+    sl.querySelector("u").style.left = oi * STEP + "%";
     w.body.querySelector(".slide-n").textContent = Math.round(near * 100) + "%";
     w.body.querySelectorAll('.seg[data-look="blur"] button').forEach(b =>
       b.classList.toggle("on", Number(b.dataset.v) === (saved.blur | 0)));
@@ -4550,6 +4659,7 @@ const hub = defineWindow({
     w.body.querySelector(".gap-n").textContent = snapGap();
     w.body.querySelectorAll("[data-opt]").forEach(o =>
       o.querySelector(".tog").classList.toggle("on", coreOpt(o.dataset.opt)));
+    w.body.querySelector(".regroup-n").textContent = regroupS() + " s";
     w.body.querySelector(".rows-n").textContent = maxRows();
     w.body.querySelector("[data-compact] .tog").classList.toggle("on", !!saved.compact);
     w.body.querySelector("[data-merge] .tog").classList.toggle("on", !!saved.merge);
@@ -4620,7 +4730,7 @@ const intro = defineWindow({
     w.body.innerHTML = `<div class="intro"><div class="halo"></div><div class="word">axidps<small>Welcome. Here's what you get.</small></div>` +
       `<div class="iwins"></div><canvas class="logo accent"></canvas><canvas class="logo rest" width="32" height="32"></canvas>` +
       `<div class="ring"></div><div class="skip">Esc or click to skip</div></div>`;
-    w.body.onclick = () => endIntro();
+    w.body.onclick = () => skipIntro();
   },
 });
 const introCap = ([title, text]) => {
@@ -4630,9 +4740,11 @@ const introCap = ([title, text]) => {
   return c;
 };
 // The hub's hotkey as the player has it (as the hub's own note says it).
-function hubKeyText() {
-  const row = pluginHost.canOwnKeys === true && pluginHost.bindings().rows.find(r => r.fullId === "axidps:hub");
-  return axidpsHub.keyLabel(row ? row.key : "") || "Alt+Shift+M";
+function hubKeyText() { return ownKeyText("axidps:hub", "Alt+Shift+M"); }
+// One of axidps's own hotkeys as the player has it, `fallback` when it isn't known or is unbound.
+function ownKeyText(fullId, fallback) {
+  const row = pluginHost.canOwnKeys === true && pluginHost.bindings().rows.find(r => r.fullId === fullId);
+  return axidpsHub.keyLabel(row ? row.key : "") || fallback;
 }
 // The tour's windows as they look with the made-up fight in them, copied (canvases too) for the
 // intro to move, each where it opens: all drawn at once first, so a window placed beside another
@@ -4668,8 +4780,8 @@ function introCopies(tour) {
 }
 function startIntro() {
   if (ui.intro || ui.editing) return;
-  if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
   if (isOpen(hub)) setOpen(hub, false);
+  if (introTimer) { clearTimeout(introTimer); introTimer = 0; } // after the hub: closing it arms one
   const tour = introCopies(INTRO_TOUR.map(id => wins.find(w => w.id === id)).filter(Boolean));
   ui.intro = {timer: 0, t0: 0, at: null};
   renderAll();
@@ -4741,30 +4853,58 @@ function startIntro() {
     // `at`: held on one moment (screenshots, tools/overlay-fake-dll.py).
     const f = axidpsIntro.frame(plan, sched, ui.intro.at != null ? ui.intro.at : now - ui.intro.t0);
     apply(f);
-    if (f.done) { endIntro(); return; }
+    // Finished (not skipped): it counts as seen, then Arrange opens so a new player can place the
+    // windows. Ending first matters: entering Arrange ends a running tour unseen.
+    // Not in combat: the player is busy, and Arrange would take the mouse.
+    if (f.done) {
+      endIntro({seen: true});
+      if (axidpsIntro.arrangeAtEnd(ui.combat)) { ui.arrangeHint = true; requestEdit(true); }
+      return;
+    }
     ui.intro.timer = setTimeout(step, Math.max(1, 16 - (performance.now() - now)));
   };
   ui.intro.timer = setTimeout(step, 0);
 }
-// Over (or skipped): the windows come back as they were, and it isn't shown again by itself.
-function endIntro() {
+// Over: the windows come back as they were. It counts as seen (and isn't shown again by itself)
+// only when `seen`: the tour finished, the player skipped it on purpose, or opened a window after
+// its first moments. Opening the map or Arrange (or a window in its first moments) ends it unseen,
+// so it runs again. A second call does nothing.
+function endIntro({seen}) {
   if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
-  if (!saved.introSeen) { saved.introSeen = true; save(); }
   if (!ui.intro) return;
+  if (seen && saved.introVersion !== axidpsIntro.VERSION) { saved.introVersion = axidpsIntro.VERSION; save(); }
   clearTimeout(ui.intro.timer);
   ui.intro = null;
   intro.body.querySelector(".iwins").innerHTML = "";
   for (const w of wins) if (INTRO_TOUR.includes(w.id)) w.drawn = undefined;
   renderAll();
 }
-// Due (a fresh install): starts a moment after the player is first in the world, map closed.
+// A click or Esc skips the tour on purpose, but not in its first moments (the click that opened
+// the game, a stray Esc): those are ignored.
+function skipIntro() {
+  if (!ui.intro) return;
+  if (introAt() < axidpsIntro.SKIP_AFTER) return;
+  endIntro({seen: true});
+}
+// How far into the running tour we are, ms (0 when none runs).
+function introAt() {
+  if (!ui.intro) return 0;
+  return ui.intro.at != null ? ui.intro.at : ui.intro.t0 ? performance.now() - ui.intro.t0 : 0;
+}
+// When the tour is due (axidpsIntro.due), it starts a moment after the player is in the world
+// with nothing else going on (axidpsIntro.mayArm: no map, Arrange, hub or fight). Anything of
+// those before it fires cancels it; it arms again once they're over.
 let introTimer = 0;
-function introWhenReady(inWorld) {
-  if (saved.introSeen || ui.intro || !inWorld || ui.mapOpen || ui.editing) {
-    if (introTimer && (!inWorld || ui.mapOpen)) { clearTimeout(introTimer); introTimer = 0; }
+function introMayArm() {
+  return axidpsIntro.mayArm({due: axidpsIntro.due(saved.introVersion, false), inWorld: ui.inWorld,
+    mapOpen: ui.mapOpen, editing: ui.editing, running: !!ui.intro, hubOpen: isOpen(hub), combat: ui.combat});
+}
+function introWhenReady() {
+  if (!introMayArm()) {
+    if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
     return;
   }
-  if (!introTimer) introTimer = setTimeout(() => { introTimer = 0; if (!saved.introSeen && !ui.mapOpen) startIntro(); }, 2500);
+  if (!introTimer) introTimer = setTimeout(() => { introTimer = 0; if (introMayArm()) startIntro(); }, 2500);
 }
 
 // ---- host calls ----------------------------------------------------------------------------
@@ -4780,8 +4920,10 @@ window.axidps = {
   game(g) {
     pluginHost.game(g);
     const m = !!(g && g.map_open);
-    if (m !== ui.mapOpen) { ui.mapOpen = m; if (m && ui.intro) endIntro(); renderAll(); }
-    introWhenReady(!!(g && g.in_world));
+    if (m !== ui.mapOpen) { ui.mapOpen = m; if (m && ui.intro) endIntro({seen: false}); renderAll(); }
+    ui.combat = !!(g && g.combat);
+    ui.inWorld = !!(g && g.in_world);
+    introWhenReady();
   },
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
@@ -4833,13 +4975,13 @@ window.axidps = {
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
         clashOk: Array.isArray(s.clashOk) ? s.clashOk.filter(k => typeof k === "string") : [],
-        // The first-run intro: due only on a fresh install (false is written then), never for a
-        // settings file from before it.
-        introSeen: s.introSeen !== false,
+        // The first-run intro: the version of the tour the player last saw (0: none). The old
+        // introSeen: true counts as version 1, so the current tour shows once.
+        introVersion: Number.isFinite(s.introVersion) ? s.introVersion : s.introSeen === true ? 1 : 0,
         rows: s.rows ?? Math.max(15, ...Object.values(s.cfg || {}).map(c => (c && c.maxRows) || 0))};
     }
     // A fresh install (nothing saved): the intro is due, and stays due until it has run.
-    if (!(s && s.v === 1)) { saved.introSeen = false; migrated = true; }
+    if (!(s && s.v === 1)) { saved.introVersion = 0; migrated = true; }
     // Details was a window of its own, saved open and placed: now it opens only from a click.
     if (saved.open.details !== undefined || saved.pos.details) {
       delete saved.open.details; delete saved.pos.details; migrated = true;
@@ -4911,9 +5053,10 @@ window.axidps = {
     renderAll();
   },
   edit(on) {
-    if (on && ui.intro) endIntro();
+    if (on && ui.intro) endIntro({seen: false});
     ui.editing = !!on;
     if (!on) {
+      ui.arrangeHint = false;
       if (mdrag) endPreview();
       onPullEnd();
       // Entered from the hub's button: the hub comes back on the Windows tab (once).
@@ -4922,6 +5065,8 @@ window.axidps = {
     if (!on || !ui.editing) ui.fromHub = false;
     if ((ui.editSeq & 1) !== (on ? 1 : 0)) ui.editSeq++; // follow the DLL (Esc, hotkey)
     renderAll();
+    // Arrange over: a tour waiting for it may start now.
+    if (!on) introWhenReady();
   },
   // `name` is the window's id (a plugin window's alias); its position is saved under its key.
   moved(name, x, y) {
@@ -4954,7 +5099,7 @@ window.axidps = {
   // A click outside the hub, or Esc (the DLL's modal handling). While the name field has focus Esc
   // arrives as a key instead; a click outside then only ends the typing.
   dismiss() {
-    if (ui.intro) { endIntro(); return; }
+    if (ui.intro) { skipIntro(); return; }
     if (ui.text) { endText(true); return; }
     if (hub.ask) { const a = hub.ask; hub.ask = null; renderAll(); if (a.cancel) a.cancel(); return; }
     // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).
@@ -4989,6 +5134,12 @@ window.axidps = {
     } else ui.logDirMsg = typeof why === "string" && why ? why : "That isn't a folder AxiDPS can use.";
     renderAll();
   },
+  // The host's answers to Options > Profiles' Export (copied or not) and Import (the clipboard's text).
+  profileCopied(ok) {
+    ui.pfMsg = ok ? "Copied. Send it to someone, they press Import." : "Couldn't copy to the clipboard. Try again.";
+    renderAll();
+  },
+  profilePasted(text) { importProfile(text); },
   // The host's answer to a plugin's copy to the clipboard.
   copied(n, ok) { pluginHost.copied(n, ok); },
   // The v1 meter position from the DLL's ini, used only if the layout has none yet.
@@ -4997,7 +5148,7 @@ window.axidps = {
   },
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
-  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen, setPopup, popupState, besideWin, confirm: hubConfirm,
+  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm,
   hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast});
 renderAll();
 

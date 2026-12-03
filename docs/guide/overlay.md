@@ -5,8 +5,15 @@ the **hub**.
 
 The first time you're in the world after installing axidps, a short welcome tour plays: the
 main windows come out of the axidps logo one at a time, each with a line on what it shows, and
-the logo then moves to the axidps button's place. <kbd>Esc</kbd> or a click skips it. To see it
-again, open the hub's Options, then Windows, and click **Show it again** next to Welcome tour.
+the logo then moves to the axidps button's place. When it's over, [moving windows](#moving-windows)
+starts, with a note at the top: drag your windows where you want them, then press **Done**. If
+you're in a fight by then, it skips that step.
+
+The tour waits until you're out of combat, with the hub and the world map closed. <kbd>Esc</kbd>
+or a click skips it, and so does opening the hub or a window. If you open the world map or start
+moving windows while it plays, or open a window in its first moments, it stops and plays again
+later. If you used axidps before this tour came out, you see it once too. To see it again, open the hub's Options, then Windows, and
+click **Show it again** next to Welcome tour.
 
 ## Keys and the axidps button
 
@@ -83,8 +90,11 @@ from the hub, it comes back.
 
 A window you open that lands on another one moves beside it, so it isn't hidden underneath.
 
-With **Join windows that touch** on (Options > Windows), you can drop a table window against
-another to join them into one window. Pull a table's header to take it out again.
+With **Join windows that touch** on (Options > Windows), you can join two table windows into
+one: drag one onto the other's edge, so their edges touch or overlap, and drop it. Windows that
+are only near each other stay apart. Pull a table's header to take it out again. With **Drag
+windows by their title bar** on as well, you can also do that without moving windows: drag that
+table's title bar out of the joined window.
 
 ## The built-in windows
 
@@ -143,7 +153,25 @@ You can have up to 16 of your own windows, with up to 16 columns each, enough fo
 | Column widths | Drag the divider at the right edge of a column's header to make it narrower or wider (not while arranging windows: there a drag moves the window). **Reset widths** goes back to the usual sizes. |
 
 Every stat you can pick, and why it is allowed, is listed in
-[Custom window stats](../custom-windows-stats.md). Click **Remove** to delete a custom window.
+[Custom window stats](../custom-windows-stats.md). Healing columns include **Healing and barrier
+(HPS)** (healing and barrier given, per second in brackets) and **Barrier (BPS)** (barrier given, per
+second in brackets). Click **Remove** to delete a custom window.
+
+## Profiles
+
+Options > Profiles keeps sets of windows to switch between, say one for healing and one for
+DPS: which windows are open, where, their widths and their own settings. Your own windows and
+every other setting are shared by all profiles.
+
+- **+ New profile from these windows** saves the windows as they are now. Click a profile's name
+  to rename it. You can have up to 12.
+- **Use** switches to a profile. The profile in use keeps every change you make.
+- **Use for** your character ties that character to the profile: it switches when you log in on it.
+- **Export** copies a code for the profile to the clipboard. Send it to someone; it carries the
+  profile's windows, including the custom windows it shows.
+- **Import** adds a profile from a code you copied. It gets a free name, and its custom windows
+  are added to yours (there's room for 16).
+- **Remove** deletes a profile.
 
 ## Look
 
@@ -168,7 +196,7 @@ change afterwards.
 
 | Setting | What it does |
 | --- | --- |
-| How see-through | 100% down to 50%, in steps of 10. Lower is more see-through. |
+| How see-through | 100% down to 20%, in steps of 10. Lower is more see-through. |
 | Blur | Off, Soft, Medium, Strong. Softens the game behind see-through windows. |
 | Corners | Theme's, Square, Slight (4 px), Round (8 px), Rounder (14 px). How round the window corners are. Picking a theme brings its own. |
 | Text size | Smallest, Small, Normal, Large, Larger, Largest. Rows and columns grow or shrink with it. |
@@ -192,6 +220,7 @@ Options > Windows:
 | How many players to show | Rows per table, 1 to 50. Scroll for the rest. |
 | Gap between snapped windows | 0 to 32 px (default 6). 0 puts snapped windows edge to edge. |
 | Join windows that touch | See [Moving windows](#moving-windows). Off by default. |
+| Drag windows by their title bar | Move a window any time by dragging its title bar, without **Move windows on screen**. Needs window names shown. |
 
 ## Plugins
 

@@ -1067,7 +1067,7 @@ but leaves the text at the player's text size, so use it for padding, not font s
 
 The `look` event's other fields: `theme` (the theme id), `style.bar` (`"fill"`, `"flat"` or
 `"line"`), `style.rows` (`"fill"` or `"line"`, how meter rows draw their bars), `style.caps`,
-`opacity` (0.5–1), `compact` (bool), `rows` (the most table rows the player wants shown,
+`opacity` (0.2–1), `compact` (bool), `rows` (the most table rows the player wants shown,
 1–50) and `textScale` (the Text size setting as a factor: `0.8`, `0.9`, `1`, `1.15`, `1.3` or
 `1.5`, for Smallest, Small, Normal, Large, Larger and Largest). `style.fs`, `style.rh` and
 `style.bh` stay the theme's own values; the CSS variables above have the text size and compact
