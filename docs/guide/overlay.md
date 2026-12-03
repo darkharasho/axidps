@@ -323,17 +323,19 @@ Plugins add windows, or settings pages in the hub. axidps comes with three:
 
 ### The Plugin Store
 
-The **Plugin Store** lists the store's plugins and the ones on your computer together. Filter
-the list with **Everything**, **Installed** or **Has an update**, or a tag, or search it.
-**Refresh** checks the store for new plugins and versions. Click a plugin for its store page:
-pictures, what it does, what it asks for and how far it is trusted. A plugin nobody has
-reviewed says "Not checked yet. Nobody has looked at what this plugin does."
+The **Plugin Store** has three views. **Discover** shows the newest plugin you don't have at
+the top, then every plugin in the store as cards. **Installed** lists the plugins you have,
+including the ones that come with axidps, and whether each is on. **Updates** lists the ones
+with a new version, with **Update All**. Search the store by name, author, description or tag;
+the round-arrow button checks the store for new plugins and versions. Click a plugin for its
+store page: pictures, what it does, what it can see (**Basic**, **Reviewed access** and the
+servers it **Connects to**) and how far it is trusted (**Reviewed** or **Not reviewed yet**).
 
-- **Install** installs a store plugin and turns it on. Installing is your OK for exactly what
-  its page shows it asks for.
-- **Update** installs a newer version.
-- **Replace yours** swaps a plugin you added yourself for the store's version. Your copy is kept.
-- **Open** goes to the page of a plugin you have.
+- **GET** installs a store plugin and turns it on. Installing is your OK for exactly what its
+  page shows it can see.
+- **UPDATE** installs a newer version.
+- **REPLACE** swaps a plugin you added yourself for the store's version. Your copy is kept.
+- **OPEN** goes to the page of a plugin you have.
 
 Every plugin runs in a sandbox and gets only what you allowed. A few permissions are basic:
 your fight, your squad and which map you're on work for any plugin. Anything more, like your

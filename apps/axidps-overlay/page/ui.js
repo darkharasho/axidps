@@ -3744,6 +3744,24 @@ const SIDELOADED = "Loaded from your plugins folder with your developer pass, be
   "It isn't a store build and nobody else gets it this way.";
 const APPROVED = "darkharasho approved what this plugin can do. This version's code hasn't been read.";
 const filterOf = f => PLUGIN_FILTERS.some(x => x[0] === f) ? f : "all";
+// The store's three views, as the mockup names them.
+const STORE_SEGS = [["all", "Discover"], ["installed", "Installed"], ["updates", "Updates"]];
+// A listing's one action, as the mockup's pill: GET, UPDATE, REPLACE or OPEN (its page).
+function storePill(r) {
+  if (r.busy) return `<button class="gpill" disabled>…</button>`;
+  if (r.store === "install") return `<button class="gpill" data-sact="install">GET</button>`;
+  if (r.store === "update") return `<button class="gpill up" data-sact="update">UPDATE</button>`;
+  if (r.store === "replace") return `<button class="gpill" data-sact="replace" data-tip="replace the copy you added yourself">REPLACE</button>`;
+  if (r.installed) return `<button class="gpill" data-page="plugin:${esc(r.id)}">OPEN</button>`;
+  return r.reason ? `<span class="val">${esc(r.reason)}</span>` : "";
+}
+// "#rrggbb" darkened toward black by f (0..1), for the store's hero gradient.
+function shade(hex, f) {
+  const n = parseInt(String(hex).slice(1), 16);
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return "#1b1f28";
+  const c = v => Math.round(v * (1 - f)).toString(16).padStart(2, "0");
+  return "#" + c(n >> 16) + c((n >> 8) & 255) + c(n & 255);
+}
 const UNCHECKED = "Not checked yet. Nobody has looked at what this plugin does.";
 // A plugin's buttons, as on its Plugins row: Update/Install, Turn on/off (or why it can't be on),
 // Remove, and Reload in developer mode. The Windows tab shows the same ones for a plugin's window.
@@ -4141,31 +4159,55 @@ function renderPlugins(w) {
   const key = JSON.stringify([pm, every.tags, filter, empty, sm.message, sm.state, t, nUpdates, mediaGen, open, w.storeShot]);
   if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
-  w.body.querySelector(".pfilters").innerHTML = PLUGIN_FILTERS.map(([f, label]) =>
-    `<div class="pf${filter === f ? " on" : ""}" data-sfilter="${f}">${esc(label)} <i>${pm.counts[f]}</i></div>`).join("") +
-    plugTagsHtml(every.tags, pm.tag);
-  w.body.querySelector(".sfield").innerHTML = t
-    ? `<span class="field focus search" data-search>${esc(t.value.slice(0, t.caret))}<i class="caret"></i>` +
+  // The search box, Discover / Installed / Updates and Refresh, as the mockup's.
+  const field = t ? `<span class="field focus search" data-search>${esc(t.value.slice(0, t.caret))}<i class="caret"></i>` +
       `${esc(t.value.slice(t.caret))}</span>`
-    : `<span class="field search${query ? "" : " empty"}" data-search>${esc(query || "Search plugins")}</span>`;
+    : `<span class="field search${query ? "" : " empty"}" data-search>${esc(query || "Search the store")}</span>`;
+  putHtml(w.body.querySelector(".ssearch"), `<div class="sbox" data-search>${icon("lucide:search", 14, "faint")}${field}</div>` +
+    `<div class="seg">${STORE_SEGS.map(([f, label]) => `<button data-sfilter="${f}"${filter === f ? ' class="on"' : ""}>` +
+      `${label}${f === "updates" && nUpdates ? ` (${nUpdates})` : ""}</button>`).join("")}</div>` +
+    `<button class="nb" data-sact="refresh" data-tip="check the store for new plugins and versions">${icon("lucide:refresh-cw", 15, "dim")}</button>`);
   const msg = w.body.querySelector(".store-msg");
-  const text = !pm.rows.length ? empty : sm.state !== "ok" && sm.cards.length ? sm.message : "";
+  const text = !pm.rows.length && filter !== "updates" ? empty : sm.state !== "ok" && sm.cards.length ? sm.message : "";
   msg.textContent = text;
   msg.style.display = text ? "" : "none";
-  // Rows as in the mockup: name and author, one line of description, pills; the version and the main
-  // action on the right, then a chevron (the row opens its page). What it can do, the trust note and
-  // the other buttons are on the page; only a failure (a bad note) stays on the row.
-  w.body.querySelector(".srows").innerHTML = pm.rows.map(r => {
-    const who = r.local ? "Installed from your computer" : r.author;
-    return `<div class="srow ${r.dev ? "d" : PLUGIN_TRUST[r.trust] || "u"}" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${plugThumb(r)}` +
-      `<div class="smid"><div class="nm"><b>${esc(r.title)}</b>${who ? `<span class="au">${esc(who)}</span>` : ""}</div>` +
-      `${r.description ? `<div class="desc">${esc(r.description)}</div>` : ""}` +
-      `<div class="pills">${plugPills(r)}</div>` +
-      `${r.bad && r.note && r.note !== r.reason ? `<div class="snote bad">${esc(r.note)}</div>` : ""}</div>` +
-      `<div class="sright"><span class="ver${r.store === "update" ? " up" : ""}">${plugVer(r)}</span>` +
-      `<span class="sa">${plugRowAct(r)}</span></div>` +
-      `<span class="schev">${icon("chev-r", 14, "faint")}</span></div>`;
-  }).join("");
+  const bundled = id => pluginHost.list.some(x => x && typeof x === "object" && String(x.id) === id && x.bundled === true);
+  const tileOf = r => axidpsHub.pluginTile({id: r.id, icon: r.icon, accent: accentOf(r.id), on: r.installed ? r.toggle === "disable" : true});
+  let html = "";
+  if (filter === "all") {
+    const rows = pm.rows.filter(r => !bundled(r.id));
+    // The hero: the newest plugin in the store's list (its order) that you don't have, reviewed ones first.
+    const order = sm.cards.map(c => String(c.id)), fresh = rows.filter(r => !r.installed && !r.busy);
+    const pick = list => list.slice().sort((x, y) => order.indexOf(y.id) - order.indexOf(x.id))[0];
+    const h = query.trim() || pm.tag ? null : pick(fresh.filter(r => r.trust === "verified" || r.trust === "approved")) || pick(fresh);
+    if (h) {
+      const c = tileOf(h).colour;
+      html += `<div class="shero" data-s="${esc(h.id)}" data-p="${esc(h.id)}" ` +
+        `style="background:linear-gradient(120deg, ${c} 0%, ${shade(c, 0.45)} 70%, ${shade(c, 0.72)} 100%)">` +
+        `<span class="mini" style="width:72px;height:72px;border-radius:18px;background:rgba(0,0,0,.25)">` +
+        `${icon("lucide:" + tileOf(h).icon, 36, "#ffffff", 1.9)}</span><div class="grow"><div class="eyebrow">Newest in the store</div>` +
+        `<h3>${esc(h.title)}</h3>${h.description ? `<p>${esc(h.description)}</p>` : ""}${storePill(h)}</div></div>`;
+    }
+    html += rows.length ? `<h4 class="gh"><span>${query.trim() ? "Results" : "All plugins"}</span></h4><div class="sgrid">` +
+      rows.map(r => { const tl = tileOf(r); return `<div class="scard" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${G.mini(tl.colour, tl.icon, 46)}` +
+        `<div class="lab"><b>${esc(r.title)}</b>${r.description ? `<p>${esc(r.description)}</p>` : ""}</div><div class="ctl">${storePill(r)}</div></div>`; }).join("") +
+      `</div>` : "";
+  } else if (filter === "installed") {
+    html += pm.rows.length ? G.group("", pm.rows.map(r => { const tl = tileOf(r), on = r.toggle === "disable";
+      return G.row(`<b>${esc(r.title)}</b>`, storePill(r), {labelHtml: true, ind: true, lead: G.mini(tl.colour, tl.icon),
+        sub: [axidpsHub.pluginSummary(r.summary, r.description), r.have || r.version, on ? "On" : "Off"].filter(Boolean).join(" · "),
+        attrs: `data-p="${esc(r.id)}"`}); })) : "";
+  } else {
+    html += pm.rows.length
+      ? G.group("", pm.rows.map(r => { const tl = tileOf(r);
+        return G.row(`<b>${esc(r.title)}</b>`, storePill(r), {labelHtml: true, ind: true, lead: G.mini(tl.colour, tl.icon),
+          sub: r.have && r.have !== r.version ? `${r.have} → ${r.version}` : r.version, attrs: `data-p="${esc(r.id)}"`}); })) +
+        `<div class="wacts"><button class="primary" data-supdall>Update All</button></div>`
+      : `<div class="empty">${icon("lucide:check-circle-2", 34, "faint")}<div>Everything is up to date.</div></div>`;
+    html += `<p class="gfoot">Updates that ask for nothing new install by themselves. Change that in ` +
+      `<a data-page="updates">Software Update</a>.</p>`;
+  }
+  putHtml(w.body.querySelector(".srows"), html);
   paintIcons(w.body.querySelector(".srows"));
   renderPluginPage(w, open);
   askThumbs(w);
@@ -4220,42 +4262,38 @@ function readmeHtml(r) {
 function renderPluginPage(w, r) {
   const el = w.body.querySelector(".ppage");
   if (!r) return;
-  const shots = r.media.screenshots;
-  const sel = Math.max(0, Math.min(shots.length - 1, w.storeShot || 0));
-  const trust = (r.dev ? DEV_PILL : "") +
-    (r.trust ? `<span class="pill t${PLUGIN_TRUST[r.trust] || "u"}">${esc(TRUST_PILL[r.trust] || r.trust)}</span>` : "");
+  const p = pluginHost.list.find(x => x && typeof x === "object" && String(x.id) === r.id) || null;
+  const tl = axidpsHub.pluginTile({id: r.id, icon: r.icon, accent: accentOf(r.id), on: true});
   const who = r.local ? "Installed from your computer" : r.author;
-  const ver = r.store === "update" && r.have ? `${esc(r.have)} → <b>${esc(r.version)}</b>` : esc(r.version || "");
-  const head = `<div class="phead" data-p="${esc(r.id)}"><span class="ptile">${icon(r.icon || "plug", 26, "accent")}</span><div class="pht"><h2>${esc(r.title)}</h2>` +
-    `<div class="pmeta">${who ? `<span>${esc(who)}</span>` : ""}${trust}${ver ? `<span class="pver">${ver}</span>` : ""}</div></div>` +
-    `<span class="sa">${storeActs(r)}</span></div>` +
+  const head = `<div class="hero-row">${G.mini(tl.colour, tl.icon, 72)}<div class="grow"><h2 class="hbig">${esc(r.title)}</h2>` +
+    `<div class="meta">${[who, ...(r.tags || [])].filter(Boolean).map(esc).join(" · ")}</div>` +
+    `<div class="sacts" data-p="${esc(r.id)}">${storePill(r)}${r.dev ? DEV_PILL : ""}${trustHtml(r, p)}</div></div></div>` +
     (r.note && r.note !== r.reason ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "");
-  const gallery = shots.length ? `<div class="pshots">${shotHtml(r, shots[sel], "phero")}` +
-    (shots.length > 1 ? `<div class="pgal">${shots.map((k, i) => `<span class="gsel${i === sel ? " on" : ""}" data-shot="${i}">` +
-      `${shotHtml(r, k, "gt")}</span>`).join("")}</div>` : "") + `</div>` : "";
-  const trustText = r.trust ? TRUST_TIP[r.trust] || "" : r.local ? "You added this plugin yourself. It isn't from the store."
-    : "It comes with axidps.";
-  const can = (r.can || []).length ? `<ul class="can">${r.can.map(u => `<li${u.deep ? ' class="deep"' : ""}>${u.deep ? `<em>${esc(u.text)}</em>` : esc(u.text)}</li>`).join("")}</ul>`
-    : `<p class="pdim">Nothing beyond its own windows.</p>`;
-  const deep = (r.can || []).some(u => u.deep) ? `<p class="pdim">Highlighted: deeper permissions, which need the plugin to be verified.</p>` : "";
-  const net = r.network.length ? `<ul class="hosts">${r.network.map(h => `<li>${esc(h)}</li>`).join("")}</ul>`
-    : `<p class="pdim">It doesn't talk to the internet.</p>`;
-  const kv = [["Version", ver], ["Author", esc(r.author || "")], ["Tags", r.tags.map(esc).join(", ")],
-    ["Repository", r.repo ? `<span data-tip="github.com/${esc(r.repo)}">${esc(r.repo)}</span>` : ""], ["Id", esc(r.id)]]
-    .filter(([, v]) => v).map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join("");
-  const side = `<h4>Trust</h4><div class="pills">${trust || `<span class="pill">${r.local ? "Yours" : "Bundled"}</span>`}</div>` +
-    `${r.dev ? `<p class="pdim devtext">${esc(SIDELOADED)}</p>` : ""}<p class="pdim">${esc(trustText)}</p>` +
-    `<h4>What it can do</h4>${can}${deep}<h4>Network</h4>${net}<h4>Details</h4><div class="kv">${kv}</div>`;
-  const pkey = JSON.stringify([r, sel, mediaGen]);
+  // Every screenshot in a row (asked for as the page opens).
+  const shots = r.media.screenshots.length ? `<div class="sshots">${r.media.screenshots.map(k => shotHtml(r, k, "shot")).join("")}</div>` : "";
+  const desc = r.description ? `<p class="sdesc">${esc(r.description)}</p>` : "";
+  const readme = r.media.readme ? G.disc(w, "readme:" + r.id, "Read Me", `<div class="readme">${readmeHtml(r)}</div>`) : "";
+  // What it can see: basic access, the access the registry reviewed, and the servers it connects to.
+  const line = u => `<div>${icon("lucide:" + (PERM_ICON[u.perm] || "circle-dot"), 13, "dim")}<span>${esc(u.text)}</span></div>`;
+  const uses = (r.can || []).filter(u => u.perm !== "net");
+  const list = (arr, none) => arr.length ? arr.join("") : `<div class="none">${none}</div>`;
+  const access = `<h4 class="gh"><span>What it can see</span></h4><div class="access">` +
+    `<div class="acard"><h5>${icon("lucide:eye", 14, "text")}Basic</h5>${list(uses.filter(u => !u.deep).map(line), "Nothing")}</div>` +
+    `<div class="acard"><h5 class="deep">${icon("lucide:shield-check", 14, "accent")}Reviewed access</h5>${list(uses.filter(u => u.deep).map(line), "None asked for")}</div>` +
+    `<div class="acard"><h5>${icon("lucide:globe", 14, "text")}Connects to</h5>${list((r.network || []).map(h =>
+      `<div>${icon("lucide:globe", 13, "dim")}<span>${esc(h)}</span></div>`), "No servers")}</div></div>` +
+    `<p class="gfoot">Installing is your OK for exactly this. A newer version that asks for more waits for you.</p>`;
+  const info = G.group("Information", [
+    G.row("Version", `<span class="val">${esc(r.store === "update" && r.have ? `${r.have} → ${r.version}` : r.version || r.have || "")}</span>`),
+    r.author ? G.row("Author", `<span class="val">${esc(r.author)}</span>`) : "",
+    G.row("Trust", trustHtml(r, p) || `<span class="val">—</span>`, {tip: r.trust ? TRUST_TIP[r.trust] || "" : ""}),
+    r.repo ? G.row("Repository", `<span class="val">${esc(r.repo)}</span>`, {tip: "github.com/" + r.repo}) : "",
+  ]);
+  const pkey = JSON.stringify([r, mediaGen, !!w.disc["readme:" + r.id]]);
   if (w.pageKey === pkey) return;
   w.pageKey = pkey;
-  if (!el.querySelector(".pcontent") || !el.querySelector(".pside")) {
-    el.innerHTML = `<div class="pbar"></div><div class="pbody"><div class="pcontent"></div><div class="pside"></div></div>`;
-  }
-  putHtml(el.querySelector(".pbar"), `<button class="pback" data-pback data-tip="back to the list (Esc)">‹ Back</button>` +
-    `<span class="crumb"><span data-pback>Plugins</span> / <b>${esc(r.title)}</b></span>`);
-  putHtml(el.querySelector(".pcontent"), head + gallery + `<div class="readme">${readmeHtml(r)}</div>`);
-  putHtml(el.querySelector(".pside"), side);
+  if (!el.querySelector(".pcontent")) el.innerHTML = `<div class="pcontent opane"><div class="spage"></div></div>`;
+  putHtml(el.querySelector(".pcontent .spage"), head + shots + desc + readme + access + info);
   paintIcons(el);
 }
 
@@ -4636,10 +4674,8 @@ const hub = defineWindow({
       `</div></div></div>` +
       `<div class="wdet opane"><div class="gpage ws"><div class="head"></div><div class="grid"></div></div></div></section>` +
       // Plugins: a filter column (left), and the search, Refresh and one list of plugins (right)
-      `<section data-tab="plugins" class="psec"><div class="pfcol"><div class="pfilters"></div></div>` +
-      `<div class="pmain"><div class="store-top"><span class="sfield"></span><span class="grow"></span>` +
-      `<button data-sact="refresh" data-tip="check the store for new plugins and versions">Refresh</button></div>` +
-      `<p class="note store-msg"></p><div class="srows"></div></div><div class="ppage"></div></section>` +
+      `<section data-tab="plugins" class="psec"><div class="pmain"><div class="spage"><div class="ssearch"></div>` +
+      `<p class="note store-msg"></p><div class="srows"></div></div></div><div class="ppage"></div></section>` +
       // Options
       `<section data-tab="options" class="psec">` +
       `<div class="opane"><div class="optpage">` +
@@ -4807,7 +4843,12 @@ const hub = defineWindow({
       const shot = e.target.closest("[data-shot]");
       if (shot) { w.storeShot = Number(shot.dataset.shot); renderAll(); return; }
       if (plugActClick(e)) return;
-      const row = e.target.closest(".srow[data-s]");
+      if (e.target.closest("[data-supdall]")) {
+        for (const r of (w.storeRows || []).filter(x => x.store === "update" && !x.busy)) pluginHost.storeAct(r.id, "update");
+        hubToast("Updating everything");
+        return;
+      }
+      const row = e.target.closest(".scard[data-s], .shero[data-s]");
       if (row && !e.target.closest("button")) { openPluginPage(w, row.dataset.s); return; }
       const b = e.target.closest("[data-sact]");
       if (b && !b.disabled && b.dataset.sact === "refresh") pluginHost.storeRefresh();
