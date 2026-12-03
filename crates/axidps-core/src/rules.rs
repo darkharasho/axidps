@@ -25,6 +25,9 @@ pub struct WvwRules {
     /// After the squad leaves combat, a fight waits this long for it to come back before it
     /// ends; 0 ends at once, as arcdps does.
     pub regroup_ms: u64,
+    /// On WvW maps, save a log only if the squad fought at least this many enemy players in it
+    /// (hit them or was hit by them, pets included); 0 saves it whatever it fought.
+    pub min_enemies: usize,
 }
 
 impl Default for WvwRules {
@@ -36,6 +39,7 @@ impl Default for WvwRules {
             inactive_ms: 20_000,
             condi_write: true,
             regroup_ms: 5_000,
+            min_enemies: 0,
         }
     }
 }
@@ -46,6 +50,15 @@ pub fn regroup_ms_from_ui_json(v: &serde_json::Value) -> u64 {
     match v["core"]["regroup_s"].as_f64() {
         Some(s) if s.is_finite() => (s.clamp(0.0, 30.0).round() as u64) * 1000,
         _ => WvwRules::default().regroup_ms,
+    }
+}
+
+/// Fewest enemy players a WvW fight needs for its log to be saved, from the overlay's ui.json
+/// (`{"core": {"min_enemies": 10}}`, 0-50): missing or not a number, 0 (off); clamped.
+pub fn min_enemies_from_ui_json(v: &serde_json::Value) -> usize {
+    match v["core"]["min_enemies"].as_f64() {
+        Some(n) if n.is_finite() => n.clamp(0.0, 50.0).round() as usize,
+        _ => WvwRules::default().min_enemies,
     }
 }
 
@@ -64,6 +77,20 @@ mod tests {
         assert_eq!(ms(json!(-3)), 0);
         assert_eq!(ms(json!("7")), 5000);
         assert_eq!(ms(json!(2.6)), 3000);
+    }
+
+    #[test]
+    fn min_enemies_from_ui_json_clamps() {
+        use serde_json::json;
+        let n = |x: serde_json::Value| min_enemies_from_ui_json(&json!({"core": {"min_enemies": x}}));
+        assert_eq!(min_enemies_from_ui_json(&json!({})), 0);
+        assert_eq!(WvwRules::default().min_enemies, 0, "off by default: today's logs");
+        assert_eq!(n(json!(0)), 0);
+        assert_eq!(n(json!(10)), 10);
+        assert_eq!(n(json!(999)), 50);
+        assert_eq!(n(json!(-3)), 0);
+        assert_eq!(n(json!("7")), 0);
+        assert_eq!(n(json!(2.6)), 3);
     }
 
     /// Logs carry the condition model's estimates for other players by default, as EVTC logs

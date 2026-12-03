@@ -1,6 +1,6 @@
 //! Turns the event stream into WvW fights: decides when a log starts and ends, and whether to keep it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axidps_protocol::v2::{AgentKind, Event, LogAction};
 
@@ -66,6 +66,8 @@ pub enum DiscardReason {
     SmallSquad,
     /// In WvW, every hit was on (or from) NPCs or gadgets the counting settings switch off.
     OnlySkippedTargets,
+    /// In WvW, the squad fought fewer enemy players than the hub's minimum.
+    FewEnemies,
 }
 
 // Exact shape fixed by the plan (Task 6 destructures `Ended { fight, registry }`); one per fight.
@@ -91,6 +93,10 @@ struct Active {
     /// When the last squad member left combat, while the fight waits `regroup_ms` for the squad
     /// to come back. A squad combat enter or squad strike clears it.
     empty_since: Option<u64>,
+    /// Enemy players the squad fought (hit, or was hit by; pets count as their owner): instance
+    /// id -> (first hit, account GUID once known). One player is counted once by GUID, even
+    /// with a new instance id after leaving and re-entering view.
+    enemies: BTreeMap<u32, (u64, Option<[u8; 16]>)>,
 }
 
 pub struct Processor {
@@ -237,6 +243,39 @@ impl Processor {
     /// ends when the last member leaves combat, as arcdps does).
     pub fn set_regroup_ms(&mut self, ms: u64) {
         self.rules.regroup_ms = ms;
+    }
+
+    /// Fewest enemy players a WvW fight needs for its log to be saved (0: no minimum). A fight
+    /// under it still shows in the live meter; only its log is discarded.
+    pub fn set_min_enemies(&mut self, n: usize) {
+        self.rules.min_enemies = n;
+    }
+
+    /// Whether `id` is an enemy player: a player on a known team other than the POV's.
+    fn enemy_player(&self, id: u32) -> bool {
+        let pov_team = self
+            .registry
+            .pov()
+            .and_then(|p| self.registry.agent(p))
+            .and_then(|a| a.team);
+        self.registry.agent(id).is_some_and(|a| {
+            a.kind == AgentKind::Player
+                && matches!((a.team, pov_team), (Some(t), Some(p)) if t != p)
+        })
+    }
+
+    /// The enemy player the squad fights in a hit from `src` on `dst` (pets and minions count
+    /// as their owner), if there is one.
+    fn enemy_fought(&self, src: u32, dst: u32) -> Option<u32> {
+        let (s, d) = (self.owner_of(src), self.owner_of(dst));
+        let (ss, ds) = (self.squad(s), self.squad(d));
+        if ss && !ds && self.enemy_player(d) {
+            Some(d)
+        } else if ds && !ss && self.enemy_player(s) {
+            Some(s)
+        } else {
+            None
+        }
     }
 
     /// The counting settings skip some targets on this map.
@@ -675,6 +714,7 @@ impl Processor {
             in_combat,
             counted: false,
             empty_since: None,
+            enemies: BTreeMap::new(),
         });
         if let Some(ev) = trigger {
             // Cannot end the fight: it only adds to the in-combat set.
@@ -710,8 +750,19 @@ impl Processor {
             }
             _ => false,
         };
+        // Any strike or tick counts, a blocked or evaded one too: the enemy was in the fight.
+        let enemy = match *ev {
+            Event::Strike { src, dst, .. } | Event::BuffDamage { src, dst, .. } => self
+                .enemy_fought(src, dst)
+                .map(|id| (id, self.registry.agent(id).and_then(|a| a.account_guid))),
+            _ => None,
+        };
         let a = self.active.as_mut()?;
         a.counted |= counted;
+        if let Some((id, guid)) = enemy {
+            let e = a.enemies.entry(id).or_insert((time_ms, None));
+            e.1 = guid.or(e.1);
+        }
         // One of them while waiting: the squad is in combat again, so the wait is over.
         if !fighting.is_empty() {
             a.empty_since = None;
@@ -780,6 +831,8 @@ impl Processor {
         let counted = active.counted;
         let mut fight = active.fight;
         fight.end_ms = end_ms.max(fight.start_ms);
+        // Enemies fought up to the end (a fight that waited in vain ends at the last exit).
+        let enemies = enemy_count(&active.enemies, fight.end_ms);
         let duration_ms = fight.end_ms - fight.start_ms;
         if duration_ms < self.rules.min_duration_ms {
             return Some(FightOutcome::Discarded {
@@ -799,11 +852,37 @@ impl Processor {
                 duration_ms,
             });
         }
+        let wvw = match fight.map.or(self.map) {
+            Some(Event::Map { map_type, .. }) => crate::names::is_wvw_map(map_type),
+            _ => false,
+        };
+        if wvw && enemies < self.rules.min_enemies {
+            return Some(FightOutcome::Discarded {
+                reason: DiscardReason::FewEnemies,
+                duration_ms,
+            });
+        }
         Some(FightOutcome::Ended {
             fight,
             registry: self.registry.clone(),
         })
     }
+}
+
+/// How many enemy players were fought by `end_ms`: one per account GUID, and one per instance
+/// id whose GUID never came.
+fn enemy_count(enemies: &BTreeMap<u32, (u64, Option<[u8; 16]>)>, end_ms: u64) -> usize {
+    let mut guids = BTreeSet::new();
+    let mut bare = 0;
+    for &(_, guid) in enemies.values().filter(|(at, _)| *at <= end_ms) {
+        match guid {
+            Some(g) => {
+                guids.insert(g);
+            }
+            None => bare += 1,
+        }
+    }
+    guids.len() + bare
 }
 
 #[cfg(test)]
@@ -1070,6 +1149,155 @@ mod tests {
         squad(&mut p, 6);
         p.push(0, &combat(1, true));
         assert!(p.push(15_000, &combat(1, false)).is_some());
+    }
+
+    /// A WvW fight (map type 9) with a 6-man squad, POV 1, and enemy players 100.. on team 2,
+    /// with a minimum of `min` enemies.
+    fn wvw_min(min: usize, map_type: u32, enemies: u32) -> Processor {
+        let mut p = p();
+        p.set_min_enemies(min);
+        p.push(
+            0,
+            &Event::Map {
+                map_id: 38,
+                map_type,
+                shard: 0,
+                gw2_build: 1,
+            },
+        );
+        squad(&mut p, 6);
+        p.push(0, &Event::Pov { id: 1 });
+        for id in 100..100 + enemies {
+            enemy(&mut p, id);
+        }
+        p
+    }
+
+    /// A player or NPC on `team`, not in the squad.
+    fn other(id: u32, kind: AgentKind, team: u32) -> Event {
+        Event::AgentAdd {
+            id,
+            kind,
+            prof: 1,
+            elite: 0,
+            species: 0,
+            team,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        }
+    }
+
+    /// The squad fights enemies 100..100+n (hits on them, or hits from them), then leaves
+    /// combat at 15 s.
+    fn fight_enemies(p: &mut Processor, n: u32) -> Option<FightOutcome> {
+        p.push(0, &combat(1, true));
+        for (i, id) in (100..100 + n).enumerate() {
+            let t = 1000 + i as u64 * 100;
+            if i % 2 == 0 {
+                p.push(t, &strike(1, id));
+            } else {
+                p.push(t, &strike(id, 2));
+            }
+        }
+        p.push(15_000, &combat(1, false))
+    }
+
+    fn few_enemies(o: &Option<FightOutcome>) -> bool {
+        matches!(
+            o,
+            Some(FightOutcome::Discarded {
+                reason: DiscardReason::FewEnemies,
+                ..
+            })
+        )
+    }
+
+    /// #96: under the minimum, a WvW fight's log is discarded; at it, saved.
+    #[test]
+    fn wvw_fight_needs_min_enemies() {
+        let mut p = wvw_min(3, 9, 3);
+        let o = fight_enemies(&mut p, 2);
+        assert!(few_enemies(&o), "{o:?}");
+        let mut p = wvw_min(3, 9, 3);
+        ended(fight_enemies(&mut p, 3));
+    }
+
+    /// 0 (the default) keeps today's behaviour: a WvW fight with no enemy player is saved.
+    #[test]
+    fn no_min_enemies_saves_every_fight() {
+        let mut p = wvw_min(0, 9, 0);
+        ended(fight_enemies(&mut p, 0));
+    }
+
+    /// The minimum is a WvW rule: elsewhere (PvE, the Armistice Bastion lounge) it doesn't apply.
+    #[test]
+    fn min_enemies_is_wvw_only() {
+        for map_type in [5, 18] {
+            let mut p = wvw_min(5, map_type, 1);
+            ended(fight_enemies(&mut p, 1));
+        }
+    }
+
+    /// Allies (same team, not squad), NPCs, and enemies hitting each other are not enemies
+    /// fought; an enemy hit twice counts once.
+    #[test]
+    fn only_enemy_players_the_squad_fights_count() {
+        let mut p = wvw_min(2, 9, 3);
+        p.push(0, &other(50, AgentKind::Player, 1));
+        p.push(0, &other(60, AgentKind::Npc, 2));
+        p.push(0, &combat(1, true));
+        p.push(1000, &strike(1, 50));
+        p.push(1100, &strike(1, 60));
+        p.push(1200, &strike(101, 102));
+        p.push(1300, &strike(1, 100));
+        p.push(1400, &strike(2, 100));
+        let o = p.push(15_000, &combat(1, false));
+        assert!(few_enemies(&o), "{o:?}");
+    }
+
+    /// An enemy's pet hitting the squad counts as its owner.
+    #[test]
+    fn an_enemy_pet_counts_as_its_owner() {
+        let mut p = wvw_min(2, 9, 2);
+        p.push(0, &other(61, AgentKind::Npc, 2));
+        p.push(0, &Event::AgentMaster { id: 61, master: 101 });
+        p.push(0, &combat(1, true));
+        p.push(1300, &strike(1, 100));
+        p.push(
+            1400,
+            &Event::BuffDamage {
+                src: 61,
+                dst: 3,
+                buff: 736,
+                value: 50,
+                barrier: 0,
+                stacks: 1,
+            },
+        );
+        ended(p.push(15_000, &combat(1, false)));
+    }
+
+    /// One enemy player seen under two instance ids (out of view and back) counts once.
+    #[test]
+    fn an_enemy_with_two_ids_counts_once() {
+        let mut p = wvw_min(2, 9, 2);
+        let g = [7u8; 16];
+        p.push(0, &Event::AgentGuid { id: 100, guid: g });
+        p.push(0, &Event::AgentGuid { id: 101, guid: g });
+        let o = fight_enemies(&mut p, 2);
+        assert!(few_enemies(&o), "{o:?}");
+    }
+
+    /// A fight under the minimum still records (the live meter shows it); only its log is
+    /// skipped when it ends.
+    #[test]
+    fn under_min_enemies_still_records() {
+        let mut p = wvw_min(10, 9, 1);
+        p.push(0, &combat(1, true));
+        p.push(1000, &strike(1, 100));
+        assert!(p.recording());
+        assert!(few_enemies(&p.push(15_000, &combat(1, false))));
     }
 
     /// Replay 2026-11-24 (log 21:34:53): 19 members entered combat before the poll had marked

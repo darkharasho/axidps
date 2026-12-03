@@ -683,6 +683,8 @@ impl App {
                     // A WvW fight with only switched-off targets saves no log.
                     self.processor.set_counting(counting);
                     self.processor.set_regroup_ms(rules::regroup_ms_from_ui_json(&v));
+                    self.processor
+                        .set_min_enemies(rules::min_enemies_from_ui_json(&v));
                     // The hub's log folder (cleared: back to the default one).
                     if let Some(want) = hub_log_dir(&v).or_else(|| self.default_dir.clone())
                         && want != self.dir

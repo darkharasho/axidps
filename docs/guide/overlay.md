@@ -269,6 +269,7 @@ shared by all profiles. The **Profiles** page lists them.
 | Share healing and condi damage | See [Healing and sharing](healing.md). On by default. |
 | Folder | Where logs are saved: **Paste Folder** or **Use Default**. See [Logs](logs.md). |
 | Keep a fight going | 0 to 30 s (default 5). After the squad leaves combat, a fight waits this long for it to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
+| Enemies for a log | Off, or 1 to 50 (default off). On a WvW map, a fight in which your squad fought fewer enemy players than this saves no log; the meter still shows it. See [Logs](logs.md#when-a-fight-starts-and-ends). |
 | Clear this fight | Blanks every window until the next fight starts. |
 | Restart the session | Starts the "Whole session" span of every custom window over. |
 
