@@ -30,7 +30,7 @@ docs say it:
 | Windows, settings, hub, Options pages | `docs/guide/overlay.md` |
 | Custom window stats or settings | `docs/custom-windows-stats.md` (every key in `axidpsCustom.STATS`, boons via the table), `docs/guide/overlay.md` "Your own windows" |
 | Healing, sharing, cursors, logs, install | `docs/guide/<page>.md` |
-| Plugin API, events, manifest fields | `docs/plugins/api.md`, `docs/plugins/README.md` |
+| Plugin API, events, manifest fields | `docs/plugins/api.md` (overview table) and the page under `docs/plugins/api/`, `docs/plugins/README.md` |
 | Permissions (new, or a level changed) | `docs/plugins/permissions.md`, `docs/plugins/README.md` manifest table, `.claude/skills/axidps-plugin/SKILL.md` |
 | A new docs page | add it to `site/build.mjs` `SECTIONS` |
 

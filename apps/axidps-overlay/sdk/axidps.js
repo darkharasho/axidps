@@ -4,7 +4,7 @@
 // - the overlay page itself (top level): only sets `axidpsKit`, the helpers the built-in windows
 //   use (fmt, clock, esc, PROF, profColor, fightStatus, emptyText);
 // - a plugin frame: also sets `window.axidps`, the plugin API, which talks to the page with
-//   postMessage ({axidps: 1, type, ...}; see docs/plugins/api.md#wire-protocol).
+//   postMessage ({axidps: 1, type, ...}; see docs/plugins/api/protocol.md).
 // Frames are sandboxed (opaque origin): the page is reached only through window.parent.
 (function () {
   "use strict";
@@ -600,8 +600,9 @@ b, strong { font-weight: 600; }
         },
       },
       // Restyling the game's own icons. Needs the `textures` permission; without it the page
-      // ignores these. set(rules) replaces this plugin's rules (see docs/plugins/api.md#axidpstextures for a
-      // rule's fields); clear() removes them. Rules stay while the plugin is enabled.
+      // ignores these. set(rules) replaces this plugin's rules (see
+      // docs/plugins/api/world-and-files.md#axidpstextures for a rule's fields); clear() removes
+      // them. Rules stay while the plugin is enabled.
       textures: {
         targets: TEXTURE_TARGETS.slice(),
         set(rules) {
@@ -619,8 +620,8 @@ b, strong { font-weight: 600; }
       },
       // Markers over the game world. Needs the `world` permission; without it the page ignores
       // these. set(markers) replaces this plugin's markers (at most 64; see
-      // docs/plugins/api.md#axidpsworld for a marker's fields); clear() removes them. Markers
-      // stay while the plugin is enabled.
+      // docs/plugins/api/world-and-files.md#axidpsworld for a marker's fields); clear() removes
+      // them. Markers stay while the plugin is enabled.
       world: {
         shapes: ["circle", "ring", "square", "diamond"],
         set(markers) {
@@ -636,7 +637,8 @@ b, strong { font-weight: 600; }
         // A layer of icons and trails in the world (the `world` permission): `layer(name)` is the
         // same object every time for a name (1-32 of a-z 0-9 _ -, at most 4 per plugin).
         // set({map, icons, trails}) replaces what it shows and resolves to {icons, trails, points,
-        // dropped, missing}; hide(ids), show(ids) and clear() don't wait. See docs/plugins/api.md.
+        // dropped, missing}; hide(ids), show(ids) and clear() don't wait. See
+        // docs/plugins/api/world-and-files.md#world-layers.
         layer(name) {
           if (typeof name !== "string" || !LAYER_NAME.test(name)) throw new Error("layer name: 1-32 of a-z 0-9 _ -");
           if (!layers.has(name)) layers.set(name, makeLayer(name));

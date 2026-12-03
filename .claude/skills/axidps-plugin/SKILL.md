@@ -19,7 +19,13 @@ them from GitHub:
 | Doc | Local | Online |
 | --- | --- | --- |
 | Guide: manifest, limits, preview, installing | `docs/plugins/README.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/README.md |
-| API: every call, event and feed field, theming | `docs/plugins/api.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api.md |
+| API overview: every member at a glance, versioning | `docs/plugins/api.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api.md |
+| API: the SDK (events, settings, window, notices, helpers like `specIcon`/`buffIcon`) | `docs/plugins/api/sdk.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api/sdk.md |
+| API: `fight`, `combat`, `players` feeds and saved logs | `docs/plugins/api/fight-feeds.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api/fight-feeds.md |
+| API: `squad`, `position`, `game`, `wvw`, `build` feeds | `docs/plugins/api/game-feeds.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api/game-feeds.md |
+| API: hotkeys, channels, GW2 API tokens | `docs/plugins/api/hotkeys-channels-gw2api.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api/hotkeys-channels-gw2api.md |
+| API: `textures`, `world` (and layers), `files` | `docs/plugins/api/world-and-files.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api/world-and-files.md |
+| API: theming (CSS variables, body classes) | `docs/plugins/api/theming.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api/theming.md |
 | Permissions, sandbox, trust, dev passes | `docs/plugins/permissions.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/permissions.md |
 | Boon ids and how boons are measured | `docs/custom-windows-stats.md#boons` | https://github.com/darkharasho/axidps/blob/main/docs/custom-windows-stats.md#boons |
 | A small complete example | `docs/plugins/example/` | https://github.com/darkharasho/axidps/tree/main/docs/plugins/example |
@@ -119,7 +125,8 @@ Manifest rules that `axidps plugin check` enforces:
 
 ### The feeds in brief
 
-Read the feed's section in `api.md` before using its fields; this is only a map:
+Read the feed's section in `api/fight-feeds.md` or `api/game-feeds.md` before using its fields;
+this is only a map:
 
 - `fight`: `{state, cleared, fight: {duration_ms, map}, players: [...], ...}` (so the length
   is `feed.fight.duration_ms`). Each player has `name`, `account`, `prof` (1–9), `spec`, `me`,
@@ -197,7 +204,7 @@ The things that trip plugins up, and why:
   change, not on every position update. They aren't drawn while the world map is open.
 - **World layers** (`axidps.world.layer(name)`) are for packs of many icons and trails: `set({map, icons,
   trails})` for the current map (set again on a map change), `hide`/`show` by id. Prefer trail
-  `file` (a `.trl`) over inline `points`. See `docs/plugins/api.md`.
+  `file` (a `.trl`) over inline `points`. See `docs/plugins/api/world-and-files.md`.
 
 ## 4. Check it
 
