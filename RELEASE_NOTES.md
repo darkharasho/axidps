@@ -3,6 +3,25 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.1.3 — December 3, 2026
+
+Marker Packs trails no longer cover your character, pack icons are sharper, and Tag Colours' Size leaves the squad panel's tag alone.
+
+## New
+
+- **Trails clear around your character.** Trails that plugins draw in the world (a marker pack's paths, say) fade out within about 2 metres of your character, so they don't cover it. It's on by default; turn it off in the hub under Appearance → Game world → **Clear trails around your character**. (#88)
+
+## Fixed
+
+- **Sharper marker pack icons.** Big pack icons such as banners were blurry and jagged, and icons drawn small shimmered. They're now kept at higher resolution and drawn smoothly at any size. (#88)
+- **Tag Colours' Size and the squad panel.** With Size above 100%, the commander tag in the corner of the squad panel grew too. Now only tags in the world grow; the squad panel's tag keeps the game's size. (#91)
+- **Turning on your own copy of a store plugin.** If you had a sideloaded copy of a store plugin, its store entry only offered **Replace mine**, so there was no way to turn your copy on. It now has **Open** as well. (#89)
+- **Sideloaded plugin windows.** The DEV badge on a sideloaded plugin's window made the window wider. It no longer changes the window's size. (#90)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.1.2 — December 2, 2026
 
 Plugins that store files or draw in the game world work again, so Marker Packs can install packs and show markers.
