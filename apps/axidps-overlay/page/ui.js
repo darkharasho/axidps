@@ -263,8 +263,8 @@ function plugPanel(sections, {winOpts = true} = {}) {
   return `<div class="pset">` + sections.map(sec => {
     const full = `data-full="${esc(sec.fullId)}"`;
     return (sections.length > 1 ? `<h4>${esc(sec.title)}</h4>` : "") +
-      (winOpts ? opt(`data-pwin="bar" ${full}`, "Show title bar", "Hides the window's title. Move it in Arrange.", sec.opts.bar) +
-        opt(`data-pwin="clear" ${full}`, "See-through background", "No background or border behind the plugin.", sec.opts.clear) : "") +
+      (winOpts ? opt(`data-pwin="bar" ${full}`, "Title bar", "Shows while you arrange windows either way.", sec.opts.bar) +
+        opt(`data-pwin="clear" ${full}`, "See-through background", "", sec.opts.clear) : "") +
       sec.fields.map(f => {
         const at = `${full} data-k="${esc(f.key)}"`, anchor = `data-anchor="${esc(pfAnchor(sec.fullId, f.key))}"`;
         if (f.type === "toggle") return opt(`data-ptog ${at} ${anchor}`, f.label, "", f.value === true);
@@ -3302,12 +3302,13 @@ function customSettings(spec, full, filterOpen, note, addOpen) {
     (table ? crow("Column widths", sized
       ? `<button data-cact="widths0">Reset widths</button>`
       : `<p class="note">Drag the right edge of a column's header in the window to resize it.</p>`) : "");
-  const left = crow("Name", nameField(spec)) +
+  // The name is in the page's head (renderWindows).
+  const left = 
     crow("Each row is", seg("rows", spec.rows)) +
-    crow("Who to count", seg("who", spec.who.base) + `<div class="chips">${filters}</div>`) +
-    crow("Count over", seg("span", spec.span)) +
+    crow("Count", seg("who", spec.who.base) + `<div class="chips">${filters}</div>`) +
+    crow("Over", seg("span", spec.span)) +
     // A boons window is a table.
-    crow("Show it as", seg("look", spec.look, boons ? ["table"] : null));
+    crow("Show as", seg("look", spec.look, boons ? ["table"] : null));
   const right = crow("Tracked stats", `<div class="clist">${rows}${adder}</div>` +
       (heal ? `<p class="note">The game reports healing only for you and squadmates who share it, so other rows may read low.</p>` : "")) +
     (note ? `<div class="cnote">${esc(note)}</div>` : "") +
@@ -3339,15 +3340,15 @@ const winById = id => wins.find(x => x.id === id);
 const toggleHtml = (attrs, label, note, on, tip) =>
   `<div class="opt${tip ? " dis" : ""}" ${attrs}${tip ? ` data-tip="${esc(tip)}"` : ""}><div>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</div>` +
   `<span class="tog${on ? " on" : ""}"><i></i></span></div>`;
-// The width override of a window that can take one: steps, Auto, and Use for all.
+// The width override of a window that can take one: Auto or Fixed, and the width (− and + by 10,
+// or click it to type one); Use for All Tables gives every such window this width.
 function widthHtml(x) {
   if (!widthable(x)) return "";
   const v = widthOf(x);
-  return `<div class="opt wd"><div>Width<small>Auto fits its stats. Give windows one width to line them up.</small></div>` +
-    `<div class="step">${[-10, -1].map(d => `<button data-wd="${d}">${d}</button>`).join("")}` +
-    widthField(x, v) + `${[1, 10].map(d => `<button data-wd="${d}">+${d}</button>`).join("")}` +
-    `<button data-wd="auto" class="wide"${v ? "" : " disabled"}>Auto</button>` +
-    `<button data-wd="all" class="wide" data-tip="this width for every table, bars and number window">Use for all</button></div></div>`;
+  const seg = `<div class="seg"><button data-wd="auto"${v ? "" : ' class="on"'}>Auto</button><button data-wd="fix"${v ? ' class="on"' : ""}>Fixed</button></div>`;
+  const step = v ? `<div class="step"><button data-wd="-10">&minus;</button>${widthField(x, v)}<button data-wd="10">+</button></div>` : "";
+  return G.row("Width", seg + step, {sub: "Auto fits the columns.", anchor: "width"}) +
+    (v ? G.row("Line up the others", `<button data-wd="all" data-tip="this width for every table, bars and number window">Use for All Tables</button>`) : "");
 }
 const PF_TEXT = "pf:";
 // The Profiles page: one row per profile (name, Use, this character, Remove) and New profile.
@@ -3413,6 +3414,7 @@ function widthAct(x, how) {
   saved.width = Object.assign({}, saved.width);
   const cur = widthOf(x) || Math.round(x.body.getBoundingClientRect().width) || 300;
   if (how === "auto") delete saved.width[x.key];
+  else if (how === "fix") saved.width[x.key] = Math.max(MIN_W, Math.min(MAX_W, cur));
   else if (how === "all") { for (const v of wins) if (widthable(v)) saved.width[v.key] = cur; }
   else saved.width[x.key] = Math.max(MIN_W, Math.min(MAX_W, cur + Number(how)));
   save(); renderAll();
@@ -3428,34 +3430,48 @@ function footChoices(w) {
 // The footer parts a window shows now (its pick, else its own text's: players and its stats).
 const footNow = w => winSet(w).footKeys || null;
 const chip = (attrs, label, on, tip) => `<button class="chip${on ? " on" : ""}" ${attrs}${tip ? ` data-tip="${esc(tip)}"` : ""}>${esc(label)}</button>`;
-// The selected window's display settings: rank numbers, blank rows, footer and compact parts.
-function displayHtml(x) {
-  if (x.def.bare || x.def.session) return "";
-  let out = "";
+// The selected window's display settings: rank numbers, empty rows, footer totals and the damage
+// share (main), then which totals and compact parts (adv, under Advanced).
+function displayParts(x) {
+  const out = {main: "", adv: ""};
+  if (x.def.bare || x.def.session) return out;
   if (rowsWin(x) && !(x.def.custom && x.def.spec.rows === "total")) {
-    out += toggleHtml('data-ws="rank"', "Rank numbers", "1, 2, 3 beside each name.", rankOn(x)) +
-      toggleHtml('data-ws="full"', "Keep every row", "Blank rows up to How many players to show (Options), " +
-        "so the window keeps its size with fewer players.", fullOn(x));
+    out.main += toggleHtml('data-ws="rank"', "Rank numbers", "", rankOn(x)) +
+      toggleHtml('data-ws="full"', "Keep empty rows", "The window keeps its height as players leave.", fullOn(x));
   }
-  if (x.def.table && colsOf(x).includes("damage"))
-    out += toggleHtml('data-ws="share"', "Damage % share", "Each Dmg cell adds its share of the damage of everyone the window lists, " +
-      "as arcdps's damage %: 1.2M (9%).", shareOn(x));
   const hasFoot = rowsWin(x) || ["timeline"].includes(x.id) || (x.def.custom && x.def.spec.look === "chart");
-  if (hasFoot) {
-    out += toggleHtml('data-ws="foot"', "Footer", "Squad totals, the scroll position and the fight light.", footOn(x));
-    if (footOn(x) && rowsWin(x) && !(x.def.custom && x.def.spec.rows === "boons")) {
-      const pick = footNow(x);
-      out += `<div class="opt chips"><div>Footer totals<small>${pick ? "Pick up to 4." : "Its usual totals until you pick."}</small></div><div class="chipset">` +
-        footChoices(x).map(k => chip(`data-fk="${esc(k)}"`, k === FOOT_PLAYERS ? "Players" : STATS[k].label, !!pick && pick.includes(k))).join("") +
-        (pick ? chip('data-fk=""', "Usual", false, "back to its usual totals") : "") + `</div></div>`;
-    }
+  if (hasFoot) out.main += toggleHtml('data-ws="foot"', "Footer totals", "", footOn(x));
+  if (x.def.table && colsOf(x).includes("damage"))
+    out.main += toggleHtml('data-ws="share"', "Damage % share", "Adds each player's share, as 1.2M (9%).", shareOn(x));
+  if (hasFoot && footOn(x) && rowsWin(x) && !(x.def.custom && x.def.spec.rows === "boons")) {
+    const pick = footNow(x);
+    out.adv += `<div class="opt chips"><div>Which totals<small>${pick ? "Pick up to 4." : "Its usual totals until you pick."}</small></div><div class="chipset">` +
+      footChoices(x).map(k => chip(`data-fk="${esc(k)}"`, k === FOOT_PLAYERS ? "Players" : STATS[k].label, !!pick && pick.includes(k))).join("") +
+      (pick ? chip('data-fk=""', "Usual", false, "back to its usual totals") : "") + `</div></div>`;
   }
   const c = compactOf(x), own = !!winSet(x).compact;
   const parts = COMPACT_PARTS.filter(([k]) => k === "head" || (k === "foot" ? hasFoot : !x.def.plugin));
-  out += `<div class="opt chips"><div>Compact<small>${own ? "Set for this window." : "As Compact windows in Options."}</small></div><div class="chipset">` +
+  out.adv += `<div class="opt chips"><div>Compact<small>${own ? "Set for this window." : "As Compact on Appearance."}</small></div><div class="chipset">` +
     parts.map(([k, label]) => chip(`data-cp="${k}"`, label, c[k])).join("") +
-    (own ? chip('data-cp=""', "Like Options", false, "follow Compact windows in Options again") : "") + `</div></div>`;
+    (own ? chip('data-cp=""', "Like Appearance", false, "follow Compact on Appearance again") : "") + `</div></div>`;
   return out;
+}
+const displayHtml = x => { const d = displayParts(x); return d.main + d.adv; };
+// A window's tile (its kind's, or its plugin's) and the colour its box has on the screen in miniature.
+function winTile(v) {
+  if (v && v.def.custom) return {icon: "layers", colour: "#2b6f6b", line: "#3fb4ab"};
+  if (v && v.def.plugin) {
+    const p = pluginOf(v), row = p && (hub.storeRows || []).find(r => r.id === String(p.id));
+    const t = axidpsHub.pluginTile({id: p ? String(p.id) : "", icon: row ? row.icon : p && p.icon, accent: row && row.accent, on: true});
+    return Object.assign(t, {line: t.colour});
+  }
+  return {icon: "table-2", colour: "#3a4a6b", line: "#7aa2f7"};
+}
+// What a window is, under its name: Built in, Your window or its plugin's name.
+function winKind(v) {
+  if (v && v.def.custom) return "Your window";
+  if (v && v.def.plugin) { const p = pluginOf(v); return p ? String(p.name || p.id) : "Plugin"; }
+  return "Built in";
 }
 const winIcon = open => `<span class="ic">${open ? '<i style="width:90%"></i><i style="width:62%"></i><i style="width:42%"></i>' : ""}</span>`;
 const ADD_TIP = "a blank window, or a copy of one you have";
@@ -3476,11 +3492,13 @@ function miniScreen(items) {
   const [sw, sh] = ui.screen, name = new Map(items.map(i => [i.id, i]));
   const pc = (v, t) => (Math.max(0, Math.min(1, v / t)) * 100).toFixed(2) + "%";
   const box = r => `left:${pc(r.x, sw)};top:${pc(r.y, sh)};width:${pc(r.w, sw)};height:${pc(r.h, sh)}`;
-  const zones = (ui.zones || []).filter(z => z && z.w > 0 && z.h > 0).map(z => `<i class="mz" style="${box(z)}"></i>`).join("");
+  const zones = (ui.zones || []).filter(z => z && z.w > 0 && z.h > 0).map(z =>
+    `<i class="mz" style="${box(z)}">${esc(String(z.label || "").toLowerCase())}</i>`).join("");
   const shown = movable().filter(v => isOpen(v) && name.has(v.id)).map(v => {
-    const it = name.get(v.id);
-    return `<div class="mw k-${it.kind}" data-page="win:${esc(v.id)}" data-tip="${esc(it.name)}" style="${box(rectOf(v))}">` +
-      `<b>${esc(it.name)}</b></div>`;
+    const it = name.get(v.id), k = winTile(v).line;
+    return `<div class="mw" data-page="win:${esc(v.id)}" data-tip="${esc(it.name)}" style="${box(rectOf(v))};border-color:${k}">` +
+      `<b style="background:${alpha(k, 0.35)}">${esc(it.name)}</b>` +
+      [80, 62, 45].map(f => `<i style="width:${f}%;background:${alpha(k, 0.45)}"></i>`).join("") + `</div>`;
   }).join("");
   return `<div class="mscreen"><div style="padding-top:${(sh / sw * 100).toFixed(2)}%"></div>${zones}${shown}</div>`;
 }
@@ -3503,12 +3521,6 @@ function renderWindows(w) {
   q(".wdet").style.display = x ? "" : "none";
 
   if (!x) {
-    const profs = saved.profiles || [];
-    const pbar = profs.length > 1 ? `<div class="pbar">${profs.map(p => chip(`data-pfquick="${esc(p.id)}"`, p.name, p.id === saved.profile)).join("")}</div>` : "";
-    // The Fights window's selector: ◀ the shown fight ▶.
-    const fpick = axidpsFights.stops(ui.live).length > 1 || viewingPast()
-      ? `<div class="fpick">${fightNavHtml(false)}</div>` : "";
-    put(q(".wtop"), fpick + pbar);
     put(q(".wmini"), miniScreen(items));
     q(".wcount").textContent = `${openCount} of ${CAP} showing`;
     const add = q('[data-act="addtable"]');
@@ -3516,17 +3528,21 @@ function renderWindows(w) {
     add.dataset.tip = full ? `You can have ${C.MAX_CUSTOM} of your own windows. Remove one first.` : ADD_TIP;
     add.classList.toggle("on", !!w.addMenu);
     const tables = wins.filter(v => v.def.table);
-    put(q(".addmenu"), w.addMenu ? `<button data-cact="addblank">Blank</button>` +
-      tables.map(t => `<button data-cact="addfrom" data-v="${esc(t.id)}">Copy of ${esc(t.def.blurb[0])}</button>`).join("") +
-      saved.custom.map(sp => `<button data-cact="addfrom" data-v="${esc(sp.id)}">Copy of ${esc(sp.name)}</button>`).join("") : "");
-    // A row per window: Show or Hide, and the row itself opens the window's page.
+    // New Window: a sheet with Blank and a copy of each window you could start from.
+    const choice = (attrs, ic, label) => `<button ${attrs}>${icon("lucide:" + ic, 15, "text")}${esc(label)}</button>`;
+    put(q(".addmenu"), w.addMenu ? `<div class="scrim" data-cact="addcancel"><div class="sheet" data-cact="sheet"><h3>New Window</h3>` +
+      `<p>Start from scratch, or copy one you have.</p><div class="choice">` + choice('data-cact="addblank"', "file-plus-2", "Blank") +
+      tables.map(t => choice(`data-cact="addfrom" data-v="${esc(t.id)}"`, "copy", "Copy of " + t.def.blurb[0])).join("") +
+      saved.custom.map(sp => choice(`data-cact="addfrom" data-v="${esc(sp.id)}"`, "copy", "Copy of " + sp.name)).join("") +
+      `</div><div class="acts"><button data-cact="addcancel">Cancel</button></div></div></div>` : "");
+    // A row per window: its tile, what it is, its switch; the row itself opens the window's page.
     const row = r => {
-      const hid = !r.open, why = hid ? blockOf(false) : "";
-      return `<div class="gr go wrow${hid ? " hid" : ""}${r.depth ? " joined" : ""}" data-page="win:${esc(r.id)}">${winIcon(!hid)}` +
-        `<div class="gla">${esc(r.name)}<small>${esc(r.note)}</small></div><div class="gctl">` +
-        (hid ? `<button class="show" data-show="${esc(r.id)}"${why ? ` disabled data-tip="${esc(why)}"` : ""}>Show</button>`
-          : `<button class="show hide" data-hide="${esc(r.id)}">Hide</button>`) +
-        `${icon("chev-r", 12, "faint")}</div></div>`;
+      const hid = !r.open, why = hid ? blockOf(false) : "", v = winById(r.id), t = winTile(v);
+      return `<div class="gr go ind wrow${hid ? " hid" : ""}${r.depth ? " joined" : ""}${why ? " dis" : ""}" data-page="win:${esc(r.id)}">` +
+        G.mini(t.colour, t.icon) + `<div class="gla">${esc(r.name)}<small>${esc(winKind(v))}</small></div><div class="gctl">` +
+        (hid ? `<span class="tog" data-show="${esc(r.id)}"${why ? ` data-tip="${esc(why)}"` : ""}><i></i></span>`
+          : `<span class="tog on" data-hide="${esc(r.id)}"><i></i></span>`) +
+        `${icon("lucide:chevron-right", 15, "faint")}</div></div>`;
     };
     put(q(".wlists"), `<h4 class="gh"><span>On screen</span></h4><div class="gl">` +
       (rows.onScreen.map(row).join("") || `<div class="gr"><div class="gla"><small>No windows on screen.</small></div></div>`) + `</div>` +
@@ -3541,52 +3557,68 @@ function renderWindows(w) {
   const open = listedOpen(x), it = items.find(v => v.id === x.id) || {name: x.id, note: "", kind: "builtin"}, why = blockOf(open);
   const p = it.kind === "plugin" ? pluginOf(x) : null;
   const canCopy = !!(x.def.table || x.def.custom);
-  put(head, `<div><h2>${esc(it.name)}</h2><p class="sub">${esc(it.note)}</p></div>` +
-    (canCopy ? `<button data-cact="copy"${full ? ` disabled data-tip="You can have ${C.MAX_CUSTOM} of your own windows. Remove one first."` : ""}>Make a copy</button>` : "") +
-    (it.kind === "custom" ? `<button data-cact="del">Remove</button>` : ""));
+  // The head: the window's tile, its name (click to rename, when it can be) and what it is.
+  const t = winTile(x);
+  const nameEl = renamable(x) || x.def.custom
+    ? nameField(x.def.custom ? {id: x.def.spec.id, name: x.def.spec.name} : {id: x.id, name: nameOf(x)}).replace('class="field', 'class="field namefield').replace('data-cact="name"',
+      `data-cact="name" data-tip="${esc(x.def.custom ? "click to rename" : `click to rename; empty: its usual name, ${x.def.usual[1]}`)}"`)
+    : `<h2>${esc(it.name)}</h2>`;
+  const kindSub = x.def.custom ? "Your window"
+    : p ? `From <a data-page="plugin:${esc(String(p.id))}">${esc(String(p.name || p.id))}</a>` : "Built-in window";
+  put(head, `<div class="hero-row">${G.mini(t.colour, t.icon, 56)}<div class="grow">${nameEl}<div class="meta">${kindSub}</div></div></div>`);
   // Groups of the old settings rows (.opt), drawn as grouped lists.
-  const box = (title, html) => html ? (title ? `<h4 class="gh"><span>${esc(title)}</span></h4>` : "") + `<div class="gl gopt">${html}</div>` : "";
+  const box = (title, html) => html ? (title ? `<h4 class="gh"><span>${esc(title)}</span></h4>` : `<div class="gsp"></div>`) +
+    `<div class="gl gopt">${html}</div>` : "";
   const blocked = !open && !!why;
-  const show = `<div class="gl"><div class="gr${blocked ? " dis" : ""}" data-act="toggle"${blocked ? ` data-tip="${esc(why)}"` : ""}>` +
+  const show = `<div class="gsp"></div><div class="gl"><div class="gr${blocked ? " dis" : ""}" data-act="toggle"${blocked ? ` data-tip="${esc(why)}"` : ""}>` +
     `<div class="gla">Show on screen</div><div class="gctl">${G.tog(open)}</div></div></div>`;
-  const nm = renamable(x) ? `<div class="opt nm"><div>Name<small>Empty: its usual name, ${esc(x.def.usual[1])}.</small></div>` +
-    nameField({id: x.id, name: nameOf(x)}) + `</div>` : "";
   const fight = toggleHtml('data-tog="fight"', "Show fight state", "The footer light and fight time, or the title-bar text. " +
     "A merged window shows it once.", fightOn(x.key));
+  const disp = displayParts(x);
+  const copyBtn = canCopy ? `<div class="wacts"><button data-cact="copy"${full ? ` disabled data-tip="You can have ${C.MAX_CUSTOM} of your own windows. Remove one first."` : ""}>` +
+    `${icon("lucide:copy", 15, "text")}Make an Editable Copy</button></div>` : "";
   let body = show;
   if (x.def.plugin) {
     // How it sits on screen here; what the plugin does is on the plugin's page.
     const sec = p ? pluginHost.panelModel(p, saved).filter(sc => sc.fullId === x.key) : [];
-    body += box("Window", (sec.length ? plugPanel(sec.map(sc => Object.assign({}, sc, {fields: []}))) : "") + widthHtml(x) + displayHtml(x));
-    if (p) body += G.group("", [G.row(`${String(p.name || p.id)} settings`, "", {go: true, attrs: `data-page="plugin:${esc(String(p.id))}"`,
-      sub: "What it shows, its hotkeys and what it can see"})], "A window's page sets how it sits on screen. What the plugin does is set on its page.");
+    body += box("Window", sec.length ? plugPanel(sec.map(sc => Object.assign({}, sc, {fields: []}))) : "");
+    if (p) body += G.group("", [G.row(`${String(p.name || p.id)} settings`, "", {go: true, ind: true, lead: G.mini(t.colour, t.icon),
+      attrs: `data-page="plugin:${esc(String(p.id))}"`, sub: "What it shows, hotkeys and permissions"})],
+      "A window's page sets how it sits on screen. What a plugin does is set on the plugin's page.");
+    const adv = widthHtml(x) + disp.main + disp.adv;
+    if (adv) body += G.disc(w, "adv:" + x.id, "Advanced", box("", adv));
   } else if (x.def.custom) {
     const cs = customSettings(x.def.spec, full, w.filterOpen === x.id,
       w.cardNote && w.cardNote.id === x.id ? w.cardNote.text : "", w.addCol === x.id);
-    body += box("What it counts", cs.data) + box("Columns", cs.cols) +
-      box("Window", nm + widthHtml(x) + fight) + box("Display", displayHtml(x)) +
-      (cs.look ? G.disc(w, "adv:" + x.id, "Advanced", box("", cs.look)) : "");
+    body += box("Data", cs.data) + box("Columns", cs.cols) + box("Size", widthHtml(x)) + box("Display", disp.main) +
+      G.disc(w, "adv:" + x.id, "Advanced", box("", (cs.look || "") + fight + disp.adv)) +
+      `<div class="wacts"><button class="danger" data-cact="del">${icon("lucide:trash-2", 15, "bad")}Remove Window…</button></div>`;
   } else {
-    body += box("Window", nm + widthHtml(x) + fight) + box("Display", displayHtml(x));
+    body += box("Size", widthHtml(x)) + box("Display", disp.main);
     if (x.def.table) {
       const extra = Array.isArray(x.cfg.cols) ? [] : (x.def.extra || []).filter(k => STATS[k]);
-      body += box("Columns", x.def.cols.filter(k => STATS[k]).map(k =>
-        `<div class="col"><span>${esc(STATS[k].label)}</span></div>`).join("") +
+      body += `<div class="gsp"></div><div class="gl gopt">` +
+        G.row("Columns", `<span class="val">${esc(colsOf(x).filter(k => STATS[k] && !extra.includes(k)).map(k => STATS[k].label).join(", "))}</span>`) +
         extra.map(k => toggleHtml(`data-extra="${k}"`, STATS[k].name, `Adds a ${STATS[k].label} column: ${STATS[k].tip}.`,
-          colsOf(x).includes(k))).join("")) +
-        `<p class="gfoot">A built-in window's ${extra.length ? "other " : ""}columns can't be changed. Make a copy to choose your own.</p>` +
-        (builtinChanged(x) ? `<div class="acts"><button data-cact="defaults" data-tip="its default stats, for the whole squad">Use the defaults</button></div>` : "");
+          colsOf(x).includes(k))).join("") + `</div>` +
+        `<p class="gfoot">Built-in windows keep their columns. Make a copy to choose your own.</p>` + copyBtn +
+        (builtinChanged(x) ? `<div class="wacts"><button data-cact="defaults" data-tip="its default stats, for the whole squad">Use the Defaults</button></div>` : "");
     } else if (x.id === "fights") {
       const o = winSet(x);
-      body += box("Title and background", toggleHtml('data-ws="bar"', "Show title bar", "Hides the window's title. Move it in Arrange.", o.bar !== false) +
-        toggleHtml('data-ws="clear"', "See-through background", "No background or border behind the window.", o.clear === true));
+      body += box("Window", toggleHtml('data-ws="bar"', "Title bar", "Shows while you arrange windows either way.", o.bar !== false) +
+        toggleHtml('data-ws="clear"', "See-through background", "", o.clear === true));
     }
+    body += G.disc(w, "adv:" + x.id, "Advanced", box("", fight + disp.adv));
   }
   put(grid, body);
 }
 // A click on a card's control (data-cact) or the Add a window menu.
 function builderAct(hw, b) {
   const act = b.dataset.cact, v = b.dataset.v;
+  if (act === "addcancel") {
+    // Cancel, or a click on the dimmed page around the sheet (the sheet itself is data-cact="sheet").
+    hw.addMenu = false; renderAll(); return;
+  }
   if (act === "addblank" || act === "addfrom") {
     hw.addMenu = false;
     const from = act === "addfrom" ? wins.find(x => x.id === v) : null;
@@ -3614,9 +3646,13 @@ function builderAct(hw, b) {
   switch (act) {
     case "name": return startText(id);
     case "del":
-      if (hw.filterOpen === id) hw.filterOpen = "";
-      if (hw.addCol === id) hw.addCol = "";
-      return removeCustom(id);
+      // Asked first, as the mockup's Remove Window… does.
+      return hubConfirm(`Remove “${spec.name}”? Its columns and settings go with it.`, "Remove", () => {
+        if (hw.filterOpen === id) hw.filterOpen = "";
+        if (hw.addCol === id) hw.addCol = "";
+        removeCustom(id);
+        if (hw.nav && hw.nav.page === "win:" + id) hubGo(hw, "windows");
+      });
     case "set": {
       const f = b.closest("[data-f]").dataset.f;
       if (f === "who") return updateSpec(id, {who: {base: v, filters: spec.who.filters}});
@@ -4541,36 +4577,33 @@ const hub = defineWindow({
       `<main>` +
       // Windows: the screen in miniature, the windows (On screen, Hidden) and Layout; or one window's page
       `<section data-tab="windows" class="wsec"><div class="wov opane"><div class="gpage">` +
-      `<div class="wtop"></div><div class="wmini"></div>` +
-      `<div class="wbtns"><button data-act="layout" class="move" data-tip="move windows (Esc or Done to finish)">` +
-      `${icon("maximize-2", 12, "text")}Arrange on screen</button>` +
-      `<button data-act="addtable" class="primary" data-tip="${ADD_TIP}">+ New window</button>` +
+      `<div class="wmini"></div>` +
+      `<div class="wbtns"><button data-act="layout" data-tip="move windows (Esc or Done to finish)">` +
+      `${icon("lucide:move", 15, "text")}Arrange on Screen</button>` +
+      `<button data-act="addtable" data-tip="${ADD_TIP}">${icon("lucide:plus", 15, "text")}New Window</button>` +
       `<span class="grow"></span><small class="wcount"></small></div><div class="addmenu"></div>` +
       `<div class="wlists"></div>` +
       // Layout (once Options > Windows): how windows sit and snap, and Details
       `<div class="lay">` +
       G.group("Layout", [
-        G.row("Players per table", `<div class="step">${[-5, -1].map(d => `<button data-rows="${d}">${d}</button>`).join("")}` +
-          `<b class="rows-n"></b>${[1, 5].map(d => `<button data-rows="${d}">+${d}</button>`).join("")}</div>`,
-          {sub: "Every party or squad member up to this many; scroll for the rest.", anchor: "players"}),
-        G.row("Gap between snapped windows", `<div class="step">${[-5, -1].map(d => `<button data-gap="${d}">${d}</button>`).join("")}` +
-          `<b class="gap-n"></b>${[1, 5].map(d => `<button data-gap="${d}">+${d}</button>`).join("")}</div>`,
-          {sub: "Pixels between windows dropped beside each other. 0 puts them edge to edge.", anchor: "snap-gap"}),
+        G.row("Players per table", `<div class="step"><button data-rows="-1">&minus;</button><b class="rows-n"></b>` +
+          `<button data-rows="1">+</button></div>`, {sub: "Scroll a table for the rest.", anchor: "players"}),
+        G.row("Gap between snapped windows", `<div class="step"><button data-gap="-2">&minus;</button><b class="gap-n"></b>` +
+          `<button data-gap="2">+</button></div>`, {anchor: "snap-gap"}),
         G.row("Join windows that touch", G.tog(false), {attrs: "data-merge", anchor: "join",
-          sub: "In Arrange, drop a table on another to make one window; pull its header to take it out."}),
+          sub: "Drop one table against another to make one window."}),
+        G.row("Hide with the world map", G.tog(false), {attrs: "data-maphide", anchor: "worldmap"}),
+        G.row("Where Details opens", `<div class="seg pop" data-look="detailAt"></div>`, {anchor: "details-place"}),
+      ]) +
+      `<div class="gdisc" data-gdisc="layout-adv">${icon("lucide:chevron-right", 15, "dim")}<span>Advanced</span></div>` +
+      `<div class="advbody">` +
+      G.group("", [
         G.row("Drag windows by their title bar", G.tog(false), {attrs: "data-dragfree", anchor: "drag-title",
           sub: "Move a window any time, not just in Arrange. Needs window names shown."}),
-        G.row("Hide with the world map", G.tog(false), {attrs: "data-maphide", anchor: "worldmap",
-          sub: "Windows go while the world map is open. The hub stays."}),
-      ]) +
-      G.group("Details", [
         G.row("Drag Details by its title bar", G.tog(false), {attrs: "data-dragdetails", anchor: "details-drag",
           sub: "The breakdown that opens when you click a player stays where you drop it."}),
-        G.row("Where Details opens", G.seg(DETAIL_AT, "", 'data-look="detailAt"'), {anchor: "details-place",
-          sub: "Beside: on whichever side of the window has room."}),
-      ]) +
-      G.group("", [G.row("Welcome tour", `<button data-act="intro">Show it again</button>`, {anchor: "tour",
-        sub: "The intro from your first start: the main windows and where the axidps button is."})]) +
+      ]) + `</div>` +
+      G.group("", [G.row("Welcome tour", `<button data-act="intro">Show Again</button>`, {anchor: "tour"})]) +
       `</div></div></div>` +
       `<div class="wdet opane"><div class="gpage ws"><div class="head"></div><div class="grid"></div></div></div></section>` +
       // Plugins: a filter column (left), and the search, Refresh and one list of plugins (right)
@@ -4844,7 +4877,7 @@ const hub = defineWindow({
       const pq = t.closest("[data-pfquick]");
       if (pq) { switchProfile(pq.dataset.pfquick); return; }
       const sh = t.closest("[data-show]");
-      if (sh) { const x = winById(sh.dataset.show); if (x && !sh.disabled) setOpen(x, true); return; }
+      if (sh) { const x = winById(sh.dataset.show); if (x && !sh.disabled && !sh.closest(".dis")) setOpen(x, true); return; }
       const hd = t.closest("[data-hide]");
       if (hd) { const x = winById(hd.dataset.hide); if (x) setOpen(x, false); return; }
       if (t.closest(".lay")) { layoutClick(e); return; }
@@ -5004,7 +5037,7 @@ const hub = defineWindow({
         return;
       }
       const sh = e.target.closest("[data-show]");
-      if (sh) { const x = winById(sh.dataset.show); if (x && !sh.disabled) setOpen(x, true); return; }
+      if (sh) { const x = winById(sh.dataset.show); if (x && !sh.disabled && !sh.closest(".dis")) setOpen(x, true); return; }
       const hd = e.target.closest("[data-hide]");
       if (hd) { const x = winById(hd.dataset.hide); if (x) setOpen(x, false); return; }
       const popid = e.target.closest("[data-popid]");
@@ -5146,7 +5179,7 @@ const hub = defineWindow({
     w.body.querySelectorAll('.seg[data-look="fightAt"] button').forEach(b =>
       b.classList.toggle("on", b.dataset.v === (saved.fightAt === "title" ? "title" : "foot")));
     w.body.querySelector("[data-titles] .tog").classList.toggle("on", saved.titles !== false);
-    w.body.querySelector(".gap-n").textContent = snapGap();
+    w.body.querySelector(".gap-n").textContent = snapGap() + " px";
     w.body.querySelectorAll("[data-opt]").forEach(o =>
       o.querySelector(".tog").classList.toggle("on", coreOpt(o.dataset.opt)));
     w.body.querySelector(".regroup-n").textContent = regroupS() + " s";
@@ -5198,8 +5231,13 @@ const hub = defineWindow({
       (plugs.length ? G.group("arcdps plugins", plugs.map(arow), afoot) : ""));
     w.body.querySelector("[data-dragdetails] .tog").classList.toggle("on", !!(saved.dragDetails || saved.dragFree));
     w.body.querySelector("[data-maphide] .tog").classList.toggle("on", saved.mapHide !== false);
-    w.body.querySelectorAll('.seg[data-look="detailAt"] button').forEach(b =>
-      b.classList.toggle("on", b.dataset.v === (saved.detailAt || "beside")));
+    // Where Details opens: one button that steps through the choices.
+    const da = saved.detailAt || "beside", di = Math.max(0, DETAIL_AT.findIndex(([v]) => v === da));
+    putHtml(w.body.querySelector('.seg.pop[data-look="detailAt"]'), `<button data-v="${esc(DETAIL_AT[(di + 1) % DETAIL_AT.length][0])}" ` +
+      `data-tip="${esc(DETAIL_AT.map(([, l]) => l).join(" · "))}">${esc(DETAIL_AT[di][1])}${icon("lucide:chevrons-up-down", 13, "dim")}</button>`);
+    const ladv = !!w.disc["layout-adv"];
+    w.body.querySelector('[data-gdisc="layout-adv"]').classList.toggle("open", ladv);
+    w.body.querySelector('[data-gdisc="layout-adv"] + .advbody').style.display = ladv ? "" : "none";
     w.body.querySelector("[data-dev] .tog").classList.toggle("on", saved.dev === true);
     w.body.querySelector(".dev-note").style.display = saved.dev === true ? "" : "none";
     w.body.querySelector("[data-autoupdate] .tog").classList.toggle("on", autoUpdate());
@@ -5214,7 +5252,7 @@ const hub = defineWindow({
     putHtml(w.body.querySelector(".lookpv"), lookSample());
     const adv = !!w.disc["updates-adv"];
     w.body.querySelector('[data-gdisc="updates-adv"]').classList.toggle("open", adv);
-    w.body.querySelector(".advbody").style.display = adv ? "" : "none";
+    w.body.querySelector('[data-gdisc="updates-adv"] + .advbody').style.display = adv ? "" : "none";
     scrollBars(w.body);
   },
 });

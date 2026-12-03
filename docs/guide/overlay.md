@@ -13,7 +13,7 @@ The tour waits until you're out of combat, with the hub and the world map closed
 or a click skips it, and so does opening the hub or a window. If you open the world map or start
 moving windows while it plays, or open a window in its first moments, it stops and plays again
 later. If you used axidps before this tour came out, you see it once too. To see it again, open
-the hub's **Windows** page and click **Show it again** next to Welcome tour.
+the hub's **Windows** page and click **Show Again** next to Welcome tour.
 
 ## Keys and the axidps button
 
@@ -65,10 +65,11 @@ the search and brings the page back.
 
 ## Windows
 
-The **Windows** page shows your screen in miniature, with every window that's on it; click one
-to open its page. Under it are **Arrange on screen**, **+ New window** and the windows in two
-lists, **On screen** and **Hidden**. Click **Show** or **Hide** on a row, or click the row for
-that window's page.
+The **Windows** page shows your screen in miniature, with the game's own UI (chat, skill bar,
+minimap and the rest) and every window that's on it; click one to open its page. Under it are
+**Arrange on Screen**, **New Window** and the windows in two lists, **On screen** and **Hidden**,
+each with what it is (Built in, Your window, or its plugin). A row's switch shows or hides the
+window; click the row for that window's page.
 
 The game shows at most 16 windows at once. Two are kept for the hub and for moving windows, so
 every other window, built-in or plugin, shares 14. Past that, the hub says "axidps can show 14
@@ -79,32 +80,35 @@ Lower down, the settings for all windows:
 | Setting | What it does |
 | --- | --- |
 | Players per table | Rows per table, 1 to 50 (default 15). Scroll the wheel over a table for the rest. |
-| Gap between snapped windows | 0 to 32 px (default 6). 0 puts snapped windows edge to edge. |
+| Gap between snapped windows | 0 to 32 px (default 6), in steps of 2. 0 puts snapped windows edge to edge. |
 | Join windows that touch | See [Moving windows](#moving-windows). Off by default. |
-| Drag windows by their title bar | Move a window any time, not just while arranging. Needs window names shown. |
 | Hide with the world map | Windows go while the world map is open. The hub stays. |
-| Drag Details by its title bar | The [Details](#details) breakdown stays where you drop it. |
-| Where Details opens | **Beside** the window you clicked (on whichever side has room), always to its **Right** or **Left**, or **Where I last put it**. |
-| Welcome tour | **Show it again** plays the intro from your first start. |
+| Where Details opens | Click to step through: **Beside** the window you clicked (on whichever side has room), always to its **Right** or **Left**, or **Where I last put it**. |
+| Drag windows by their title bar (Advanced) | Move a window any time, not just while arranging. Needs window names shown. |
+| Drag Details by its title bar (Advanced) | The [Details](#details) breakdown stays where you drop it. |
+| Welcome tour | **Show Again** plays the intro from your first start. |
 
 ### A window's page
 
-Each window has its own page:
+Each window has its own page. At the top are its tile and its name: click the name (built-in and
+your own windows) to type your own; clear it to go back to the usual one. Then:
 
 - **Show on screen**: open or close it.
-- **Name** (built-in and your own windows): click it to type your own name. Clear it to go back
-  to the usual one.
-- **Width**: tables, bars and number windows fit their columns (**Auto**), or take the width you
-  set. **Use for all** gives every such window this width, so they line up.
-- **Show fight state**: the footer light and fight time, or the title bar text (see
-  [Fight state](#window-names-and-fight-state)).
-- **Columns** (built-in tables): the columns it shows. Some can add an extra one, like
-  **Damage % share** on the Meter: each damage cell adds its share of the damage of everyone the
-  window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup only, it's the share of your
-  subgroup. Off by default. The other columns of a built-in window can't be changed; click
-  **Make a copy** for a window of your own with the same columns.
-- A plugin's window has **Show title bar** and **See-through background**, and a link to the
-  plugin's page for what the plugin itself does.
+- **Size**: tables, bars and number windows fit their columns (**Auto**), or take a width you set
+  (**Fixed**, then − and +, or click the number to type one). **Use for All Tables** gives every
+  such window this width, so they line up.
+- **Display**: **Rank numbers**, **Keep empty rows** (the window keeps its height as players
+  leave), **Footer totals**, and on the Meter **Damage % share**: each damage cell adds its share
+  of the damage of everyone the window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup
+  only, it's the share of your subgroup. Off by default.
+- **Columns** (built-in tables): the columns it shows. Some can add an extra one. The other
+  columns of a built-in window can't be changed; click **Make an Editable Copy** for a window of
+  your own with the same columns.
+- **Advanced**: **Show fight state** (the footer light and fight time, or the title bar text; see
+  [Fight state](#window-names-and-fight-state)), which totals the footer shows, and which parts
+  are compact.
+- A plugin's window has **Title bar** and **See-through background**, and a link to the plugin's
+  page for what the plugin itself does.
 
 ## Moving windows
 
@@ -166,17 +170,17 @@ Skill icons come from ArenaNet's API (`api.guildwars2.com`).
 
 ## Your own windows
 
-Click **+ New window** on the Windows page and pick **Blank** or **Copy of** a window you have;
+Click **New Window** on the Windows page and pick **Blank** or **Copy of** a window you have;
 its page opens. You can have up to 16 of your own windows, with up to 16 columns each, enough
 for every boon. A custom window's page:
 
 | Setting | Choices |
 | --- | --- |
-| Name | Click it to type a name. |
+| Name | At the top of the page: click it to type a name. |
 | Each row is | A player, A subgroup (players added up, boon uptime averaged), Both (each subgroup, then its players), One total, A boon |
-| Who to count | Squad, My subgroup, Just me, and **Only these classes** to filter by profession or spec |
-| Count over | This fight, Last 10s, Last 30s, Last 60s, Whole session |
-| Show it as | Table, Bars, One number, Chart |
+| Count | Squad, My subgroup, Just me, and **Only these classes** to filter by profession or spec |
+| Over | This fight, Last 10s, Last 30s, Last 60s, Whole session |
+| Show as | Table, Bars, One number, Chart |
 | Columns | **+ Add a column** to search the stats; drag the grip to reorder. Each column shows its total, per second (`/s`) or share (`%`). **+ Every boon's uptime** adds them all at once. |
 | Sort by | Any column or Name, Highest first or Lowest first |
 | How many rows | How many players show at once: Auto (**Players per table** on the Windows page) or a number. Scroll the wheel over the window for the rest. |
@@ -188,8 +192,8 @@ for every boon. A custom window's page:
 Some of these are under **Advanced** at the bottom of the page. Every stat you can pick, and
 why it is allowed, is listed in [Custom window stats](../custom-windows-stats.md). Healing
 columns include **Healing and barrier (HPS)** (healing and barrier given, per second in brackets)
-and **Barrier (BPS)** (barrier given, per second in brackets). Click **Remove** at the top of its
-page to delete a custom window.
+and **Barrier (BPS)** (barrier given, per second in brackets). Click **Remove Window…** at the
+bottom of its page to delete a custom window.
 
 ## Appearance
 
