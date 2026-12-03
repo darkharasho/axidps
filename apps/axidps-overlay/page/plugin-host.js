@@ -282,7 +282,7 @@
   // keys over any plugin's default; the DLL watches for them itself (the host's `ownKeys`).
   const OWN_HOTKEYS = [{id: "hub", name: "Open or close the hub", def: "Shift+Alt+M"},
     {id: "hide", name: "Hide or show the overlay", def: "Shift+Alt+H"},
-    {id: "edit", name: "Move windows", def: "Shift+Alt+L"}];
+    {id: "edit", name: "Arrange windows", def: "Shift+Alt+L"}];
   const HUB_HOTKEY = "axidps:hub";
   const MAX_PLUGIN_HOTKEYS = 8;
   // How long the hub waits for a key to bind.
@@ -409,12 +409,13 @@
   function usesOf(x) {
     const perms = Array.isArray(x && x.permissions) ? x.permissions : [];
     const net = Array.isArray(x && x.network) ? x.network.filter(h => typeof h === "string") : [];
+    // perm: what the line is about (a permission, or combo, net, gw2api, channels), for its icon.
     const out = perms.filter(k => own(PERMISSION_TEXT, k))
-      .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k)}));
-    for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k))});
-    if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false});
-    if (perms.includes("gw2api") && apiScopesOf(x).length) out.push({text: `GW2 API: ${apiScopesOf(x).join(", ")}.`, deep: false});
-    if (channelsOf(x).length) out.push({text: `Shares messages with other plugins on ${andList(channelsOf(x))}.`, deep: false});
+      .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k), perm: k}));
+    for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k)), perm: "combo"});
+    if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false, perm: "net"});
+    if (perms.includes("gw2api") && apiScopesOf(x).length) out.push({text: `GW2 API: ${apiScopesOf(x).join(", ")}.`, deep: false, perm: "gw2api"});
+    if (channelsOf(x).length) out.push({text: `Shares messages with other plugins on ${andList(channelsOf(x))}.`, deep: false, perm: "channels"});
     return out;
   }
 
@@ -477,7 +478,8 @@
         uses, action, note, bad: !!(revoked || err), busy: x.busy === true,
         // The plugin page's: its glyph, repo, tags and media keys; what it can do without the
         // network line (`can`), and the hosts it talks to.
-        icon: ICONS.includes(x.icon) ? x.icon : "plug", repo: str(x.repo, 200), tags: tagsOf(x), media: mediaOf(x),
+        // A glyph name, or a Lucide name the plugin picked (the hub shows a plug for one it lacks).
+        icon: ICONS.includes(x.icon) || (typeof x.icon === "string" && x.icon.length <= 40 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(x.icon)) ? x.icon : "plug", repo: str(x.repo, 200), tags: tagsOf(x), media: mediaOf(x),
         can: usesOf(Object.assign({}, x, {network: []})),
         network: Array.isArray(x.network) ? x.network.filter(h => typeof h === "string").map(h => h.slice(0, MAX_TEXT)) : [],
       };
@@ -568,6 +570,30 @@
     {id: "zed.loot", name: "Loot Counter", version: "0.9.0", author: "zed", api: 1, permissions: ["fight"],
       network: [], windows: [], bundled: false, trust: "revoked", reason: "sent your account name to a third party",
       error: "Revoked: sent your account name to a third party"}];
+  }
+
+  // The browser demo's sample plugin (?demo&sample), on and as full as a plugin gets: an overlay
+  // window with settings, a hub page with Pop out, two hotkeys, and (store) an update waiting. Its
+  // frames are page/demo-plugin/*.html. `{plugin, store}`: the list entry and its store row.
+  function sampleTimer() {
+    const plugin = {id: "demo.squad-timer", name: "Squad Timer", version: "1.2.0", author: "demo", api: 1,
+      summary: "Pull timers for your squad", accent: "#3d7bf5", icon: "timer", permissions: ["fight", "squad"], network: [], channels: [], gw2api: [],
+      demoBase: "demo-plugin/", bundled: false, trust: "verified", granted: [], reason: null, store: true,
+      windows: [
+        {id: "timer", title: "Squad Timer", entry: "timer.html", description: "pull and phase timers", icon: "activity",
+          open: true, place: "below-meter", in: "overlay", popout: false, popup: false, settings: [
+            {key: "big", type: "toggle", label: "Large numbers", default: false},
+            {key: "sound", type: "choice", label: "Warning sound", options: ["None", "Chime", "Horn"], default: "Chime"},
+            {key: "lead", type: "number", label: "Warn seconds before", min: 0, max: 30, step: 5, default: 10}]},
+        {id: "setup", title: "Timer setup", entry: "setup.html", description: "", icon: "sliders",
+          open: false, place: "beside-meter", in: "hub", popout: true, popup: false, settings: []}],
+      hotkeys: [{id: "start", name: "Start or stop the timer", default: "Ctrl+Shift+T", passThrough: false},
+        {id: "reset", name: "Reset the timer", default: null, passThrough: false}]};
+    const store = {id: plugin.id, name: plugin.name, author: "demo", description: "Pull timers for your squad, with a warning before each phase.",
+      icon: "activity", repo: "demo/squad-timer", version: "1.3.0", trust: "verified", awaiting: false,
+      permissions: plugin.permissions, network: [], installed: "1.2.0", handInstalled: false, update: "1.3.0", busy: false,
+      tags: ["timers", "squad"], media: {thumbnail: null, screenshots: [], readme: null, readmeImages: {}}};
+    return {plugin, store};
   }
 
   // Move the saved position and open state of Fight, Timeline and Healing from their plugin ids
@@ -678,6 +704,23 @@
     return !!(s && s.shown && s.on && !s.hub && !s.editing && !s.mapOpen);
   }
   // A plugin may send a `type` now (and it counts as sent), or not yet.
+  // Whether plugin `id` may show a notice ("toast") or play a sound ("sound"): the hub's switch for
+  // every plugin (saved.pluginNotices / pluginSounds), then the plugin's own (saved.pluginMute[id]).
+  function notifyAllowed(saved, id, type) {
+    const s = saved || {};
+    if (type === "toast" && s.pluginNotices === false) return false;
+    if (type === "sound" && s.pluginSounds === false) return false;
+    const m = s.pluginMute && typeof s.pluginMute === "object" ? s.pluginMute[id] : null;
+    return !(m && m[type] === true);
+  }
+  // saved.pluginMute after the player flips plugin `id`'s notices or sounds (empty entries dropped).
+  function muteToggle(saved, id, type) {
+    const all = Object.assign({}, saved && saved.pluginMute);
+    const one = Object.assign({}, all[id]);
+    if (one[type] === true) delete one[type]; else one[type] = true;
+    if (Object.keys(one).length) all[id] = one; else delete all[id];
+    return all;
+  }
   function notifyGate(at, id, type, now) {
     const k = id + "\n" + type, last = at.get(k);
     if (last !== undefined && now - last < NOTIFY_GAP[type]) return false;
@@ -875,6 +918,8 @@
   const host = {
     env: null,
     list: [],
+    // The browser demo's own plugins (sampleTimer): kept through every list the preview server sends.
+    demoExtra: [],
     want: [],
     entries: [],
     sources: new Map(),
@@ -902,10 +947,13 @@
       if (!env.hosted && typeof fetch === "function" && /^https?:$/.test(location.protocol)) {
         this.fetchList().then(ok => {
           if (!ok || typeof EventSource !== "function") return;
-          new EventSource("/_events").addEventListener("changed", e => {
+          const feed = new EventSource("/_events");
+          feed.addEventListener("changed", e => {
             const id = String(e.data || "");
             this.fetchList().then(() => this.changed(id));
           });
+          // The overlay page or the SDK itself changed: load it again (the URL keeps the demo's state).
+          feed.addEventListener("reload", () => location.reload());
         });
       }
     },
@@ -920,8 +968,15 @@
     // The host's plugin list (axidps.plugins): define the windows of enabled plugins, remove those
     // of plugins that are gone or disabled.
     setList(list) {
-      this.list = Array.isArray(list) ? list : [];
+      const base = Array.isArray(list) ? list.filter(p => !this.demoExtra.includes(p)) : [];
+      this.list = this.env && !this.env.hosted ? base.concat(this.demoExtra) : base;
       this.refresh();
+    },
+    // The browser demo adds a plugin of its own (never with a host).
+    addDemo(p) {
+      if (!this.env || this.env.hosted || !p) return;
+      this.demoExtra.push(p);
+      this.setList(this.list);
     },
     refresh() {
       const env = this.env;
@@ -1126,6 +1181,8 @@
     },
     srcOf(w) {
       const path = w.win.entry.split("/").map(encodeURIComponent).join("/");
+      // A demo plugin (addDemo) loads from the page's own folder.
+      if (!this.env.hosted && typeof w.plugin.demoBase === "string") return w.plugin.demoBase + path;
       return this.env.hosted ? `axidps-plugin://${w.plugin.id}/${path}` : `/plugins/${w.plugin.id}/${path}`;
     },
     // Default spot: beside-meter windows chain right of Support in list order; below-meter ones
@@ -1439,12 +1496,27 @@
       if (this.env) this.env.renderAll();
     },
     // The key pressed while the hub waited (axidps.hotkeySet; null for Esc): bound, and taken off
-    // any other hotkey that had it.
+    // any other hotkey that had it. Delete or Backspace on its own clears the hotkey instead (the
+    // hub's own key keeps one). What happened, for the hub to say: {taken: the hotkey that lost the
+    // key, key}, {hubKey: key} when the key opens the hub, {keep: true} when the hub's key can't be
+    // cleared; null otherwise.
     hotkeySet(name) {
       const id = this.binding;
-      if (!id) return;
-      if (typeof name === "string" && name) this.bind(id, name);
+      if (!id) return null;
+      let said = null;
+      if (name === "Delete" || name === "Backspace") {
+        if (id === HUB_HOTKEY) said = {keep: true};
+        else this.bind(id, "");
+      } else if (typeof name === "string" && name) {
+        const rows = this.bindings().rows;
+        const hub = rows.find(r => r.fullId === HUB_HOTKEY);
+        const had = rows.find(r => r.key === name && r.fullId !== id);
+        if (id !== HUB_HOTKEY && hub && hub.key === name) said = {hubKey: name};
+        else if (had) said = {taken: had.name, key: name};
+        this.bind(id, name);
+      }
       this.bindStart(null);
+      return said;
     },
     // Put hotkey fullId on key name ("" for none), and save. The hub's key is never left without
     // one (nor taken by another hotkey): with the axidps button closed it is the only way in.
@@ -1741,13 +1813,13 @@
         }
         case "toast": {
           const saved = env.saved();
-          if (saved.pluginNotices === false || !notifyGate(this.notifyAt, ent.plugin.id, "toast", Date.now())) break;
+          if (!notifyAllowed(saved, ent.plugin.id, "toast") || !notifyGate(this.notifyAt, ent.plugin.id, "toast", Date.now())) break;
           if (env.toast) env.toast({plugin: String(ent.plugin.name || ent.plugin.id).slice(0, MAX_TEXT), text: m.text.trim(), kind: m.kind || "info"});
           break;
         }
         case "sound": {
           const saved = env.saved();
-          if (saved.pluginSounds === false || !notifyGate(this.notifyAt, ent.plugin.id, "sound", Date.now())) break;
+          if (!notifyAllowed(saved, ent.plugin.id, "sound") || !notifyGate(this.notifyAt, ent.plugin.id, "sound", Date.now())) break;
           const volume = typeof saved.pluginVolume === "number" ? Math.max(0, Math.min(100, Math.round(saved.pluginVolume))) : 60;
           env.toHost(JSON.stringify({sound: {plugin: ent.plugin.id, name: m.name, volume}}));
           break;
@@ -2175,9 +2247,9 @@
     },
   };
 
-  const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleMedia, migrateSaved, clampSize, accept,
+  const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleTimer, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, notifyAllowed, muteToggle, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);

@@ -1,7 +1,7 @@
 # Cursors
 
 The built-in **Cursors** plugin swaps the game's mouse cursors for images you pick. It is on by
-default. Its page is in the hub, under Options > Plugins > **Cursors**. Every change is saved and
+default. Its page is in the hub: click **Cursors** under the sidebar's Plugins. Every change is saved and
 applied at once.
 
 ## Your cursor files

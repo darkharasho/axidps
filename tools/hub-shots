@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""A contact sheet of the overlay hub: every hub page in two themes, drawn by a browser (Chrome)
+and by the real overlay host (Servo), beside the design mockup's page, on one HTML page to look
+over before an in-game check.
+
+  tools/hub-shots [--out DIR] [--themes midnight,frost] [--pages REGEX] [--engines mock,browser,servo]
+                  [--screen 2560x1440] [--flags hub,sample] [--jobs 3]
+                  [--axidps PATH] [--servo-host PATH] [--chrome PATH] [--playwright DIR]
+
+It starts `axidps plugin preview --servo` on this checkout's overlay page (the build in target/,
+or --axidps), asks the workbench for the page list (the hub pages, each plugin's page, each
+window's page and each store page) and draws every page x theme:
+  mock     the design mockup's page for it (docs/design/hub-mock.html; one per page, as the mockup
+           has one look). A window, plugin or store page it doesn't have shows its sample of that kind.
+  browser  Chrome through Playwright (playwright-core: --playwright, $PLAYWRIGHT_CORE or a
+           node_modules nearby; Chrome: --chrome, $CH or Playwright's own), as the workbench does.
+  servo    /_servo.png, the overlay host offscreen under `cage --headless` (about 11 s a page, one
+           at a time; runs beside the browser lane). Needs cage and a release build of the host
+           (target/release/axidps-overlay-host, or --servo-host).
+The sheet is DIR/index.html (default target/hub-shots/index.html). A lane that cannot start is
+reported and left out; a page that fails shows its error in its cell. Known differences: the
+browser does not dim the game behind the hub (the DLL and the Servo lane do), and spec icons
+are missing in a checkout.
+"""
+import argparse
+import concurrent.futures
+import datetime
+import html
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OVERLAY = os.path.join(ROOT, "apps", "axidps-overlay")
+
+# The browser lane. argv: playwright-core dir, mode ("catalog" or "shoot"), JSON args.
+NODE = r"""
+const {chromium} = require(process.argv[2]);
+const mode = process.argv[3], a = JSON.parse(process.argv[4]);
+(async () => {
+  const b = await chromium.launch(a.chrome ? {executablePath: a.chrome} : {});
+  try {
+    if (mode === "catalog") {
+      const p = await b.newPage();
+      await p.goto(a.base + "/workbench.html?view=browser");
+      // The overlay posts its catalog as its plugins come in (up to 6 s); wait for the plugins.
+      let pages = [];
+      for (let i = 0; i < 40; i++) {
+        await p.waitForTimeout(250);
+        pages = await p.$$eval("#page option", os => os.map(o => ({id: o.value, label: o.textContent,
+          group: o.parentElement.label || ""})));
+        if (i >= 24 && pages.some(x => x.group === "Plugins")) break;
+      }
+      const themes = await p.$$eval("#theme option", os => os.filter(o => o.value).map(o => ({id: o.value, label: o.textContent})));
+      console.log(JSON.stringify({pages, themes}));
+      return;
+    }
+    if (mode === "mock") {
+      // The mockup's hub, alone (it loads Lucide and its fonts from a CDN).
+      for (const j of a.jobs) {
+        const p = await b.newPage({viewport: {width: 1084, height: 724}});
+        const t0 = Date.now();
+        try {
+          await p.goto(a.base + "/_mock.html?page=" + encodeURIComponent(j.page));
+          await p.waitForFunction(() => document.fonts.status === "loaded" && document.querySelector("svg.lucide"), null, {timeout: 15000});
+          await p.waitForTimeout(300);
+          await p.locator("#hub").screenshot({path: j.out});
+          console.log(JSON.stringify({key: j.key, ms: Date.now() - t0}));
+        } catch (e) {
+          console.log(JSON.stringify({key: j.key, ms: Date.now() - t0, error: String(e.message || e).split("\n")[0]}));
+        } finally {
+          await p.close();
+        }
+      }
+      return;
+    }
+    const [w, h] = a.screen.split("x").map(Number);
+    const jobs = a.jobs.slice();
+    const lit = page => /^win:/.test(page) ? "windows" : /^store:/.test(page) ? "store" : page;
+    async function one(j) {
+      const ctx = await b.newContext({viewport: {width: w, height: h}});
+      const p = await ctx.newPage();
+      const errs = [];
+      p.on("pageerror", e => errs.push(e.message));
+      const t0 = Date.now();
+      try {
+        await p.goto(a.base + "/index.html?" + j.query);
+        // A stand-in for the game, as the Servo lane draws it (overlay-fake-dll.py composite()).
+        await p.addStyleTag({content: "html { background: linear-gradient(rgb(40,50,60), rgb(100,110,120)) !important; }"});
+        let ok = false;
+        for (let i = 0; i < 48 && !ok; i++) {
+          await p.waitForTimeout(250);
+          ok = await p.evaluate(want => { const s = document.querySelector(".si.on"); return !!s && s.dataset.page === want; }, lit(j.page));
+        }
+        await p.waitForTimeout(1200);
+        await p.screenshot({path: j.out});
+        // Where the hub is, for the sheet's "Hub only" crop (the Servo shot puts it in the same place).
+        const hub = await p.evaluate(() => {
+          const r = document.querySelector('.win[data-id="hub"]')?.getBoundingClientRect();
+          return r && r.width ? [r.x, r.y, r.width, r.height].map(Math.round) : null;
+        });
+        console.log(JSON.stringify({key: j.key, ms: Date.now() - t0, ok, errs, hub}));
+      } catch (e) {
+        console.log(JSON.stringify({key: j.key, ms: Date.now() - t0, error: String(e.message || e).split("\n")[0], errs}));
+      } finally {
+        await ctx.close();
+      }
+    }
+    await Promise.all(Array.from({length: Math.max(1, a.par)}, async () => {
+      while (jobs.length) await one(jobs.shift());
+    }));
+  } finally {
+    await b.close();
+  }
+})().catch(e => { console.error(String(e.stack || e)); process.exit(1); });
+"""
+
+
+def say(*a):
+    print("hub-shots:", *a, flush=True)
+
+
+def newest(paths):
+    have = [p for p in paths if p and os.path.isfile(p)]
+    return max(have, key=os.path.getmtime) if have else None
+
+
+def find_playwright(arg):
+    tries = [arg, os.environ.get("PLAYWRIGHT_CORE")]
+    for d in (ROOT, os.getcwd(), "/var/tmp/mm-shoot"):
+        tries.append(os.path.join(d, "node_modules", "playwright-core"))
+    for t in tries:
+        if t and os.path.isfile(os.path.join(t, "package.json")):
+            return os.path.abspath(t)
+    return None
+
+
+def find_chrome(arg):
+    if arg:
+        return arg
+    if os.environ.get("CH"):
+        return os.environ["CH"]
+    cache = os.path.expanduser("~/.cache/ms-playwright")
+    found = []
+    if os.path.isdir(cache):
+        for d in sorted(os.listdir(cache)):
+            if d.startswith("chromium_headless_shell-"):
+                for sub in os.listdir(os.path.join(cache, d)):
+                    found.append(os.path.join(cache, d, sub, "chrome-headless-shell"))
+    return newest(found)  # None: Playwright's own default
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def get(url, timeout):
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return r.read()
+
+
+def slug(s):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", s)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--out", default=os.path.join(ROOT, "target", "hub-shots"))
+    ap.add_argument("--themes", default="midnight,frost", help="comma-separated theme ids")
+    ap.add_argument("--pages", default="", help="only pages whose id matches this regex")
+    ap.add_argument("--engines", default="mock,browser,servo")
+    ap.add_argument("--screen", default="2560x1440")
+    ap.add_argument("--flags", default="hub,sample", help="demo flags (as in the workbench)")
+    ap.add_argument("--jobs", type=int, default=3, help="browser pages drawn at once")
+    ap.add_argument("--axidps", help="the axidps CLI (default: the newest build in target/)")
+    ap.add_argument("--servo-host", help="the overlay host for the Servo lane")
+    ap.add_argument("--chrome", help="the Chrome (headless shell) to drive")
+    ap.add_argument("--playwright", help="a playwright-core folder")
+    args = ap.parse_args()
+
+    if not re.fullmatch(r"\d{3,5}x\d{3,5}", args.screen):
+        sys.exit("hub-shots: --screen is WxH, e.g. 2560x1440")
+    themes = [t for t in args.themes.split(",") if t]
+    engines = [e for e in args.engines.split(",") if e]
+    flags = [f for f in args.flags.split(",") if f and f != "onscreen"]
+    if not themes or any(e not in ("mock", "browser", "servo") for e in engines) or not engines:
+        sys.exit("hub-shots: --themes needs one theme, --engines is mock, browser and/or servo")
+    for f in flags:
+        if not re.fullmatch(r"[a-z]+", f):
+            sys.exit(f"hub-shots: bad flag {f!r}")
+
+    axidps = args.axidps or newest([os.path.join(ROOT, "target", k, "axidps") for k in ("debug", "release")])
+    if not axidps:
+        sys.exit("hub-shots: no axidps build in target/; build it (cargo build -p axidps-app) or pass --axidps")
+    node = shutil.which("node")
+    pw = find_playwright(args.playwright)
+    if not node or not pw:
+        sys.exit("hub-shots: needs node and playwright-core (--playwright DIR or $PLAYWRIGHT_CORE); "
+                 "the page list comes from the workbench")
+    chrome = find_chrome(args.chrome)
+
+    out = os.path.abspath(args.out)
+    shots = os.path.join(out, "shots")
+    if os.path.isdir(shots):
+        shutil.rmtree(shots)
+    os.makedirs(shots)
+    tmp = tempfile.mkdtemp(prefix="hub-shots-")
+    script = os.path.join(tmp, "lane.cjs")
+    with open(script, "w") as f:
+        f.write(NODE)
+
+    port = free_port()
+    base = f"http://127.0.0.1:{port}"
+    cmd = [axidps, "plugin", "preview", "--no-open", "--port", str(port),
+           "--page", os.path.join(OVERLAY, "page"), "--sdk", os.path.join(OVERLAY, "sdk"),
+           "--plugins", os.path.join(OVERLAY, "plugins")]
+    if "servo" in engines:
+        cmd.append("--servo")
+        if args.servo_host:
+            cmd += ["--servo-host", os.path.abspath(args.servo_host)]
+    log = open(os.path.join(out, "preview.log"), "w")
+    say("preview on", base)
+    server = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+    notes = []
+    try:
+        servo_on = False
+        for _ in range(100):
+            if server.poll() is not None:
+                sys.exit(f"hub-shots: the preview exited ({server.returncode}); see {log.name}")
+            try:
+                servo_on = json.loads(get(base + "/_servo.json", 2)).get("on") is True
+                break
+            except (urllib.error.URLError, ConnectionError, ValueError):
+                time.sleep(0.1)
+        else:
+            sys.exit("hub-shots: the preview did not answer")
+        if "servo" in engines and not servo_on:
+            notes.append("The Servo lane is off: the preview could not start it (see preview.log).")
+            engines.remove("servo")
+        if "mock" in engines:
+            try:
+                get(base + "/_mock.html", 5)
+            except (urllib.error.URLError, OSError):
+                notes.append("No mockup: the preview found no docs/design/hub-mock.html.")
+                engines.remove("mock")
+
+        env = dict(os.environ)
+        cat = subprocess.run([node, script, pw, "catalog", json.dumps({"base": base, "chrome": chrome})],
+                             capture_output=True, text=True, timeout=120, env=env)
+        if cat.returncode:
+            sys.exit("hub-shots: could not read the page list:\n" + cat.stderr[-2000:])
+        catalog = json.loads(cat.stdout.strip().splitlines()[-1])
+        pages = [p for p in catalog["pages"] if not args.pages or re.search(args.pages, p["id"])]
+        labels = {t["id"]: t["label"] for t in catalog["themes"]}
+        bad = [t for t in themes if t not in labels]
+        if bad:
+            sys.exit(f"hub-shots: unknown theme {', '.join(bad)} (have {', '.join(labels)})")
+        if not pages:
+            sys.exit("hub-shots: no page matches --pages")
+        say(f"{len(pages)} pages x {len(themes)} themes x {', '.join(engines)}")
+
+        def query(page, theme, onscreen):
+            parts = ["demo"] + flags + (["onscreen"] if onscreen else [])
+            parts += ["page=" + urllib.parse.quote(page["id"], safe=":._-"), "screen=" + args.screen, "theme=" + theme]
+            return "&".join(parts)
+
+        cells = {}  # (page id, theme, engine) -> {file, ms, error, warn}
+        crops = {}  # page.theme key -> the hub's [x, y, w, h] on screen, as the browser drew it
+        jobs = []
+        for p in pages:
+            for t in themes:
+                key = f"{slug(p['id'])}.{t}"
+                jobs.append((p, t, key))
+
+        def servo_lane():
+            for i, (p, t, key) in enumerate(jobs):
+                t0 = time.time()
+                c = {"ms": 0}
+                try:
+                    data = get(base + "/_servo.png?" + query(p, t, False), 200)
+                    path = os.path.join(shots, key + ".servo.png")
+                    with open(path, "wb") as f:
+                        f.write(data)
+                    c["file"] = os.path.relpath(path, out)
+                except urllib.error.HTTPError as e:
+                    c["error"] = f"{e.code}: " + e.read().decode("utf-8", "replace")[-1500:]
+                except (urllib.error.URLError, OSError) as e:
+                    c["error"] = str(e)
+                c["ms"] = int((time.time() - t0) * 1000)
+                cells[(p["id"], t, "servo")] = c
+                say(f"servo {i + 1}/{len(jobs)} {p['id']} {t}", "ok" if "file" in c else "FAILED")
+
+        def browser_lane():
+            todo = [{"key": key, "page": p["id"], "query": query(p, t, True),
+                     "out": os.path.join(shots, key + ".browser.png")} for p, t, key in jobs]
+            by = {j["key"]: j for j in todo}
+            lane = subprocess.Popen([node, script, pw, "shoot", json.dumps(
+                {"base": base, "chrome": chrome, "screen": args.screen, "par": args.jobs, "jobs": todo})],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+            n = 0
+            for line in lane.stdout:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                j = by[r["key"]]
+                n += 1
+                c = {"ms": r.get("ms", 0)}
+                if r.get("error"):
+                    c["error"] = r["error"]
+                else:
+                    c["file"] = os.path.relpath(j["out"], out)
+                    warn = [] if r.get("ok") else ["the page never lit up in the sidebar"]
+                    warn += ["page error: " + e for e in r.get("errs", [])]
+                    if warn:
+                        c["warn"] = "; ".join(warn)
+                cells[(j["page"], r["key"].rsplit(".", 1)[1], "browser")] = c
+                if r.get("hub"):
+                    crops[r["key"]] = r["hub"]
+                say(f"browser {n}/{len(todo)} {j['page']}", "ok" if "file" in c else "FAILED")
+            err = lane.stderr.read()
+            if lane.wait() and n < len(todo):
+                notes.append("The browser lane stopped early: " + err.strip()[-600:])
+
+        def mock_lane():
+            todo = [{"key": slug(p["id"]), "page": p["id"], "out": os.path.join(shots, slug(p["id"]) + ".mock.png")}
+                    for p in pages]
+            by = {j["key"]: j for j in todo}
+            lane = subprocess.run([node, script, pw, "mock", json.dumps({"base": base, "chrome": chrome, "jobs": todo})],
+                                  capture_output=True, text=True, env=env, timeout=60 + 20 * len(todo))
+            for line in lane.stdout.splitlines():
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                j = by[r["key"]]
+                c = {"ms": r.get("ms", 0)}
+                if r.get("error"):
+                    c["error"] = r["error"]
+                else:
+                    c["file"] = os.path.relpath(j["out"], out)
+                cells[(j["page"], "", "mock")] = c
+            if lane.returncode:
+                notes.append("The mock lane stopped early: " + lane.stderr.strip()[-600:])
+            say(f"mock {sum(1 for k in cells if k[2] == 'mock')}/{len(todo)}")
+
+        t0 = time.time()
+        with concurrent.futures.ThreadPoolExecutor(3) as ex:
+            futs = [ex.submit(f) for f in ([browser_lane] if "browser" in engines else [])
+                    + ([servo_lane] if "servo" in engines else []) + ([mock_lane] if "mock" in engines else [])]
+            for f in futs:
+                f.result()
+        took = time.time() - t0
+    finally:
+        server.terminate()
+        try:
+            server.wait(5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+        log.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    sheet = os.path.join(out, "index.html")
+    with open(sheet, "w") as f:
+        f.write(render(pages, themes, labels, engines, cells, crops, notes, args, flags, took))
+    failed = sum(1 for c in cells.values() if "error" in c)
+    say(f"{len(cells)} shots in {took:.0f} s, {failed} failed: {sheet}")
+    return 1 if failed else 0
+
+
+def render(pages, themes, labels, engines, cells, crops, notes, args, flags, took):
+    e = html.escape
+    try:
+        rev = subprocess.run(["git", "-C", ROOT, "log", "-1", "--format=%h %s"], capture_output=True,
+                             text=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", ROOT, "status", "--porcelain"], capture_output=True,
+                               text=True).stdout.strip()
+    except OSError:
+        rev, dirty = "", ""
+    when = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    mocked = "mock" in engines
+    engines = [x for x in engines if x != "mock"]
+    head = ('<th rowspan="2" class="eng">mockup</th>' if mocked else "") + \
+        "".join(f'<th colspan="{len(engines)}">{e(labels[t])}</th>' for t in themes if engines)
+    sub = "".join(f'<th class="eng">{e(x)}</th>' for _ in themes for x in engines)
+    width = int(mocked) + len(themes) * len(engines)
+
+    def cell(c, crop=None):
+        if "file" not in c:
+            return f'<td class="err"><pre>{e(c.get("error", ""))}</pre></td>'
+        w = f'<div class="warn">{e(c["warn"])}</div>' if c.get("warn") else ""
+        dc = f' data-crop="{",".join(map(str, crop))}"' if crop else ""
+        return (f'<td><a class="shot" href="{e(c["file"])}" target="_blank"{dc}><img loading="lazy" '
+                f'src="{e(c["file"])}" alt=""></a><div class="ms">{c["ms"] / 1000:.1f} s</div>{w}</td>')
+    rows, group = [], None
+    for p in pages:
+        if p["group"] != group:
+            group = p["group"]
+            rows.append(f'<tr class="grp"><td colspan="{1 + width}">{e(group)}</td></tr>')
+        tds = [cell(cells.get((p["id"], "", "mock"), {"error": "not drawn"}))] if mocked else []
+        for t in themes:
+            for x in engines:
+                tds.append(cell(cells.get((p["id"], t, x), {"error": "not drawn"}), crops.get(f"{slug(p['id'])}.{t}")))
+        wb = "/workbench.html?" + urllib.parse.urlencode({"page": p["id"], "screen": args.screen})
+        rows.append(f'<tr data-id="{e(p["id"])}"><th class="pg">{e(p["label"])}'
+                    f'<code title="In the workbench: {e(wb)}">{e(p["id"])}</code></th>' + "".join(tds) + "</tr>")
+    note = "".join(f'<p class="note">{e(n)}</p>' for n in notes)
+    return f"""<!doctype html>
+<html><head><meta charset="utf-8"><title>Hub contact sheet</title>
+<style>
+  body {{ margin: 0; background: #14181e; color: #c9d0da; font: 13px system-ui, sans-serif; }}
+  header {{ position: sticky; top: 0; z-index: 2; background: #1d222a; border-bottom: 1px solid #2e3644;
+           padding: 10px 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }}
+  h1 {{ font-size: 15px; margin: 0; color: #e8eaee; }}
+  .meta {{ color: #98a4b5; }}
+  input {{ background: #242a34; border: 1px solid #2e3644; color: #c9d0da; border-radius: 6px; padding: 5px 8px; }}
+  label {{ color: #98a4b5; display: flex; gap: 6px; align-items: center; }}
+  .note {{ margin: 10px 16px; color: #f0c674; }}
+  table {{ border-collapse: collapse; margin: 0 8px 40px; }}
+  thead th {{ position: sticky; top: 49px; background: #1d222a; z-index: 1; padding: 6px; color: #e8eaee; }}
+  th.eng {{ color: #d4a017; font-weight: 500; top: 77px; }}
+  td, th {{ border: 1px solid #2e3644; vertical-align: top; }}
+  td {{ padding: 4px; }}
+  th.pg {{ text-align: left; padding: 8px; min-width: 150px; width: 170px; font-weight: 600; color: #e8eaee; }}
+  th.pg code {{ display: block; font-weight: 400; color: #98a4b5; margin-top: 4px; word-break: break-all; font-size: 11px; }}
+  tr.grp td {{ background: #242a34; color: #d4a017; font-weight: 600; padding: 6px 10px; }}
+  a.shot {{ display: block; width: var(--w, 420px); overflow: hidden; border-radius: 3px; }}
+  a.shot img {{ display: block; width: 100%; height: auto; }}
+  body.crop a.shot[data-crop] img {{ width: auto; max-width: none; }}
+  .ms {{ color: #646d7a; font-size: 11px; margin-top: 2px; }}
+  .warn {{ color: #f0c674; font-size: 11px; max-width: var(--w, 420px); }}
+  td.err pre {{ width: var(--w, 420px); white-space: pre-wrap; color: #f7768e; font-size: 11px; margin: 0;
+               max-height: 240px; overflow: auto; }}
+</style></head><body>
+<header>
+  <h1>Hub contact sheet</h1>
+  <span class="meta">{e(rev)}{" (with uncommitted changes)" if dirty else ""} · {e(when)} · {e(args.screen)} ·
+    {e("demo&" + "&".join(flags))} · {took:.0f} s</span>
+  <label>Find <input id="q" placeholder="page id or name"></label>
+  <label>Size <input id="w" type="range" min="200" max="1280" value="420"></label>
+  <label><input id="crop" type="checkbox" checked> Hub only</label>
+</header>
+{note}
+<table><thead><tr><th rowspan="2">Page</th>{head}</tr><tr>{sub}</tr></thead>
+<tbody>{"".join(rows)}</tbody></table>
+<script>
+  const q = document.getElementById("q"), w = document.getElementById("w");
+  q.oninput = () => {{
+    const s = q.value.toLowerCase();
+    for (const tr of document.querySelectorAll("tr[data-id]"))
+      tr.hidden = !!s && !tr.textContent.toLowerCase().includes(s);
+  }};
+  const crop = document.getElementById("crop"), W = {int(args.screen.split("x")[0])};
+  // Hub only: each shot cut to where the browser found the hub (a little margin round it).
+  function lay() {{
+    document.body.classList.toggle("crop", crop.checked);
+    document.body.style.setProperty("--w", w.value + "px");
+    for (const a of document.querySelectorAll("a.shot[data-crop]")) {{
+      const img = a.firstChild;
+      if (!crop.checked) {{ a.style.height = img.style.width = img.style.marginLeft = img.style.marginTop = ""; continue; }}
+      let [x, y, cw, ch] = a.dataset.crop.split(",").map(Number);
+      x = Math.max(0, x - 16); y = Math.max(0, y - 16); cw += 32; ch += 32;
+      const k = w.value / cw;
+      a.style.height = Math.round(ch * k) + "px";
+      img.style.width = Math.round(W * k) + "px";
+      img.style.marginLeft = -Math.round(x * k) + "px";
+      img.style.marginTop = -Math.round(y * k) + "px";
+    }}
+  }}
+  w.oninput = crop.onchange = lay;
+  lay();
+</script>
+</body></html>
+"""
+
+
+if __name__ == "__main__":
+    sys.exit(main())

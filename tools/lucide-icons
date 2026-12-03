@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+// Copies Lucide icons into the overlay page (apps/axidps-overlay/page/icons-lucide.js), which loads
+// nothing from the network. The page draws them on canvases (see that file). It also writes the
+// list plugin authors pick their plugin's icon from (docs/plugins/icons.md).
+//
+//   tools/lucide-icons [name ...]   add these icons (Lucide's kebab-case names) to the ones there
+//   tools/lucide-icons --list       the icons there
+//   tools/lucide-icons --doc        write docs/plugins/icons.md again
+//
+// Fetches lucide@<version> (the version in the file) from unpkg, so it needs the network; the
+// fetched script is only read as data, never run.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const https = require("https");
+
+const FILE = path.join(__dirname, "..", "apps", "axidps-overlay", "page", "icons-lucide.js");
+const DOC = path.join(__dirname, "..", "docs", "plugins", "icons.md");
+// The plugin icon list in the docs: every icon the hub has, as Lucide names.
+function writeDoc(names) {
+  const rows = [];
+  for (let i = 0; i < names.length; i += 6) rows.push("| " + names.slice(i, i + 6).map(n => "`" + n + "`").join(" | ") + " |");
+  fs.writeFileSync(DOC, `# Plugin icons
+
+A plugin's icon in the hub (its tile in the sidebar, on its page and in the store) is one of these
+[Lucide](https://lucide.dev/icons/) icons, by name. Set it with \`icon\` in your manifest (see
+[The folder and manifest](README.md#the-folder-and-manifest)). The store listing takes the same name.
+A name that isn't here shows a plug. Its colour is your manifest's \`accent\`.
+
+The overlay draws icons itself and loads nothing from the internet, so only these work. To ask
+for another, open an issue with its Lucide name. (Written by \`tools/lucide-icons\`.)
+
+| | | | | | |
+| --- | --- | --- | --- | --- | --- |
+${rows.join("\n")}
+`);
+}
+const src = fs.readFileSync(FILE, "utf8");
+const m = /(\/\/ <icons lucide="([\d.]+)">\n)([\s\S]*?)(\n\s*\/\/ <\/icons>)/.exec(src);
+if (!m) { console.error("lucide-icons: no <icons> block in " + FILE); process.exit(1); }
+const version = m[2];
+const have = new Function(m[3].replace(/^\s*const ICONS =/, "return") )();
+
+const args = process.argv.slice(2);
+if (args[0] === "--list") { console.log(Object.keys(have).sort().join("\n")); process.exit(0); }
+if (args[0] === "--doc") { writeDoc(Object.keys(have).sort()); process.exit(0); }
+for (const a of args) if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(a)) { console.error(`lucide-icons: bad name ${a}`); process.exit(2); }
+
+const get = url => new Promise((ok, no) => https.get(url, r => {
+  if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) return get(new URL(r.headers.location, url).href).then(ok, no);
+  if (r.statusCode !== 200) return no(new Error(`${url}: ${r.statusCode}`));
+  let b = ""; r.setEncoding("utf8"); r.on("data", c => { b += c; }); r.on("end", () => ok(b));
+}).on("error", no));
+
+(async () => {
+  // The ESM build lists each icon as `const Name = ["svg", defaultAttributes, [[tag, attrs], ...]]`;
+  // read those literals as JSON-ish data with a strict pattern, never by running the script.
+  const js = await get(`https://unpkg.com/lucide@${version}/dist/umd/lucide.js`);
+  const want = [...new Set(Object.keys(have).concat(args))].sort();
+  const pas = s => s.split("-").map(p => p[0].toUpperCase() + p.slice(1)).join("");
+  const out = {};
+  for (const name of want) {
+    const re = new RegExp(`const ${pas(name)} = \\[\\s*"svg",\\s*defaultAttributes,\\s*(\\[[\\s\\S]*?\\])\\s*\\];`);
+    const hit = re.exec(js);
+    if (!hit) { console.error(`lucide-icons: lucide ${version} has no icon ${name}`); process.exit(1); }
+    const body = hit[1].replace(/(\w[\w-]*):/g, '"$1":');
+    let els;
+    try { els = JSON.parse(body.replace(/,\s*\]/g, "]").replace(/,\s*\}/g, "}")); }
+    catch (e) { console.error(`lucide-icons: can't read ${name}: ${e.message}`); process.exit(1); }
+    out[name] = els.map(([tag, attrs]) => [tag, Object.fromEntries(Object.entries(attrs).filter(([k]) => k !== "key"))]);
+  }
+  // Polygon points read like a byte pattern to tools/public-check: marked as fine.
+  const lines = Object.entries(out).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)},` +
+    (/"points":"[\d. ]+"/.test(JSON.stringify(v)) ? " // public-check:ok" : ""));
+  const block = `  const ICONS = {\n${lines.join("\n")}\n  };`;
+  fs.writeFileSync(FILE, src.slice(0, m.index) + m[1] + block + m[4] + src.slice(m.index + m[0].length));
+  writeDoc(Object.keys(out));
+  console.log(`lucide-icons: ${Object.keys(out).length} icons in ${path.relative(process.cwd(), FILE)}`);
+})().catch(e => { console.error("lucide-icons: " + e.message); process.exit(1); });

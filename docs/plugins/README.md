@@ -15,8 +15,8 @@ through the plugin SDK, `axidps.js`. Through it you get the live fight data (if 
 the player's theme, and a small settings store, and you can set the window's title and status.
 
 The player installs a plugin by putting its folder in their plugins folder, then turns it on
-in the hub's Plugins tab. The card there shows what the plugin asks for, and nothing loads until
-the player clicks Enable.
+from the hub: it shows in the Plugin Store and in the sidebar's Plugins. Its page there shows
+what the plugin asks for, and nothing loads until the player turns it on.
 
 ## Developing
 
@@ -71,19 +71,19 @@ served.
 
 ### Developer mode
 
-Turn on Developer mode in the hub, under Options > Updates. As the hub says, "The overlay
-restarts to switch developer mode." Developer mode changes how fast you see your work, never what a plugin may do: the
+Turn on Developer mode in the hub: Software Update, then Advanced. As the hub says, "The
+overlay restarts to switch it." Developer mode changes how fast you see your work, never what a plugin may do: the
 sandbox, the Content-Security-Policy and the permissions stay the same. With it on:
 
 - **Reload on save.** The overlay checks the player plugins folder every 250 ms. Once a
   plugin's files have been still for 200 ms, its windows reload (within about a second of the
   save) and keep their position, open state and settings. If you changed the manifest, the list
   is read again first. If the manifest now asks for more than the player allowed, the plugin is
-  switched off until they click Enable again. A plugin folder with more than 2000 files is not
+  switched off until they turn it on again. A plugin folder with more than 2000 files is not
   watched.
 - **Error counts.** A plugin window's title bar shows a red count of the errors its frame logged
   since it last loaded. Hover it to see the last 5.
-- **Reload.** Each enabled player plugin's hub card gets a Reload button, for changes the
+- **Reload.** Each enabled player plugin's page in the hub gets a Reload button, for changes the
   watcher can't see (on a network share, for example).
 - **Developer tools.** The overlay runs Servo's developer-tools server on `127.0.0.1:6080`
   (this machine only). In Firefox, open `about:debugging`, add `127.0.0.1:6080` as a network
@@ -160,14 +160,17 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | Field | Required | Rules |
 | --- | --- | --- |
 | `id` | yes | 3–48 characters of `a-z 0-9 . -`. Unique: if your id is the same as a bundled plugin's, yours is ignored (the log says so). |
-| `name` | yes | Shown on the hub card. |
+| `name` | yes | Shown in the hub's sidebar and on the plugin's page. |
+| `summary` | no | At most 40 characters on what the plugin does, like `"Your DPS, big"`. The hub's sidebar shows it under the name. Without it the sidebar shows the start of your store description, cut to fit. Older versions of axidps ignore it. |
+| `icon` | no | Your plugin's icon in the hub, by name: one of the [plugin icons](icons.md), like `"alarm-clock"`. It's your tile in the sidebar, on your plugin's page and in the store. Without it the hub uses your first window's icon. Older versions of axidps ignore it. |
+| `accent` | no | Your plugin's colour in the hub, as `"#rrggbb"`: its tile in the sidebar and on its page. Without it the hub picks one from your plugin's id. Older versions of axidps ignore it. |
 | `version` | yes | A semantic version, like `1.0.0`. |
-| `author` | no | Shown on the hub card. |
+| `author` | no | Shown on the plugin's page in the hub. |
 | `api` | yes | The plugin API version it's written for: `1`. A number newer than this axidps loads lists the plugin as "needs a newer axidps"; one it no longer loads, as "made for an older axidps". Neither loads. See [API versions](#api-versions). |
 | `permissions` | no | A list from `fight`, `squad`, `game`, `gw2api`, `wvw` (basic) and `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build`, `files` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
 | `network` | no | Host names your plugin may reach over HTTPS on port 443, like `api.example.com`, or `*.example.com` for any subdomain (not the bare domain). No scheme, port or path. Public names only: no IP addresses, no single-label names like `localhost`, no `*.com`, and nothing under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. |
 | `windows` | yes | 1 to 4 windows. |
-| `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api.md#channels). Shown on the plugin's card. |
+| `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api.md#channels). Shown on the plugin's page in the hub. |
 | `gw2api` | with the `gw2api` permission | The GW2 API permissions your tokens may use: any of `account`, `builds`, `characters`, `guilds`, `inventories`, `progression`, `pvp`, `tradingpost`, `unlocks`, `wallet`, `wvw`. See [The GW2 API](api.md#the-gw2-api). |
 | `hotkeys` | no | Up to 8 keys the player can bind for your plugin, each `{"id", "name", "default", "passThrough"}`: `id` is `a-z 0-9 -` (at most 32), `name` says what it does in the hub's Hotkeys page, `default` (optional) is the key it starts on, like `"Ctrl+Shift+K"` or `"F7"`, when no other plugin has that key, and `passThrough` (optional, `true` or `false`) lets the game get the key too. The game sees a bound key only when its hotkey is `passThrough`. Your windows get a [`hotkey` event](api.md#hotkeys) when it's pressed. Needs no permission. |
 
@@ -178,14 +181,14 @@ Each window:
 | `id` | yes | `a-z 0-9 -`, unique within the plugin. |
 | `title` | yes | The title bar text and the window's name in the hub. |
 | `entry` | yes | The HTML file, a path inside the plugin folder (`card.html`, `ui/main.html`). |
-| `description` | no | A short line for the hub's Windows tab. |
+| `description` | no | A short line under the window's name on the hub's Windows page. |
 | `icon` | no | One of `chart users shield swords activity x grid layers sliders plug download columns plus`. Anything else shows `plug`. |
-| `open` | no | `true` to show the window until the player closes it. Default `false`: the player opens it from the hub's Windows tab. |
+| `open` | no | `true` to show the window until the player closes it. Default `false`: the player opens it from the hub's Windows page or the plugin's page. |
 | `place` | no | Where the window first appears: `beside-meter` (default; in a row to the right of the Support window) or `below-meter`. The player can move it; its position is saved. |
-| `in` | no | `overlay` (default) or `hub`. A `hub` window is drawn as a page in the hub's Options tab, listed under Plugins, with an on/off switch for the plugin at the top. `open` and `place` are ignored for it, it isn't listed in the Windows tab, and it keeps running while the hub is closed. Its frame is as wide as the page; `resize` sets only its height. axidps versions before 0.2.0-rc.18 ignore this key and show the window as an ordinary window. |
+| `in` | no | `overlay` (default) or `hub`. A `hub` window is drawn on the plugin's page in the hub, under its settings, below the plugin's on/off switch. `open` and `place` are ignored for it, it isn't listed on the Windows page, and it keeps running while the hub is closed. Its frame is as wide as the page; `resize` sets only its height. axidps versions before 0.2.0-rc.18 ignore this key and show the window as an ordinary window. |
 | `popout` | no | `true` gives a hub page a **Pop out** button (while the plugin is on): the hub shrinks to just this page in a small window over the game, not dimmed, so the player can watch your changes take effect. Ignored on other windows. Versions before 0.2.0-rc.21 ignore it. |
 | `popup` | no | `true` makes the window a [pop-up](api.md#pop-up-windows): centred over the game, no title bar, clicks pass through it, hidden until your page calls `axidps.window.show()`. At most one per plugin, not with `"in": "hub"`; `open` and `place` are ignored on it. Versions before 1.0.12 ignore it. |
-| `settings` | no | Options the player sets from the hub's cog, at most 16. See [Settings in the hub](api.md#settings-in-the-hub). |
+| `settings` | no | Options the player sets on the plugin's page in the hub, at most 16. See [Settings in the hub](api.md#settings-in-the-hub). |
 
 Text the page shows (titles, names, statuses) is cut to 80 characters.
 
@@ -208,8 +211,8 @@ A plugin names what it needs in `permissions` and `network`. `fight` (the live f
 (your squad or party), `game` (your map, game mode and combat state), `gw2api` (a limited
 GW2 API token) and `wvw` (WvW objective owners and flips) are basic permissions: they work for
 any plugin. `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build` and `files`
-are deeper ones and need the plugin to be verified first. The player sees every permission on the plugin's card and allows them all when they
-click Enable.
+are deeper ones and need the plugin to be verified first. The player sees every permission on the plugin's page and allows them all when they
+turn it on.
 
 The full model (each permission, network hosts, the sandbox, how plugins get verified and
 developer passes) is in [Permissions and trust](permissions.md).
@@ -241,5 +244,5 @@ Copy the plugin folder into the player plugins folder:
 - **Linux:** `~/.config/axidps/plugins/` (`$XDG_CONFIG_HOME/axidps/plugins/` if that is set)
 
 The overlay reads the folder when it starts (in developer mode, also whenever it changes). Then
-open the hub's Plugins tab and click Enable on the plugin's card. Its windows are listed in the
-hub's Windows tab.
+open the plugin's page in the hub (it is in the sidebar's Plugins and in the Plugin Store) and
+turn it on. Its windows are listed on that page and on the hub's Windows page.

@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- The demo's sample plugin (?demo&sample): an overlay window with settings. The browser demo
+     loads it from the page folder (plugin-host.js sampleTimer, kept in step with axidps-plugin.json);
+     the Servo lane installs this folder as a player plugin. Needs a server for /_sdk/. -->
+<html>
+<head>
+<meta charset="utf-8">
+<script src="/_sdk/axidps.js"></script>
+<style>
+  .t { padding: 6px 12px 8px; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+  .t b { display: block; font-size: calc(22px * var(--text-scale, 1)); font-weight: 600; }
+  body.big .t b { font-size: calc(34px * var(--text-scale, 1)); }
+  .t small { color: var(--faint); }
+</style>
+</head>
+<body>
+<div class="t"><b class="clock">0:45</b><small class="next">Next: phase 2 · warning at 10 s</small></div>
+<script src="timer.js"></script>
+</body>
+</html>

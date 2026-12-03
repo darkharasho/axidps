@@ -14,7 +14,8 @@ use axidps_plugins::serve;
 pub enum Action {
     /// Check a plugin folder's manifest and list every problem.
     Check { folder: PathBuf },
-    /// Serve the overlay page and a plugin in a normal browser, reloading on save.
+    /// Serve the overlay page and a plugin in a normal browser, reloading on save (the plugin's
+    /// windows when it changes; the whole page when the page or SDK folder changes).
     Preview {
         /// The plugin folder to preview.
         folder: Option<PathBuf>,
@@ -23,7 +24,8 @@ pub enum Action {
         /// Do not open the browser.
         #[arg(long)]
         no_open: bool,
-        /// The overlay page folder (default: the installed one).
+        /// The overlay page folder (default: the installed one). Point it at a checkout's
+        /// `apps/axidps-overlay/page` to work on the overlay itself.
         #[arg(long)]
         page: Option<PathBuf>,
         /// The plugin SDK folder (default: the installed one).
@@ -32,6 +34,14 @@ pub enum Action {
         /// The bundled plugins folder (default: the installed one).
         #[arg(long)]
         plugins: Option<PathBuf>,
+        /// Also render demo states through the real overlay host (Servo) at /_servo.png, for the
+        /// workbench (/workbench.html). Needs a checkout: --page must be its
+        /// apps/axidps-overlay/page, beside tools/overlay-fake-dll.py, and cage installed.
+        #[arg(long)]
+        servo: bool,
+        /// The overlay host the Servo lane runs (default: the checkout's release build).
+        #[arg(long, requires = "servo")]
+        servo_host: Option<PathBuf>,
     },
     /// Show your developer key's public half (made on first run), to request a developer pass.
     DevKey {
@@ -54,7 +64,17 @@ pub fn run(action: Action) -> ExitCode {
             page,
             sdk,
             plugins,
-        } => preview(folder, port, no_open, page, sdk, plugins),
+            servo,
+            servo_host,
+        } => preview(
+            folder,
+            port,
+            no_open,
+            page,
+            sdk,
+            plugins,
+            servo.then_some(servo_host),
+        ),
         Action::DevKey { new } => {
             let Some(config) = axidps_protocol::paths::config_dir() else {
                 eprintln!("axidps: cannot find the config folder");
@@ -177,16 +197,48 @@ fn preview(
     page: Option<PathBuf>,
     sdk: Option<PathBuf>,
     plugins: Option<PathBuf>,
+    servo: Option<Option<PathBuf>>,
 ) -> ExitCode {
     let installed = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|p| p.join("overlay")))
         .unwrap_or_default();
+    let page = page.unwrap_or_else(|| installed.join("page"));
+    // A checkout's root: three folders up from apps/axidps-overlay/page.
+    let checkout = page
+        .canonicalize()
+        .ok()
+        .and_then(|p| p.ancestors().nth(3).map(Path::to_path_buf));
+    let mock = checkout
+        .as_ref()
+        .map(|r| r.join("docs/design/hub-mock.html"))
+        .filter(|m| m.is_file());
+    // The checkout's tools/overlay-fake-dll.py, three folders up from apps/axidps-overlay/page.
+    let servo = match servo {
+        None => None,
+        Some(host) => {
+            let script = checkout
+                .as_ref()
+                .map(|r| r.join("tools/overlay-fake-dll.py"))
+                .filter(|s| s.is_file());
+            let Some(script) = script else {
+                eprintln!(
+                    "axidps: --servo needs --page <checkout>/apps/axidps-overlay/page (beside tools/overlay-fake-dll.py)"
+                );
+                return ExitCode::FAILURE;
+            };
+            Some(crate::preview::Servo { script, host })
+        }
+    };
+    let servo_on = servo.is_some();
+    let mock_on = mock.is_some();
     let config = crate::preview::Config {
-        page: page.unwrap_or_else(|| installed.join("page")),
+        page,
         sdk: sdk.unwrap_or_else(|| installed.join("sdk")),
         bundled: plugins.unwrap_or_else(|| installed.join("plugins")),
         folder,
+        servo,
+        mock,
     };
     for (what, dir) in [("page", &config.page), ("sdk", &config.sdk)] {
         if !dir.is_dir() {
@@ -209,6 +261,16 @@ fn preview(
     }
     let url = format!("http://127.0.0.1:{}/index.html?demo", server.port);
     println!("Previewing at {url}");
+    println!("Saving a file in the page or SDK folder reloads the page.");
+    println!("Workbench: http://127.0.0.1:{}/workbench.html", server.port);
+    if mock_on {
+        println!("Mock lane on: the workbench can show the hub's design mockup beside it.");
+    }
+    if servo_on {
+        println!(
+            "Servo lane on: the workbench can render each state through the real overlay host."
+        );
+    }
     println!("Press Ctrl-C to stop.");
     if !no_open && !open_browser(&url) {
         println!("Could not open a browser; open the address above yourself.");

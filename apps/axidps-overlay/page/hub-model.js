@@ -111,10 +111,10 @@ const axidpsHub = (() => {
   // next game start, and whether it can. A note whose addon is turning off says so, dismissed or not.
   const CLASHES = [
     [1, "cta", "Commander Tag Accessibility",
-      "Commander Tag Accessibility is loaded, so axidps isn't restyling icons. " +
+      "Commander Tag Accessibility is loaded, so AxiDPS isn't restyling icons. " +
       "Turn one of them off in Nexus to use the other."],
     [2, "outline", "arcdps Player Outline",
-      "arcdps Player Outline is loaded, so the axidps outline and markers are off. " +
+      "arcdps Player Outline is loaded, so the AxiDPS outline and markers are off. " +
       "Remove one of them to use the other."],
   ];
   function clashNotes(st, ok) {
@@ -123,8 +123,8 @@ const axidpsHub = (() => {
     const done = Array.isArray(ok) ? ok : [];
     return CLASHES.filter(([bit, key]) => (on & bit) && ((off & bit) || !done.includes(key)))
       .map(([bit, key, name, text]) => (off & bit)
-        ? {key, bit, off: true, can, text: `${name} turns off at the next game start, so the axidps one works.`}
-        : {key, bit, off: false, can, text});
+        ? {key, bit, name, off: true, can, text: `${name} turns off at the next game start, so the AxiDPS one works.`}
+        : {key, bit, name, off: false, can, text});
   }
   // The bits to ask the DLL to turn off once the player flips `bit` (st as above).
   function clashOffAsk(st, bit) {
@@ -239,8 +239,9 @@ const axidpsHub = (() => {
 
   // The Options tab's left list: the built-in pages, then one per plugin hub page (hubPages) under
   // "Plugins". sel: the chosen id if it is still listed, else Look.
-  const OPTION_PAGES = [["look", "Look"], ["windows", "Windows"], ["profiles", "Profiles"], ["counted", "Counting and logs"],
-    ["hotkeys", "Hotkeys"], ["gw2api", "GW2 API keys"], ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
+  // (Options > Windows is on the Windows page now; Notifications holds the plugins' notice switches.)
+  const OPTION_PAGES = [["look", "Look"], ["profiles", "Profiles"], ["counted", "Counting and logs"],
+    ["hotkeys", "Hotkeys"], ["notifications", "Notifications"], ["gw2api", "GW2 API keys"], ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
   function optionNav(pages, sel) {
     const items = OPTION_PAGES.map(([id, label]) => ({id, label}))
       .concat((Array.isArray(pages) ? pages : []).map(p => ({id: "p:" + p.fullId, label: p.title, group: "Plugins",
@@ -254,7 +255,7 @@ const axidpsHub = (() => {
   // keys from the hub (false before it says, or an older one: they stay Alt+Shift+M, H and L).
   // keep: the row has no Clear (the hub's key: it can move, but never to none).
   const OWN_KEYS = [["axidps:hub", "Shift+Alt+M", "Open or close the hub"], ["axidps:hide", "Shift+Alt+H", "Hide or show the overlay"],
-    ["axidps:edit", "Shift+Alt+L", "Move windows"]];
+    ["axidps:edit", "Shift+Alt+L", "Arrange windows"]];
   function hotkeyRows(b, waiting, can, ownCan) {
     const all = Array.isArray(b && b.rows) ? b.rows : [];
     const rows = all.filter(r => !r.own);
@@ -278,7 +279,7 @@ const axidpsHub = (() => {
   }
   // The hub's line about its own key (k: the hub key's name).
   function hubKeyNote(k) {
-    return (keyLabel(k) || "Alt+Shift+M") + " opens and closes this";
+    return keyLabel(k) || "Alt+Shift+M";
   }
 
   // The arcdps page: the host's state (axidps.addons: {can, dir, arcdps: {on, want} | null,
@@ -339,7 +340,232 @@ const axidpsHub = (() => {
     return null;
   }
 
-  return {TABS, tabFor, addonRows, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
+  // ---- the sidebar hub (the redesign): pages, sidebar, history, settings search -----------------
+  //
+  // Page ids: a top or General page id ("windows", "hotkeys", ...), "win:<window id>",
+  // "plugin:<plugin id>" (an installed plugin's page) and "store:<plugin id>" (its store page).
+  const TOP_PAGES = [["windows", "Windows"], ["appearance", "Appearance"], ["profiles", "Profiles"], ["store", "Plugin Store"]];
+  const GENERAL_PAGES = [["hotkeys", "Hotkeys"], ["combat", "Combat & Logs"], ["notifications", "Notifications"],
+    ["accounts", "Accounts"], ["addons", "Other Addons"], ["updates", "Software Update"]];
+  const PAGE_TITLE = Object.fromEntries(TOP_PAGES.concat(GENERAL_PAGES));
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+  // A page id split into its kind and, for a window or plugin page, the id after the colon.
+  function pageKind(page) {
+    const s = String(page || "");
+    const m = /^(win|plugin|store):(.+)$/.exec(s);
+    if (m) return {kind: m[1], id: m[2]};
+    return own(PAGE_TITLE, s) ? {kind: "page", id: s} : {kind: "none", id: ""};
+  }
+  // The sidebar item a page lights up: a window's page is under Windows, a store page under the store.
+  function sidebarFor(page) {
+    const k = pageKind(page);
+    return k.kind === "win" ? "windows" : k.kind === "store" ? "store" : k.kind === "none" ? "" : String(page);
+  }
+  // What the hub shows for `page` now (ctx: {windows, plugins, store}, the listed window ids, installed
+  // plugin ids and store plugin ids). A window that went away falls back to Windows; a plugin that was
+  // removed to its store page if the store still lists it, else the store; anything unknown to Windows.
+  function pageFallback(page, ctx) {
+    const c = ctx || {}, has = (list, id) => Array.isArray(list) && list.includes(id);
+    const k = pageKind(page);
+    if (k.kind === "page") return k.id;
+    if (k.kind === "win") return has(c.windows, k.id) ? page : "windows";
+    if (k.kind === "plugin") return has(c.plugins, k.id) ? page : has(c.store, k.id) ? "store:" + k.id : "store";
+    if (k.kind === "store") return has(c.store, k.id) || has(c.plugins, k.id) ? page : "store";
+    return "windows";
+  }
+  // An old tab or Options page name (plugins and the demo still ask for those) as a page id.
+  const OLD_PAGE = {windows: "windows", tables: "windows", store: "store", plugins: "store", appearance: "appearance",
+    look: "appearance", settings: "appearance", options: "appearance", updates: "updates", profiles: "profiles",
+    counted: "combat", hotkeys: "hotkeys", gw2api: "accounts", addons: "addons"};
+  const pageFor = name => {
+    const s = String(name || "");
+    if (pageKind(s).kind !== "none") return s;
+    return own(OLD_PAGE, s) ? OLD_PAGE[s] : "windows";
+  };
+
+  // A plugin's line under its name in the sidebar: its manifest summary, else the first clause of its
+  // store description; at most SUMMARY_MAX characters, cut at a word with "…".
+  const SUMMARY_MAX = 40;
+  function pluginSummary(summary, description) {
+    const clip = t => {
+      if (t.length <= SUMMARY_MAX) return t;
+      const cut = t.slice(0, SUMMARY_MAX - 1), sp = cut.lastIndexOf(" ");
+      return (sp > SUMMARY_MAX / 2 ? cut.slice(0, sp) : cut).replace(/[\s,;:.-]+$/, "") + "…";
+    };
+    const s = typeof summary === "string" ? summary.replace(/\s+/g, " ").trim() : "";
+    if (s) return clip(s);
+    const d = typeof description === "string" ? description.replace(/\s+/g, " ").trim() : "";
+    const first = d.split(/(?:[.;:!?(]|\s[-–—]\s)/)[0].trim();
+    return clip(first);
+  }
+
+  // The sidebar's tiles, as the design mockup draws them: a Lucide icon (icons-lucide.js) on a colour.
+  const PAGE_TILE = {windows: ["layout-dashboard", "#3d6fd9"], appearance: ["palette", "#9b59d0"],
+    profiles: ["user-round", "#5b6b84"], store: ["shopping-bag", "#1f8fe0"], hotkeys: ["keyboard", "#5b6b84"],
+    combat: ["swords", "#c0392b"], notifications: ["bell", "#d9534f"], accounts: ["key-round", "#c98a12"],
+    addons: ["puzzle", "#4a8a5a"], updates: ["refresh-cw", "#5b6b84"]};
+  // A plugin's glyph (plugin-host's ICONS) as the Lucide icon the hub draws for it.
+  const GLYPH_LUCIDE = {chart: "bar-chart-3", users: "users", shield: "shield-check", swords: "swords",
+    activity: "activity", "maximize-2": "maximize-2", "trash-2": "trash-2", x: "x", grid: "layout-grid",
+    layers: "layers", sliders: "sliders-horizontal", plug: "plug", download: "download", columns: "columns-3",
+    plus: "plus", history: "history", list: "list", alert: "alert-triangle", search: "search",
+    bag: "shopping-bag", keyboard: "keyboard", bell: "bell", key: "key-round"};
+  // The plugins that come with axidps keep the mockup's own icon and colour.
+  const BUNDLED_TILE = {"axidps.perf": ["gauge", "#c98a12"], "axidps.cursors": ["mouse-pointer-2", "#1a92a8"],
+    "axidps.outline": ["scan-face", "#c04a8f"]};
+  // Other plugins: their accent ("#rrggbb") if they give one, else one of these picked by their id, so
+  // a plugin keeps its colour. A plugin that is off is grey.
+  const TILE_COLOURS = ["#3d7bf5", "#8957e5", "#2ea043", "#d1453b", "#c98a12", "#1a92a8", "#c04a8f", "#c8652a", "#5865f2"];
+  const TILE_OFF = "#3a414d";
+  const defaultHas = n => typeof axidpsLucide !== "undefined" && axidpsLucide.has(n);
+  // pick: the icon the plugin chose (its manifest's `icon`, a Lucide name), first if the page has
+  // it; icon: its window's glyph or its store listing's icon (a glyph name, or a Lucide name).
+  // has(name): whether the page can draw Lucide icon `name` (icons-lucide.js).
+  function pluginTile({id, icon, pick, accent, on} = {}, has = defaultHas) {
+    const own = BUNDLED_TILE[id];
+    const known = n => typeof n !== "string" || !n ? ""
+      : Object.prototype.hasOwnProperty.call(GLYPH_LUCIDE, n) ? GLYPH_LUCIDE[n]
+      : typeof has === "function" && has(n) ? n : "";
+    const lucide = known(pick) || (own ? own[0] : "") || known(icon) || "plug";
+    let colour = typeof accent === "string" && /^#[0-9a-fA-F]{6}$/.test(accent) ? accent.toLowerCase() : own ? own[1] : "";
+    if (!colour) {
+      let h = 0;
+      for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      colour = TILE_COLOURS[h % TILE_COLOURS.length];
+    }
+    return {icon: lucide, colour: on === false ? TILE_OFF : colour};
+  }
+  const pageTile = id => ({icon: PAGE_TILE[id][0], colour: PAGE_TILE[id][1]});
+
+  // The sidebar: the top pages (the store with its update count), the installed plugins (on ones
+  // first, each with its summary line and Off when off) and the General pages (Other Addons with a dot
+  // while a clash needs the player). plugins: [{id, title, summary, description, icon, on, dev}].
+  function sidebar({plugins, updates, clash} = {}) {
+    const top = TOP_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id),
+      badge: id === "store" && updates > 0 ? Number(updates) : 0}));
+    const list = (Array.isArray(plugins) ? plugins : []).filter(p => p && p.id != null);
+    const mine = list.filter(p => p.on).concat(list.filter(p => !p.on)).map(p => ({id: "plugin:" + p.id,
+      label: String(p.title || p.id), sub: pluginSummary(p.summary, p.description), icon: p.icon || "plug",
+      tile: pluginTile({id: p.id, icon: p.icon, pick: p.pick, accent: p.accent, on: !!p.on}), off: !p.on, dev: !!p.dev}));
+    const general = GENERAL_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id), dot: id === "addons" && !!clash}));
+    return [{title: "", items: top}].concat(mine.length ? [{title: "Plugins", items: mine}] : [], [{title: "General", items: general}]);
+  }
+
+  // Back and forward, as in a browser: going somewhere new drops what was ahead. h: {back, page, fwd}.
+  // navBack/navForward skip pages `ok` turns down (a window or plugin that has gone since).
+  const NAV_MAX = 50;
+  const navStart = page => ({back: [], page: page || "windows", fwd: []});
+  function navGo(h, page) {
+    if (!page || page === h.page) return h;
+    return {back: h.back.concat(h.page).slice(-NAV_MAX), page, fwd: []};
+  }
+  function navStep(h, from, to, ok) {
+    const src = h[from].slice(), dst = h[to].concat(h.page);
+    while (src.length) {
+      const p = src.pop();
+      if (!ok || ok(p)) return from === "back" ? {back: src, page: p, fwd: dst} : {back: dst, page: p, fwd: src};
+    }
+    return from === "back" ? {back: [], page: h.page, fwd: h.fwd} : {back: h.back, page: h.page, fwd: []};
+  }
+  const navBack = (h, ok) => navStep(h, "back", "fwd", ok);
+  const navForward = (h, ok) => navStep(h, "fwd", "back", ok);
+
+  // ---- settings search: every setting the hub has, by name, where it is and other words for it.
+  // anchor: the row the page scrolls to and lights up. Plugins' and windows' entries come from
+  // searchEntries, as they change.
+  const SETTINGS = [
+    ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast colour color"],
+    ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
+    ["Blur behind", "appearance", "blur", "background soften"],
+    ["Corners", "appearance", "corners", "round radius square"],
+    ["Text size", "appearance", "text-size", "font scale bigger smaller"],
+    ["Compact", "appearance", "compact", "dense tight padding windows"],
+    ["Show window names", "appearance", "names", "title bar"],
+    ["Name size", "appearance", "name-size", "title font"],
+    ["Name alignment", "appearance", "name-align", "title centre center left right"],
+    ["Fight state", "appearance", "fight-state", "combat light timer footer"],
+    ["Players per table", "windows", "players", "rows how many scroll"],
+    ["Gap between snapped windows", "windows", "snap-gap", "snap spacing"],
+    ["Join windows that touch", "windows", "join", "merge group"],
+    ["Drag windows by their title bar", "windows", "drag-title", "move"],
+    ["Hide with the world map", "windows", "worldmap", "map"],
+    ["Where Details opens", "windows", "details-place", "player breakdown beside"],
+    ["Drag Details by its title bar", "windows", "details-drag", "player breakdown move"],
+    ["Welcome tour", "windows", "tour", "intro show again"],
+    ["New window", "windows", "new-window", "custom create add copy"],
+    ["Arrange windows", "windows", "arrange", "move edit layout"],
+    ["Profiles", "profiles", "profiles", "layout character switch"],
+    ["WvW siege, gates and walls", "combat", "wvw_gadgets", "count gadgets"],
+    ["WvW guards and NPCs", "combat", "wvw_npcs", "count npc golems"],
+    ["Share healing and condi damage", "combat", "relay", "squad heals condition"],
+    ["Log folder", "combat", "logdir", "logs elite insights evtc uploader"],
+    ["Keep a fight going", "combat", "regroup", "regroup wait split log end pause squad leaves combat"],
+    ["Clear this fight", "combat", "clear-fight", "reset blank"],
+    ["Restart the session", "combat", "clear-session", "reset clear whole session"],
+    ["Hotkeys", "hotkeys", "", "keys keybind shortcut"],
+    ["Plugin notices", "notifications", "notices", "toast message"],
+    ["Plugin sounds", "notifications", "sounds", "audio"],
+    ["Volume", "notifications", "volume", "sound loud audio"],
+    ["GW2 API keys", "accounts", "gw2api", "api key token account"],
+    ["Nexus", "addons", "nexus", "addon loader dll"],
+    ["arcdps", "addons", "arcdps", "addon dll"],
+    ["arcdps plugins", "addons", "arcdps-plugins", "addon dll"],
+    ["Update plugins automatically", "updates", "auto-update", "automatic by themselves plugins"],
+    ["Test builds", "updates", "test-builds", "beta prerelease"],
+    ["Developer mode", "updates", "dev-mode", "sideload developer pass"],
+    ["Install AxiDPS updates", "updates", "check", "automatically check version new update"],
+  ].map(([label, page, anchor, kw]) => ({label, where: PAGE_TITLE[page], page, anchor, kw}));
+
+  // The whole search list: SETTINGS, then the windows (each its own page), axidps's own hotkeys, the
+  // installed plugins (their page, settings and hotkeys) and the store's other plugins.
+  // windows: [{id, name, note}]; ownKeys: [{name, fullId}]; plugins: [{id, title, summary, description,
+  // tags, fields: [label | {label, anchor}], keys: [{name, fullId}]}]; storeOnly: [{id, title,
+  // description, tags}]. A field given as just its label is anchored by its place, "pf:<i>".
+  function searchEntries({windows, ownKeys, plugins, storeOnly} = {}) {
+    const out = SETTINGS.slice(), arr = v => Array.isArray(v) ? v : [];
+    const key = (k, title) => ({label: String(k.name), where: "Hotkeys · " + title, page: "hotkeys",
+      anchor: "hk:" + (k.fullId || ""), kw: "key shortcut keybind"});
+    for (const w of arr(windows)) if (w && w.id != null)
+      out.push({label: String(w.name || w.id), where: "Windows" + (w.note ? " · " + w.note : ""), page: "win:" + w.id, anchor: "", kw: "window"});
+    for (const k of arr(ownKeys)) if (k && k.name) out.push(key(k, "AxiDPS"));
+    for (const p of arr(plugins)) {
+      if (!p || p.id == null) continue;
+      const title = String(p.title || p.id);
+      out.push({label: title, where: "Plugins", page: "plugin:" + p.id, anchor: "",
+        kw: ["plugin", pluginSummary(p.summary, p.description)].concat(arr(p.tags)).join(" ")});
+      arr(p.fields).forEach((f, i) => {
+        const label = f && typeof f === "object" ? f.label : f;
+        if (label) out.push({label: String(label), where: title, page: "plugin:" + p.id,
+          anchor: f && typeof f === "object" && f.anchor ? String(f.anchor) : "pf:" + i, kw: ""});
+      });
+      for (const k of arr(p.keys)) if (k && k.name) out.push(key(k, title));
+    }
+    for (const p of arr(storeOnly)) if (p && p.id != null)
+      out.push({label: String(p.title || p.id), where: "Plugin Store", page: "store:" + p.id, anchor: "",
+        kw: ["plugin install get", p.description || ""].concat(arr(p.tags)).join(" ")});
+    return out;
+  }
+  // The entries matching `query`: every word in the label, where it is or its other words (any case).
+  // Best first: a label that starts with the query, then one with a word starting with it, then a label
+  // holding it, then the rest; ties keep the list's order. At most `limit`.
+  function searchSettings(query, entries, limit = 30) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) return [];
+    const words = q.split(/\s+/);
+    const rank = e => {
+      const l = e.label.toLowerCase();
+      return l.startsWith(q) ? 0 : l.split(/[\s,&·]+/).some(w => w.startsWith(words[0])) ? 1 : l.includes(q) ? 2 : 3;
+    };
+    return (Array.isArray(entries) ? entries : [])
+      .filter(e => e && textMatch(q, [e.label, e.where, e.kw]))
+      .map((e, i) => [rank(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1])
+      .slice(0, Math.max(0, limit)).map(x => x[2]);
+  }
+
+  return {TABS, tabFor, addonRows,
+    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
+    navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;

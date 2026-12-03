@@ -1,6 +1,7 @@
 {
   "id": "yourname.my-plugin",
   "name": "My Plugin",
+  "summary": "What it does, in a few words",
   "version": "0.1.0",
   "author": "yourname",
   "api": 1,
