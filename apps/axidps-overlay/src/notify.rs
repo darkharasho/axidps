@@ -17,6 +17,8 @@ const MAX_SECONDS: u32 = 10;
 pub const COPY_AFTER_CLICK: Duration = Duration::from_millis(1500);
 /// At most this much text is copied.
 pub const MAX_COPY: usize = 4096;
+/// At most this much of a profile code (Options > Profiles) is copied or pasted.
+pub const MAX_CODE: usize = 65_536;
 
 /// Mono 16-bit samples at `rate` Hz.
 #[derive(Debug, Clone, PartialEq)]

@@ -25,7 +25,7 @@ use axidps_core::relay::sharing::{Link, Sharing};
 use axidps_core::relay::wire::{WireCombat, room_id};
 use axidps_core::relay::{DEFAULT_RELAY_URL, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
-use axidps_core::rules::{Trigger, WvwRules};
+use axidps_core::rules::{self, Trigger, WvwRules};
 use axidps_core::saved_logs::{Saved, SavedLogs};
 use axidps_core::squad::Squad;
 use axidps_protocol::v2::{Event, RingHost};
@@ -682,6 +682,7 @@ impl App {
                     l.stats.set_counting(counting);
                     // A WvW fight with only switched-off targets saves no log.
                     self.processor.set_counting(counting);
+                    self.processor.set_regroup_ms(rules::regroup_ms_from_ui_json(&v));
                     // The hub's log folder (cleared: back to the default one).
                     if let Some(want) = hub_log_dir(&v).or_else(|| self.default_dir.clone())
                         && want != self.dir

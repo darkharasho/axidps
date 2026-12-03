@@ -445,8 +445,8 @@ test("keyLabel and hubKeyNote: Alt before Shift, as the hub has always shown it"
   assert.strictEqual(H.keyLabel("Ctrl+Shift+Alt+K"), "Ctrl+Alt+Shift+K");
   assert.strictEqual(H.keyLabel("F7"), "F7");
   assert.strictEqual(H.keyLabel(null), "");
-  assert.strictEqual(H.hubKeyNote("F9"), "F9 opens and closes this");
-  assert.strictEqual(H.hubKeyNote(""), "Alt+Shift+M opens and closes this");
+  assert.strictEqual(H.hubKeyNote("F9"), "F9");
+  assert.strictEqual(H.hubKeyNote(""), "Alt+Shift+M");
 });
 
 test("pluginRows marks sideloaded (DEV) plugins and counts them", () => {
@@ -571,6 +571,44 @@ test("sidebar lists top pages, plugins (on first) and General", () => {
   assert.deepStrictEqual(s[2].items.filter(i => i.dot).map(i => i.id), ["addons"]);
 });
 
+test("sidebar tiles: the mockup's per page, a plugin's from its glyph and id, grey when off", () => {
+  const s = H.sidebar({plugins: [
+    {id: "axidps.perf", title: "Performance", icon: "activity", on: true},
+    {id: "x.y", title: "X", icon: "users", on: true},
+    {id: "x.z", title: "Z", icon: "nonsense", accent: "#A1B2C3", on: true},
+    {id: "x.off", title: "Off", icon: "bell", on: false},
+  ]});
+  assert.deepStrictEqual(s[0].items[0].tile, {icon: "layout-dashboard", colour: "#3d6fd9"});
+  assert.deepStrictEqual(s[2].items.find(i => i.id === "addons").tile, {icon: "puzzle", colour: "#4a8a5a"});
+  const t = Object.fromEntries(s[1].items.map(i => [i.id, i.tile]));
+  assert.deepStrictEqual(t["plugin:axidps.perf"], {icon: "gauge", colour: "#c98a12"});
+  assert.strictEqual(t["plugin:x.y"].icon, "users");
+  assert.match(t["plugin:x.y"].colour, /^#[0-9a-f]{6}$/);
+  assert.deepStrictEqual(t["plugin:x.z"], {icon: "plug", colour: "#a1b2c3"});
+  assert.deepStrictEqual(t["plugin:x.off"], {icon: "bell", colour: "#3a414d"});
+  // The same id always gets the same colour; an accent that isn't #rrggbb is ignored.
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "users"}).colour, t["plugin:x.y"].colour);
+  assert.strictEqual(H.pluginTile({id: "x.y", accent: "red; background:url(x)"}).colour, t["plugin:x.y"].colour);
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "__proto__"}).icon, "plug");
+});
+
+test("a plugin's chosen icon comes first, if the page has it", () => {
+  const has = n => ["timer", "gauge"].includes(n);
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "chart", pick: "timer"}, has).icon, "timer");
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "chart", pick: "nope"}, has).icon, "bar-chart-3", "unknown pick: its glyph");
+  assert.strictEqual(H.pluginTile({id: "axidps.perf", icon: "activity", pick: "timer"}, has).icon, "timer", "even over a bundled default");
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "gauge"}, has).icon, "gauge", "a listing's Lucide name");
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "nope"}, has).icon, "plug");
+  assert.strictEqual(H.pluginTile({id: "x.y", icon: "chart", pick: "__proto__"}, () => false).icon, "bar-chart-3");
+});
+
+test("every tile icon is one the page has", () => {
+  const L = require("./icons-lucide.js");
+  for (const [icon] of Object.values(H.PAGE_TILE)) assert.ok(L.has(icon), icon);
+  for (const icon of Object.values(H.GLYPH_LUCIDE)) assert.ok(L.has(icon), icon);
+  for (const id of ["axidps.perf", "axidps.cursors", "axidps.outline"]) assert.ok(L.has(H.pluginTile({id}).icon), id);
+});
+
 test("sidebar with no plugins, no updates and no clash", () => {
   const s = H.sidebar();
   assert.deepStrictEqual(s.map(x => x.title), ["", "General"]);
@@ -649,7 +687,7 @@ test("searchEntries takes anchored fields and axidps's own hotkeys", () => {
 test("searchSettings matches all words and ranks label hits first", () => {
   const all = H.searchEntries({windows: [{id: "blurwin", name: "My blur window"}]});
   const r = H.searchSettings("blur", all);
-  assert.strictEqual(r[0].label, "Blur");
+  assert.strictEqual(r[0].label, "Blur behind");
   assert.ok(r.some(e => e.page === "win:blurwin"));
   assert.strictEqual(H.searchSettings("opacity", all)[0].label, "Transparency");
   assert.strictEqual(H.searchSettings("SEE through", all)[0].label, "Transparency");

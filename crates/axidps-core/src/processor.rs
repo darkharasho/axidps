@@ -88,6 +88,9 @@ struct Active {
     /// A hit between the squad and something the counting settings count was seen (or the
     /// settings skipped nothing when it landed).
     counted: bool,
+    /// When the last squad member left combat, while the fight waits `regroup_ms` for the squad
+    /// to come back. A squad combat enter or squad strike clears it.
+    empty_since: Option<u64>,
 }
 
 pub struct Processor {
@@ -230,6 +233,12 @@ impl Processor {
         self.counting = c;
     }
 
+    /// How long a fight waits for the squad to come back into combat before it ends (0: it
+    /// ends when the last member leaves combat, as arcdps does).
+    pub fn set_regroup_ms(&mut self, ms: u64) {
+        self.rules.regroup_ms = ms;
+    }
+
     /// The counting settings skip some targets on this map.
     fn skipping(&self) -> bool {
         let c = self.counting;
@@ -331,7 +340,7 @@ impl Processor {
                         // The log records why it ended: the tripped state, not the start one.
                         a.fight.status = Some(*ev);
                         a.fight.unix_at = Some((time_ms, unix_s));
-                        outcome = self.end_at(time_ms);
+                        outcome = self.end_now(time_ms);
                     }
                 } else {
                     self.blocked = false;
@@ -346,7 +355,7 @@ impl Processor {
                 if self.map_changed(ev) {
                     if let Some(a) = self.active.as_mut() {
                         a.fight.map_exit = true;
-                        outcome = self.end_at(time_ms);
+                        outcome = self.end_now(time_ms);
                     }
                     self.forget_instances();
                 } else if let Some(a) = self.active.as_mut() {
@@ -358,7 +367,7 @@ impl Processor {
             Event::LogControl { action, .. } => match action {
                 LogAction::End => {
                     if self.active.is_some() {
-                        outcome = self.end_at(time_ms);
+                        outcome = self.end_now(time_ms);
                     }
                 }
                 LogAction::Start => {
@@ -534,6 +543,12 @@ impl Processor {
         &self.registry
     }
 
+    /// While the recording fight waits for the squad to come back (`regroup_ms`): when the last
+    /// squad member left combat. `None` otherwise (always with no grace).
+    pub fn waiting_since(&self) -> Option<u64> {
+        self.active.as_ref()?.empty_since
+    }
+
     pub fn tick(&mut self, now_ms: u64) -> Option<FightOutcome> {
         self.check_inactive(now_ms)
     }
@@ -554,14 +569,31 @@ impl Processor {
         self.header_status = Some((group_state, dll_version));
     }
 
-    /// End a recording fight at its last activity (shutdown).
+    /// End a recording fight at its last activity (shutdown), or at the last exit if it is
+    /// waiting for the squad to come back.
     pub fn flush(&mut self) -> Option<FightOutcome> {
-        let at = self.active.as_ref()?.last_activity_ms;
-        self.end_at(at)
+        let a = self.active.as_ref()?;
+        match a.empty_since {
+            Some(at) => self.end_waiting(at),
+            None => {
+                let at = a.last_activity_ms;
+                self.end_at(at)
+            }
+        }
     }
 
     fn check_inactive(&mut self, now_ms: u64) -> Option<FightOutcome> {
-        let last = self.active.as_ref()?.last_activity_ms;
+        let a = self.active.as_ref()?;
+        // While waiting for the squad to come back, the wait governs (it may be longer than
+        // `inactive_ms`).
+        if let Some(at) = a.empty_since {
+            return if now_ms.saturating_sub(at) > self.rules.regroup_ms {
+                self.end_waiting(at)
+            } else {
+                None
+            };
+        }
+        let last = a.last_activity_ms;
         if now_ms.saturating_sub(last) > self.rules.inactive_ms {
             self.end_at(last)
         } else {
@@ -642,6 +674,7 @@ impl Processor {
             last_activity_ms: time_ms,
             in_combat,
             counted: false,
+            empty_since: None,
         });
         if let Some(ev) = trigger {
             // Cannot end the fight: it only adds to the in-combat set.
@@ -667,7 +700,8 @@ impl Processor {
             .copied()
             .filter(|&id| self.registry.agent(id).is_some_and(|x| x.in_combat))
             .collect();
-        let (mut activity, mut empties) = (false, false);
+        // `back`: the squad is fighting again (a combat enter or a squad hit; an exit is not).
+        let (mut activity, mut empties, mut back) = (false, false, false);
         let counted = match *ev {
             Event::Strike { src, dst, value, .. } | Event::BuffDamage { src, dst, value, .. }
                 if value != 0 =>
@@ -678,6 +712,10 @@ impl Processor {
         };
         let a = self.active.as_mut()?;
         a.counted |= counted;
+        // One of them while waiting: the squad is in combat again, so the wait is over.
+        if !fighting.is_empty() {
+            a.empty_since = None;
+        }
         a.in_combat.extend(fighting);
         a.fight.events.push((time_ms, *ev));
         if let Event::Pov { id } = *ev {
@@ -686,11 +724,13 @@ impl Processor {
         a.fight.squad_seen.extend(seen.iter().copied());
         match *ev {
             Event::Strike { src, dst, .. } | Event::BuffDamage { src, dst, .. } => {
-                activity = seen.contains(&src) || seen.contains(&dst)
+                activity = seen.contains(&src) || seen.contains(&dst);
+                back = activity;
             }
             Event::Combat { id, in_combat } if seen.contains(&id) => {
                 activity = true;
                 if in_combat {
+                    back = true;
                     a.in_combat.insert(id);
                 } else {
                     empties = a.in_combat.remove(&id) && a.in_combat.is_empty();
@@ -701,7 +741,37 @@ impl Processor {
         if activity {
             a.last_activity_ms = time_ms;
         }
-        if empties { self.end_at(time_ms) } else { None }
+        if back {
+            a.empty_since = None;
+        }
+        if !empties {
+            None
+        } else if self.rules.regroup_ms == 0 {
+            self.end_at(time_ms)
+        } else {
+            a.empty_since = Some(time_ms);
+            None
+        }
+    }
+
+    /// End the recording fight now (map change, core off, `LogControl::End`), or at the last
+    /// exit if it is waiting for the squad to come back.
+    fn end_now(&mut self, time_ms: u64) -> Option<FightOutcome> {
+        match self.active.as_ref()?.empty_since {
+            Some(at) => self.end_waiting(at),
+            None => self.end_at(time_ms),
+        }
+    }
+
+    /// End a fight that waited for the squad to come back and it didn't: it ends at the last
+    /// exit, `at`, and everything recorded while waiting is dropped. None of it brought the squad
+    /// back (a squad hit or combat enter would have cancelled the wait), but it can still be the
+    /// squad's: heals, cleanses, boons and other non-strike events on or by squad members, as well
+    /// as everything around them.
+    fn end_waiting(&mut self, at: u64) -> Option<FightOutcome> {
+        let a = self.active.as_mut()?;
+        a.fight.events.retain(|&(t, _)| t <= at);
+        self.end_at(at)
     }
 
     fn end_at(&mut self, end_ms: u64) -> Option<FightOutcome> {
@@ -744,7 +814,16 @@ mod tests {
     use crate::registry::tests::{add, name_events};
     use axidps_protocol::v2::{AgentKind, NameField};
 
+    /// No regroup grace: a fight ends when the last squad member leaves combat, as arcdps does.
     fn p() -> Processor {
+        Processor::new(WvwRules {
+            regroup_ms: 0,
+            ..WvwRules::default()
+        })
+    }
+
+    /// The default rules: a fight waits 5 s for the squad to come back.
+    fn p_grace() -> Processor {
         Processor::new(WvwRules::default())
     }
 
@@ -839,6 +918,160 @@ mod tests {
         assert!(p.active.is_none());
     }
 
+    /// The squad leaves combat and is back within the grace: still one fight.
+    #[test]
+    fn regroup_within_grace_keeps_one_fight() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        assert!(p.push(15_000, &combat(1, false)).is_none());
+        assert!(p.active.is_some());
+        assert!(p.push(19_900, &combat(2, true)).is_none());
+        p.push(30_000, &combat(2, false));
+        let (f, _) = ended(p.tick(35_001));
+        assert_eq!((f.start_ms, f.end_ms), (0, 30_000));
+    }
+
+    /// A squad hit while waiting cancels the wait; the fight ends later by inactivity.
+    #[test]
+    fn squad_hit_after_empty_keeps_fight() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        p.push(0, &combat(1, true));
+        assert!(p.push(15_000, &combat(1, false)).is_none());
+        p.push(17_000, &strike(1, 100));
+        assert!(p.tick(22_001).is_none());
+        assert!(p.active.is_some());
+        assert!(p.tick(37_000).is_none());
+        let (f, _) = ended(p.tick(37_001));
+        assert_eq!(f.end_ms, 17_000);
+    }
+
+    /// Nobody comes back: the fight ends at the last exit, and the next enter is a new fight.
+    #[test]
+    fn empty_past_grace_ends_at_last_exit() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        assert!(p.push(15_000, &combat(1, false)).is_none());
+        assert!(p.tick(20_000).is_none());
+        let (f, _) = ended(p.tick(20_001));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(p.active.is_none());
+        p.push(21_000, &combat(1, true));
+        assert_eq!(p.active.as_ref().map(|a| a.fight.start_ms), Some(21_000));
+    }
+
+    /// Non-squad events seen while waiting are not kept in the ended fight.
+    #[test]
+    fn noise_after_empty_is_not_kept() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        enemy(&mut p, 101);
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        p.push(16_000, &strike(100, 101));
+        assert!(p.active.is_some(), "noise does not end or cancel the wait");
+        let (f, _) = ended(p.tick(20_001));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(f.events.last().unwrap().0 <= 15_000);
+        assert_eq!(f.events.last().unwrap().1, combat(1, false));
+    }
+
+    /// A map change while waiting ends the fight at the last exit, as a map exit.
+    #[test]
+    fn map_change_while_waiting_ends_at_exit() {
+        let mut p = p_grace();
+        p.push(0, &map(38));
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        let (f, _) = ended(p.push(16_000, &map(39)));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(f.map_exit);
+    }
+
+    /// A grace longer than `inactive_ms`: the wait governs, not inactivity. The fight still
+    /// ends at the last exit, without the noise seen while waiting.
+    #[test]
+    fn grace_longer_than_inactivity_waits_it_out() {
+        let mut p = Processor::new(WvwRules {
+            regroup_ms: 25_000,
+            ..WvwRules::default()
+        });
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        enemy(&mut p, 101);
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        p.push(16_000, &strike(100, 101));
+        assert!(p.tick(35_001).is_none(), "inactivity does not end a waiting fight");
+        assert!(p.tick(40_000).is_none());
+        let (f, _) = ended(p.tick(40_001));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(f.events.iter().all(|&(t, _)| t <= 15_000));
+    }
+
+    /// Core turning off while waiting ends the fight at the last exit, with the trip recorded.
+    #[test]
+    fn core_trip_while_waiting_ends_at_exit() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        enemy(&mut p, 101);
+        p.push(0, &status(0, 1_700_000_000));
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        p.push(16_000, &strike(100, 101));
+        let (f, _) = ended(p.push(17_000, &status(2, 1_700_000_017)));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(f.events.iter().all(|&(t, _)| t <= 15_000));
+        assert!(matches!(f.status, Some(Event::Status { group_state, .. }) if group_state[0] == 2));
+        assert_eq!(f.unix_at, Some((17_000, 1_700_000_017)));
+    }
+
+    /// `LogControl::End` while waiting ends the fight at the last exit.
+    #[test]
+    fn log_end_while_waiting_ends_at_exit() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        enemy(&mut p, 101);
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        p.push(16_000, &strike(100, 101));
+        let end = Event::LogControl {
+            action: LogAction::End,
+            reason: 0,
+        };
+        let (f, _) = ended(p.push(17_000, &end));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(f.events.iter().all(|&(t, _)| t <= 15_000));
+    }
+
+    /// No grace: the last exit ends the fight at once (arcdps parity).
+    #[test]
+    fn zero_grace_ends_at_once() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        let (f, _) = ended(p.push(15_000, &combat(1, false)));
+        assert_eq!(f.end_ms, 15_000);
+        assert!(p.active.is_none());
+    }
+
+    /// `set_regroup_ms` changes the grace.
+    #[test]
+    fn set_regroup_ms_changes_the_grace() {
+        let mut p = p_grace();
+        p.set_regroup_ms(0);
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        assert!(p.push(15_000, &combat(1, false)).is_some());
+    }
+
     /// Replay 2026-11-24 (log 21:34:53): 19 members entered combat before the poll had marked
     /// them squad; one member's exit then ended the fight while they still fought. A member who
     /// becomes squad while in combat counts as in combat.
@@ -855,6 +1088,27 @@ mod tests {
         assert!(p.push(300, &combat(1, false)).is_none());
         assert!(p.active.is_some());
         assert!(p.push(400, &combat(7, false)).is_some(), "now the last one");
+    }
+
+    /// A member identified while waiting who is already in combat cancels the wait: the squad
+    /// is fighting again.
+    #[test]
+    fn member_identified_while_waiting_cancels_the_wait() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(100, &combat(7, true)); // not squad yet
+        assert!(p.push(15_000, &combat(1, false)).is_none());
+        assert_eq!(p.active.as_ref().unwrap().empty_since, Some(15_000));
+        p.push(16_000, &add(7, 2));
+        for e in name_events(7, NameField::Account, ":Late.0007") {
+            p.push(16_000, &e);
+        }
+        assert_eq!(p.active.as_ref().unwrap().empty_since, None);
+        assert!(p.tick(20_001).is_none(), "the wait was cancelled");
+        assert!(p.push(25_000, &combat(7, false)).is_none());
+        let (f, _) = ended(p.tick(30_001));
+        assert_eq!(f.end_ms, 25_000);
     }
 
     /// Stacks applied before a fight are in its snapshot; a despawn drops them.
@@ -1285,6 +1539,7 @@ mod tests {
         let mut p = Processor::new(WvwRules {
             trigger: Trigger::Any,
             min_squad: 0,
+            regroup_ms: 0,
             ..WvwRules::default()
         });
         enemy(&mut p, 100);
@@ -1438,6 +1693,7 @@ mod tests {
         let mut p = Processor::new(WvwRules {
             trigger: Trigger::Any,
             min_squad: 0,
+            regroup_ms: 0,
             ..WvwRules::default()
         });
         p.push(0, &map(38));
@@ -1466,6 +1722,7 @@ mod tests {
         let mut p = Processor::new(WvwRules {
             trigger: Trigger::Any,
             min_squad: 0,
+            regroup_ms: 0,
             ..WvwRules::default()
         });
         enemy(&mut p, 7);

@@ -14,6 +14,9 @@ what the game would show to a PNG.
                                                    # never-enabled plugins refused, the window cap
     python3 tools/overlay-fake-dll.py --intro      # the first-run intro: shown once on a fresh
                                                    # install in the world, its frame rate, then never again
+    python3 tools/overlay-fake-dll.py --shot --page "apps/axidps-overlay/page/index.html?demo&hub&page=appearance"
+                                                   # no checks: the real host's render of a demo state as
+                                                   # shot.png (--screen 2560x1440, --plugin DIR to install one)
     python3 tools/overlay-fake-dll.py --parity-save DIR   # crop Fight, Timeline and Healing in
     python3 tools/overlay-fake-dll.py --parity-check DIR  # every theme x compact; compare to DIR's
 
@@ -316,6 +319,27 @@ class Dll:
 
 
 DLLS = []
+
+
+def settle(shm, run, still=2.0, most=30.0):
+    """Until the window table has kept the same windows in the same places for `still` seconds (at
+    most `most`), then a moment more for the frames to paint: a demo page opens windows and the hub
+    over its first few seconds, and a shot taken at the first table catches none of it."""
+    key = lambda: [(w["name"], w["sx"], w["sy"], w["atlas"][2], w["atlas"][3]) for w in shm.table()[3]]
+    # A host that starts slowly (a busy machine) shows no window for a while: wait for the first
+    # one (up to a minute) before the `most` seconds start, so the shot isn't of an empty screen.
+    first = time.time() + 60.0
+    while time.time() < first and not key():
+        run(0.1)
+    end, last, since = time.time() + most, None, time.time()
+    while time.time() < end:
+        k = key()
+        if k != last:
+            last, since = k, time.time()
+        elif k and time.time() - since >= still:
+            break
+        run(0.1)
+    run(1.0)
 
 
 # A player plugin for the frame check: magenta 150x50, and it reports what reached it with
@@ -1297,12 +1321,17 @@ def parity(a, d, save_dir=None, check_dir=None):
 
 
 def main():
+    global SCREEN_W, SCREEN_H
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default=os.path.join(ROOT, "apps/axidps-overlay/target/release/axidps-overlay"))
     ap.add_argument("--out", default=tempfile.mkdtemp(prefix="axidps-overlay-test-"))
     ap.add_argument("--page", default=os.path.join(ROOT, "apps/axidps-overlay/page/index.html"))
     ap.add_argument("--shot", action="store_true",
                     help="no checks: wait for the page to settle and write shot.png (e.g. with a demo page)")
+    ap.add_argument("--screen", default=f"{SCREEN_W}x{SCREEN_H}", metavar="WxH",
+                    help="the game's screen size the DLL reports (default 1600x900)")
+    ap.add_argument("--plugin", action="append", default=[], metavar="DIR",
+                    help="with --shot: copy this plugin folder into the player plugin folder first")
     ap.add_argument("--devtools", action="store_true", help="start the host with --devtools and check the server")
     ap.add_argument("--dev", action="store_true", help="only the developer mode check")
     ap.add_argument("--popup", action="store_true", help="only the plugin pop-up check (tools/plugin-tests/t.popup)")
@@ -1315,6 +1344,10 @@ def main():
                     help="only pixel parity: crop Fight, Timeline and Healing in every theme and compact mode to DIR")
     ap.add_argument("--parity-check", metavar="DIR", help="only pixel parity: compare the crops with DIR's")
     a = ap.parse_args()
+    m = re.fullmatch(r"(\d{3,5})x(\d{3,5})", a.screen)
+    if not m or not (640 <= int(m[1]) <= 7680 and 480 <= int(m[2]) <= 4320):
+        raise SystemExit("--screen takes WxH, like 2560x1440")
+    SCREEN_W, SCREEN_H = int(m[1]), int(m[2])
     d = a.out
     os.makedirs(d, exist_ok=True)
     if a.parity_save or a.parity_check:
@@ -1347,6 +1380,21 @@ def main():
     # depend on what is installed in ~/.config/axidps/plugins.
     user_plugins = os.path.join(d, "user-plugins")
     os.makedirs(user_plugins, exist_ok=True)
+    # --shot --plugin: installed and already on in the saved state (as the player's OK would leave
+    # it), so the host serves its files from the first load, not only once the page has saved.
+    on = {}
+    for src in a.plugin if a.shot else []:
+        dst = os.path.join(user_plugins, os.path.basename(os.path.normpath(src)))
+        if not os.path.exists(dst):
+            shutil.copytree(src, dst)
+        with open(os.path.join(dst, "axidps-plugin.json")) as f:
+            m = json.load(f)
+        granted = list(m.get("permissions", [])) + ["net:" + h for h in m.get("network", [])] \
+            + ["chan:" + c for c in m.get("channels", [])] + ["gw2:" + g for g in m.get("gw2api", [])]
+        on[m["id"]] = {"enabled": True, "granted": granted}
+    if on:
+        with open(ui, "w") as f:
+            json.dump({"plugins": on}, f)
     host = start_host(a, d, shm_path, ui, live, user_plugins, extra, forge=True)
     try:
         shm = wait_shm(shm_path)
@@ -1354,7 +1402,7 @@ def main():
         run = Dll(shm).run
         got = run(30, lambda: shm.table()[3])
         if a.shot:
-            run(3)
+            settle(shm, run)
             composite(shm, os.path.join(d, "shot.png"))
             return
         check(got, "host publishes a window table once the DLL heartbeat moves")

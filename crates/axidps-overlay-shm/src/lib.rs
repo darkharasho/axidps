@@ -165,6 +165,12 @@ pub const FLAG_WORLD: u32 = 16;
 /// Window flag: clicks pass through (a plugin pop-up). The DLL draws the window but never treats
 /// it as under the mouse, so input goes to the game or to whatever lies under it.
 pub const FLAG_PASS: u32 = 32;
+/// Window flag, with `FLAG_GROUP`: outside edit mode, the page asks that the left press held on
+/// this merged window become a pull (the Drag windows option, the press on a table's title bar).
+/// At the next move the DLL sends the page `kind::UP` off every window (so nothing is clicked),
+/// then pulls from the press point as in edit mode: `kind::PULL` on each move, the `FLAG_GRAB`
+/// hand-off, `kind::PULL_END` at the release. Ignored in edit mode and without a held press.
+pub const FLAG_PULL: u32 = 64;
 
 /// `kind::DRAG`'s `button`: the grab point inside the dragged window, each half clamped to 0-65535.
 pub fn pack_grab(gx: i32, gy: i32) -> u32 {
@@ -1044,6 +1050,17 @@ mod tests {
         // The pulled window itself never takes it; nothing flagged: none.
         assert_eq!(grab_target([(1u64, FLAG_GROUP | FLAG_GRAB, r(5, 5))], 1), None);
         assert_eq!(grab_target([(2u64, 0, r(0, 0))], 1), None);
+    }
+
+    #[test]
+    fn window_flags_are_distinct_bits() {
+        let fs = [FLAG_EDIT_INTERACTIVE, FLAG_MODAL, FLAG_GROUP, FLAG_GRAB, FLAG_WORLD, FLAG_PASS, FLAG_PULL];
+        for (i, a) in fs.iter().enumerate() {
+            assert_eq!(a.count_ones(), 1);
+            for b in &fs[i + 1..] {
+                assert_eq!(a & b, 0);
+            }
+        }
     }
 
     #[test]

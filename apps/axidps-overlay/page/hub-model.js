@@ -111,10 +111,10 @@ const axidpsHub = (() => {
   // next game start, and whether it can. A note whose addon is turning off says so, dismissed or not.
   const CLASHES = [
     [1, "cta", "Commander Tag Accessibility",
-      "Commander Tag Accessibility is loaded, so axidps isn't restyling icons. " +
+      "Commander Tag Accessibility is loaded, so AxiDPS isn't restyling icons. " +
       "Turn one of them off in Nexus to use the other."],
     [2, "outline", "arcdps Player Outline",
-      "arcdps Player Outline is loaded, so the axidps outline and markers are off. " +
+      "arcdps Player Outline is loaded, so the AxiDPS outline and markers are off. " +
       "Remove one of them to use the other."],
   ];
   function clashNotes(st, ok) {
@@ -123,8 +123,8 @@ const axidpsHub = (() => {
     const done = Array.isArray(ok) ? ok : [];
     return CLASHES.filter(([bit, key]) => (on & bit) && ((off & bit) || !done.includes(key)))
       .map(([bit, key, name, text]) => (off & bit)
-        ? {key, bit, off: true, can, text: `${name} turns off at the next game start, so the axidps one works.`}
-        : {key, bit, off: false, can, text});
+        ? {key, bit, name, off: true, can, text: `${name} turns off at the next game start, so the AxiDPS one works.`}
+        : {key, bit, name, off: false, can, text});
   }
   // The bits to ask the DLL to turn off once the player flips `bit` (st as above).
   function clashOffAsk(st, bit) {
@@ -255,7 +255,7 @@ const axidpsHub = (() => {
   // keys from the hub (false before it says, or an older one: they stay Alt+Shift+M, H and L).
   // keep: the row has no Clear (the hub's key: it can move, but never to none).
   const OWN_KEYS = [["axidps:hub", "Shift+Alt+M", "Open or close the hub"], ["axidps:hide", "Shift+Alt+H", "Hide or show the overlay"],
-    ["axidps:edit", "Shift+Alt+L", "Move windows"]];
+    ["axidps:edit", "Shift+Alt+L", "Arrange windows"]];
   function hotkeyRows(b, waiting, can, ownCan) {
     const all = Array.isArray(b && b.rows) ? b.rows : [];
     const rows = all.filter(r => !r.own);
@@ -279,7 +279,7 @@ const axidpsHub = (() => {
   }
   // The hub's line about its own key (k: the hub key's name).
   function hubKeyNote(k) {
-    return (keyLabel(k) || "Alt+Shift+M") + " opens and closes this";
+    return keyLabel(k) || "Alt+Shift+M";
   }
 
   // The arcdps page: the host's state (axidps.addons: {can, dir, arcdps: {on, want} | null,
@@ -400,17 +400,55 @@ const axidpsHub = (() => {
     return clip(first);
   }
 
+  // The sidebar's tiles, as the design mockup draws them: a Lucide icon (icons-lucide.js) on a colour.
+  const PAGE_TILE = {windows: ["layout-dashboard", "#3d6fd9"], appearance: ["palette", "#9b59d0"],
+    profiles: ["user-round", "#5b6b84"], store: ["shopping-bag", "#1f8fe0"], hotkeys: ["keyboard", "#5b6b84"],
+    combat: ["swords", "#c0392b"], notifications: ["bell", "#d9534f"], accounts: ["key-round", "#c98a12"],
+    addons: ["puzzle", "#4a8a5a"], updates: ["refresh-cw", "#5b6b84"]};
+  // A plugin's glyph (plugin-host's ICONS) as the Lucide icon the hub draws for it.
+  const GLYPH_LUCIDE = {chart: "bar-chart-3", users: "users", shield: "shield-check", swords: "swords",
+    activity: "activity", "maximize-2": "maximize-2", "trash-2": "trash-2", x: "x", grid: "layout-grid",
+    layers: "layers", sliders: "sliders-horizontal", plug: "plug", download: "download", columns: "columns-3",
+    plus: "plus", history: "history", list: "list", alert: "alert-triangle", search: "search",
+    bag: "shopping-bag", keyboard: "keyboard", bell: "bell", key: "key-round"};
+  // The plugins that come with axidps keep the mockup's own icon and colour.
+  const BUNDLED_TILE = {"axidps.perf": ["gauge", "#c98a12"], "axidps.cursors": ["mouse-pointer-2", "#1a92a8"],
+    "axidps.outline": ["scan-face", "#c04a8f"]};
+  // Other plugins: their accent ("#rrggbb") if they give one, else one of these picked by their id, so
+  // a plugin keeps its colour. A plugin that is off is grey.
+  const TILE_COLOURS = ["#3d7bf5", "#8957e5", "#2ea043", "#d1453b", "#c98a12", "#1a92a8", "#c04a8f", "#c8652a", "#5865f2"];
+  const TILE_OFF = "#3a414d";
+  const defaultHas = n => typeof axidpsLucide !== "undefined" && axidpsLucide.has(n);
+  // pick: the icon the plugin chose (its manifest's `icon`, a Lucide name), first if the page has
+  // it; icon: its window's glyph or its store listing's icon (a glyph name, or a Lucide name).
+  // has(name): whether the page can draw Lucide icon `name` (icons-lucide.js).
+  function pluginTile({id, icon, pick, accent, on} = {}, has = defaultHas) {
+    const own = BUNDLED_TILE[id];
+    const known = n => typeof n !== "string" || !n ? ""
+      : Object.prototype.hasOwnProperty.call(GLYPH_LUCIDE, n) ? GLYPH_LUCIDE[n]
+      : typeof has === "function" && has(n) ? n : "";
+    const lucide = known(pick) || (own ? own[0] : "") || known(icon) || "plug";
+    let colour = typeof accent === "string" && /^#[0-9a-fA-F]{6}$/.test(accent) ? accent.toLowerCase() : own ? own[1] : "";
+    if (!colour) {
+      let h = 0;
+      for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      colour = TILE_COLOURS[h % TILE_COLOURS.length];
+    }
+    return {icon: lucide, colour: on === false ? TILE_OFF : colour};
+  }
+  const pageTile = id => ({icon: PAGE_TILE[id][0], colour: PAGE_TILE[id][1]});
+
   // The sidebar: the top pages (the store with its update count), the installed plugins (on ones
   // first, each with its summary line and Off when off) and the General pages (Other Addons with a dot
   // while a clash needs the player). plugins: [{id, title, summary, description, icon, on, dev}].
   function sidebar({plugins, updates, clash} = {}) {
-    const top = TOP_PAGES.map(([id, label]) => ({id, label, icon: id,
+    const top = TOP_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id),
       badge: id === "store" && updates > 0 ? Number(updates) : 0}));
     const list = (Array.isArray(plugins) ? plugins : []).filter(p => p && p.id != null);
     const mine = list.filter(p => p.on).concat(list.filter(p => !p.on)).map(p => ({id: "plugin:" + p.id,
       label: String(p.title || p.id), sub: pluginSummary(p.summary, p.description), icon: p.icon || "plug",
-      off: !p.on, dev: !!p.dev}));
-    const general = GENERAL_PAGES.map(([id, label]) => ({id, label, icon: id, dot: id === "addons" && !!clash}));
+      tile: pluginTile({id: p.id, icon: p.icon, pick: p.pick, accent: p.accent, on: !!p.on}), off: !p.on, dev: !!p.dev}));
+    const general = GENERAL_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id), dot: id === "addons" && !!clash}));
     return [{title: "", items: top}].concat(mine.length ? [{title: "Plugins", items: mine}] : [], [{title: "General", items: general}]);
   }
 
@@ -439,10 +477,10 @@ const axidpsHub = (() => {
   const SETTINGS = [
     ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast colour color"],
     ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
-    ["Blur", "appearance", "blur", "background"],
+    ["Blur behind", "appearance", "blur", "background soften"],
     ["Corners", "appearance", "corners", "round radius square"],
     ["Text size", "appearance", "text-size", "font scale bigger smaller"],
-    ["Compact windows", "appearance", "compact", "dense tight padding"],
+    ["Compact", "appearance", "compact", "dense tight padding windows"],
     ["Show window names", "appearance", "names", "title bar"],
     ["Name size", "appearance", "name-size", "title font"],
     ["Name alignment", "appearance", "name-align", "title centre center left right"],
@@ -460,22 +498,23 @@ const axidpsHub = (() => {
     ["Profiles", "profiles", "profiles", "layout character switch"],
     ["WvW siege, gates and walls", "combat", "wvw_gadgets", "count gadgets"],
     ["WvW guards and NPCs", "combat", "wvw_npcs", "count npc golems"],
-    ["Share healing and condition damage", "combat", "relay", "squad heals condi"],
+    ["Share healing and condi damage", "combat", "relay", "squad heals condition"],
     ["Log folder", "combat", "logdir", "logs elite insights evtc uploader"],
+    ["Keep a fight going", "combat", "regroup", "regroup wait split log end pause squad leaves combat"],
     ["Clear this fight", "combat", "clear-fight", "reset blank"],
-    ["Clear session", "combat", "clear-session", "reset whole session"],
+    ["Restart the session", "combat", "clear-session", "reset clear whole session"],
     ["Hotkeys", "hotkeys", "", "keys keybind shortcut"],
     ["Plugin notices", "notifications", "notices", "toast message"],
     ["Plugin sounds", "notifications", "sounds", "audio"],
-    ["Sound volume", "notifications", "volume", "loud audio"],
+    ["Volume", "notifications", "volume", "sound loud audio"],
     ["GW2 API keys", "accounts", "gw2api", "api key token account"],
     ["Nexus", "addons", "nexus", "addon loader dll"],
     ["arcdps", "addons", "arcdps", "addon dll"],
     ["arcdps plugins", "addons", "arcdps-plugins", "addon dll"],
-    ["Update plugins by themselves", "updates", "auto-update", "automatic plugins"],
+    ["Update plugins automatically", "updates", "auto-update", "automatic by themselves plugins"],
     ["Test builds", "updates", "test-builds", "beta prerelease"],
     ["Developer mode", "updates", "dev-mode", "sideload developer pass"],
-    ["Install updates automatically", "updates", "check", "check version new update"],
+    ["Install AxiDPS updates", "updates", "check", "automatically check version new update"],
   ].map(([label, page, anchor, kw]) => ({label, where: PAGE_TITLE[page], page, anchor, kw}));
 
   // The whole search list: SETTINGS, then the windows (each its own page), axidps's own hotkeys, the
@@ -525,7 +564,7 @@ const axidpsHub = (() => {
   }
 
   return {TABS, tabFor, addonRows,
-    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
+    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot};
 })();

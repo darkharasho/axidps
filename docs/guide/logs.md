@@ -16,8 +16,8 @@ On Linux, axidps never writes logs to your own `~/Documents`. If it finds no pre
 no logs and waits for one (see [Troubleshooting](troubleshooting.md#no-logs-on-linux)).
 
 To save logs somewhere else, copy the folder's path, then in the hub go to **Combat & Logs** and
-press **Paste folder** (typing doesn't work in the overlay). AxiDPS makes the folder if
-it's missing and switches to it right away, with no restart. **Use default** goes back to the
+press **Paste Folder** (typing doesn't work in the overlay). AxiDPS makes the folder if
+it's missing and switches to it right away, with no restart. **Use Default** goes back to the
 folder above. Point your log uploader or Elite Insights at the new folder too.
 
 On Windows, the tray icon's **Open fight logs folder** opens the folder logs go to.
@@ -33,7 +33,8 @@ still in combat hits or is hit by a strike or a condition tick.
 
 It ends when:
 
-- every squad member who was in combat has left combat;
+- every squad member who was in combat has left combat and stayed out for 5 s by default (**Keep a fight going** on the hub's Combat & Logs page;
+  0 ends it at once, as arcdps does). The log's end time is when the last one left;
 - 20 s pass with no squad activity (strikes and condition ticks from or on squad members, or
   them entering or leaving combat);
 - you change maps;
@@ -43,8 +44,8 @@ It ends when:
 A fight is kept only if it lasted at least **10 s** and at least **5 squad members** were seen
 in it. Shorter fights, and fights with fewer squad members, are discarded.
 
-The options on the hub's Combat & Logs page (**WvW: count siege, gates and walls**,
-**WvW: count NPCs**) change what the meter shows, not what a saved log holds. They do decide
+The options on the hub's Combat & Logs page (**WvW siege, gates and walls**,
+**WvW guards and NPCs**) change what the meter shows, not what a saved log holds. They do decide
 whether a WvW fight is saved at all: with one switched off, a fight in which your squad only
 hit (and was only hit by) those targets saves no log. Hitting a gate with gadgets off, or
 guards with NPCs off, leaves nothing behind; a fight with an enemy player in it is kept whole,
