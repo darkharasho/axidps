@@ -1279,11 +1279,15 @@
         // A developer pass: say so on the window itself, not only in the hub.
         const bar = ent.w.bar || ent.w.el.querySelector(".bar");
         if (label === "DEV" && bar && typeof bar.querySelector === "function" && !bar.querySelector(".badge.dev")) {
+          // In a zero-width slot after the title (index.html .devslot): it never widens the window.
+          const slot = document.createElement("span");
+          slot.className = "devslot";
           const d = document.createElement("span");
           d.className = "badge dev";
-          d.textContent = "DEV · SIDELOADED";
-          d.dataset.tip = "loaded with a developer pass: not a store build";
-          if (b && b.nextSibling) bar.insertBefore(d, b.nextSibling); else bar.appendChild(d);
+          d.textContent = "DEV";
+          d.dataset.tip = "sideloaded with a developer pass: not a store build";
+          slot.appendChild(d);
+          if (b && b.nextSibling) bar.insertBefore(slot, b.nextSibling); else bar.appendChild(slot);
         }
       }
       this.entries.push(ent);
