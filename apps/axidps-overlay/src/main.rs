@@ -666,6 +666,8 @@ struct Delegate {
     save: RefCell<Option<String>>,
     /// The page switched developer mode (`{"dev": bool}`).
     dev: Cell<Option<bool>>,
+    /// The trail clear radius from the latest save (`trailClear` in the saved settings).
+    trail_clear: Cell<Option<f32>>,
     /// The merged texture styling rules of plugins granted `textures` (`{"textures": [...]}`).
     textures: RefCell<Option<Vec<axidps_overlay_shm::texstyle::Rule>>>,
     /// The world markers of plugins granted `world`, resolved by the page (`{"world": [...]}`).
@@ -777,6 +779,7 @@ impl WebViewDelegate for Delegate {
             self.state
                 .set_saved(s.get("plugins").cloned().unwrap_or_default());
             *self.save.borrow_mut() = Some(s.to_string());
+            self.trail_clear.set(Some(trail_clear_of(s)));
         }
         if let Some(d) = v.get("dev").and_then(|x| x.as_bool()) {
             self.dev.set(Some(d));
@@ -1089,6 +1092,10 @@ struct App {
     told_layers: Option<Vec<String>>,
     /// The player's map last told to the layers worker (0: none yet).
     told_layers_map: u32,
+    /// Metres around the character where trails fade out (the player's setting), and the value
+    /// last told to the layers worker.
+    trail_clear: f32,
+    told_trail_clear: Option<f32>,
     /// Whether the DLL watches for plugin hotkeys, as last told to the page.
     told_hotkeys_can: Option<bool>,
     /// Whether the DLL takes its own keys from the page, as last told to it.
@@ -1737,6 +1744,13 @@ impl App {
                     l.ask(layers::LayerJob::Enabled(now.clone()));
                     self.told_layers = Some(now);
                 }
+                if let Some(c) = st.delegate.trail_clear.take() {
+                    self.trail_clear = c;
+                }
+                if self.told_trail_clear != Some(self.trail_clear) {
+                    l.ask(layers::LayerJob::ClearAround(self.trail_clear));
+                    self.told_trail_clear = Some(self.trail_clear);
+                }
             }
             let queued = st.delegate.layers.borrow_mut().take();
             for a in queued {
@@ -2010,6 +2024,14 @@ fn saved_ui(ui: &std::path::Path) -> Option<serde_json::Value> {
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
 }
 
+/// Metres around the player's character where plugins' trails fade out, so they don't cover it.
+const TRAIL_CLEAR_M: f32 = 2.0;
+
+/// The trail clear radius the saved settings ask for: on unless `trailClear` is false.
+fn trail_clear_of(saved: &serde_json::Value) -> f32 {
+    if saved.get("trailClear").and_then(|x| x.as_bool()) == Some(false) { 0.0 } else { TRAIL_CLEAR_M }
+}
+
 /// Developer mode: `dev: true` in the saved ui.json.
 fn saved_dev(ui: &std::path::Path) -> bool {
     saved_ui(ui).and_then(|v| v.get("dev").and_then(|d| d.as_bool())) == Some(true)
@@ -2151,6 +2173,7 @@ fn main() -> anyhow::Result<()> {
             .unwrap_or_default(),
     );
     plugins.scan();
+    let trail_clear = saved_ui(&ui).map(|v| trail_clear_of(&v)).unwrap_or(TRAIL_CLEAR_M);
     let page = std::fs::canonicalize(&page).with_context(|| format!("{}", page.display()))?;
     let sdk = sdk_dir.unwrap_or_else(|| exe_dir.join("sdk"));
     // `file:` loads only from the page's folder and the SDK (the page loads ../sdk/axidps.js).
@@ -2276,6 +2299,8 @@ fn main() -> anyhow::Result<()> {
         layers,
         told_layers: None,
         told_layers_map: 0,
+        trail_clear,
+        told_trail_clear: None,
         told_hotkeys_can: None,
         told_own_keys_can: None,
         told_pose: None,
@@ -2340,6 +2365,14 @@ mod tests {
         assert_eq!(files_job(4, &w, with(), true).err().as_deref(), Some("too big"));
         let ok = ask(json!({"n": 5, "plugin": "a.a", "op": "write", "path": "p", "data": "aGk="}));
         assert!(matches!(files_job(5, &ok, with(), true), Ok(files::Job::Write { data, .. }) if data == b"hi"));
+    }
+
+    #[test]
+    fn trail_clear_is_on_unless_turned_off() {
+        assert_eq!(trail_clear_of(&serde_json::json!({})), TRAIL_CLEAR_M);
+        assert_eq!(trail_clear_of(&serde_json::json!({"trailClear": true})), TRAIL_CLEAR_M);
+        assert_eq!(trail_clear_of(&serde_json::json!({"trailClear": "no"})), TRAIL_CLEAR_M);
+        assert_eq!(trail_clear_of(&serde_json::json!({"trailClear": false})), 0.0);
     }
 
     #[test]

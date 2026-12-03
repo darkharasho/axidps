@@ -6,13 +6,16 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use axidps_overlay_shm::atlas::{MAX_CELLS, SIZE};
+use axidps_overlay_shm::atlas::{ALIGN, MAX_CELLS, SIZE};
 use axidps_plugins::files::Store;
 
-/// Longest side a texture is scaled down to (never up).
-const MAX_SIDE: usize = 128;
-/// Edge-clamped border around each cell, so filtering never bleeds into a neighbour.
-const GUTTER: usize = 2;
+/// Longest side a texture is kept at (scaled down, never up). When the sheet can't hold
+/// everything at this size, every texture is packed again at half, down to `MIN_SIDE`.
+const MAX_SIDE: usize = 512;
+const MIN_SIDE: usize = 128;
+/// Edge-clamped border around each cell, so filtering (and the DLL's mips) never bleed into a
+/// neighbour. Cells are laid out on `ALIGN` texels.
+const GUTTER: usize = ALIGN;
 /// PNGs wider or taller than this are refused.
 const MAX_DIM: u32 = 4096;
 /// PNGs that would decode to more than this are refused.
@@ -37,7 +40,10 @@ type Key = (usize, String, u64, u64);
 struct Cached {
     /// Keeps the store alive so its pointer in the key is never reused by another store.
     _store: Arc<Store>,
+    /// At most `MAX_SIDE` a side.
     img: Option<Arc<Img>>,
+    /// Smaller copies made for a crowded sheet: (longest side, image).
+    smaller: Vec<(usize, Arc<Img>)>,
     used: u64,
 }
 
@@ -56,6 +62,8 @@ pub struct Atlas {
     pixels: Vec<u8>,
     cells: Vec<[u16; 4]>,
     layout: Vec<(Key, [u16; 4])>,
+    /// The image drawn in each `layout` cell (scaled to the side the sheet was packed at).
+    layout_imgs: Vec<Arc<Img>>,
     generation: u64,
     cache: HashMap<Key, Cached>,
     cache_bytes: usize,
@@ -68,6 +76,7 @@ impl Atlas {
             pixels: vec![0; SIZE * SIZE * 4],
             cells: Vec::new(),
             layout: Vec::new(),
+            layout_imgs: Vec::new(),
             // Wall-clock seeded: a restarted host never repeats a generation the DLL still holds.
             generation: crate::textures::now_ms().max(1),
             cache: HashMap::new(),
@@ -115,7 +124,7 @@ impl Atlas {
                 if let Some(im) = &img {
                     self.cache_bytes += im.rgba.len();
                 }
-                self.cache.insert(key.clone(), Cached { _store: store.clone(), img, used: 0 });
+                self.cache.insert(key.clone(), Cached { _store: store.clone(), img, smaller: Vec::new(), used: 0 });
             }
             self.cache.get_mut(&key).unwrap().used = self.tick;
             if self.cache[&key].img.is_none() {
@@ -130,39 +139,38 @@ impl Atlas {
             u.push(i);
         }
 
-        // Tallest first (ties keep want order), shelf by shelf.
+        // Tallest first (ties keep want order). Pack at the biggest side that fits everything.
         order.sort_by_key(|k| std::cmp::Reverse(self.cache[k].img.as_ref().unwrap().h));
-        let mut cells = vec![default_cell()];
-        let mut layout: Vec<(Key, [u16; 4])> = Vec::new();
-        let step = DEFAULT_SIDE + 2 * GUTTER;
-        let (mut x, mut y, mut shelf_h) = (step, 0, step);
-        for key in order {
-            let im = self.cache[&key].img.as_ref().unwrap();
-            let (fw, fh) = (im.w + 2 * GUTTER, im.h + 2 * GUTTER);
-            let (mut px, mut py, mut ph) = (x, y, shelf_h);
-            if px + fw > SIZE {
-                px = 0;
-                py = y + shelf_h;
-                ph = 0;
-            }
-            if py + fh > SIZE || cells.len() >= MAX_CELLS {
-                built.full += users[&key].len();
-                for &i in &users[&key] {
-                    built.cells.insert(i, 0);
+        let mut side = MAX_SIDE;
+        let (cells, layout, imgs, left) = loop {
+            let imgs: Vec<Arc<Img>> = order.iter().map(|k| self.scaled(k, side)).collect();
+            let (cells, placed, left) = pack(&imgs);
+            if left.is_empty() || side <= MIN_SIDE {
+                let mut layout = Vec::new();
+                let mut kept = Vec::new();
+                for (j, rect) in placed {
+                    layout.push((order[j].clone(), rect));
+                    kept.push(imgs[j].clone());
                 }
-                continue;
+                break (cells, layout, kept, left);
             }
-            let rect = [(px + GUTTER) as u16, (py + GUTTER) as u16, im.w as u16, im.h as u16];
-            (x, y, shelf_h) = (px + fw, py, ph.max(fh));
-            for &i in &users[&key] {
-                built.cells.insert(i, cells.len() as u16);
+            side /= 2;
+        };
+        for (n, (key, _)) in layout.iter().enumerate() {
+            for &i in &users[key] {
+                built.cells.insert(i, (n + 1) as u16);
             }
-            cells.push(rect);
-            layout.push((key, rect));
+        }
+        for j in left {
+            built.full += users[&order[j]].len();
+            for &i in &users[&order[j]] {
+                built.cells.insert(i, 0);
+            }
         }
 
         if layout != self.layout {
             self.layout = layout;
+            self.layout_imgs = imgs;
             self.cells = cells;
             self.generation += 1;
             self.repaint();
@@ -179,11 +187,25 @@ impl Atlas {
         if self.cells.is_empty() {
             self.cells.push(default_cell());
         }
-        for (key, rect) in &self.layout {
-            if let Some(Cached { img: Some(im), .. }) = self.cache.get(key) {
-                blit(&mut self.pixels, im, *rect);
-            }
+        for ((_, rect), im) in self.layout.iter().zip(&self.layout_imgs) {
+            blit(&mut self.pixels, im, *rect);
         }
+    }
+
+    /// The cached image of `key` at most `side` on its longest side.
+    fn scaled(&mut self, key: &Key, side: usize) -> Arc<Img> {
+        let c = self.cache.get_mut(key).unwrap();
+        let im = c.img.clone().unwrap();
+        if im.w.max(im.h) <= side {
+            return im;
+        }
+        if let Some((_, s)) = c.smaller.iter().find(|(s, _)| *s == side) {
+            return s.clone();
+        }
+        let s = Arc::new(scale_down(Img { w: im.w, h: im.h, rgba: im.rgba.clone() }, side));
+        self.cache_bytes += s.rgba.len();
+        c.smaller.push((side, s.clone()));
+        s
     }
 
     /// Drops the least recently used images (never one in the current layout) over the budget.
@@ -205,9 +227,44 @@ impl Atlas {
             }
             if let Some(c) = self.cache.remove(&k) {
                 self.cache_bytes -= c.img.map_or(0, |i| i.rgba.len());
+                self.cache_bytes -= c.smaller.iter().map(|(_, i)| i.rgba.len()).sum::<usize>();
             }
         }
     }
+}
+
+/// Rounds up to a multiple of `ALIGN`.
+fn aligned(n: usize) -> usize {
+    n.div_ceil(ALIGN) * ALIGN
+}
+
+/// Shelf-packs `imgs` (in order) after cell 0: the cells (cell 0 first), each placed image's
+/// index and rect, and the indices that did not fit. Every frame (image and gutter) starts on
+/// `ALIGN` texels.
+#[allow(clippy::type_complexity)]
+fn pack(imgs: &[Arc<Img>]) -> (Vec<[u16; 4]>, Vec<(usize, [u16; 4])>, Vec<usize>) {
+    let mut cells = vec![default_cell()];
+    let (mut placed, mut left) = (Vec::new(), Vec::new());
+    let step = aligned(DEFAULT_SIDE + 2 * GUTTER);
+    let (mut x, mut y, mut shelf_h) = (step, 0, step);
+    for (j, im) in imgs.iter().enumerate() {
+        let (fw, fh) = (aligned(im.w + 2 * GUTTER), aligned(im.h + 2 * GUTTER));
+        let (mut px, mut py, mut ph) = (x, y, shelf_h);
+        if px + fw > SIZE {
+            px = 0;
+            py = y + shelf_h;
+            ph = 0;
+        }
+        if py + fh > SIZE || cells.len() >= MAX_CELLS {
+            left.push(j);
+            continue;
+        }
+        let rect = [(px + GUTTER) as u16, (py + GUTTER) as u16, im.w as u16, im.h as u16];
+        (x, y, shelf_h) = (px + fw, py, ph.max(fh));
+        cells.push(rect);
+        placed.push((j, rect));
+    }
+    (cells, placed, left)
 }
 
 fn note_missing(missing: &mut Vec<String>, path: &str) {
@@ -234,13 +291,15 @@ fn default_icon() -> Img {
     Img { w: DEFAULT_SIDE, h: DEFAULT_SIDE, rgba }
 }
 
-/// Copies `im` into the cell `rect` and fills the gutter around it with the clamped edges.
+/// Copies `im` into the cell `rect` and fills the rest of its aligned frame (the gutter) with the
+/// clamped edges.
 fn blit(sheet: &mut [u8], im: &Img, rect: [u16; 4]) {
     let (rx, ry) = (rect[0] as usize, rect[1] as usize);
     let g = GUTTER as isize;
-    for dy in -g..im.h as isize + g {
+    let (fw, fh) = (aligned(im.w + 2 * GUTTER) as isize, aligned(im.h + 2 * GUTTER) as isize);
+    for dy in -g..(fh - g).min((SIZE - ry) as isize) {
         let sy = dy.clamp(0, im.h as isize - 1) as usize;
-        for dx in -g..im.w as isize + g {
+        for dx in -g..(fw - g).min((SIZE - rx) as isize) {
             let sx = dx.clamp(0, im.w as isize - 1) as usize;
             let s = (sy * im.w + sx) * 4;
             let d = ((ry as isize + dy) as usize * SIZE + (rx as isize + dx) as usize) * 4;
@@ -283,18 +342,18 @@ fn decode(bytes: &[u8]) -> Option<Img> {
             png::ColorType::Indexed => return None,
         }
     }
-    Some(scale_down(Img { w, h, rgba }))
+    Some(scale_down(Img { w, h, rgba }, MAX_SIDE))
 }
 
 /// Area average (weighted by alpha, so transparent pixels do not darken edges) down to a
-/// longest side of `MAX_SIDE`. Smaller images are left as they are.
-fn scale_down(im: Img) -> Img {
+/// longest side of `side`. Smaller images are left as they are.
+fn scale_down(im: Img, side: usize) -> Img {
     let m = im.w.max(im.h);
-    if m <= MAX_SIDE {
+    if m <= side {
         return im;
     }
-    let nw = ((im.w * MAX_SIDE + m / 2) / m).max(1);
-    let nh = ((im.h * MAX_SIDE + m / 2) / m).max(1);
+    let nw = ((im.w * side + m / 2) / m).max(1);
+    let nh = ((im.h * side + m / 2) / m).max(1);
     let (sx, sy) = (im.w as f32 / nw as f32, im.h as f32 / nh as f32);
     let mut out = vec![0u8; nw * nh * 4];
     for oy in 0..nh {
@@ -401,16 +460,16 @@ mod tests {
     #[test]
     fn downsampling_averages_a_checkerboard() {
         let (_d, s) = store();
-        let data: Vec<u8> = (0..128u32)
-            .flat_map(|y| (0..256u32).map(move |x| if (x + y) % 2 == 0 { 0u8 } else { 255 }))
+        let data: Vec<u8> = (0..512u32)
+            .flat_map(|y| (0..1024u32).map(move |x| if (x + y) % 2 == 0 { 0u8 } else { 255 }))
             .collect();
-        s.write("check.png", &encode(256, 128, png::ColorType::Grayscale, png::BitDepth::Eight, &data))
+        s.write("check.png", &encode(1024, 512, png::ColorType::Grayscale, png::BitDepth::Eight, &data))
             .unwrap();
         let mut a = Atlas::new();
         let b = a.build(&[(s.clone(), "check.png".into())]);
         let c = a.cells()[b.cells[&0] as usize];
-        assert_eq!([c[2], c[3]], [128, 64]);
-        for (dx, dy) in [(0, 0), (60, 30), (127, 63)] {
+        assert_eq!([c[2], c[3]], [512, 256]);
+        for (dx, dy) in [(0, 0), (250, 120), (511, 255)] {
             let p = px(&a, c[0] as usize + dx, c[1] as usize + dy);
             assert!((p[0] as i32 - 128).abs() <= 3 && p[0] == p[1] && p[3] == 255, "{p:?}");
         }
@@ -422,10 +481,10 @@ mod tests {
         // Left half opaque white, right half fully transparent black; 2:1 scale to one pixel
         // wide columns pair up a white and a transparent pixel only in the middle, so use
         // alternating columns: white opaque / black transparent.
-        let data: Vec<u8> = (0..128u32)
-            .flat_map(|_| (0..256u32).flat_map(|x| if x % 2 == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 0] }))
+        let data: Vec<u8> = (0..512u32)
+            .flat_map(|_| (0..1024u32).flat_map(|x| if x % 2 == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 0] }))
             .collect();
-        s.write("half.png", &encode(256, 128, png::ColorType::Rgba, png::BitDepth::Eight, &data))
+        s.write("half.png", &encode(1024, 512, png::ColorType::Rgba, png::BitDepth::Eight, &data))
             .unwrap();
         let mut a = Atlas::new();
         let b = a.build(&[(s.clone(), "half.png".into())]);
@@ -455,31 +514,32 @@ mod tests {
         let b = a.build(&wants);
         assert_eq!((b.cells[&0], b.cells[&2], b.cells[&4]), (0, 0, 0));
         let c = a.cells()[b.cells[&3] as usize];
-        assert_eq!([c[2], c[3]], [128, 128], "4096 square is the boundary and decodes");
+        assert_eq!([c[2], c[3]], [512, 512], "4096 square is the boundary and decodes");
         assert_ne!(b.cells[&1], 0, "4096 wide is fine");
         let c = a.cells()[b.cells[&1] as usize];
-        assert_eq!([c[2], c[3]], [128, 1]);
+        assert_eq!([c[2], c[3]], [512, 1]);
         assert_eq!(b.missing, ["trunc.png", "over.png"], "one entry per path");
     }
 
     #[test]
     fn cell_0_is_a_ring() {
         let a = Atlas::new();
-        assert_eq!(a.cells()[0], [2, 2, 64, 64]);
-        assert_eq!(px(&a, 2 + 32, 2 + 32)[3], 0, "centre is clear");
-        assert_eq!(px(&a, 2, 2)[3], 0, "corner is clear");
-        assert_eq!(px(&a, 2 + 32, 2 + 5), [255, 255, 255, 255], "ring is white");
+        let g = GUTTER;
+        assert_eq!(a.cells()[0], [g as u16, g as u16, 64, 64]);
+        assert_eq!(px(&a, g + 32, g + 32)[3], 0, "centre is clear");
+        assert_eq!(px(&a, g, g)[3], 0, "corner is clear");
+        assert_eq!(px(&a, g + 32, g + 5), [255, 255, 255, 255], "ring is white");
     }
 
     #[test]
-    fn scales_to_128_keeping_aspect() {
+    fn scales_to_512_keeping_aspect() {
         let (_d, s) = store();
-        s.write("big.png", &rgba(512, 256, [10, 20, 30, 255])).unwrap();
+        s.write("big.png", &rgba(2048, 1024, [10, 20, 30, 255])).unwrap();
         s.write("small.png", &rgba(8, 4, [1, 2, 3, 255])).unwrap();
         let mut a = Atlas::new();
         let b = a.build(&[(s.clone(), "big.png".into()), (s.clone(), "small.png".into())]);
         let c = a.cells()[b.cells[&0] as usize];
-        assert_eq!([c[2], c[3]], [128, 64]);
+        assert_eq!([c[2], c[3]], [512, 256]);
         assert_eq!(px(&a, c[0] as usize + 60, c[1] as usize + 30), [10, 20, 30, 255]);
         let c = a.cells()[b.cells[&1] as usize];
         assert_eq!([c[2], c[3]], [8, 4], "never scaled up");
@@ -499,6 +559,46 @@ mod tests {
         assert_eq!((b.cells[&0], b.cells[&1], b.cells[&2]), (0, 0, 0));
         assert_eq!(b.missing, ["nope.png", "text.png", "wide.png"]);
         assert_eq!(a.cells().len(), 1);
+    }
+
+    #[test]
+    fn a_crowded_sheet_packs_everything_smaller() {
+        let (_d, s) = store();
+        let img = rgba(512, 512, [9, 9, 9, 255]);
+        let mut wants = Vec::new();
+        for i in 0..20 {
+            s.write(&format!("t{i}.png"), &img).unwrap();
+            wants.push((s.clone(), format!("t{i}.png")));
+        }
+        let mut a = Atlas::new();
+        let b = a.build(&wants);
+        assert_eq!(b.full, 0, "20 at 512 don't fit; at 256 they do");
+        assert!(a.cells()[1..].iter().all(|c| [c[2], c[3]] == [256, 256]));
+        // Fewer: they keep their size.
+        let b = a.build(&wants[..4]);
+        assert_eq!(b.full, 0);
+        assert!(a.cells()[1..].iter().all(|c| [c[2], c[3]] == [512, 512]));
+    }
+
+    #[test]
+    fn cells_and_gutters_are_aligned_for_mips() {
+        let (_d, s) = store();
+        for (i, (w, h)) in [(13, 7), (64, 64), (5, 99), (130, 3)].iter().enumerate() {
+            s.write(&format!("t{i}.png"), &rgba(*w, *h, [200, 100, 50, 255])).unwrap();
+        }
+        let mut a = Atlas::new();
+        let wants: Vec<_> = (0..4).map(|i| (s.clone(), format!("t{i}.png"))).collect();
+        a.build(&wants);
+        for c in a.cells() {
+            let (x, y, w, h) = (c[0] as usize, c[1] as usize, c[2] as usize, c[3] as usize);
+            assert_eq!(((x - GUTTER) % ALIGN, (y - GUTTER) % ALIGN), (0, 0), "{c:?}");
+            // The frame's padding past the gutter repeats the edge too.
+            if c[2] == 13 {
+                let edge = px(&a, x + w - 1, y + h - 1);
+                let far = px(&a, x - GUTTER + aligned(w + 2 * GUTTER) - 1, y - GUTTER + aligned(h + 2 * GUTTER) - 1);
+                assert_eq!(edge, far);
+            }
+        }
     }
 
     #[test]

@@ -486,6 +486,7 @@ const axidpsHub = (() => {
     ["Name size", "appearance", "name-size", "title font"],
     ["Name alignment", "appearance", "name-align", "title centre center left right"],
     ["Fight state", "appearance", "fight-state", "combat light timer footer"],
+    ["Clear trails around your character", "appearance", "trail-clear", "markers paths plugins cover character world fade"],
     ["Players per table", "windows", "players", "rows how many scroll"],
     ["Gap between snapped windows", "windows", "snap-gap", "snap spacing"],
     ["Join windows that touch", "windows", "join", "merge group"],

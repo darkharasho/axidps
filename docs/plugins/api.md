@@ -417,6 +417,8 @@ is a break: the line stops there and starts again at the next point.
 **Fading.** An icon or trail is fully visible up to `fadeNear` metres from the camera and fades
 linearly to nothing at `fadeFar`. A negative value turns that end off: `fadeFar` negative means
 no far limit; `fadeNear` negative with a `fadeFar` is a hard cut at `fadeFar`.
+Trails also fade out within about 2 metres of the player's character, so they don't cover it,
+unless the player turns **Clear trails around your character** off (Appearance). Icons don't.
 
 **Result.** `set` resolves to `{icons, trails, points, dropped, missing}`: what was drawn, the
 trail points among it, how many items were left out for the limits below, and the paths that
@@ -434,7 +436,8 @@ plugin, to its older layers first, not to whichever was set first: a `set` from 
 in that order can take room from another plugin's layer already drawn, whose items are then
 left out without a new answer. One `set` carries at most 32,768 icons, 8,192 trails and 524,288
 inline trail points (`too big` otherwise; trail files don't count). Icon and trail textures are
-scaled down to at most 128 px on their longest side and share one atlas of 1,023 pictures (icon
+kept at up to 512 px on their longest side (all of them shrink to 256, then 128, when the
+atlas can't hold them at that size) and share one atlas of 1,023 pictures (icon
 and trail textures together); further ones show as the white ring or a plain ribbon and are
 listed in `missing`. Large sets are sent to axidps in pieces for you.
 

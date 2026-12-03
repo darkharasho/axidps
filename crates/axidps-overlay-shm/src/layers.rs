@@ -8,7 +8,9 @@
 //! 16  u64 host heartbeat ms
 //! 24  u32 map id, u32 icon count, u32 trail count, u32 point count
 //! 40  u64 geom gen (bumped when trails or points change; flag-only writes leave it alone)
-//! 48  u64 atlas gen the cells refer to, 8 bytes reserved
+//! 48  u64 atlas gen the cells refer to
+//! 56  f32 clear radius (m): trails fade out within it around the player's character; 0 off
+//! 60  4 bytes reserved
 //! 64  ICON_LEN-byte icons x MAX_ICONS, then TRAIL_LEN-byte trails x MAX_TRAILS, then
 //!     12-byte points (f32 x, y, z) x MAX_POINTS
 //! ```
@@ -47,6 +49,9 @@ pub const TRAIL_COUNT_OFF: usize = 32;
 pub const POINT_COUNT_OFF: usize = 36;
 pub const GEOM_GEN_OFF: usize = 40;
 pub const ATLAS_GEN_OFF: usize = 48;
+pub const CLEAR_OFF: usize = 56;
+/// The largest clear radius, in metres.
+pub const MAX_CLEAR: f32 = 10.0;
 pub const ICONS_OFF: usize = 64;
 pub const ICON_LEN: usize = 64;
 pub const TRAIL_LEN: usize = 64;
@@ -125,6 +130,8 @@ pub struct Table {
     pub geom_gen: u64,
     /// The atlas gen the cells refer to.
     pub atlas_gen: u64,
+    /// Metres around the player's character where trails fade out (so they don't cover it); 0 off.
+    pub clear: f32,
 }
 
 fn f32_at(b: &[u8], o: usize) -> f32 {
@@ -149,6 +156,9 @@ fn fin(v: f32, lo: f32, hi: f32) -> f32 {
 }
 fn pos(v: [f32; 3]) -> [f32; 3] {
     v.map(|x| fin(x, -1e7, 1e7))
+}
+fn clear(v: f32) -> f32 {
+    fin(v, 0.0, MAX_CLEAR)
 }
 fn fade(v: f32) -> f32 {
     fin(v, -1.0, 1e6)
@@ -286,6 +296,7 @@ pub fn write(shm: &mut [u8], t: &Table, now_ms: u64) {
     shm[POINT_COUNT_OFF..POINT_COUNT_OFF + 4].copy_from_slice(&(np as u32).to_le_bytes());
     shm[GEOM_GEN_OFF..GEOM_GEN_OFF + 8].copy_from_slice(&t.geom_gen.to_le_bytes());
     shm[ATLAS_GEN_OFF..ATLAS_GEN_OFF + 8].copy_from_slice(&t.atlas_gen.to_le_bytes());
+    shm[CLEAR_OFF..CLEAR_OFF + 4].copy_from_slice(&clear(t.clear).to_le_bytes());
     for (i, ic) in t.icons.iter().take(ni).enumerate() {
         let o = ICONS_OFF + i * ICON_LEN;
         shm[o..o + ICON_LEN].copy_from_slice(&ic.encode());
@@ -379,6 +390,7 @@ pub fn read(shm: &[u8], now_ms: u64, want_points: bool) -> Option<(u64, Table)> 
         },
         geom_gen: u64_at(shm, GEOM_GEN_OFF),
         atlas_gen: u64_at(shm, ATLAS_GEN_OFF),
+        clear: clear(f32_at(shm, CLEAR_OFF)),
     };
     std::sync::atomic::fence(std::sync::atomic::Ordering::Acquire);
     if seq(shm) != Some(s) {
@@ -441,6 +453,7 @@ mod tests {
             points: vec![[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]],
             geom_gen: 4,
             atlas_gen: 6,
+            clear: 2.0,
         }
     }
 
@@ -452,6 +465,15 @@ mod tests {
         let (s, got) = read(&shm, 1500, true).unwrap();
         assert_eq!(s & 1, 0);
         assert_eq!(got, table());
+    }
+
+    #[test]
+    fn clear_radius_is_clamped() {
+        let mut shm = vec![0u8; FILE_LEN];
+        for (v, want) in [(-3.0, 0.0), (f32::NAN, 0.0), (f32::INFINITY, 0.0), (50.0, MAX_CLEAR), (1.5, 1.5)] {
+            write(&mut shm, &Table { clear: v, ..table() }, 1000);
+            assert_eq!(read(&shm, 1000, false).unwrap().1.clear, want, "{v}");
+        }
     }
 
     #[test]

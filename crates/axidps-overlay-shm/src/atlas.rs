@@ -16,6 +16,9 @@
 pub const MAGIC: u32 = 0x534c_5441; // public-check:ok
 pub const VERSION: u32 = 1;
 pub const SIZE: usize = 2048;
+/// Cells and their gutters start on multiples of this, so the DLL's mip levels (down to 1/ALIGN
+/// size) never mix one cell with the next.
+pub const ALIGN: usize = 4;
 pub const MAX_CELLS: usize = 1024;
 pub const SEQ_OFF: usize = 8;
 pub const GEN_OFF: usize = 16;
