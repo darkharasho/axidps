@@ -159,6 +159,13 @@ pub fn outgoing_condi(
     if src == 0 || src == dst || !povs(reg, src) {
         return None;
     }
+    // An attack target (a gate's or wall's hit box) is named by its gadget: attack targets all
+    // have species 0, so the receiver could only match one by id.
+    let dst = reg
+        .agent(dst)
+        .and_then(|a| a.attack_parent)
+        .filter(|&p| reg.agent(p).is_some())
+        .unwrap_or(dst);
     let target = reg.agent(dst)?;
     let foe =
         (target.kind == AgentKind::Player && target.account.is_empty() && target.master.is_none())
@@ -210,7 +217,7 @@ pub fn incoming_condi(
     let dst = agent_by_id(reg, &c.dst, c.ids[1])
         .or_else(|| match c.dst {
             Endpoint::Foe { .. } => pos.foe(reg, &c.dst, at),
-            ref e => agent_of(reg, e),
+            ref e => agent_of(reg, e).or_else(|| any_of_species(reg, e)),
         })
         .unwrap_or(0);
     Some((
@@ -224,6 +231,24 @@ pub fn incoming_condi(
             barrier: c.barrier.min(c.damage),
         },
     ))
+}
+
+/// For a tick only: one of several live agents of `e`'s species, the lowest id. Siege of one
+/// kind looks alike, and in siege fights peers' ticks on gadgets matched nothing (2026-12-02).
+/// Which one takes the tick does not change its source's damage. Never for species 0 (attack
+/// targets and agents not read yet all have it).
+fn any_of_species(reg: &Registry, e: &Endpoint) -> Option<u32> {
+    let &Endpoint::Other { species } = e else {
+        return None;
+    };
+    (species != 0)
+        .then(|| {
+            reg.live_agents()
+                .filter(|a| a.species == species && a.account.is_empty() && a.master.is_none())
+                .map(|a| a.id)
+                .min()
+        })
+        .flatten()
 }
 
 /// The local event for a peer's heal, at the local time for its `t_unix_ms`: `clock` is
@@ -537,6 +562,29 @@ mod tests {
         assert_eq!(outgoing_condi(&r, &pos, 11_000, 5, &ev(1, 1, 50)), None);
     }
 
+    /// A tick on a gate's attack target is shared as a tick on the gate, so the receiver can
+    /// match it by species.
+    #[test]
+    fn outgoing_condi_names_an_attack_target_by_its_gadget() {
+        let (mut r, pos) = foes();
+        r.apply(0, &gadget(50, 35209));
+        r.apply(0, &gadget(51, 0));
+        r.apply(0, &Event::AttackTarget { id: 51, parent: 50 });
+        let ev = Event::BuffDamage {
+            src: 1,
+            dst: 51,
+            buff: 737,
+            value: 300,
+            barrier: 0,
+            stacks: 1,
+        };
+        let c = outgoing_condi(&r, &pos, 11_000, 5, &ev).unwrap();
+        assert_eq!(
+            (c.ids, c.dst),
+            ([1, 50], Endpoint::Other { species: 35209 })
+        );
+    }
+
     #[test]
     fn incoming_condi_matches_the_nearest_foe_when_it_landed() {
         let (r, pos) = foes();
@@ -582,6 +630,38 @@ mod tests {
             incoming_condi(&r, &pos, ":b.2", &tick(other), clock, 0),
             Some((_, Event::RelayBuffDamage { dst: 0, .. }))
         ));
+    }
+
+    fn gadget(id: u32, species: u32) -> Event {
+        Event::AgentAdd {
+            id,
+            kind: AgentKind::Gadget,
+            prof: 0,
+            elite: 0,
+            species,
+            team: 0,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        }
+    }
+
+    /// Siege of one kind: a tick on one of several catapults lands on one of them (the lowest
+    /// id) rather than on no target; species 0 (attack targets) is never guessed.
+    #[test]
+    fn incoming_condi_on_one_of_several_alike() {
+        let (mut r, pos) = foes();
+        for (id, species) in [(31, 52579), (30, 52579), (40, 0), (41, 0)] {
+            r.apply(0, &gadget(id, species));
+        }
+        let clock = (10_000, 1_000_000);
+        let dst = |e| match incoming_condi(&r, &pos, ":b.2", &tick(e), clock, 0) {
+            Some((_, Event::RelayBuffDamage { dst, .. })) => dst,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(dst(Endpoint::Other { species: 52579 }), 30);
+        assert_eq!(dst(Endpoint::Other { species: 0 }), 0);
+        assert_eq!(dst(Endpoint::Other { species: 777 }), 0);
     }
 
     #[test]

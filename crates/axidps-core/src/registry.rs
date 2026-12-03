@@ -59,7 +59,7 @@ pub struct AgentInfo {
 }
 
 impl AgentInfo {
-    fn placeholder(id: u32) -> Self {
+    pub(crate) fn placeholder(id: u32) -> Self {
         Self {
             id,
             kind: AgentKind::Unknown,
