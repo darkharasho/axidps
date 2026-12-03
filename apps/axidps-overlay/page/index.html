@@ -640,11 +640,14 @@
   button:disabled { opacity: .45; pointer-events: none; }
   /* Sideloaded (a developer pass, developer mode only): loud on purpose, so a dev build is never
      mistaken for a store one, even in a screenshot. The window gets an orange border and a striped
-     title bar, the DEV · SIDELOADED badge is solid orange; the hub marks rows, pages and the header. */
+     title bar, the DEV badge is solid orange; the hub marks rows, pages and the header. The badge
+     sits in a zero-width slot after the title, over the empty status, so it never widens the window. */
   .badge { font-size: 10px; border: 1px solid var(--line-hi); border-radius: var(--rs); padding: 0 5px;
     line-height: 15px; white-space: nowrap; flex: none; }
   .badge.dev { color: #1a1b26; border-color: var(--dev); background: var(--dev); font-weight: 700; letter-spacing: .04em; }
   .win.dev { border-color: var(--dev); box-shadow: 0 0 0 1px var(--dev); }
+  .devslot { position: relative; width: 0; height: 13px; flex: none; }
+  .devslot > .badge.dev { position: absolute; left: 0; top: 0; z-index: 1; font-size: 9px; line-height: 11px; padding: 0 4px; }
   .win.dev > .bar { border-bottom-color: var(--dev);
     background: repeating-linear-gradient(-45deg, rgba(255,158,100,.16) 0 8px, transparent 8px 16px), var(--bar); }
   .pill.dev { color: #1a1b26; border-color: var(--dev); background: var(--dev); font-weight: 600; }
