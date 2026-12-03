@@ -9,6 +9,10 @@
 //! map change. `flipped_at` (Unix ms) is set only for a flip seen live: an owner change of an
 //! objective whose owner was already known, or a first owner message more than `SYNC_MS` after
 //! entering the map (the messages right after a map load are the game catching up, not flips).
+//!
+//! It also names the matchup as the game's WvW panel shows it: your own team with its colour and
+//! world, and each colour's world (the GW2 API's 11001.. ids), so a plugin needs no API key for
+//! it. Nothing about other players: only your own team, never the deeper `enemies` feed's rows.
 
 use std::collections::BTreeMap;
 
@@ -39,6 +43,8 @@ pub struct WvwFeed {
     /// The current map, and when (Unix ms) it was entered (0 = before the live events).
     map: Option<u32>,
     entered_at: u64,
+    /// Your own team id when last seen, so a change bumps the generation.
+    you: Option<u32>,
     generation: u64,
 }
 
@@ -59,7 +65,12 @@ impl WvwFeed {
 
     /// Call after `replay::apply(p, step)`; `unix_ms` is now. Events replayed at start
     /// (`Prime`) fill in owners but never count as flips.
-    pub fn after_step(&mut self, step: &Step, unix_ms: u64) {
+    pub fn after_step(&mut self, p: &Processor, step: &Step, unix_ms: u64) {
+        let you = own_team(p);
+        if you != self.you {
+            self.you = you;
+            self.generation += 1;
+        }
         let (live, ev) = match step {
             Step::Push(_, ev) => (true, ev),
             Step::Prime(_, ev) => (false, ev),
@@ -116,27 +127,25 @@ impl WvwFeed {
                     self.generation += 1;
                 }
             }
-            Event::WvwTeam { .. } => self.generation += 1,
+            Event::WvwTeam { .. } | Event::WvwWorld { .. } => self.generation += 1,
             _ => {}
         }
     }
 
-    /// The `wvw` object: `{map, objectives: [{id, owner, team, progress, flipped_at}]}`, where
-    /// `id` is the GW2 API's (`"<map>-<objective>"`, as in `/v2/wvw/objectives`), `owner` the
-    /// colour (`"red"`, `"blue"`, `"green"`, or null when not known) and `team` the owner's
-    /// team id. `null` off WvW maps or before a map.
+    /// The `wvw` object: `{map, you, worlds, objectives: [{id, owner, team, progress,
+    /// flipped_at}]}`, where `id` is the GW2 API's (`"<map>-<objective>"`, as in
+    /// `/v2/wvw/objectives`), `owner` the colour (`"red"`, `"blue"`, `"green"`, or null when not
+    /// known) and `team` the owner's team id. `you` is `{team, colour, world}` for your own team
+    /// (null before the game named it; colour and world null until known), `worlds` the world id
+    /// per colour (`{red, blue, green}`, each null until known). `null` off WvW maps or before a
+    /// map.
     pub fn value(&self, p: &Processor) -> Value {
         let Some(map) = self.map else {
             return Value::Null;
         };
-        let teams = p.wvw_teams().teams;
-        let colour = |team: u32| {
-            const NAMES: [&str; 3] = ["red", "blue", "green"];
-            teams
-                .iter()
-                .position(|&t| t != 0 && t == team)
-                .map(|i| NAMES[i])
-        };
+        let crate::wvw::Teams { teams, worlds } = p.wvw_teams();
+        let slot = |team: u32| teams.iter().position(|&t| t != 0 && t == team);
+        let world = |i: usize| (worlds[i] != 0).then_some(worlds[i]);
         let objectives: Vec<Value> = self
             .entries
             .values()
@@ -144,7 +153,7 @@ impl WvwFeed {
             .map(|e| {
                 json!({
                     "id": format!("{}-{}", e.map, e.id),
-                    "owner": colour(e.owner),
+                    "owner": slot(e.owner).map(|i| COLOURS[i]),
                     "team": (e.owner != 0).then_some(e.owner),
                     "progress": e.progress,
                     "flipped_at": e.flipped_at,
@@ -154,8 +163,32 @@ impl WvwFeed {
         if objectives.is_empty() && !crate::fight_name::is_wvw_map(map) {
             return Value::Null;
         }
-        json!({"map": map, "objectives": objectives})
+        let you = own_team(p).map(|team| {
+            let i = slot(team);
+            json!({
+                "team": team,
+                "colour": i.map(|i| COLOURS[i]),
+                "world": i.and_then(world),
+            })
+        });
+        json!({
+            "map": map,
+            "you": you,
+            "worlds": {"red": world(0), "blue": world(1), "green": world(2)},
+            "objectives": objectives,
+        })
     }
+}
+
+const COLOURS: [&str; 3] = ["red", "blue", "green"];
+
+/// Your own WvW team id (the POV's team), when the game has said.
+fn own_team(p: &Processor) -> Option<u32> {
+    let reg = p.registry();
+    reg.pov()
+        .and_then(|id| reg.agent(id))
+        .and_then(|a| a.team)
+        .filter(|&t| t != 0)
 }
 
 #[cfg(test)]
@@ -190,7 +223,7 @@ mod tests {
     fn push(p: &mut Processor, f: &mut WvwFeed, ev: Event, unix_ms: u64) {
         let step = Step::Push(0, ev);
         crate::replay::apply(p, &step);
-        f.after_step(&step, unix_ms);
+        f.after_step(p, &step, unix_ms);
     }
 
     #[test]
@@ -240,10 +273,10 @@ mod tests {
         for (ev, t) in [(map(38), 0), (obj(0, 1, 38, 16, 0), 0), (obj(1, 1, 38, 16, 708), 0)] {
             let step = Step::Prime(0, ev);
             crate::replay::apply(&mut p, &step);
-            f.after_step(&step, 99_000 + t);
+            f.after_step(&p, &step, 99_000 + t);
         }
         let step = Step::Prime(0, obj(1, 1, 38, 16, 2780));
-        f.after_step(&step, 200_000);
+        f.after_step(&p, &step, 200_000);
         assert!(f.value(&p)["objectives"][0]["flipped_at"].is_null());
         // The 10 s re-send of the same map keeps the list.
         push(&mut p, &mut f, map(38), 300_000);
@@ -252,5 +285,61 @@ mod tests {
         assert_eq!(f.value(&p)["objectives"].as_array().unwrap().len(), 0);
         push(&mut p, &mut f, map(15), 302_000);
         assert!(f.value(&p).is_null(), "off WvW");
+    }
+
+    #[test]
+    fn the_matchup_shows_your_team_colour_and_world() {
+        let (mut p, mut f) = (processor(), WvwFeed::new());
+        push(&mut p, &mut f, map(38), 1_000);
+        // Nothing known yet: the fields are there, all null.
+        let v = f.value(&p);
+        assert!(v["you"].is_null());
+        assert_eq!(v["worlds"], json!({"red": null, "blue": null, "green": null}));
+
+        // Your own team comes first, its colour later.
+        let g = f.generation();
+        push(&mut p, &mut f, Event::Pov { id: 10 }, 1_100);
+        push(&mut p, &mut f, Event::Team { id: 10, team: 2780 }, 1_100);
+        assert!(f.generation() > g, "your team changed");
+        assert_eq!(
+            f.value(&p)["you"],
+            json!({"team": 2780, "colour": null, "world": null})
+        );
+
+        push(&mut p, &mut f, Event::WvwTeam { team: 708, colour: 1 }, 1_200);
+        push(&mut p, &mut f, Event::WvwTeam { team: 2780, colour: 3 }, 1_200);
+        let g = f.generation();
+        for (colour, world) in [(1, 11005), (2, 11001), (3, 11006)] {
+            push(&mut p, &mut f, Event::WvwWorld { colour, world }, 1_300);
+        }
+        assert!(f.generation() > g, "worlds changed");
+        let v = f.value(&p);
+        assert_eq!(
+            v["you"],
+            json!({"team": 2780, "colour": "green", "world": 11006})
+        );
+        assert_eq!(
+            v["worlds"],
+            json!({"red": 11005, "blue": 11001, "green": 11006})
+        );
+
+        // Other players' teams never show: only the POV's.
+        push(&mut p, &mut f, Event::Team { id: 11, team: 708 }, 1_400);
+        assert_eq!(f.value(&p)["you"]["team"], 2780);
+
+        // A step that changes nothing leaves the generation alone.
+        let g = f.generation();
+        push(&mut p, &mut f, map(38), 1_500);
+        assert_eq!(f.generation(), g);
+    }
+
+    #[test]
+    fn the_matchup_is_null_off_wvw() {
+        let (mut p, mut f) = (processor(), WvwFeed::new());
+        push(&mut p, &mut f, Event::Pov { id: 10 }, 0);
+        push(&mut p, &mut f, Event::Team { id: 10, team: 2780 }, 0);
+        push(&mut p, &mut f, Event::WvwTeam { team: 2780, colour: 3 }, 0);
+        push(&mut p, &mut f, map(15), 1_000);
+        assert!(f.value(&p).is_null());
     }
 }

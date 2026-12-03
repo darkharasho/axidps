@@ -793,14 +793,17 @@ axidps 1.0.7 or later: check `(axidps.events || []).includes("game")`.
 
 ## The wvw feed
 
-The `wvw` event's value: who owns each WvW objective on your map, and when it last flipped. It
-comes from the game's own objective messages as they arrive, so a flip shows here at once,
-where the GW2 API takes a while to catch up. It is `null` off WvW maps. It comes when anything in
-it changes and once when your window loads.
+The `wvw` event's value: who owns each WvW objective on your map, and when it last flipped, plus
+the current matchup (your team and each colour's world). It comes from the game's own messages
+as they arrive, so a flip shows here at once, where the GW2 API takes a while to catch up, and
+the matchup needs no API key. It is `null` off WvW maps. It comes when anything in it changes and
+once when your window loads.
 
 ```json
 {
   "map": 38,
+  "you": {"team": 2780, "colour": "green", "world": 11006},
+  "worlds": {"red": 11005, "blue": 11001, "green": 11006},
   "objectives": [
     {"id": "38-6", "owner": "red", "team": 2780, "progress": 0, "flipped_at": 1764680000000},
     {"id": "38-9", "owner": "green", "team": 2701, "progress": 40, "flipped_at": null}
@@ -811,6 +814,8 @@ it changes and once when your window loads.
 | Field | Meaning |
 | --- | --- |
 | `map` | The map id, as in the GW2 API. |
+| `you` | Your own WvW team: `{team, colour, world}`, the same as the game's WvW panel shows. `team` is your team id, `colour` `"red"`, `"blue"` or `"green"` and `world` that colour's world id (the 11001.. ids the GW2 API uses in `/v2/wvw/matches`). `colour` and `world` are `null` until the game has said; `you` is `null` before the game has named your team. |
+| `worlds` | The matchup: each colour's world id, `{red, blue, green}`, each `null` until the game has said. Find the match with `/v2/wvw/matches?world=<id>` (no API key needed). |
 | `objectives` | The objectives the game has sent news of since you came to this map; it starts over on each map change. Objectives the game hasn't mentioned yet aren't listed: get the rest from the GW2 API (`/v2/wvw/matches`). |
 | `id` | The objective's id in the GW2 API (`/v2/wvw/objectives`), `"<map>-<objective>"`. Look its name, type and position up there. |
 | `owner` | `"red"`, `"blue"` or `"green"`, or `null` while axidps doesn't know the owner's colour yet. |
@@ -821,7 +826,8 @@ it changes and once when your window loads.
 A recently flipped objective is under Righteous Indignation for a few minutes after
 `flipped_at`, so a plugin can count that down itself.
 
-The feed needs axidps 1.0.25 or later: check `(axidps.events || []).includes("wvw")`.
+The feed needs axidps 1.0.25 or later: check `(axidps.events || []).includes("wvw")`. `you` and
+`worlds` are missing with an axidps older than 1.1.4.
 
 ## Hotkeys
 

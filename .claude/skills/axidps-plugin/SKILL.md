@@ -139,7 +139,9 @@ Read the feed's section in `api.md` before using its fields; this is only a map:
   `network`). Empty skill and trait places are `null`. Only your own build.
 - `game`: `{map, type, mode, in_world, map_open, typing, combat, mount, ui_size, ui_scale,
   screen: {w, h}, character, shard}`, sent when any of it changes.
-- `wvw`: `{map, objectives: [{id, owner, team, progress, flipped_at}]}` or `null` off WvW. `id`
+- `wvw`: `{map, you: {team, colour, world}, worlds: {red, blue, green}, objectives: [{id, owner,
+  team, progress, flipped_at}]}` or `null` off WvW. `you` (null until known) is your own team,
+  `worlds` the matchup's world ids (each null until known; axidps 1.1.4+). `id`
   is the GW2 API's `"<map>-<objective>"`, `owner` `"red" | "blue" | "green" | null`,
   `flipped_at` Unix ms of a flip seen live (null otherwise; use `/v2/wvw/matches`
   `last_flipped` for older ones). Lists only objectives the game has mentioned since the map

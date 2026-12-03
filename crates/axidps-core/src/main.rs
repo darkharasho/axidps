@@ -549,7 +549,7 @@ impl App {
             l.around.after_step(&self.processor, &s);
             l.squad.after_step(&self.processor, &s);
             l.positions.after_step(&self.processor, &s);
-            l.wvw.after_step(&s, now_unix_ms());
+            l.wvw.after_step(&self.processor, &s, now_unix_ms());
             l.combat.after_step(&self.processor, &s);
         }
         self.relay_after_step(&s);
