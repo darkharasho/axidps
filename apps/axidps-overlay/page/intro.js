@@ -212,6 +212,22 @@ const axidpsIntro = (() => {
   // Is the tour due? On a fresh install, or while the version the player last saw is older.
   const due = (savedIntroVersion, isFresh) => !!isFresh || !(Number.isFinite(savedIntroVersion) && savedIntroVersion >= VERSION);
 
-  return {layout, schedule, frame, morph, captionAt, feed, CAPTIONS, BUTTON, T, BARS, VERSION, due};
+  // May the tour be armed (to start a moment later)? Only while it is due, the player is in the
+  // world, and nothing else has them: not the map, Arrange, the hub, a fight or a running tour.
+  // The tour is modal and ends in Arrange, so it never starts on top of any of those.
+  const mayArm = ({due, inWorld, mapOpen, editing, running, hubOpen, combat}) =>
+    !!due && !!inWorld && !mapOpen && !editing && !running && !hubOpen && !combat;
+  // A click or Esc in the tour's first moments (the click that opened the game, a stray Esc) is
+  // ignored; after them it skips the tour on purpose.
+  const SKIP_AFTER = 1500;
+  // Does a tour ended by opening something count as seen? A window (the hub too: the tour's last
+  // caption says to open it) after the first moments does, like a skip. The map and Arrange end it
+  // unseen, so it runs again later.
+  const seenOnOpen = (kind, at) => kind === "window" && at >= SKIP_AFTER;
+  // The finished tour opens Arrange so a new player places the windows, but not mid-fight.
+  const arrangeAtEnd = inCombat => !inCombat;
+
+  return {layout, schedule, frame, morph, captionAt, feed, CAPTIONS, BUTTON, T, BARS, VERSION, due,
+    mayArm, SKIP_AFTER, seenOnOpen, arrangeAtEnd};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsIntro;

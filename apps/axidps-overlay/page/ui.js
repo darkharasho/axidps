@@ -271,6 +271,8 @@ const ui = {
   live: null,          // core's live feed
   popShown: {},        // plugin pop-ups their plugin showed (window.show), by window key
   mapOpen: false,      // the world map is open (the game feed): pop-ups stay hidden
+  combat: false,       // the player is in combat (the game feed): the first-run intro waits
+  inWorld: false,      // the player is in the world (the game feed)
   cleared: false,      // Clear fight (hub): blank until the next fight starts
   screen: [2560, 1440],
   hubMoved: null,      // where the hub was dragged to (this session; null = centred), and when
@@ -584,7 +586,9 @@ function hubRoom() {
 }
 const hubSizeNow = sc => { const [w, h] = axidpsHub.hubSize(sc); return [w, hubFitH ? Math.min(h, hubFitH) : h]; };
 function setOpen(w, on) {
-  if (on && ui.intro) endIntro({seen: false});
+  // A window opened during the tour ends it; after its first moments that counts as seen (the
+  // tour's last caption says to open the hub), so it doesn't come back over what was opened.
+  if (on && ui.intro) endIntro({seen: axidpsIntro.seenOnOpen("window", introAt())});
   if (on && capped(w) && !isOpen(w) && wins.filter(x => capped(x) && isOpen(x)).length >= CAP) {
     ui.capRefused = true;
     renderAll();
@@ -4843,14 +4847,20 @@ function startIntro() {
     apply(f);
     // Finished (not skipped): it counts as seen, then Arrange opens so a new player can place the
     // windows. Ending first matters: entering Arrange ends a running tour unseen.
-    if (f.done) { endIntro({seen: true}); ui.arrangeHint = true; requestEdit(true); return; }
+    // Not in combat: the player is busy, and Arrange would take the mouse.
+    if (f.done) {
+      endIntro({seen: true});
+      if (axidpsIntro.arrangeAtEnd(ui.combat)) { ui.arrangeHint = true; requestEdit(true); }
+      return;
+    }
     ui.intro.timer = setTimeout(step, Math.max(1, 16 - (performance.now() - now)));
   };
   ui.intro.timer = setTimeout(step, 0);
 }
 // Over: the windows come back as they were. It counts as seen (and isn't shown again by itself)
-// only when `seen`: the tour finished or the player skipped it on purpose. Opening the map, a
-// window or Arrange ends it unseen, so it runs again. A second call does nothing.
+// only when `seen`: the tour finished, the player skipped it on purpose, or opened a window after
+// its first moments. Opening the map or Arrange (or a window in its first moments) ends it unseen,
+// so it runs again. A second call does nothing.
 function endIntro({seen}) {
   if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
   if (!ui.intro) return;
@@ -4865,19 +4875,26 @@ function endIntro({seen}) {
 // the game, a stray Esc): those are ignored.
 function skipIntro() {
   if (!ui.intro) return;
-  const at = ui.intro.at != null ? ui.intro.at : ui.intro.t0 ? performance.now() - ui.intro.t0 : 0;
-  if (at < INTRO_SKIP_AFTER) return;
+  if (introAt() < axidpsIntro.SKIP_AFTER) return;
   endIntro({seen: true});
 }
-const INTRO_SKIP_AFTER = 1500;
-// Due (a fresh install: starts a moment after the player is first in the world, map closed.
+// How far into the running tour we are, ms (0 when none runs).
+function introAt() {
+  if (!ui.intro) return 0;
+  return ui.intro.at != null ? ui.intro.at : ui.intro.t0 ? performance.now() - ui.intro.t0 : 0;
+}
+// When the tour is due (axidpsIntro.due), it starts a moment after the player is in the world
+// with nothing else going on (axidpsIntro.mayArm: no map, Arrange, hub or fight). Anything of
+// those before it fires cancels it; it arms again once they're over.
 let introTimer = 0;
-function introWhenReady(inWorld) {
-  if (!axidpsIntro.due(saved.introVersion, false) || ui.intro || !inWorld || ui.mapOpen || ui.editing) {
-    if (introTimer && (!inWorld || ui.mapOpen)) { clearTimeout(introTimer); introTimer = 0; }
+const introMayArm = () => axidpsIntro.mayArm({due: axidpsIntro.due(saved.introVersion, false), inWorld: ui.inWorld,
+  mapOpen: ui.mapOpen, editing: ui.editing, running: !!ui.intro, hubOpen: isOpen(hub), combat: ui.combat});
+function introWhenReady() {
+  if (!introMayArm()) {
+    if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
     return;
   }
-  if (!introTimer) introTimer = setTimeout(() => { introTimer = 0; if (axidpsIntro.due(saved.introVersion, false) && !ui.mapOpen) startIntro(); }, 2500);
+  if (!introTimer) introTimer = setTimeout(() => { introTimer = 0; if (introMayArm()) startIntro(); }, 2500);
 }
 
 // ---- host calls ----------------------------------------------------------------------------
@@ -4894,7 +4911,9 @@ window.axidps = {
     pluginHost.game(g);
     const m = !!(g && g.map_open);
     if (m !== ui.mapOpen) { ui.mapOpen = m; if (m && ui.intro) endIntro({seen: false}); renderAll(); }
-    introWhenReady(!!(g && g.in_world));
+    ui.combat = !!(g && g.combat);
+    ui.inWorld = !!(g && g.in_world);
+    introWhenReady();
   },
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },

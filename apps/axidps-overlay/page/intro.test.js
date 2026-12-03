@@ -157,3 +157,24 @@ test("the tour runs about 40% longer", () => {
   const end = I.schedule(plan()).end;
   assert.ok(end >= 21000 && end <= 27000, "tour length " + end);
 });
+
+test("the tour arms only when it is due, in the world, and nothing else is going on", () => {
+  const ok = {due: true, inWorld: true, mapOpen: false, editing: false, running: false, hubOpen: false, combat: false};
+  assert.strictEqual(I.mayArm(ok), true);
+  for (const k of ["mapOpen", "editing", "running", "hubOpen", "combat"]) assert.strictEqual(I.mayArm(Object.assign({}, ok, {[k]: true})), false, k);
+  for (const k of ["due", "inWorld"]) assert.strictEqual(I.mayArm(Object.assign({}, ok, {[k]: false})), false, k);
+});
+
+test("opening a window after the first moments counts as seen; the map and Arrange never do", () => {
+  assert.strictEqual(I.seenOnOpen("window", 0), false);
+  assert.strictEqual(I.seenOnOpen("window", I.SKIP_AFTER - 1), false);
+  assert.strictEqual(I.seenOnOpen("window", I.SKIP_AFTER), true);
+  assert.strictEqual(I.seenOnOpen("window", 30000), true);
+  assert.strictEqual(I.seenOnOpen("map", 30000), false);
+  assert.strictEqual(I.seenOnOpen("arrange", 30000), false);
+});
+
+test("the finished tour opens Arrange, but not in combat", () => {
+  assert.strictEqual(I.arrangeAtEnd(false), true);
+  assert.strictEqual(I.arrangeAtEnd(true), false);
+});
