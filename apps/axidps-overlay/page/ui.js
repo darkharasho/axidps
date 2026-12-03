@@ -4129,6 +4129,8 @@ function plugPills(r) {
     `${esc(TRUST_PILL[r.trust] || r.trust)}</span>`);
   if (r.store === "update") out.push(`<span class="pill up">Update${r.version ? " " + esc(r.version) : ""}</span>`);
   else if (r.installed) out.push(`<span class="pill have">Installed</span>`);
+  if (r.hidden) out.push(`<span class="pill tag" data-tip="Only the store's testers see this plugin">Testers</span>`);
+  if (r.preview) out.push(`<span class="pill tag" data-tip="A preview version: only the store's testers are offered it">Preview</span>`);
   for (const t of r.tags || []) out.push(`<span class="pill tag">${esc(t)}</span>`);
   return out.join("");
 }
@@ -4196,7 +4198,7 @@ function renderPlugins(w) {
   w.body.querySelector("[data-plugsounds] .tog").classList.toggle("on", saved.pluginSounds !== false);
   w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
 
-  const key = JSON.stringify([pm, every.tags, filter, empty, sm.message, sm.state, t, nUpdates, mediaGen, open, w.storeShot]);
+  const key = JSON.stringify([pm, every.tags, filter, empty, sm.message, sm.state, sm.tester, t, nUpdates, mediaGen, open, w.storeShot]);
   if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
   // The search box, Discover / Installed / Updates and Refresh, as the mockup's.
@@ -4208,7 +4210,8 @@ function renderPlugins(w) {
       `${label}${f === "updates" && nUpdates ? ` (${nUpdates})` : ""}</button>`).join("")}</div>` +
     `<button class="nb" data-sact="refresh" data-tip="check the store for new plugins and versions">${icon("lucide:refresh-cw", 15, "dim")}</button>`);
   const msg = w.body.querySelector(".store-msg");
-  const text = !pm.rows.length && filter !== "updates" ? empty : sm.state !== "ok" && sm.cards.length ? sm.message : "";
+  const text = !pm.rows.length && filter !== "updates" ? empty : sm.state !== "ok" && sm.cards.length ? sm.message
+    : sm.tester ? "Tester: you see hidden plugins and previews." : "";
   msg.textContent = text;
   msg.style.display = text ? "" : "none";
   const bundled = id => pluginHost.list.some(x => x && typeof x === "object" && String(x.id) === id && x.bundled === true);
@@ -4324,7 +4327,8 @@ function renderPluginPage(w, r) {
       `<div>${icon("lucide:globe", 13, "dim")}<span>${esc(h)}</span></div>`), "No servers")}</div></div>` +
     `<p class="gfoot">Installing is your OK for exactly this. A newer version that asks for more waits for you.</p>`;
   const info = G.group("Information", [
-    G.row("Version", `<span class="val">${esc(r.store === "update" && r.have ? `${r.have} → ${r.version}` : r.version || r.have || "")}</span>`),
+    G.row("Version", `<span class="val">${esc(r.store === "update" && r.have ? `${r.have} → ${r.version}` : r.version || r.have || "")}` +
+      `${r.preview ? " · Preview" : ""}</span>`),
     r.author ? G.row("Author", `<span class="val">${esc(r.author)}</span>`) : "",
     G.row("Trust", trustHtml(r, p) || `<span class="val">—</span>`, {tip: r.trust ? TRUST_TIP[r.trust] || "" : ""}),
     r.repo ? G.row("Repository", `<span class="val">${esc(r.repo)}</span>`, {tip: "github.com/" + r.repo}) : "",

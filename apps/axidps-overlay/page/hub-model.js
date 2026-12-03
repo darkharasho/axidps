@@ -207,7 +207,8 @@ const axidpsHub = (() => {
         installed: !!i || c.action === "update" || c.action === "installed" || c.action === "revoked",
         note: c.note, bad: c.bad, busy: c.busy, unchecked: c.trust === "unverified",
         icon: c.icon || "plug", media: c.media || NO_MEDIA, thumbnail: (c.media && c.media.thumbnail) || null,
-        tags: c.tags || [], repo: c.repo || "", can: c.can || c.uses, network: c.network || [], have: c.have || ""}, base,
+        tags: c.tags || [], repo: c.repo || "", can: c.can || c.uses, network: c.network || [], have: c.have || "",
+        hidden: c.hidden === true, preview: c.preview === true}, base,
       k ? {toggle: k.action, reason: k.reason, reload: k.reload} : {}, {dev: !!k && k.label === "DEV"});
     });
     const locals = (installed || []).filter(i => !inStore.has(i.id)).map(i => {

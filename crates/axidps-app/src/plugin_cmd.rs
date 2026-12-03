@@ -187,7 +187,23 @@ pub fn dev_key(config: &Path, new: bool, out: &mut impl Write) -> u8 {
         out,
         "send this and your GitHub login to the axidps owner to request a developer pass"
     );
+    if let Some(line) = tester_line(config, key, &axidps_plugins::keys::Keys::release()) {
+        let _ = writeln!(out, "{line}");
+    }
     0
+}
+
+/// Whether `key` is on the store's tester list, from the cached index (`<config>/store`). None
+/// when there is no cached index that verifies.
+fn tester_line(config: &Path, key: [u8; 32], keys: &axidps_plugins::keys::Keys) -> Option<String> {
+    let dir = config.join("store");
+    let bytes = std::fs::read(dir.join("index.json")).ok()?;
+    let sig = std::fs::read_to_string(dir.join("index.json.sig")).ok()?;
+    let idx = axidps_plugins::index::parse(&bytes, &sig, keys).ok()?;
+    Some(match idx.testers.iter().find(|(_, k)| *k == key) {
+        Some((login, _)) => format!("store tester: yes, as {login} (you see hidden plugins and previews)"),
+        None => "store tester: no (send the same key to be added)".to_owned(),
+    })
 }
 
 fn preview(
@@ -334,6 +350,7 @@ mod tests {
         let hex = std::fs::read_to_string(t.path().join("dev-key")).unwrap();
         assert_eq!(hex.len(), 64);
         assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert!(!first.contains("store tester"), "no cached index, no tester line");
         let renewed = run(true);
         assert!(renewed.contains("cancels any developer pass"));
         assert_ne!(renewed.lines().nth(1), first.lines().next());

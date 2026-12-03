@@ -814,6 +814,14 @@ const listing = (id, extra) => Object.assign({ id, name: id, author: "someone", 
   handInstalled: false, update: null, busy: false }, extra);
 const storePayload = (plugins, extra) => Object.assign({ state: "ok", fetched: 1, plugins }, extra);
 
+test("storeModel carries the testers' marks", () => {
+  const s = storePayload([listing("a.one", { hidden: true, preview: true }), listing("b.two", { hidden: "yes" })], { tester: true });
+  const m = ph.storeModel(s, "");
+  assert.strictEqual(m.tester, true);
+  assert.deepStrictEqual(m.cards.map(c => [c.hidden, c.preview]), [[true, true], [false, false]]);
+  assert.strictEqual(ph.storeModel(storePayload([]), "").tester, false);
+});
+
 test("storeModel filters by name, author and description, ignoring case", () => {
   const s = storePayload([
     listing("a.one", { name: "Boon Board", author: "Kat", description: "Shows boons" }),

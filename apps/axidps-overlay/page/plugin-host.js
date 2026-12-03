@@ -476,6 +476,8 @@
         have: str(x.installed), isUpdate: action === "update",
         description: str(x.description, 200), trust: revoked ? "revoked" : x.trust === "verified" || x.trust === "approved" ? x.trust : "unverified",
         uses, action, note, bad: !!(revoked || err), busy: x.busy === true,
+        // For the store's testers only: the whole listing (hidden), or this version (preview).
+        hidden: x.hidden === true, preview: x.preview === true,
         // The plugin page's: its glyph, repo, tags and media keys; what it can do without the
         // network line (`can`), and the hosts it talks to.
         // A glyph name, or a Lucide name the plugin picked (the hub shows a plug for one it lacks).
@@ -501,7 +503,7 @@
       }
       message = parts.filter(Boolean).join(" ");
     }
-    return {state, filter: f, counts, message, cards};
+    return {state, filter: f, counts, message, cards, tester: st.tester === true};
   }
 
   // A canned `axidps.store` payload and plugin list: the browser demo's Store tab

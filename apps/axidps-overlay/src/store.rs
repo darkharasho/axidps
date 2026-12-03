@@ -185,6 +185,7 @@ impl Store {
             owned: HashSet::new(),
             files_root,
             call: None,
+            tester: false,
         };
         core.load();
         core.refresh_owned();
@@ -428,6 +429,9 @@ struct Core {
     files_root: Option<PathBuf>,
     /// The page call the running job answers.
     call: Option<String>,
+    /// This machine's dev key is on the store's tester list: it sees hidden listings and
+    /// preview versions.
+    tester: bool,
 }
 
 impl Core {
@@ -439,10 +443,11 @@ impl Core {
         let read = |f: &str| std::fs::read(self.store_dir.join(f));
         if let (Ok(bytes), Ok(sig)) = (read("index.json"), read("index.json.sig")) {
             match index::parse(&bytes, &String::from_utf8_lossy(&sig), &self.keys) {
-                Ok(idx) => {
+                Ok(mut idx) => {
                     let (mut signed, log) = Signed::from_index(&idx.raw, &self.keys, self.seq);
                     print_log(&log);
                     signed.cover(&idx.plugins);
+                    self.restrict(&mut idx);
                     self.signed = signed;
                     self.cache = Some(idx);
                     self.fetched = std::fs::metadata(self.store_dir.join("index.json"))
@@ -550,7 +555,7 @@ impl Core {
                 return false;
             }
         };
-        let idx = match index::parse(&bytes, &String::from_utf8_lossy(&sig), &self.keys) {
+        let mut idx = match index::parse(&bytes, &String::from_utf8_lossy(&sig), &self.keys) {
             Ok(i) => i,
             Err(e) => return self.refuse(&format!("the store index was refused: {e}")),
         };
@@ -579,6 +584,7 @@ impl Core {
         }
         let mut signed = signed;
         signed.cover(&idx.plugins);
+        self.restrict(&mut idx);
         self.cache = Some(idx);
         self.signed = signed;
         self.fetched = Some(now_ms());
@@ -586,6 +592,18 @@ impl Core {
         self.error = None;
         let updated = self.auto_update();
         updated || self.decisions() != before
+    }
+
+    /// Drops what this player may not see (`Index::restrict`). Trust is worked out before this,
+    /// from the whole index, so it never depends on the tester list.
+    fn restrict(&mut self, idx: &mut Index) {
+        self.tester = idx.is_tester(trust::load_dev_key(&self.config));
+        let installed = Record::load(&self.store_dir)
+            .plugins
+            .into_iter()
+            .map(|(id, r)| (id, r.version))
+            .collect();
+        idx.restrict(self.tester, &installed);
     }
 
     fn refuse(&mut self, why: &str) -> bool {
@@ -751,6 +769,7 @@ impl Core {
                 "permissions": shown.map(|s| s.permissions.clone()).unwrap_or_default(),
                 "network": shown.map(|s| s.network.clone()).unwrap_or_default(),
                 "installed": installed, "handInstalled": hand, "update": update, "busy": false,
+                "hidden": raw.hidden, "preview": shown.is_some_and(|s| s.preview),
             });
             let error = self.errors.get(id).cloned().or_else(|| {
                 if l.versions.is_empty() { Some(unsupported_reason(raw).to_owned()) } else { None }
@@ -760,7 +779,7 @@ impl Core {
             }
             list.push(v);
         }
-        let mut v = json!({"state": self.state, "fetched": self.fetched, "plugins": list});
+        let mut v = json!({"state": self.state, "fetched": self.fetched, "plugins": list, "tester": self.tester});
         if let Some(e) = &self.error {
             v["error"] = e.clone().into();
         }
@@ -1393,6 +1412,73 @@ mod tests {
         let ev = ask(&mut s, json!({"update": ID}));
         assert_eq!(t.record().plugins[ID].version, "1.3.0");
         assert_eq!(rescans(&ev), 1);
+    }
+
+    #[test]
+    fn testers_see_previews_and_follow_them_to_the_release() {
+        let t = t();
+        let v1 = t.publish("1.0.0", &[]);
+        let b1 = t.publish("1.1.0-beta.1", &[]);
+        let previews = |p: Vec<Value>| json!({"preview_versions": p});
+        t.serve_with(vec![v1.clone()], previews(vec![b1.clone()]), json!({}));
+
+        // Not a tester: the preview isn't there.
+        let mut s = t.store();
+        let ev = ask(&mut s, json!("refresh"));
+        assert_eq!(page(&ev)["tester"], false);
+        assert_eq!(card(&page(&ev))["version"], "1.0.0");
+        assert_eq!(card(&page(&ev))["preview"], false);
+
+        // On the list: offered the preview, and auto-update goes beta.1 -> beta.2 -> release.
+        let pk = trust::make_dev_key(&t.config).unwrap();
+        let testers = json!({"testers": [{"login": "tester", "key": STANDARD.encode(pk)}]});
+        t.serve_with(vec![v1.clone()], previews(vec![b1.clone()]), testers.clone());
+        let ev = ask(&mut s, json!("refresh"));
+        assert_eq!(page(&ev)["tester"], true);
+        assert_eq!(card(&page(&ev))["version"], "1.1.0-beta.1");
+        assert_eq!(card(&page(&ev))["preview"], true);
+        ask(&mut s, json!({"install": ID}));
+        assert_eq!(t.record().plugins[ID].version, "1.1.0-beta.1");
+        let b2 = t.publish("1.1.0-beta.2", &[]);
+        t.serve_with(vec![v1.clone()], previews(vec![b1.clone(), b2.clone()]), testers.clone());
+        ask(&mut s, json!("refresh"));
+        assert_eq!(t.record().plugins[ID].version, "1.1.0-beta.2");
+        let r = t.publish("1.1.0", &[]);
+        t.serve_with(vec![v1.clone(), r.clone()], previews(vec![b1.clone(), b2.clone()]), testers);
+        ask(&mut s, json!("refresh"));
+        assert_eq!(t.record().plugins[ID].version, "1.1.0");
+    }
+
+    #[test]
+    fn hidden_listing_only_for_testers_and_kept_when_installed() {
+        let t = t();
+        let v1 = t.publish("0.1.0", &[]);
+        let hide = |versions: Vec<Value>, extra: Value| {
+            let mut e = extra;
+            e["preview"] = json!([{"id": ID, "name": "Card", "versions": versions}]);
+            t.serve_with(vec![], json!({}), e);
+        };
+        // serve_with's public listing has no versions: skipped, so only the hidden one remains.
+        hide(vec![v1.clone()], json!({}));
+        let mut s = t.store();
+        let ev = ask(&mut s, json!("refresh"));
+        assert!(page(&ev)["plugins"].as_array().unwrap().is_empty(), "{}", page(&ev));
+
+        let pk = trust::make_dev_key(&t.config).unwrap();
+        let testers = json!({"testers": [{"login": "tester", "key": STANDARD.encode(pk)}]});
+        hide(vec![v1.clone()], testers);
+        let ev = ask(&mut s, json!("refresh"));
+        assert_eq!(card(&page(&ev))["hidden"], true);
+        ask(&mut s, json!({"install": ID}));
+
+        // Off the list: still shown (installed, so uninstallable), and nothing newer installs.
+        let v2 = t.publish("0.2.0", &[]);
+        hide(vec![v1, v2], json!({}));
+        let ev = ask(&mut s, json!("refresh"));
+        assert_eq!(page(&ev)["tester"], false);
+        assert_eq!(card(&page(&ev))["installed"], "0.1.0");
+        assert_eq!(card(&page(&ev))["update"], Value::Null);
+        assert_eq!(t.record().plugins[ID].version, "0.1.0");
     }
 
     fn standing(grant: &[&str]) -> Value {
