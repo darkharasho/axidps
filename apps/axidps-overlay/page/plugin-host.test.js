@@ -2552,3 +2552,43 @@ test("layer: a set over the icon cap or the inline point cap is refused in the p
   assert.strictEqual(a.posted.filter(m => m.type === "layer").length, 3);
   assert.strictEqual(layerSent(sent).filter(x => x.op === "commit").length, 1);
 });
+
+test("typing: a hub page's field takes the keys, a window's never", () => withFrames(() => {
+  const p = plugin("x.y", { windows: [hubWin("s"), win("w")] });
+  const { h } = hubHost([p], { plugins: { "x.y": { enabled: true, granted: ["fight"] } }, pos: {}, open: {}, cfg: {} });
+  const calls = [];
+  let can = true;
+  h.env.typing = on => { calls.push(on); return on ? can : false; };
+  h.setList([p]);
+  const [hubEnt, winEnt] = h.entries;
+  for (const e of h.entries) { e.posted = []; e.cw = { postMessage: m => e.posted.push(m) }; }
+  assert.strictEqual(ph.accept({ axidps: 1, type: "typing", on: true }), true);
+  assert.strictEqual(ph.accept({ axidps: 1, type: "typing", on: "yes" }), false);
+  h.handle(winEnt, { type: "typing", on: true });
+  assert.deepStrictEqual(calls, [], "a window can't type");
+  assert.strictEqual(h.key("a"), false);
+  h.handle(hubEnt, { type: "typing", on: true });
+  assert.strictEqual(h.typing, hubEnt);
+  assert.strictEqual(h.key("a"), true);
+  assert.deepStrictEqual(hubEnt.posted.filter(m => m.type === "key").map(m => m.key), ["a"]);
+  // axidps ends it: the page's field is told to let go.
+  h.endTyping();
+  assert.strictEqual(h.typing, null);
+  assert.ok(hubEnt.posted.some(m => m.type === "unfocus"));
+  // The page ends it.
+  h.handle(hubEnt, { type: "typing", on: true });
+  h.handle(hubEnt, { type: "typing", on: false });
+  assert.strictEqual(h.typing, null);
+  assert.strictEqual(calls.at(-1), false);
+  // The page can't type now (the hub is closed or popped out).
+  can = false;
+  h.handle(hubEnt, { type: "typing", on: true });
+  assert.strictEqual(h.typing, null);
+  // A dropped page lets go without a message to it.
+  can = true;
+  h.handle(hubEnt, { type: "typing", on: true });
+  hubEnt.posted = [];
+  h.drop(hubEnt);
+  assert.strictEqual(h.typing, null);
+  assert.ok(!hubEnt.posted.some(m => m.type === "unfocus"));
+}));

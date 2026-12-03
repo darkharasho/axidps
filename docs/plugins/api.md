@@ -209,6 +209,29 @@ ordinary window (closed unless `open` says otherwise), so check
 `typeof axidps.window.show === "function"` and have another way to show what it would. With an
 axidps DLL older than 1.0.12, clicks over a pop-up go to it rather than to the game.
 
+### Text fields
+
+The game keeps the keyboard, so a plugin page only gets typed keys while axidps asks for them.
+On a page in the hub, a plain text field works: an `<input>` of type `text`, `search`, `url` or
+`tel` (or no type), or a `<textarea>`. While one has focus, axidps sends it each key. The field
+gets a `keydown` first (`preventDefault()` skips the key), then the edit, then an `input` event,
+as in a browser. The keys are characters, Backspace, Delete, the left and right arrows, Home,
+End, Enter and Escape. Enter submits the field's form (a `<textarea>` gets a new line) and Escape
+takes the focus away. `maxlength` is kept. There is no selecting with the keyboard and no
+clipboard.
+
+```html
+<input id="q" type="search" placeholder="Search skills">
+<script>
+  document.getElementById("q").addEventListener("input", e => filter(e.target.value));
+</script>
+```
+
+Only a page in the hub (a window with `"in": "hub"`) can type, and only while it shows in the hub,
+not popped out: axidps takes the keys only while the hub is up. A field in a window or a popped-out
+page still takes focus but gets no keys, so offer another way there (buttons to filter, say).
+Text fields need axidps 1.0.30 or later; an older one sends no keys.
+
 ### Notices, sounds and the clipboard
 
 None of these needs a permission. axidps draws and plays them itself, so a plugin can't make one
@@ -1103,6 +1126,7 @@ Frame to page:
 | `channel` | `channel`, `data` | A message on one of the manifest's `channels` (data at most 16 KB as JSON). |
 | `gw2token` | `n` | Ask for a GW2 API token (only with the `gw2api` permission); `n` comes back in `gw2token`. |
 | `copy` | `n`, `text` | Text for the clipboard (at most 4096 characters); `n` comes back in `copied`. |
+| `typing` | `on` | One of the page's text fields took (`true`) or lost (`false`) focus. |
 
 Page to frame:
 
@@ -1125,6 +1149,8 @@ Page to frame:
 | `channel` | `channel`, `from`, `data` | A message from plugin `from` on one of the manifest's `channels`. |
 | `gw2token` | `n`, `token`, `error` | The answer to `gw2token`: `{token, permissions, expires}` or `null` with an `error`. |
 | `copied` | `n`, `ok` | Whether the `copy` numbered `n` reached the clipboard. |
+| `key` | `key` | A key for the focused text field: a character or an editing key's name (hub pages only). |
+| `unfocus` | | axidps stopped sending keys (a click outside the hub, the hub closed): the field loses focus. |
 
 After `hello` the page sends `ready`, `settings`, `look`, `edit`, then `fight`, `players`, `squad`, `position`, `build` and `game` (each only with its permission). The page drops
 any message that isn't one of these with fields of the right types.

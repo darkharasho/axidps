@@ -669,3 +669,44 @@ test("world.layer: a post that throws leaves nothing pending", async () => {
   w.parent.postMessage = () => { throw new Error("gone"); };
   await assert.rejects(sdk.world.layer("x").set({ map: 5 }), /can't send/);
 });
+
+test("sdk typing: a focused field says so and takes forwarded keys", async () => {
+  const w = fakeWin();
+  class Ev { constructor(type, o) { Object.assign(this, o, { type }); this.defaultPrevented = false; } preventDefault() { this.defaultPrevented = true; } }
+  w.Event = Ev;
+  w.KeyboardEvent = Ev;
+  const docL = {};
+  const events = [];
+  let block = null;
+  const input = {
+    tagName: "INPUT", getAttribute: k => (k === "type" ? "search" : null), value: "", selectionStart: 0, selectionEnd: 0, maxLength: 5,
+    setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
+    dispatchEvent(e) { events.push(e.type === "keydown" ? "keydown:" + e.key : e.type); if (e.key === block) e.preventDefault(); return !e.defaultPrevented; },
+    blur() { doc.activeElement = null; (docL.focusout || []).forEach(f => f()); },
+  };
+  const doc = { activeElement: null, addEventListener: (t, f) => (docL[t] = docL[t] || []).push(f) };
+  w.document = doc;
+  makeSdk(w);
+  doc.activeElement = input;
+  docL.focusin.forEach(f => f());
+  assert.deepStrictEqual(msgs(w, "typing").map(m => m.on), [true]);
+  const key = k => w.fromPage({ axidps: 1, type: "key", key: k });
+  for (const k of ["a", "b", "c"]) key(k);
+  assert.strictEqual(input.value, "abc");
+  key("ArrowLeft"); key("X");
+  assert.strictEqual(input.value, "abXc");
+  key("Home"); key("Delete");
+  assert.strictEqual(input.value, "bXc");
+  key("End"); key("Backspace");
+  assert.strictEqual(input.value, "bX");
+  for (const k of ["1", "2", "3", "4"]) key(k);
+  assert.strictEqual(input.value, "bX123", "maxlength");
+  block = "Q"; key("Q");
+  assert.strictEqual(input.value, "bX123", "a cancelled keydown skips the key");
+  assert.ok(events.includes("input") && events.includes("keydown:Q"));
+  key("Escape");
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepStrictEqual(msgs(w, "typing").map(m => m.on), [true, false]);
+  key("z");
+  assert.strictEqual(input.value, "bX123", "no field, no typing");
+});
