@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.0.29 — December 2, 2026
+
+Logs keep your squadmates' condition damage on siege and structures, and the character outline stays on you in a stack.
+
+## Fixed
+
+- **Condition damage on siege and structures in logs.** Squadmates running AxiDPS share their exact condition damage with you. When it landed on gates, walls or siege, your logs could drop it, so in those fights their condition damage could show up far lower in the log than on your meter. Your logs now keep it all, with any damage that can't be matched to a target listed under "Unmatched target". Gate hits are also shared in a way other players can match more often. (#78)
+- **Character outline in a stack.** In a WvW blob, your character outline could also draw on a player standing next to you. It now stays on your character only.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.0.28 — December 2, 2026
 
 Boon table columns are easier to resize, and boon icon headers are bigger.
