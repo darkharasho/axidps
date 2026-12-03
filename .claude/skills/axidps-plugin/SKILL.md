@@ -183,7 +183,7 @@ The things that trip plugins up, and why:
   sandbox. When saving, keep keys the hub's cog owns:
   `axidps.settings.set({...axidps.settings.get(), mine: 1})`.
 - **Use the helpers** instead of rewriting them: `axidps.fmt(n)` for numbers, `axidps.clock(ms)`,
-  `axidps.profColor(prof)`, `axidps.specIcon(spec)` (`specIcon(spec, "svg")` for a sharp, large icon), `axidps.fightStatus(feed)` for the
+  `axidps.profColor(prof)`, `axidps.specIcon(spec)` (`specIcon(spec, "svg")` for a sharp, large icon), `axidps.buffIcon(id or name)` for a boon/condition SVG (`axidps.BUFFS` lists the 26 covered), `axidps.fightStatus(feed)` for the
   title bar status, `axidps.emptyText(feed)` for an empty window.
 - **Report problems with `console.warn`/`console.error`**; they go to the axidps log as
   `plugin <id>: ...`. `console.log` does not.

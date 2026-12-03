@@ -33,6 +33,9 @@ cp "$ICONS/../../boons/svg/"*.svg "$ICONS/../../conditions/svg/"*.svg "$DEST/pag
 # The same icons for plugins, at /_sdk/icons/ (axidps.specIcon), with the SVGs beside them.
 mkdir -p "$DEST/sdk/icons"
 cp "$ICONS/"*.png "$ICONS/../svg/"*.svg "$DEST/sdk/icons/"
+# Boon and condition SVGs for plugins, at /_sdk/icons/buffs/<name>.svg (axidps.buffIcon).
+mkdir -p "$DEST/sdk/icons/buffs"
+cp "$DEST/page/icons/buffs/"*.svg "$DEST/sdk/icons/buffs/"
 cat > "$UNIT" <<UNIT
 [Unit]
 Description=axidps overlay host (Servo renders the in-game windows)

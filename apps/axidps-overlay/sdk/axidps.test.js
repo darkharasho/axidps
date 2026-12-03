@@ -159,6 +159,38 @@ test("sdk specIcon", () => {
   assert.strictEqual(sdk.specIcon("", "svg"), "");
 });
 
+test("sdk buffIcon and BUFFS", () => {
+  const sdk = makeSdk(fakeWin());
+  assert.strictEqual(sdk.buffIcon(740), "/_sdk/icons/buffs/might.svg");
+  assert.strictEqual(sdk.buffIcon("740"), "/_sdk/icons/buffs/might.svg");
+  assert.strictEqual(sdk.buffIcon("Might"), "/_sdk/icons/buffs/might.svg");
+  assert.strictEqual(sdk.buffIcon("blinded"), "/_sdk/icons/buffs/blind.svg");
+  assert.strictEqual(sdk.buffIcon("blind"), "/_sdk/icons/buffs/blind.svg");
+  assert.strictEqual(sdk.buffIcon(5974), "");
+  assert.strictEqual(sdk.buffIcon(""), "");
+  assert.strictEqual(sdk.buffIcon(null), "");
+  assert.strictEqual(sdk.buffIcon("../x"), "");
+  assert.strictEqual(sdk.BUFFS.length, 26);
+  assert.strictEqual(sdk.BUFFS.filter(b => b.kind === "boon").length, 12);
+  assert.ok(Object.isFrozen(sdk.BUFFS) && Object.isFrozen(sdk.BUFFS[0]));
+});
+
+test("BUFFS match the page's icon table and the shipped SVGs", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "../page/ui.js"), "utf8");
+  const table = ui.match(/const BUFF_SVGS = \{([\s\S]*?)\};/)[1];
+  const page = Object.fromEntries([...table.matchAll(/(\d+): "([a-z]+)"/g)].map(m => [Number(m[1]), m[2]]));
+  const mine = Object.fromEntries(kit.BUFFS.map(b => [b.id, b.file]));
+  assert.deepStrictEqual(mine, page);
+  const pkg = path.join(__dirname, "../../../node_modules/gw2-class-icons");
+  if (fs.existsSync(pkg)) {
+    for (const b of kit.BUFFS) {
+      const dir = b.kind === "boon" ? "boons" : "conditions";
+      assert.ok(fs.existsSync(path.join(pkg, dir, "svg", b.file + ".svg")), b.file);
+    }
+  }
+});
+
 test("sdk ignores messages not from the page", () => {
   const w = fakeWin();
   const sdk = makeSdk(w);

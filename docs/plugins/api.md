@@ -34,7 +34,7 @@ Most of it needs no permission; the data feeds and the icon styling do.
 | World | [`world.set(markers)`, `world.clear()`, `world.shapes`](#axidpsworld) | call | `world` (verified); squad anchors also need `squad` |
 | | [`world.layer(name)`: `set`, `hide`, `show`, `clear`](#world-layers) | call | `world` (verified); textures and trail files also need `files` |
 | Files | [`files.download`, `import`, `list`, `stat`, `usage`, `read`, `write`, `remove`](#axidpsfiles) | call | `files` (verified); downloads also need `network` |
-| Helpers | [`fmt`, `clock`, `esc`, `profColor`, `specIcon`, `fightStatus`, `emptyText`, `api`](#helpers) | value | |
+| Helpers | [`fmt`, `clock`, `esc`, `profColor`, `specIcon`, `buffIcon`, `BUFFS`, `fightStatus`, `emptyText`, `api`](#helpers) | value | |
 | Network | `fetch` / `XMLHttpRequest` to your [`network`](permissions.md#network-hosts) hosts | browser | manifest `network` |
 | Look | [CSS variables and body classes](#theming) | CSS | |
 
@@ -559,6 +559,13 @@ The same helpers the built-in windows use:
 - `axidps.profColor(prof)`: the colour for a profession id (`axidps.PROF` is the list, index 1–9:
   Guardian, Warrior, Engineer, Ranger, Thief, Elementalist, Mesmer, Necromancer, Revenant).
 - `axidps.specIcon(spec)`: the URL of a specialization's icon for a player's `spec` (like `"Firebrand"`), the icons the built-in tables show: `<img src="${axidps.specIcon(p.spec)}">`. `""` for no spec. These are small (40px tall) PNGs; for a bigger icon use `axidps.specIcon(p.spec, "svg")`, the same icon as an SVG that stays sharp at any size (axidps 1.0.13 and later). Icons aren't square, so size them with `object-fit: contain`.
+- `axidps.buffIcon(buff)`: the URL of a boon's or condition's icon, the same SVGs the built-in boon table and Details window show. Pass the buff id the feeds use (a `boons` key, a `strips`/`cleanses` id, a combat `buff` event's `skill`; a number or a numeric string) or its name (`"Might"`, `"might"`): `<img src="${axidps.buffIcon(id)}">`. They're SVGs, so they stay sharp at any size. `""` for a buff without an icon (anything not in `axidps.BUFFS`, like Superspeed). axidps 1.1.5 and later; check `axidps.buffIcon` exists before calling it.
+- `axidps.BUFFS`: the 12 boons and 14 conditions `buffIcon` covers, as `{id, name, file, kind}` (`kind` is `"boon"` or `"condition"`; `file` is the icon's name under `/_sdk/icons/buffs/`). Handy for a legend or a picker:
+
+  ```js
+  for (const b of axidps.BUFFS.filter(b => b.kind === "boon"))
+    row(`<img src="${axidps.buffIcon(b.id)}" width="20" height="20"> ${axidps.esc(b.name)}`);
+  ```
 - `axidps.fightStatus(feed)`: `{text, live}` for the title bar status, like the built-in
   windows: "in combat 1:23" (live), "last fight 1:23", "out of combat", "cleared" or
   "waiting for core".
