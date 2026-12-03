@@ -204,7 +204,9 @@ fn named_ids(ev: &Event) -> [Option<u32>; 2] {
         | Event::Target { .. }
         | Event::SquadGroup { .. }
         | Event::RelayCombat { .. }
-        | Event::WvwWorld { .. } => [None, None],
+        | Event::WvwWorld { .. }
+        | Event::WvwSupply { .. }
+        | Event::WvwSlot { .. } => [None, None],
     }
 }
 
@@ -515,6 +517,8 @@ impl Processor {
             | Event::Reward { .. }
             | Event::WvwTeam { .. }
             | Event::WvwWorld { .. }
+            | Event::WvwSupply { .. }
+            | Event::WvwSlot { .. }
             | Event::BuffDamage { .. }
             | Event::Heal { .. }
             | Event::RelayHeal { .. }

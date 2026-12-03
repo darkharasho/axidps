@@ -563,7 +563,9 @@ impl Registry {
             | Event::ReadyCheck { .. }
             | Event::Target { .. }
             | Event::RelayCombat { .. }
-            | Event::WvwWorld { .. } => {}
+            | Event::WvwWorld { .. }
+            | Event::WvwSupply { .. }
+            | Event::WvwSlot { .. } => {}
         }
     }
 

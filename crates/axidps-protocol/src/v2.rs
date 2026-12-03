@@ -635,6 +635,27 @@ pub enum Event {
     /// or party), by account GUID (as `AgentGuid`), sent on change for every account the DLL has
     /// named, near or not: `AgentAdd` carries the subgroup only for agents in range.
     SquadGroup { guid: [u8; 16], subgroup: u8 },
+    /// Kind 68. The supply the local player carries in WvW (the number the game's supply counter
+    /// shows), from the game's own message for the local character. Sent on change and again
+    /// with the identity re-push.
+    WvwSupply { supply: u8 },
+    /// Kind 69. A WvW objective's upgrade slot (guild tactics and improvements), read as the
+    /// game handled the message. `guid`, `map_id` and `objective_id` as in
+    /// [`Event::WvwObjective`] (0 = not known). `op`:
+    /// 0 slotted: `slot` holds upgrade `value` (0 = empty), slotted `extra` seconds ago;
+    /// 1 recharge: `slot`'s cooldown has `value` seconds left (0 = ready);
+    /// 2 every slot's cooldown ended; 3 every slot emptied; 4 the objective was removed
+    /// (`slot`, `value` and `extra` 0 for ops 2-4).
+    /// The DLL sends what the game has; core shows it only for objectives your own team owns.
+    WvwSlot {
+        op: u8,
+        guid: [u8; 16],
+        map_id: u32,
+        objective_id: u32,
+        slot: u8,
+        value: u32,
+        extra: u32,
+    },
     /// Kind 47. A player's guild changed: the 16-byte guild GUID as the game keeps it
     /// (client byte order; all zero = none). Sent on change, so a first read of zero sends
     /// nothing. Core writes it as the EVTC GUILD rows (sc 29) for the squad at log start.
@@ -958,6 +979,8 @@ impl Event {
             Event::ReadyCheck { .. } => 65,
             Event::Target { .. } => 66,
             Event::SquadGroup { .. } => 67,
+            Event::WvwSupply { .. } => 68,
+            Event::WvwSlot { .. } => 69,
         }
     }
 
@@ -1433,6 +1456,26 @@ impl Event {
             Event::SquadGroup { guid, subgroup } => {
                 p.bytes(&guid).u8(subgroup);
             }
+            Event::WvwSupply { supply } => {
+                p.u8(supply);
+            }
+            Event::WvwSlot {
+                op,
+                guid,
+                map_id,
+                objective_id,
+                slot,
+                value,
+                extra,
+            } => {
+                p.u8(op)
+                    .bytes(&guid)
+                    .u32(map_id)
+                    .u32(objective_id)
+                    .u8(slot)
+                    .u32(value)
+                    .u32(extra);
+            }
             Event::RelayHeal {
                 sender,
                 src,
@@ -1800,6 +1843,19 @@ impl Event {
                     g @ 0..=15 => g,
                     _ => return None,
                 },
+            },
+            68 => Event::WvwSupply { supply: t.u8()? },
+            69 => Event::WvwSlot {
+                op: match t.u8()? {
+                    o @ 0..=4 => o,
+                    _ => return None,
+                },
+                guid: t.arr()?,
+                map_id: t.u32()?,
+                objective_id: t.u32()?,
+                slot: t.u8()?,
+                value: t.u32()?,
+                extra: t.u32()?,
             },
             61 => Event::RelayHeal {
                 sender: t.u32()?,
@@ -2441,6 +2497,16 @@ mod tests {
                 guid: [0xff; 16],
                 subgroup: 15,
             },
+            Event::WvwSupply { supply: u8::MAX },
+            Event::WvwSlot {
+                op: 4,
+                guid: [0xcd; 16],
+                map_id: u32::MAX,
+                objective_id: 112,
+                slot: u8::MAX,
+                value: u32::MAX,
+                extra: u32::MAX,
+            },
             Event::RelayHeal {
                 sender: u32::MAX,
                 src: u32::MAX,
@@ -2529,7 +2595,7 @@ mod tests {
         }
         assert_eq!(
             kinds.into_iter().collect::<Vec<_>>(),
-            (1..=67).collect::<Vec<u16>>()
+            (1..=69).collect::<Vec<u16>>()
         );
     }
 
@@ -2620,6 +2686,30 @@ mod tests {
         assert!(p[21..].iter().all(|&b| b == 0));
         p[20] = 2;
         assert_eq!(Event::decode(43, &p), None);
+    }
+
+    #[test]
+    fn wvw_slot_layout_and_bad_op() {
+        let ev = Event::WvwSlot {
+            op: 1,
+            guid: [7; 16],
+            map_id: 38,
+            objective_id: 16,
+            slot: 3,
+            value: 600,
+            extra: 0,
+        };
+        let (kind, mut p) = ev.encode();
+        assert_eq!(kind, 69);
+        assert_eq!(p[0], 1);
+        assert_eq!(&p[17..21], &38u32.to_le_bytes());
+        assert_eq!(p[25], 3);
+        assert_eq!(&p[26..30], &600u32.to_le_bytes());
+        assert!(p[34..].iter().all(|&b| b == 0));
+        p[0] = 5;
+        assert_eq!(Event::decode(69, &p), None, "op 5 is not defined");
+        let (kind, p) = Event::WvwSupply { supply: 7 }.encode();
+        assert_eq!((kind, p[0]), (68, 7));
     }
 
     #[test]

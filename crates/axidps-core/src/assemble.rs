@@ -1835,6 +1835,8 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             | Event::ReadyCheck { .. }
             | Event::Target { .. }
             | Event::SquadGroup { .. }
+            | Event::WvwSupply { .. }
+            | Event::WvwSlot { .. }
             | Event::RelayCombat { .. }
             | Event::CoreStats { .. }
             | Event::GearAttrs { .. }

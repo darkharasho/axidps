@@ -43,7 +43,7 @@ From the request, decide before writing files:
 | `squad` | basic | Who is in the squad or party, groups, commander, up/down/dead, between fights too. No positions. |
 | `game` | basic | What the game is doing: map and mode (WvW, PvP, PvE), loading screen, map open, typing in chat, in combat, mount, UI size and scale, screen size, your character's name and instance (shard). No positions. |
 | `gw2api` | basic | The player's account from the GW2 API through a limited one-hour subtoken (`axidps.gw2api.token()`); list the API permissions in `gw2api` and `api.guildwars2.com` in `network`. |
-| `wvw` | basic | Who owns each WvW objective on your map and when it flipped, live from the game (no GW2 API lag). axidps 1.0.25+. |
+| `wvw` | basic | Who owns each WvW objective on your map and when it flipped, live from the game (no GW2 API lag). axidps 1.0.25+. Your carried supply and your own team's slotted tactics with their cooldowns: 1.1.5+. |
 | `combat` | deeper | Raw event stream (strikes, condi ticks, heals, buffs, casts, downs) involving the squad. |
 | `logs` | deeper | The `.zevtc` logs saved this session, and their bytes (e.g. uploading to a log site). |
 | `position` | deeper | Your position, facing, camera, map, whether the map is open; with `squad`, squad mates and squad markers. |
@@ -139,9 +139,12 @@ Read the feed's section in `api.md` before using its fields; this is only a map:
   `network`). Empty skill and trait places are `null`. Only your own build.
 - `game`: `{map, type, mode, in_world, map_open, typing, combat, mount, ui_size, ui_scale,
   screen: {w, h}, character, shard}`, sent when any of it changes.
-- `wvw`: `{map, you: {team, colour, world}, worlds: {red, blue, green}, objectives: [{id, owner,
-  team, progress, flipped_at}]}` or `null` off WvW. `you` (null until known) is your own team,
-  `worlds` the matchup's world ids (each null until known; axidps 1.1.4+). `id`
+- `wvw`: `{map, you: {team, colour, world, supply}, worlds: {red, blue, green}, objectives:
+  [{id, owner, team, progress, flipped_at, tactics?}]}` or `null` off WvW. `you` (null until
+  known) is your own team, `supply` the supply you carry (null until known; 1.1.5+),
+  `worlds` the matchup's world ids (each null until known; axidps 1.1.4+). `tactics` (1.1.5+)
+  is only on your own team's objectives: `[{slot, upgrade, ready_at}]`, `ready_at` Unix ms when
+  the cooldown ends or null = ready; missing = not known. `id`
   is the GW2 API's `"<map>-<objective>"`, `owner` `"red" | "blue" | "green" | null`,
   `flipped_at` Unix ms of a flip seen live (null otherwise; use `/v2/wvw/matches`
   `last_flipped` for older ones). Lists only objectives the game has mentioned since the map
