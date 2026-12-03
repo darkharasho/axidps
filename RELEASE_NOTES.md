@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.1.1 — December 2, 2026
+
+The screen picture on the hub's Windows page is easier to read, and plugin windows can open their plugin's page in the hub.
+
+## Fixed
+
+- **Windows page screen picture.** Out of combat, small windows showed as thin slivers with their names cut off, and one near the bottom edge could stick out of the picture. Every window is now drawn big enough for its name and stays inside the screen. (#84)
+- **For plugin authors:** `axidps.window.toggle` with the id of one of your hub pages now opens the hub on your plugin's page, so a window can send players to a browser or editor there (where text fields take typed keys). See the plugin API docs. (#85)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.1.0 — December 2, 2026
 
 A new hub: a sidebar with a page for every area, window and plugin, and a search for any setting. Plus fights that survive a short pause, a Barrier (BPS) column, profile codes you can share, and the tour now ends in Arrange.
