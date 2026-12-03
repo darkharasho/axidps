@@ -33,7 +33,7 @@ still in combat hits or is hit by a strike or a condition tick.
 
 It ends when:
 
-- every squad member who was in combat has left combat and stayed out for 5 s (Options > Counting and logs;
+- every squad member who was in combat has left combat and stayed out for 5 s by default (Options > Counting and logs;
   0 ends it at once, as arcdps does). The log's end time is when the last one left;
 - 20 s pass with no squad activity (strikes and condition ticks from or on squad members, or
   them entering or leaving combat);
