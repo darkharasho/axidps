@@ -678,6 +678,23 @@
     return !!(s && s.shown && s.on && !s.hub && !s.editing && !s.mapOpen);
   }
   // A plugin may send a `type` now (and it counts as sent), or not yet.
+  // Whether plugin `id` may show a notice ("toast") or play a sound ("sound"): the hub's switch for
+  // every plugin (saved.pluginNotices / pluginSounds), then the plugin's own (saved.pluginMute[id]).
+  function notifyAllowed(saved, id, type) {
+    const s = saved || {};
+    if (type === "toast" && s.pluginNotices === false) return false;
+    if (type === "sound" && s.pluginSounds === false) return false;
+    const m = s.pluginMute && typeof s.pluginMute === "object" ? s.pluginMute[id] : null;
+    return !(m && m[type] === true);
+  }
+  // saved.pluginMute after the player flips plugin `id`'s notices or sounds (empty entries dropped).
+  function muteToggle(saved, id, type) {
+    const all = Object.assign({}, saved && saved.pluginMute);
+    const one = Object.assign({}, all[id]);
+    if (one[type] === true) delete one[type]; else one[type] = true;
+    if (Object.keys(one).length) all[id] = one; else delete all[id];
+    return all;
+  }
   function notifyGate(at, id, type, now) {
     const k = id + "\n" + type, last = at.get(k);
     if (last !== undefined && now - last < NOTIFY_GAP[type]) return false;
@@ -1719,13 +1736,13 @@
         }
         case "toast": {
           const saved = env.saved();
-          if (saved.pluginNotices === false || !notifyGate(this.notifyAt, ent.plugin.id, "toast", Date.now())) break;
+          if (!notifyAllowed(saved, ent.plugin.id, "toast") || !notifyGate(this.notifyAt, ent.plugin.id, "toast", Date.now())) break;
           if (env.toast) env.toast({plugin: String(ent.plugin.name || ent.plugin.id).slice(0, MAX_TEXT), text: m.text.trim(), kind: m.kind || "info"});
           break;
         }
         case "sound": {
           const saved = env.saved();
-          if (saved.pluginSounds === false || !notifyGate(this.notifyAt, ent.plugin.id, "sound", Date.now())) break;
+          if (!notifyAllowed(saved, ent.plugin.id, "sound") || !notifyGate(this.notifyAt, ent.plugin.id, "sound", Date.now())) break;
           const volume = typeof saved.pluginVolume === "number" ? Math.max(0, Math.min(100, Math.round(saved.pluginVolume))) : 60;
           env.toHost(JSON.stringify({sound: {plugin: ent.plugin.id, name: m.name, volume}}));
           break;
@@ -2146,7 +2163,7 @@
 
   const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, notifyAllowed, muteToggle, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);

@@ -59,12 +59,18 @@ pub struct WindowDef {
     pub settings: Vec<Value>,
 }
 
+/// The longest `summary` the hub's sidebar has room for.
+pub const SUMMARY_MAX: usize = 40;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
     pub id: String,
     pub name: String,
     pub version: String,
     pub author: String,
+    /// A short line for the hub's sidebar (`summary`, at most SUMMARY_MAX characters), or empty:
+    /// the hub then uses the first clause of the store description.
+    pub summary: String,
     pub api: u32,
     pub permissions: Vec<String>,
     pub network: Vec<String>,
@@ -284,6 +290,18 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             String::new()
         }
     };
+    let summary = match o.get("summary") {
+        None => String::new(),
+        Some(Value::String(s)) if s.trim().chars().count() <= SUMMARY_MAX => s.trim().to_owned(),
+        Some(Value::String(_)) => {
+            out.push(format!("summary: at most {SUMMARY_MAX} characters"));
+            String::new()
+        }
+        Some(_) => {
+            out.push("summary: must be a string".into());
+            String::new()
+        }
+    };
     let mut newer_api = false;
     let api = match o.get("api") {
         Some(Value::Number(n)) => match n.as_u64().and_then(|n| u32::try_from(n).ok()) {
@@ -394,6 +412,7 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             name,
             version,
             author,
+            summary,
             api,
             permissions,
             network,
@@ -773,6 +792,18 @@ mod tests {
         assert_eq!(m.deeper(), vec!["textures".to_string()]);
         m.permissions = vec!["outline".into()];
         assert!(m.deeper().is_empty());
+    }
+
+    #[test]
+    fn reads_summary() {
+        let m = parse(&with(|v| v["summary"] = serde_json::json!("  Squad skill timers ")), &tmp()).unwrap();
+        assert_eq!(m.summary, "Squad skill timers");
+        assert_eq!(parse(&with(|_| {}), &tmp()).unwrap().summary, "");
+        let long = "x".repeat(SUMMARY_MAX + 1);
+        assert!(parse(&with(|v| v["summary"] = serde_json::json!(long)), &tmp()).is_err());
+        assert!(parse(&with(|v| v["summary"] = serde_json::json!(5)), &tmp()).is_err());
+        let fits = "é".repeat(SUMMARY_MAX);
+        assert_eq!(parse(&with(|v| v["summary"] = serde_json::json!(fits)), &tmp()).unwrap().summary.chars().count(), SUMMARY_MAX);
     }
 
     #[test]

@@ -83,7 +83,7 @@ don't stop other handlers.
 | `"settings"` | This window's saved settings (`{}` if none). |
 | `"perf"` | The game's performance over the last second, once a second: `{fps, ping, tick_rate}` (frames per second, ping in ms, server ticks per second, normally 25). `0` means not known yet. Needs no permission. |
 | `"opened"` | Another of your plugin's windows opened this one with `axidps.window.toggle`: `{from, data}`, `from` being that window's id. `{from: null, data: null}` when it closed this one the same way, or the player closed it. Opened from the hub, a window hears nothing. Needs no permission. |
-| `"popup"` | For a [pop-up window](#pop-up-windows) only: `{on, shown}`. `on` is false while the player has switched the pop-up off in the Windows tab (then `show` does nothing); `shown` is whether your plugin has it shown. Sent when your page loads (a pop-up always starts hidden), after each `show` and `hide`, and when the player flips the switch. Needs axidps 1.0.12 or later. |
+| `"popup"` | For a [pop-up window](#pop-up-windows) only: `{on, shown}`. `on` is false while the player has switched the pop-up off in the hub (its window's page; then `show` does nothing); `shown` is whether your plugin has it shown. Sent when your page loads (a pop-up always starts hidden), after each `show` and `hide`, and when the player flips the switch. Needs axidps 1.0.12 or later. |
 | `"frame"` | What your frame sits in: `{clear, page}`. `clear` is true when the player turned on the window's see-through background, so your text sits straight over the game; `page` is true for a hub page (`"in": "hub"`). The SDK also puts the classes `axidps-clear` and `axidps-page` on `<body>`: with `axidps-clear` the text colours turn light with a dark edge on every theme, and with `axidps-page` the body is as wide as the page instead of its content. Needs no permission. |
 
 ### `axidps.settings`
@@ -98,16 +98,17 @@ only storage a plugin has.
 
 ### Settings in the hub
 
-Each enabled plugin's card in the hub has a cog. It opens a panel with, for each of the plugin's
-windows:
+The hub's settings for a plugin are split between two places:
 
-- two options every plugin window gets, kept by axidps and never sent to your page:
+- two options every plugin window gets, on that window's page in the hub (kept by axidps and
+  never sent to your page):
   - *Show title bar* (on by default). Off hides the title bar; the player still moves the window
     in Arrange. The bar comes back while the window is not responding, or, in developer mode,
     while it has errors, so those warnings still show.
   - *Transparent background* (off by default). On removes the window's background, border and
     blurred backdrop, so only what your page draws shows.
-- the settings your manifest declares for that window, in order:
+- the settings your manifest declares for each window, in order, under **Settings** on the
+  plugin's page in the hub (shown while the plugin is on):
 
 ```json
 "settings": [
@@ -192,7 +193,7 @@ moment, like a death recap. axidps places and draws it differently from other wi
 - Its page runs, and gets every feed its permissions allow, while it is hidden, so it can decide
   when to show.
 - `axidps.window.close()` on a pop-up only hides it.
-- The player can switch it off in the hub's Windows tab; then `show` does nothing. The
+- The player can switch it off in the hub (its window's page); then `show` does nothing. The
   `popup` event says so (`{on, shown}`), so you can offer another way to see the same thing.
 - At most one `show` a second: a `show` sooner than that is applied once the second is up,
   unless a `hide` comes first.
@@ -794,7 +795,7 @@ The feed needs axidps 1.0.25 or later: check `(axidps.events || []).includes("wv
 ## Hotkeys
 
 List the keys your plugin wants in the manifest's `hotkeys`, and the player binds them in the
-hub's Options → Hotkeys page:
+hub's Hotkeys page (and on your plugin's page):
 
 ```json
 "hotkeys": [
@@ -860,7 +861,7 @@ axidps.on("channel", m => {
 
 With the `gw2api` permission your plugin can read the player's account from the
 [GW2 API](https://wiki.guildwars2.com/wiki/API:Main). The player saves their API keys, one per
-account if they play several, in the hub's Options → GW2 API keys; your plugin never sees one. It
+account if they play several, on the hub's Accounts page; your plugin never sees one. It
 asks for a token instead:
 
 ```json
@@ -871,7 +872,7 @@ asks for a token instead:
 
 ```js
 const t = await axidps.gw2api.token();
-if (!t.token) return showNote("Add a GW2 API key in the hub (Options → GW2 API keys) to see your wallet.");
+if (!t.token) return showNote("Add a GW2 API key in the hub (Accounts) to see your wallet.");
 const wallet = await fetch("https://api.guildwars2.com/v2/account/wallet?access_token=" + t.token).then(r => r.json());
 ```
 

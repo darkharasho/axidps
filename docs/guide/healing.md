@@ -32,7 +32,7 @@ numbers are complete too.
 ## Sharing over the relay
 
 Sharing is on by default. The setting is **Share healing and condition damage with my squad**
-in the hub, under Options > Counting and logs. It sends your heals and your exact condition
+on the hub's **Combat & Logs** page. It sends your heals and your exact condition
 damage to squad and party members running axidps, and shows theirs.
 
 ### When it connects
@@ -92,7 +92,7 @@ At the right of the Healing window's footer, a light and a word say who in your 
 | Red light | The connection dropped; it is retrying. |
 | Sharing off | The setting is off. |
 
-The mark is part of the footer, so turning the footer off (Options > Windows) hides it too.
+The mark is part of the footer, so turning a window's footer off (its page in the hub, under Display) hides it too.
 
 Hover the mark for the connection state and the list: each squadmate with their account name, marked **sharing now**
 (heard from in the last 5 s) or **online** (connected, nothing heard just now). With nobody

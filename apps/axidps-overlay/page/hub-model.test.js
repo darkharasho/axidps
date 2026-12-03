@@ -239,8 +239,8 @@ test("rows under a standing approval aren't unchecked", () => {
 
 test("optionNav lists built-ins then plugin pages", () => {
   const n = H.optionNav([{ fullId: "a/s", title: "Tag Colours", icon: "grid", on: true }], "look");
-  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "windows", "profiles", "counted", "hotkeys", "gw2api", "addons", "updates", "p:a/s"]);
-  assert.deepStrictEqual(n.items.slice(0, 8).map(i => i.label), ["Look", "Windows", "Profiles", "Counting and logs", "Hotkeys", "GW2 API keys", "arcdps & Nexus", "Updates"]);
+  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "profiles", "counted", "hotkeys", "notifications", "gw2api", "addons", "updates", "p:a/s"]);
+  assert.deepStrictEqual(n.items.slice(0, 8).map(i => i.label), ["Look", "Profiles", "Counting and logs", "Hotkeys", "Notifications", "GW2 API keys", "arcdps & Nexus", "Updates"]);
   assert.strictEqual(n.items[8].label, "Tag Colours");
   assert.strictEqual(n.items[8].group, "Plugins");
   assert.strictEqual(n.items[0].group, undefined);
@@ -496,4 +496,172 @@ test("gw2Ask builds the host's add, rename and remove asks", () => {
   assert.deepStrictEqual(H.gw2Ask("rename", 3, " Alt "), {gw2api: {rename: {id: 3, name: "Alt"}}});
   assert.deepStrictEqual(H.gw2Ask("remove", 3), {gw2api: {remove: {id: 3}}});
   assert.strictEqual(H.gw2Ask("remove", "x"), null);
+});
+
+// ---- the sidebar hub ----
+
+test("pageKind splits page ids", () => {
+  assert.deepStrictEqual(H.pageKind("windows"), {kind: "page", id: "windows"});
+  assert.deepStrictEqual(H.pageKind("win:meter"), {kind: "win", id: "meter"});
+  assert.deepStrictEqual(H.pageKind("plugin:a.b"), {kind: "plugin", id: "a.b"});
+  assert.deepStrictEqual(H.pageKind("store:x:y"), {kind: "store", id: "x:y"});
+  assert.deepStrictEqual(H.pageKind("nope"), {kind: "none", id: ""});
+  assert.deepStrictEqual(H.pageKind(null), {kind: "none", id: ""});
+});
+
+test("sidebarFor lights up the parent item", () => {
+  assert.strictEqual(H.sidebarFor("win:meter"), "windows");
+  assert.strictEqual(H.sidebarFor("store:a"), "store");
+  assert.strictEqual(H.sidebarFor("plugin:a"), "plugin:a");
+  assert.strictEqual(H.sidebarFor("hotkeys"), "hotkeys");
+  assert.strictEqual(H.sidebarFor("bogus"), "");
+});
+
+test("pageFallback keeps live pages and falls back for gone ones", () => {
+  const ctx = {windows: ["meter"], plugins: ["a"], store: ["a", "b"]};
+  assert.strictEqual(H.pageFallback("win:meter", ctx), "win:meter");
+  assert.strictEqual(H.pageFallback("win:gone", ctx), "windows");
+  assert.strictEqual(H.pageFallback("plugin:a", ctx), "plugin:a");
+  assert.strictEqual(H.pageFallback("plugin:b", ctx), "store:b");
+  assert.strictEqual(H.pageFallback("plugin:c", ctx), "store");
+  assert.strictEqual(H.pageFallback("store:b", ctx), "store:b");
+  assert.strictEqual(H.pageFallback("store:a", {plugins: ["a"]}), "store:a");
+  assert.strictEqual(H.pageFallback("store:z", ctx), "store");
+  assert.strictEqual(H.pageFallback("accounts", ctx), "accounts");
+  assert.strictEqual(H.pageFallback("bogus", ctx), "windows");
+  assert.strictEqual(H.pageFallback("win:x"), "windows");
+});
+
+test("pageFor maps old tab and Options names", () => {
+  assert.strictEqual(H.pageFor("plugins"), "store");
+  assert.strictEqual(H.pageFor("tables"), "windows");
+  assert.strictEqual(H.pageFor("look"), "appearance");
+  assert.strictEqual(H.pageFor("gw2api"), "accounts");
+  assert.strictEqual(H.pageFor("counted"), "combat");
+  assert.strictEqual(H.pageFor("updates"), "updates");
+  assert.strictEqual(H.pageFor("plugin:a"), "plugin:a");
+  assert.strictEqual(H.pageFor("nope"), "windows");
+});
+
+test("pluginSummary uses the summary, else the description's first clause, clipped", () => {
+  assert.strictEqual(H.pluginSummary("  Squad   skill timers ", "x"), "Squad skill timers");
+  assert.strictEqual(H.pluginSummary("", "What killed you. And more."), "What killed you");
+  assert.strictEqual(H.pluginSummary(null, "Frame rate, ping and tick rate (live)"), "Frame rate, ping and tick rate");
+  assert.strictEqual(H.pluginSummary(undefined, "Markers — TacO and Blish"), "Markers");
+  const long = H.pluginSummary("", "Objective timers, Righteous Indignation and the live World vs World feed");
+  assert.ok(long.length <= 40, long);
+  assert.ok(long.endsWith("…"), long);
+  assert.ok(!/\s…$/.test(long), long);
+  assert.strictEqual(H.pluginSummary("", ""), "");
+});
+
+test("sidebar lists top pages, plugins (on first) and General", () => {
+  const s = H.sidebar({updates: 2, clash: true, plugins: [
+    {id: "off1", title: "Outline", description: "Find yourself. More.", on: false},
+    {id: "a", title: "Cooldowns", summary: "Squad timers", icon: "timer", on: true, dev: true},
+  ]});
+  assert.deepStrictEqual(s.map(x => x.title), ["", "Plugins", "General"]);
+  assert.deepStrictEqual(s[0].items.map(i => i.id), ["windows", "appearance", "profiles", "store"]);
+  assert.strictEqual(s[0].items[3].badge, 2);
+  assert.strictEqual(s[0].items[0].badge, 0);
+  assert.deepStrictEqual(s[1].items.map(i => [i.id, i.sub, i.off, i.dev]),
+    [["plugin:a", "Squad timers", false, true], ["plugin:off1", "Find yourself", true, false]]);
+  assert.strictEqual(s[1].items[1].icon, "plug");
+  assert.deepStrictEqual(s[2].items.map(i => i.id), ["hotkeys", "combat", "notifications", "accounts", "addons", "updates"]);
+  assert.deepStrictEqual(s[2].items.filter(i => i.dot).map(i => i.id), ["addons"]);
+});
+
+test("sidebar with no plugins, no updates and no clash", () => {
+  const s = H.sidebar();
+  assert.deepStrictEqual(s.map(x => x.title), ["", "General"]);
+  assert.strictEqual(s[0].items[3].badge, 0);
+  assert.ok(s[1].items.every(i => !i.dot));
+});
+
+test("navGo, navBack and navForward work like a browser", () => {
+  let h = H.navStart();
+  assert.strictEqual(h.page, "windows");
+  h = H.navGo(h, "appearance");
+  h = H.navGo(h, "appearance");
+  h = H.navGo(h, "win:meter");
+  assert.deepStrictEqual(h, {back: ["windows", "appearance"], page: "win:meter", fwd: []});
+  h = H.navBack(h);
+  assert.deepStrictEqual(h, {back: ["windows"], page: "appearance", fwd: ["win:meter"]});
+  h = H.navForward(h);
+  assert.strictEqual(h.page, "win:meter");
+  h = H.navBack(h);
+  h = H.navGo(h, "hotkeys");
+  assert.deepStrictEqual(h.fwd, []);
+  assert.deepStrictEqual(h.back, ["windows", "appearance"]);
+});
+
+test("navBack skips pages that have gone and stays put at the start", () => {
+  let h = {back: ["windows", "win:gone", "plugin:gone"], page: "hotkeys", fwd: []};
+  h = H.navBack(h, p => !p.endsWith("gone"));
+  assert.deepStrictEqual(h, {back: [], page: "windows", fwd: ["hotkeys"]});
+  const same = H.navBack(h);
+  assert.strictEqual(same.page, "windows");
+  assert.deepStrictEqual(H.navForward({back: [], page: "a", fwd: ["x"]}, () => false), {back: [], page: "a", fwd: []});
+});
+
+test("navGo keeps at most 50 pages back", () => {
+  let h = H.navStart("p0");
+  for (let i = 1; i <= 60; i++) h = H.navGo(h, "p" + i);
+  assert.strictEqual(h.back.length, 50);
+  assert.strictEqual(h.back[0], "p10");
+});
+
+test("SETTINGS entries all point at a known page with its title", () => {
+  for (const e of H.SETTINGS) {
+    assert.strictEqual(H.pageKind(e.page).kind, "page", e.label);
+    assert.strictEqual(e.where, H.PAGE_TITLE[e.page]);
+  }
+});
+
+test("searchEntries adds windows, plugin settings, hotkeys and store plugins", () => {
+  const all = H.searchEntries({
+    windows: [{id: "meter", name: "Meter", note: "Damage"}],
+    plugins: [{id: "a", title: "Cooldowns", summary: "Squad timers", tags: ["WvW"], fields: ["Icon size"], keys: [{name: "Toggle", fullId: "a/t"}]}],
+    storeOnly: [{id: "b", title: "Objectives", description: "RI timers", tags: ["WvW"]}],
+  });
+  const find = l => all.find(e => e.label === l);
+  assert.deepStrictEqual(find("Meter"), {label: "Meter", where: "Windows · Damage", page: "win:meter", anchor: "", kw: "window"});
+  assert.strictEqual(find("Cooldowns").page, "plugin:a");
+  assert.deepStrictEqual([find("Icon size").page, find("Icon size").anchor, find("Icon size").where], ["plugin:a", "pf:0", "Cooldowns"]);
+  assert.deepStrictEqual([find("Toggle").page, find("Toggle").anchor], ["hotkeys", "hk:a/t"]);
+  assert.strictEqual(find("Objectives").page, "store:b");
+  assert.strictEqual(all.length, H.SETTINGS.length + 5);
+});
+
+test("searchEntries takes anchored fields and axidps's own hotkeys", () => {
+  const all = H.searchEntries({
+    ownKeys: [{name: "Open the hub", fullId: "axidps:hub"}],
+    plugins: [{id: "a", title: "Cooldowns", fields: [{label: "Icon size", anchor: "pf:a/main/size"}, "Bars", null]}],
+  });
+  const find = l => all.find(e => e.label === l);
+  assert.deepStrictEqual([find("Open the hub").page, find("Open the hub").anchor, find("Open the hub").where],
+    ["hotkeys", "hk:axidps:hub", "Hotkeys · AxiDPS"]);
+  assert.strictEqual(find("Icon size").anchor, "pf:a/main/size");
+  assert.strictEqual(find("Bars").anchor, "pf:1");
+  assert.strictEqual(all.length, H.SETTINGS.length + 4);
+});
+
+test("searchSettings matches all words and ranks label hits first", () => {
+  const all = H.searchEntries({windows: [{id: "blurwin", name: "My blur window"}]});
+  const r = H.searchSettings("blur", all);
+  assert.strictEqual(r[0].label, "Blur");
+  assert.ok(r.some(e => e.page === "win:blurwin"));
+  assert.strictEqual(H.searchSettings("opacity", all)[0].label, "Transparency");
+  assert.strictEqual(H.searchSettings("SEE through", all)[0].label, "Transparency");
+  assert.deepStrictEqual(H.searchSettings("wvw npc", all).map(e => e.label), ["WvW guards and NPCs"]);
+  assert.deepStrictEqual(H.searchSettings("  ", all), []);
+  assert.deepStrictEqual(H.searchSettings("zzzz", all), []);
+  assert.strictEqual(H.searchSettings("e", all, 3).length, 3);
+});
+
+test("searchSettings finds plugins by their store words", () => {
+  const all = H.searchEntries({storeOnly: [{id: "b", title: "Objectives", description: "Righteous Indignation timers", tags: ["WvW"]}]});
+  assert.deepStrictEqual(H.searchSettings("indignation", all).map(e => e.page), ["store:b"]);
+  // The setting named Install… first, then the store plugin found by its "install" word.
+  assert.deepStrictEqual(H.searchSettings("install", all).map(e => e.page), ["updates", "store:b"]);
 });
