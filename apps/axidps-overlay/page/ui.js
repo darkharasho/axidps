@@ -586,10 +586,13 @@ function hubRoom() {
   return ATLAS - Math.floor(hub.el.getBoundingClientRect().top) - (hub.el.offsetHeight - page.offsetHeight);
 }
 const hubSizeNow = sc => { const [w, h] = axidpsHub.hubSize(sc); return [w, hubFitH ? Math.min(h, hubFitH) : h]; };
-function setOpen(w, on) {
-  // A window opened during the tour ends it; after its first moments that counts as seen (the
-  // tour's last caption says to open the hub), so it doesn't come back over what was opened.
-  if (on && ui.intro) endIntro({seen: axidpsIntro.seenOnOpen("window", introAt())});
+// `how`: "player" (a click, a hotkey) or "auto" (axidps or a plugin opening it by itself: a toast,
+// window.toggle), for the first-run intro (axidpsIntro.endOnOpen).
+function setOpen(w, on, how = "player") {
+  // The player opening a window during the tour ends it; after its first moments that counts as
+  // seen (the tour's last caption says to open the hub), so it doesn't come back over it.
+  const ends = on && ui.intro ? axidpsIntro.endOnOpen(how, introAt()) : null;
+  if (ends) endIntro(ends);
   if (on && capped(w) && !isOpen(w) && wins.filter(x => capped(x) && isOpen(x)).length >= CAP) {
     ui.capRefused = true;
     renderAll();
@@ -610,6 +613,8 @@ function setOpen(w, on) {
   }
   renderAll();
   if (on) clearOthers(w);
+  // The hub closed: a tour waiting for it may start now (the game feed only says when the game changes).
+  if (w === hub && !on) introWhenReady();
 }
 // A window the player just opened that landed on another open window (its default spot, taken by
 // a window they moved there) moves beside it, so it isn't hidden underneath. Measured once drawn.
@@ -3040,7 +3045,7 @@ function syncToasts() {
   const now = Date.now();
   ui.toasts = (ui.toasts || []).filter(t => t.until > now);
   const on = ui.toasts.length > 0 && !isOpen(hub);
-  if (!!ui.session.toasts !== on) setOpen(toasts, on);
+  if (!!ui.session.toasts !== on) setOpen(toasts, on, "auto");
   else if (on) renderAll();
   clearTimeout(ui.toastTimer);
   if (ui.toasts.length) ui.toastTimer = setTimeout(syncToasts, Math.max(50, Math.min(...ui.toasts.map(t => t.until)) - now));
@@ -4775,8 +4780,8 @@ function introCopies(tour) {
 }
 function startIntro() {
   if (ui.intro || ui.editing) return;
-  if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
   if (isOpen(hub)) setOpen(hub, false);
+  if (introTimer) { clearTimeout(introTimer); introTimer = 0; } // after the hub: closing it arms one
   const tour = introCopies(INTRO_TOUR.map(id => wins.find(w => w.id === id)).filter(Boolean));
   ui.intro = {timer: 0, t0: 0, at: null};
   renderAll();
@@ -4890,8 +4895,10 @@ function introAt() {
 // with nothing else going on (axidpsIntro.mayArm: no map, Arrange, hub or fight). Anything of
 // those before it fires cancels it; it arms again once they're over.
 let introTimer = 0;
-const introMayArm = () => axidpsIntro.mayArm({due: axidpsIntro.due(saved.introVersion, false), inWorld: ui.inWorld,
-  mapOpen: ui.mapOpen, editing: ui.editing, running: !!ui.intro, hubOpen: isOpen(hub), combat: ui.combat});
+function introMayArm() {
+  return axidpsIntro.mayArm({due: axidpsIntro.due(saved.introVersion, false), inWorld: ui.inWorld,
+    mapOpen: ui.mapOpen, editing: ui.editing, running: !!ui.intro, hubOpen: isOpen(hub), combat: ui.combat});
+}
 function introWhenReady() {
   if (!introMayArm()) {
     if (introTimer) { clearTimeout(introTimer); introTimer = 0; }
@@ -5058,6 +5065,8 @@ window.axidps = {
     if (!on || !ui.editing) ui.fromHub = false;
     if ((ui.editSeq & 1) !== (on ? 1 : 0)) ui.editSeq++; // follow the DLL (Esc, hotkey)
     renderAll();
+    // Arrange over: a tour waiting for it may start now.
+    if (!on) introWhenReady();
   },
   // `name` is the window's id (a plugin window's alias); its position is saved under its key.
   moved(name, x, y) {
@@ -5139,7 +5148,7 @@ window.axidps = {
   },
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
-  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen, setPopup, popupState, besideWin, confirm: hubConfirm,
+  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm,
   hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast});
 renderAll();
 

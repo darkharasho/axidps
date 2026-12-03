@@ -165,13 +165,18 @@ test("the tour arms only when it is due, in the world, and nothing else is going
   for (const k of ["due", "inWorld"]) assert.strictEqual(I.mayArm(Object.assign({}, ok, {[k]: false})), false, k);
 });
 
-test("opening a window after the first moments counts as seen; the map and Arrange never do", () => {
-  assert.strictEqual(I.seenOnOpen("window", 0), false);
-  assert.strictEqual(I.seenOnOpen("window", I.SKIP_AFTER - 1), false);
-  assert.strictEqual(I.seenOnOpen("window", I.SKIP_AFTER), true);
-  assert.strictEqual(I.seenOnOpen("window", 30000), true);
-  assert.strictEqual(I.seenOnOpen("map", 30000), false);
-  assert.strictEqual(I.seenOnOpen("arrange", 30000), false);
+test("the player opening a window after the first moments ends it as seen; the map and Arrange end it unseen", () => {
+  assert.deepStrictEqual(I.endOnOpen("player", 0), {seen: false});
+  assert.deepStrictEqual(I.endOnOpen("player", I.SKIP_AFTER - 1), {seen: false});
+  assert.deepStrictEqual(I.endOnOpen("player", I.SKIP_AFTER), {seen: true});
+  assert.deepStrictEqual(I.endOnOpen("player", 30000), {seen: true});
+  assert.deepStrictEqual(I.endOnOpen("map", 30000), {seen: false});
+  assert.deepStrictEqual(I.endOnOpen("arrange", 30000), {seen: false});
+});
+
+test("a window opened by axidps or a plugin (a toast, window.toggle) doesn't end it", () => {
+  assert.strictEqual(I.endOnOpen("auto", 0), null);
+  assert.strictEqual(I.endOnOpen("auto", 30000), null);
 });
 
 test("the finished tour opens Arrange, but not in combat", () => {
