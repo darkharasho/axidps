@@ -57,11 +57,11 @@ The sidebar has three parts:
 ### Searching settings
 
 Type in **Search settings** at the top of the sidebar to find a setting by name, or by another
-word for it ("opacity" finds Transparency). While it has words in it, the sidebar lists what
+word for it ("opacity" finds Transparency). While it has words in it, the page shows what
 matches, each with the page it is on: the hub's own settings, your windows, every hotkey, your
 plugins and their settings, and plugins in the store. Click a result, or press <kbd>Enter</kbd>
 for the first one, to open its page with that setting lit up. <kbd>Esc</kbd> or the **×** empties
-the search and the sidebar's pages come back.
+the search and brings the page back.
 
 ## Windows
 
@@ -237,33 +237,35 @@ windows are open, where, and how each is set. The profile in use keeps every cha
 character to one and it switches when you log in. Your own windows and every other setting are
 shared by all profiles. The **Profiles** page lists them.
 
-- **+ New profile from these windows** saves the windows as they are now. Click a profile's name
+- **New Profile from These Windows** saves the windows as they are now. Click a profile's name
   to rename it. You can have up to 12.
-- **Use** switches to a profile.
-- **Use for** your character ties that character to the profile: it switches when you log in on it.
-- **Export** copies a code for the profile to the clipboard. Send it to someone; it carries the
-  profile's windows, including the custom windows it shows.
+- **Use** switches to a profile; the one in use says **In use**.
+- The person button ties the character you're playing to the profile: it switches in when you log
+  in on it.
+- The copy button copies a code for the profile to the clipboard. Send it to someone; it carries
+  the profile's windows, including the custom windows it shows.
 - **Import** adds a profile from a code you copied. It gets a free name, and its custom windows
   are added to yours (there's room for 16).
-- **Remove** deletes a profile.
+- The bin button deletes a profile.
 
 ## Combat & Logs
 
 | Setting | What it does |
 | --- | --- |
+| WvW siege, gates and walls | Damage to gadgets in WvW and Armistice Bastion shows in the meter. Off: a fight with only gadgets in it saves no log. On by default. |
+| WvW guards and NPCs | Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log. On by default. |
+| Share healing and condi damage | See [Healing and sharing](healing.md). On by default. |
+| Folder | Where logs are saved: **Paste Folder** or **Use Default**. See [Logs](logs.md). |
+| Keep a fight going | 0 to 30 s (default 5). After the squad leaves combat, a fight waits this long for it to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
 | Clear this fight | Blanks every window until the next fight starts. |
-| Clear session | Starts the "Whole session" span of every custom window over. |
-| WvW: count siege, gates and walls | Damage to gadgets in WvW and Armistice Bastion shows in the meter. Off: a fight with only gadgets in it saves no log. On by default. |
-| WvW: count NPCs | Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log. On by default. |
-| Share healing and condition damage with my squad | See [Healing and sharing](healing.md). On by default. |
-| Logs | Where logs are saved. See [Logs](logs.md). |
-| Keep a fight going after the squad leaves combat | 0 to 30 s (default 5). A fight waits this long for your squad to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
+| Restart the session | Starts the "Whole session" span of every custom window over. |
 
 ## Hotkeys
 
-The **Hotkeys** page lists axidps's own keys and the hotkeys plugins offer: click **Set** and
-press the key, or **Clear** to unbind one. A key belongs to one hotkey at a time, so giving it to
-one takes it off another. The hub's key can move but can't be cleared. A bound key reaches
+The **Hotkeys** page lists axidps's own keys and the hotkeys plugins offer. Click a shortcut,
+then press the keys; <kbd>Esc</kbd> keeps the old one and <kbd>Delete</kbd> clears it. A key
+belongs to one hotkey at a time, so giving it to one takes it off another (a note at the bottom
+says which). The hub's key can move but can't be cleared. A bound key reaches
 the game only when the plugin made its hotkey pass-through (like F for interact). Plugin
 hotkeys, and axidps keys without <kbd>Ctrl</kbd> or <kbd>Alt</kbd>, don't fire while you type in
 chat. A plugin's own page lists its hotkeys too.
@@ -272,22 +274,23 @@ chat. A plugin's own page lists its hotkeys too.
 
 Plugins can show a short notice at the top of the screen, with their name on it, and play a
 sound. On the **Notifications** page, **Plugin notices** and **Plugin sounds** turn either off
-for every plugin, and **Sound volume** sets how loud. Below them, **Each plugin** lists the
+for every plugin, and **Volume** sets how loud. Below them, **Per plugin** lists the
 plugins that are on and what each may do; a plugin's own switches are on its page. A plugin can
 also copy text to your clipboard, but only right after you click it.
 
 ## Accounts
 
 Some plugins read your account from the GW2 API. Save your API keys on the **Accounts** page:
-copy a key from the ArenaNet account page, give it a name if you like (otherwise it's named
-after its account) and press **+ Paste key**. You can keep up to 16 keys, one per account; click a
-name to rename it. A key needs the `account` permission. Plugins get the key for the account
+copy a key from the ArenaNet account page and press **Paste Key**. It's named after its account;
+click a name to rename it. You can keep up to 16 keys, one per account. A key needs the `account` permission. Plugins get the key for the account
 you're playing (marked "Plugins use this"), or the first key when none matches. They never get the
 key itself, only a limited key that lasts an hour and can read just what their page says.
 
 ## Other Addons
 
-Switches for arcdps, Nexus and arcdps plugins. See
+Switches for the loaders (Nexus, arcdps) and arcdps plugins. When another addon stops one of
+axidps's own (a dot on Other Addons in the sidebar), a note at the top says which and offers to
+turn it off at the next game start. See
 [Switching arcdps, Nexus and plugins off](install.md#switching-arcdps-nexus-and-plugins-off).
 
 ## Software Update
@@ -297,8 +300,8 @@ whether core is connected.
 
 | Setting | What it does |
 | --- | --- |
-| Install updates automatically | New versions install when you close the game. See [Updates](install.md#updates). |
-| Update plugins by themselves | Updates store plugins when the new version asks for nothing new. Anything else waits for you to press **Update**. On by default. |
+| Update plugins automatically | Updates store plugins when the new version asks for nothing new. Anything else waits for you to press **Update**. On by default. |
+| Install AxiDPS updates (Advanced) | New versions install when you close the game. On by default. See [Updates](install.md#updates). |
 | Test builds (Advanced) | Also update to pre-release versions before everyone else. They can have more bugs. |
 | Developer mode (Advanced) | For plugin authors. See [Developer mode](../plugins/README.md#developer-mode). |
 

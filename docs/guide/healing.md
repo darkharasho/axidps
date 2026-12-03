@@ -31,7 +31,7 @@ numbers are complete too.
 
 ## Sharing over the relay
 
-Sharing is on by default. The setting is **Share healing and condition damage with my squad**
+Sharing is on by default. The setting is **Share healing and condi damage**
 on the hub's **Combat & Logs** page. It sends your heals and your exact condition
 damage to squad and party members running axidps, and shows theirs.
 

@@ -2899,10 +2899,22 @@ function textKey(k) {
 // `yes`, and Cancel (or Esc, or a click outside the question).
 // `no` (with its button label `noLabel`) makes the second button an answer of its own; Esc and a
 // click outside still cancel everything.
+// A text that starts with a question ("Remove the key Main? Plugins …") shows it as the sheet's title.
+// An answer that removes something (Remove, Uninstall, Replace) is red.
 function hubConfirm(text, ok, yes, no, noLabel, cancel) {
   hub.ask = {text: String(text), ok: String(ok), yes, no: typeof no === "function" ? no : null, noLabel: String(noLabel || "Cancel"),
     cancel: typeof cancel === "function" ? cancel : null};
   renderAll();
+}
+// A short note at the bottom of the hub that goes by itself ("Switched to Raids").
+function hubToast(msg) {
+  const t = hub.body && hub.body.querySelector(".htoast");
+  if (!t) return;
+  t.querySelector("span").textContent = String(msg);
+  t.classList.add("show");
+  clearTimeout(hubToast.t);
+  hubToast.t = setTimeout(() => { t.classList.remove("show"); scheduleReport(); }, 2200);
+  scheduleReport();
 }
 const nameField = spec => {
   const t = ui.text && ui.text.id === spec.id ? ui.text : null;
@@ -3120,9 +3132,9 @@ function syncToasts() {
 const BUILD = window.AXIDPS_BUILD || "dev";
 // Core settings (saved.core, read by axidps core from ui.json): [key, label, detail, default].
 const CORE_OPTS = [
-  ["wvw_gadgets", "WvW: count siege, gates and walls", "Damage to gadgets in WvW and Armistice Bastion shows in the meter. Off: a fight with only gadgets in it saves no log.", true],
-  ["wvw_npcs", "WvW: count NPCs", "Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log.", true],
-  ["relay", "Share healing and condition damage with my squad", "Sends your heals and your exact condition damage to squad and party members running axidps and shows theirs, so everyone sees the group's healing and condition damage that any axidps user sees.", true],
+  ["wvw_gadgets", "WvW siege, gates and walls", "Off: a fight with only these in it saves no log.", true],
+  ["wvw_npcs", "WvW guards and NPCs", "Also the golems in Armistice Bastion.", true],
+  ["relay", "Share healing and condi damage", "Squad members running AxiDPS see each other's exact numbers.", true],
 ];
 // Seconds a fight waits for the squad to come back (saved.core.regroup_s, 0-30, default 5).
 function regroupS() {
@@ -3346,19 +3358,20 @@ function profilesHtml() {
     return t ? `<span class="field focus" data-pfname="${esc(p.id)}">${esc(t.value.slice(0, t.caret))}<i class="caret"></i>${esc(t.value.slice(t.caret))}</span>`
       : `<span class="field" data-pfname="${esc(p.id)}" data-tip="click to rename">${esc(p.name)}</span>`;
   };
+  const nb = (attrs, name, tip, ink = "dim") => `<button class="nb" ${attrs} data-tip="${esc(tip)}">${icon("lucide:" + name, 15, ink)}</button>`;
   const rows = list.map(p => {
     const on = p.id === saved.profile, mine = !!me && p.chars.includes(me);
-    return `<div class="prow${on ? " on" : ""}" data-pf="${esc(p.id)}">${field(p)}` +
-      `<small>${p.chars.length ? esc(p.chars.join(", ")) : "any character"}</small><span class="grow"></span>` +
-      (me ? chip(`data-pfchar="${esc(p.id)}"`, mine ? `For ${me}` : `Use for ${me}`, mine,
-        mine ? "it switches to this profile when you play this character; click to stop" : "switch to this profile whenever you play this character") : "") +
-      (on ? `<b class="pact">In use</b>` : `<button data-pfuse="${esc(p.id)}">Use</button>`) +
-      `<button class="quiet" data-pfexp="${esc(p.id)}" data-tip="copy a code for this profile to send someone">Export</button>` +
-      `<button class="quiet" data-pfdel="${esc(p.id)}">Remove</button></div>`;
-  }).join("");
-  return (list.length ? rows : `<p class="note">No profiles yet. Every change to your windows is just your layout.</p>`) +
-    `<div class="acts"><button class="primary" data-pfnew${list.length >= PF.MAX ? ` disabled data-tip="You can have ${PF.MAX} profiles."` : ""}>` +
-    `+ New profile from these windows</button>` +
+    return G.row(field(p),
+      (me ? nb(`data-pfchar="${esc(p.id)}"`, "user-round", mine ? `switches in for ${me}; click to stop` : `switch to this profile when you play ${me}`,
+        mine ? "accent" : "dim") : "") +
+      nb(`data-pfexp="${esc(p.id)}"`, "copy", "copy a code for this profile to send someone") +
+      nb(`data-pfdel="${esc(p.id)}"`, "trash-2", "remove") +
+      (on ? G.ok("In use") : `<button data-pfuse="${esc(p.id)}">Use</button>`),
+      {labelHtml: true, sub: p.chars.length ? "Switches in for " + p.chars.join(", ") : "Any character"});
+  });
+  return `<div class="gl">${rows.length ? rows.join("") : G.row("No profiles yet", "", {sub: "Every change to your windows is just your layout."})}</div>` +
+    `<div class="pfacts"><button data-pfnew${list.length >= PF.MAX ? ` disabled data-tip="You can have ${PF.MAX} profiles."` : ""}>` +
+    `${icon("lucide:plus", 15, "text")}New Profile from These Windows</button>` +
     `<button data-pfimp data-tip="add a profile from a code someone sent you (copy it first)">Import</button></div>` +
     (ui.pfMsg ? `<p class="note">${esc(ui.pfMsg)}</p>` : "");
 }
@@ -3371,17 +3384,14 @@ function gw2KeysHtml() {
     const t = ui.text && ui.text.id === id ? ui.text : null;
     return t ? `<span class="field focus" ${attrs}>${esc(t.value.slice(0, t.caret))}<i class="caret"></i>${esc(t.value.slice(t.caret))}</span>` : null;
   };
-  const add = `<div class="prow">` + (typing(GK_NEW, "data-gw2new") ||
-      `<span class="field search${ui.gw2name ? "" : " empty"}" data-gw2new data-tip="click to name the key you paste">` +
-      `${esc(ui.gw2name || "Name (optional)")}</span>`) +
-    `<span class="grow"></span><button class="primary" data-gw2add${ui.gw2busy ? " disabled" : ""}>+ Paste key</button></div>`;
-  if (m.loading) return add + `<p class="note">Looking…</p>`;
-  const rows = m.rows.map(r => `<div class="prow${r.used ? " on" : ""}">` +
-    (typing(GK_TEXT + r.id, `data-gw2name="${r.id}"`) || `<span class="field" data-gw2name="${r.id}" data-tip="click to rename">${esc(r.name)}</span>`) +
-    `<small data-tip="${esc("It can read: " + r.reads)}">${esc(r.detail)}</small><span class="grow"></span>` +
-    (r.used ? `<b class="pact">Plugins use this</b>` : "") +
-    `<button class="quiet" data-gw2del="${r.id}"${ui.gw2busy ? " disabled" : ""}>Remove</button></div>`).join("");
-  return add + rows + `<p class="note">${esc(m.note)}</p>`;
+  if (m.loading) return `<div class="gl">${G.row("Looking…", "")}</div>`;
+  if (!m.rows.length) return `<div class="gl">${G.row("No keys yet", "", {sub: m.note})}</div>`;
+  const rows = m.rows.map(r => G.row(typing(GK_TEXT + r.id, `data-gw2name="${r.id}"`) ||
+      `<span class="field" data-gw2name="${r.id}" data-tip="click to rename">${esc(r.name)}</span>`,
+    (r.used ? G.ok("Plugins use this") : "") +
+      `<button class="nb" data-gw2del="${r.id}" data-tip="remove"${ui.gw2busy ? " disabled" : ""}>${icon("lucide:minus-circle", 15, "dim")}</button>`,
+    {labelHtml: true, lead: G.mini("#c98a12", "key-round"), ind: true, sub: r.detail, tip: "It can read: " + r.reads}));
+  return `<div class="gl">${rows.join("")}</div>` + (m.rows.length > 1 ? `<p class="gfoot">${esc(m.note)}</p>` : "");
 }
 // The width's number: a click types one in (Enter keeps it, Esc puts the old one back).
 const WD_TEXT = "wd:";
@@ -3754,10 +3764,12 @@ function renderOptions(w) {
   });
   // Notifications: each plugin's own switches, a link to its page.
   const rows = (w.storeRows || []).filter(r => r.installed && r.toggle === "disable");
-  putHtml(w.body.querySelector(".notif-plugs"), rows.length ? G.group("Each plugin", rows.map(r => {
+  putHtml(w.body.querySelector(".notif-plugs"), rows.length ? G.group("Per plugin", rows.map(r => {
     const m = (saved.pluginMute || {})[r.id] || {};
     const what = [!m.toast && "Notices", !m.sound && "Sounds"].filter(Boolean).join(", ") || "Off";
-    return G.row(r.title, `<span class="val">${esc(what)}</span>`, {go: true, attrs: `data-page="plugin:${esc(r.id)}"`});
+    const t = axidpsHub.pluginTile({id: r.id, icon: r.icon, accent: r.accent, on: true});
+    return G.row(r.title, `<span class="val">${esc(what)}</span>`, {go: true, ind: true, lead: G.mini(t.colour, t.icon),
+      attrs: `data-page="plugin:${esc(r.id)}"`});
   })) : "");
 }
 
@@ -4060,7 +4072,7 @@ function renderPlugins(w) {
   w.body.querySelector("[data-plugnotices] .tog").classList.toggle("on", saved.pluginNotices !== false);
   w.body.querySelector("[data-plugsounds] .tog").classList.toggle("on", saved.pluginSounds !== false);
   w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
-  w.body.querySelector(".vol-n").textContent = pluginVolume() + "%";
+
   const key = JSON.stringify([pm, every.tags, filter, empty, sm.message, sm.state, t, nUpdates, mediaGen, open, w.storeShot]);
   if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
@@ -4381,12 +4393,13 @@ function findFieldHtml(w) {
   return `<div class="ffield${t ? " focus" : ""}" data-find>${icon("lucide:search", 14, "faint")}<span class="fft">${text}</span>` +
     (q ? `<button class="ffx" data-findclear data-tip="clear (Esc)">${icon("lucide:x", 12, "dim")}</button>` : "") + `</div>`;
 }
-// What matches, in the sidebar's place: the setting and where it is; the first is what Enter opens.
+// What matches, in the page's place (the Search page): the setting and where it is; the first is
+// what Enter opens.
 function findResultsHtml(w) {
   const res = w.findRes = axidpsHub.searchSettings(w.findQuery, hubFindEntries(w));
-  if (!res.length) return `<p class="snone">Nothing matches “${esc(w.findQuery.trim())}”.</p>`;
-  return `<div class="sh">Results</div>` + res.map((e, i) => `<div class="si two sres${i ? "" : " first"}" data-findi="${i}" data-tip="${esc(e.label)}">` +
-    `<span class="sl">${esc(e.label)}<small>${esc(e.where || "")}</small></span></div>`).join("");
+  if (!res.length) return `<div class="empty">${icon("lucide:search-x", 34, "faint")}<div>No settings match “${esc(w.findQuery.trim())}”.</div></div>`;
+  return `<div class="gsp"></div><div class="gl sres">` + res.map((e, i) => G.row(`<b>${esc(e.label)}</b>`, "",
+    {labelHtml: true, go: true, sub: e.where || "", attrs: `data-findi="${i}"${i ? "" : ' data-first="1"'}`})).join("") + `</div>`;
 }
 // Opens a result: the search empties, its page opens and the row it names scrolls into view, lit a
 // moment (a page with no row just opens).
@@ -4402,8 +4415,14 @@ function flashRow(w) {
   if (!f) return;
   w.flash = null;
   const sel = `[data-anchor="${f.anchor.replace(/["\\]/g, "\\$&")}"]`;
-  const el = [...w.body.querySelectorAll("section.on " + sel)].find(x => x.getClientRects().length > 0);
-  if (!el) return;
+  const all = [...w.body.querySelectorAll("section.on " + sel)];
+  const el = all.find(x => x.getClientRects().length > 0);
+  if (!el) {
+    // Under a closed disclosure (Advanced): open it, then light the row.
+    const adv = all.map(x => x.closest(".advbody")).find(Boolean), d = adv && adv.previousElementSibling;
+    if (d && d.dataset.gdisc && !w.disc[d.dataset.gdisc]) { w.disc[d.dataset.gdisc] = true; w.flash = f; renderAll(); flashRow(w); }
+    return;
+  }
   const pane = el.closest(".opane");
   if (pane) {
     const pr = pane.getBoundingClientRect(), er = el.getBoundingClientRect();
@@ -4421,12 +4440,22 @@ function flashRow(w) {
 // `go` is a link: the whole row is clickable and ends in a chevron. Everything passed in as text is
 // escaped here; `ctl` and `lead` are HTML from the helpers below. attrs are the row's data attributes.
 const G = {
-  group: (title, rows, foot, extra) => (title ? `<h4 class="gh"><span>${esc(title)}</span>${extra || ""}</h4>` : "") +
+  // A group without a title gets the mockup's gap above it instead.
+  group: (title, rows, foot, extra) => (title ? `<h4 class="gh"><span>${esc(title)}</span>${extra || ""}</h4>` : `<div class="gsp"></div>`) +
     `<div class="gl">${rows.filter(Boolean).join("")}</div>` + (foot ? `<p class="gfoot">${esc(foot)}</p>` : ""),
-  row: (label, ctl, o = {}) => `<div class="gr${o.go ? " go" : ""}${o.dis ? " dis" : ""}"${o.attrs ? " " + o.attrs : ""}` +
+  // o.lead: a tile before the label (o.ind lines the dividers up after it); o.labelHtml: the label is
+  // markup the caller made safe.
+  row: (label, ctl, o = {}) => `<div class="gr${o.go ? " go" : ""}${o.dis ? " dis" : ""}${o.ind ? " ind" : ""}"${o.attrs ? " " + o.attrs : ""}` +
     `${o.anchor ? ` data-anchor="${esc(o.anchor)}"` : ""}${o.tip ? ` data-tip="${esc(o.tip)}"` : ""}>${o.lead || ""}` +
-    `<div class="gla">${esc(label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</div>` +
-    `<div class="gctl">${ctl || ""}${o.go ? icon("chev-r", 12, "faint") : ""}</div></div>`,
+    `<div class="gla">${o.labelHtml ? label : esc(label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</div>` +
+    `<div class="gctl">${ctl || ""}${o.go ? icon("lucide:chevron-right", 15, "faint") : ""}</div></div>`,
+  // A small tile: a Lucide icon, white on `colour` (hub-model's "#rrggbb").
+  mini: (colour, name, size = 26) => `<span class="mini" style="background:${colour};width:${size}px;height:${size}px">` +
+    `${icon("lucide:" + name, Math.round(size * 0.54), "#ffffff", 2.2)}</span>`,
+  // A key as keycaps (Alt, Shift, M).
+  keys: k => axidpsHub.keyLabel(k).split(/\+(?=.)/).map(x => `<kbd>${esc(x)}</kbd>`).join(""),
+  // "✓ text" in green.
+  ok: text => `<span class="okay">${icon("lucide:check", 13, "good")}${esc(text)}</span>`,
   tog: (on, attrs) => `<span class="tog${on ? " on" : ""}"${attrs ? " " + attrs : ""}><i></i></span>`,
   // opts: [[value, label]]; the button for `v` is lit. attrs go on the box, data-v on each button.
   seg: (opts, v, attrs) => `<div class="seg"${attrs ? " " + attrs : ""}>${opts.map(([o, l]) =>
@@ -4437,7 +4466,7 @@ const G = {
   // Advanced and the like: a heading that opens the rows under it (w.disc[id] keeps it open this session).
   disc: (w, id, label, body) => {
     const open = !!(w.disc && w.disc[id]);
-    return `<div class="gdisc${open ? " open" : ""}" data-gdisc="${esc(id)}">${icon("chev-r", 12, "dim")}<span>${esc(label)}</span></div>` +
+    return `<div class="gdisc${open ? " open" : ""}" data-gdisc="${esc(id)}">${icon("lucide:chevron-right", 15, "dim")}<span>${esc(label)}</span></div>` +
       (open ? body : "");
   },
 };
@@ -4582,78 +4611,75 @@ const hub = defineWindow({
       `<div class="seg" data-look="fightAt">${FIGHT_AT.map(([v, label]) =>
         `<button data-v="${v}">${label}</button>`).join("")}</div></div></div></div>` +
       // Profiles
-      `<div class="opage" data-op="profiles"><div class="gl gopt profs" data-anchor="profiles"></div>` +
-      `<p class="gfoot">Sets of windows to switch between, say one for healing and one for DPS: which windows are open, ` +
-      `where, and how each is set. The profile in use keeps every change. Tie a character to one and it switches when you log in.</p></div>` +
+      `<div class="opage" data-op="profiles"><div class="gsp"></div><div class="profs" data-anchor="profiles"></div>` +
+      `<p class="gfoot">A profile keeps which windows show, where, and how they look. Tie one to a character to switch in when you play it.</p></div>` +
       // Combat & Logs
       `<div class="opage" data-op="counted">` +
+      G.group("What gets counted", CORE_OPTS.map(([k, label, detail]) => G.row(label, G.tog(false), {attrs: `data-opt="${k}"`, anchor: k, sub: detail}))) +
+      G.group("Logs", [
+        G.row("Folder", `<span class="val mono logdir-state"></span>`, {anchor: "logdir"}),
+        G.row("", `<button data-logdir="paste" data-tip="paste a folder's path you copied">Paste Folder</button>` +
+          `<button data-logdir="default">Use Default</button>`),
+        G.row("Keep a fight going", `<div class="step"><button data-regroup="-1">&minus;</button><b class="regroup-n"></b>` +
+          `<button data-regroup="1">+</button></div>`, {anchor: "regroup",
+          sub: "After the squad leaves combat, so a short pause doesn't split the log. 0 ends it at once, as arcdps does."}),
+      ], "Log uploaders and Elite Insights need to look in the same folder.") +
+      `<p class="note logdir-msg"></p>` +
       G.group("Right now", [
         G.row("Clear this fight", `<button data-act="clear">Clear</button>`, {anchor: "clear-fight",
           sub: "Blanks every window until the next fight starts."}),
-        G.row("Clear session", `<button data-act="clearsession">Clear</button>`, {anchor: "clear-session",
-          sub: "Starts the Whole session span of every custom window over."}),
-      ]) +
-      `<h4 class="gh"><span>What gets counted</span></h4><div class="gl gopt">` +
-      CORE_OPTS.map(([k, label, detail]) => `<div class="opt" data-opt="${k}" data-anchor="${k}"><div>${esc(label)}<small>${esc(detail)}</small></div>` +
-        `<span class="tog"><i></i></span></div>`).join("") + `</div>` +
-      `<h4 class="gh"><span>Logs</span></h4><div class="gl gopt">` +
-      `<div class="opt" data-anchor="logdir"><div class="logdir-state"></div><div class="step"><button class="wide" data-logdir="paste">Paste folder</button>` +
-      `<button class="wide" data-logdir="default">Use default</button></div></div>` +
-      `<div class="opt" data-anchor="regroup"><div>Keep a fight going after the squad leaves combat<small>Waits this long for your squad to ` +
-      `fight again before the log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does.</small></div>` +
-      `<div class="step"><button data-regroup="-1">&minus;</button><b class="regroup-n"></b>` +
-      `<button data-regroup="1">+</button></div></div></div>` +
-      `<p class="gfoot">Copy a folder's path, then press Paste folder. Log uploaders and Elite Insights need to look in the same folder.</p>` +
-      `<p class="note logdir-msg"></p></div>` +
+        G.row("Restart the session", `<button data-act="clearsession">Restart</button>`, {anchor: "clear-session",
+          sub: "Starts Whole session windows over."}),
+      ]) + `</div>` +
       // Hotkeys
       `<div class="opage" data-op="hotkeys"><p class="note hk-msg"></p><div class="hks"></div>` +
-      `<p class="gfoot">Click Set, then press the key; Esc keeps the one it has. A key belongs to one hotkey at a time; ` +
-      `the hub's key always has one. A plugin's key reaches the game only if the plugin made it pass-through; AxiDPS's own keys never do. Plugin keys, ` +
-      `and AxiDPS's keys without Ctrl or Alt, don't work while you type in chat.</p></div>` +
+      `<p class="gfoot hkfoot">Click a shortcut, then press the keys. Esc keeps the old one, Delete clears it. A key belongs to ` +
+      `one action at a time. Plugin keys don't fire while you type in chat.</p></div>` +
       // Accounts
-      `<div class="opage" data-op="gw2api"><h4 class="gh"><span>GW2 API keys</span></h4>` +
-      `<p class="note gw2-msg"></p><div class="gl gopt gw2keys" data-anchor="gw2api"></div>` +
-      `<p class="gfoot">Plugins that read your account use the key for the account you're playing (else the first key). ` +
-      `They never get the key itself: just a one-hour key that can do what their page says. Make a key with the account ` +
-      `permission on the ArenaNet account page, copy it, then press Paste key. Click a name to change it.</p></div>` +
+      `<div class="opage" data-op="gw2api"><h4 class="gh"><span>GW2 API keys</span>` +
+      `<button class="link" data-gw2add>Paste Key</button></h4>` +
+      `<p class="note gw2-msg"></p><div class="gw2keys" data-anchor="gw2api"></div>` +
+      `<p class="gfoot">Plugins get the key for the account you're playing, never the key itself: just a one-hour key that ` +
+      `reads what their page says. A key needs the account permission.</p></div>` +
       // Other Addons: another addon stopping one of ours (axidpsHub.clashNotes), then the switches
-      `<div class="opage" data-op="addons"><div class="clash"></div><h4 class="gh"><span>arcdps, Nexus and arcdps plugins</span></h4>` +
-      `<p class="note addons-msg"></p><div class="gl gopt addons" data-anchor="arcdps"></div>` +
-      `<p class="gfoot">Switch any of them off without deleting anything; a switch takes effect the next time the game starts. ` +
-      `Nexus's own addons are switched in Nexus.</p></div>` +
+      `<div class="opage" data-op="addons"><div class="clash"></div>` +
+      `<p class="note addons-msg"></p><div class="addons"></div></div>` +
       // Notifications
       `<div class="opage" data-op="notifications">` +
       G.group("", [
         G.row("Plugin notices", G.tog(false), {attrs: "data-plugnotices", anchor: "notices",
-          sub: "A short note at the top of the screen, with the plugin's name on it."}),
+          sub: "A short note at the top of the screen, with the plugin's name."}),
         G.row("Plugin sounds", G.tog(false), {attrs: "data-plugsounds", anchor: "sounds"}),
-        `<div class="gr plugvol" data-anchor="volume"><div class="gla">Sound volume</div><div class="gctl"><div class="step">` +
-          `<button data-plugvol="-10">-10</button><b class="vol-n"></b><button data-plugvol="10">+10</button></div></div></div>`,
-      ], "These switch every plugin. Each plugin's own switches are on its page.") +
+        `<div class="gr plugvol" data-anchor="volume"><div class="gla">Volume</div><div class="gctl">` +
+          `${icon("lucide:volume-1", 15, "dim")}<div class="slide vslide" data-tip="drag, or click a spot"><u></u><em></em></div>` +
+          `${icon("lucide:volume-2", 15, "dim")}</div></div>`,
+      ]) +
       `<div class="notif-plugs"></div>` +
       `<p class="gfoot">A plugin can also copy text to your clipboard, but only right after you click it.</p></div>` +
-      // Software Update: the version and its state, automatic updates, then test builds and developer mode
-      `<div class="opage" data-op="updates"><div class="uphero"><span class="ptile">${icon("download", 26, "accent")}</span>` +
-      `<div><h2>AxiDPS ${esc(BUILD)}</h2><div class="pmeta"><span class="upd-label">Update</span><b class="upd-text"></b>` +
-      `<span>Core</span><b class="core-state"></b></div></div></div>` +
-      `<div class="gl gopt"><div class="opt" data-autoupdate data-anchor="check"><div>Install updates automatically` +
-      `<small>New versions install when you close the game.</small></div><span class="tog"><i></i></span></div></div>` +
-      G.group("Plugins", [G.row("Update plugins by themselves", G.tog(false), {attrs: "data-storeauto", anchor: "auto-update",
-        sub: "When the new version asks for nothing new. Anything else waits for you to press Update."})]) +
-      `<div class="gdisc" data-gdisc="updates-adv">${icon("chev-r", 12, "dim")}<span>Advanced</span></div>` +
-      `<div class="advbody"><div class="gl gopt">` +
-      `<div class="opt" data-betaupdates data-anchor="test-builds"><div>Test builds<small>Also update to pre-release ` +
-      `versions before everyone else. They can have more bugs.</small></div><span class="tog"><i></i></span></div>` +
-      `<div class="opt" data-dev data-anchor="dev-mode"><div>Developer mode<small>Reload plugins when their files ` +
-      `change, count their errors and add Reload to their pages. The overlay restarts to switch it.</small></div>` +
-      `<span class="tog"><i></i></span></div></div>` +
+      // Software Update: the version and its state, plugin updates, then automatic updates, test builds and developer mode
+      `<div class="opage" data-op="updates"><div class="uphero"><span class="big upbig"></span>` +
+      `<div class="grow"><h2>AxiDPS ${esc(BUILD)}</h2><div class="meta upmeta"></div></div></div>` +
+      `<p class="gfoot upfoot">New versions install when you close the game.</p>` +
+      G.group("Plugins", [G.row("Update plugins automatically", G.tog(false), {attrs: "data-storeauto", anchor: "auto-update",
+        sub: "Only when the new version asks for nothing new."})]) +
+      `<div class="gdisc" data-gdisc="updates-adv">${icon("lucide:chevron-right", 15, "dim")}<span>Advanced</span></div>` +
+      `<div class="advbody">` +
+      G.group("", [
+        G.row("Install AxiDPS updates", G.tog(false), {attrs: "data-autoupdate", anchor: "check",
+          sub: "Off: new versions wait until you install them."}),
+        G.row("Test builds", G.tog(false), {attrs: "data-betaupdates", anchor: "test-builds",
+          sub: "Get new versions before everyone else."}),
+        G.row("Developer mode", G.tog(false), {attrs: "data-dev", anchor: "dev-mode",
+          sub: "Sideload plugins with a developer pass. The overlay restarts to switch it."}),
+      ]) +
       `<p class="gfoot dev-note">Developer tools: open about:debugging in Firefox, add 127.0.0.1:6080</p></div></div>` +
       // An installed plugin's page: its header, windows and settings (plugtop), its Options pages
       // with their frames (hpages, never moved, so a frame never reloads), then the rest (plugbot)
       `<div class="plugtop"></div><div class="hpages"></div><div class="plugbot"></div></div></div></section>` +
-      `<div class="ask"><div><p></p><div class="acts"><button data-ask="no">Cancel</button>` +
+      `<section data-tab="search" class="ssec"><div class="opane"><div class="optpage fres"></div></div></section>` +
+      `<div class="ask"><div><h3></h3><p></p><div class="acts"><button data-ask="no">Cancel</button>` +
       `<button data-ask="yes" class="primary"></button></div></div></div>` +
-      `</main></div></div>`;
+      `</main><div class="htoast">${icon("lucide:check-circle-2", 15, "good")}<span></span></div></div>`;
     const q = sel => w.body.querySelector(sel);
     scrollBarEvents(w.body);
     // Thumbnails are asked for as their rows scroll into view.
@@ -4740,8 +4766,8 @@ const hub = defineWindow({
       saved.clashOk = (saved.clashOk || []).filter(k => k !== b.dataset.clashok).concat(b.dataset.clashok);
       save(); renderAll();
     };
-    q('[data-act="clear"]').onclick = clearFight;
-    q('[data-act="clearsession"]').onclick = () => { spanHistory.clearSession(); renderAll(); };
+    q('[data-act="clear"]').onclick = () => { clearFight(); hubToast("Windows blank until the next fight"); };
+    q('[data-act="clearsession"]').onclick = () => { spanHistory.clearSession(); renderAll(); hubToast("Whole session windows start over"); };
     q('[data-act="addtable"]').onclick = () => { w.addMenu = !w.addMenu; w.def.render(w); };
     // Reordering a custom window's columns: press a grip and the row lifts and follows the pointer
     // (up and down, inside the list); the others slide aside and a dashed slot shows where it will
@@ -4913,6 +4939,24 @@ const hub = defineWindow({
       document.addEventListener("mousemove", mv);
       document.addEventListener("mouseup", up);
     };
+    // The plugin sound volume: a click or a drag, in steps of 5; the player hears it on letting go.
+    const vslide = q(".vslide");
+    const volAt = e => {
+      const r = vslide.getBoundingClientRect();
+      const v = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 20) * 5;
+      if (v === pluginVolume()) return;
+      saved.pluginVolume = v; save(); renderAll();
+    };
+    vslide.onmousedown = e => {
+      volAt(e);
+      const mv = ev => volAt(ev);
+      const up = () => {
+        document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up);
+        toHost(JSON.stringify({sound: {plugin: "", name: "ping", volume: pluginVolume()}}));
+      };
+      document.addEventListener("mousemove", mv);
+      document.addEventListener("mouseup", up);
+    };
     q('section[data-tab="options"]').onclick = e => {
       const ld = e.target.closest("[data-logdir]");
       if (ld) {
@@ -4953,14 +4997,6 @@ const hub = defineWindow({
       if (e.target.closest("[data-storeauto]")) { saved.storeAutoUpdate = saved.storeAutoUpdate === false; save(); renderAll(); return; }
       if (e.target.closest("[data-plugnotices]")) { saved.pluginNotices = saved.pluginNotices === false; save(); renderAll(); return; }
       if (e.target.closest("[data-plugsounds]")) { saved.pluginSounds = saved.pluginSounds === false; save(); renderAll(); return; }
-      const vol = e.target.closest("[data-plugvol]");
-      if (vol) {
-        saved.pluginVolume = Math.max(0, Math.min(100, pluginVolume() + Number(vol.dataset.plugvol)));
-        save(); renderAll();
-        // Let the player hear it.
-        toHost(JSON.stringify({sound: {plugin: "", name: "ping", volume: saved.pluginVolume}}));
-        return;
-      }
       // A plugin's page: its own notices and sounds, its windows' Show and Hide, Pop out.
       const pm = e.target.closest("[data-pmute]");
       if (pm) {
@@ -5001,7 +5037,12 @@ const hub = defineWindow({
       if (pf) {
         const d = pf.dataset;
         if (d.pfname) return startText(PF_TEXT + d.pfname);
-        if (d.pfuse) return switchProfile(d.pfuse);
+        if (d.pfuse) {
+          switchProfile(d.pfuse);
+          const pf = (saved.profiles || []).find(x => x.id === d.pfuse);
+          if (pf && saved.profile === pf.id) hubToast("Switched to " + pf.name);
+          return;
+        }
         if (d.pfexp) return exportProfile(d.pfexp);
         if (pf.hasAttribute("data-pfimp")) { ui.pfMsg = ""; send({profilePaste: true}); return; }
         if (d.pfchar && myChar()) { saved.profiles = PF.toggleChar(saved.profiles || [], d.pfchar, myChar()); save(); renderAll(); return; }
@@ -5042,19 +5083,27 @@ const hub = defineWindow({
     }
     w.body.querySelector(".ptitle").textContent = pg ? pg.title : hubTitle(w);
     const notes = axidpsHub.clashNotes(ui.clash, saved.clashOk);
-    putHtml(w.body.querySelector(".clash"), notes.map(n => `<div class="cl">${icon("alert", 14, "accent")}` +
-      `<span>${esc(n.text)}</span>` +
-      (n.off ? `<button class="quiet" data-clashoff="${n.bit}" data-tip="keep it on">Undo</button>`
-        : (n.can ? `<button class="quiet" data-clashoff="${n.bit}" data-tip="turn it off when the game next starts, so the axidps one works">Turn it off</button>` : "") +
-          `<button class="quiet" data-clashok="${esc(n.key)}" data-tip="don't show this again">Got it</button>`) +
-      `</div>`).join(""));
+    // Another addon stopping one of ours: a banner on Other Addons, its name in bold. With the
+    // button to turn it off, the note's second sentence (what to do by hand) goes.
+    putHtml(w.body.querySelector(".clash"), notes.map(n => {
+      const rest = n.text.startsWith(n.name) ? n.text.slice(n.name.length) : " " + n.text;
+      const said = n.can && !n.off ? rest.replace(/(\.)\s.*$/, "$1") : rest;
+      return `<div class="banner">${icon("lucide:alert-triangle", 15, "#e0af68")}<div><p><b>${esc(n.name)}</b>${esc(said)}</p><div class="acts">` +
+        (n.off ? `<button data-clashoff="${n.bit}" data-tip="keep it on">Undo</button>`
+          : (n.can ? `<button data-clashoff="${n.bit}" data-tip="turn it off when the game next starts, so the AxiDPS one works">Turn It Off Next Start</button>` : "") +
+            `<button class="link" data-clashok="${esc(n.key)}" data-tip="don't show this again">Keep Both</button>`) +
+        `</div></div></div>`;
+    }).join(""));
     w.body.querySelector('[data-act="close"]').dataset.tip = pg ? "close" : "close (Esc)";
-    w.body.querySelectorAll("section").forEach(sc => sc.classList.toggle("on", sc.dataset.tab === w.tab));
+    const finding = !!(w.findQuery || "").trim() && !ui.popout;
+    w.body.querySelectorAll("section").forEach(sc => sc.classList.toggle("on", sc.dataset.tab === (finding ? "search" : w.tab)));
+    if (finding) w.body.querySelector(".ptitle").textContent = "Search";
     if (w.tab === "windows") renderWindows(w);
     renderOptions(w);
     w.nUpd = renderPlugins(w);
     putHtml(w.body.querySelector(".sfind"), findFieldHtml(w));
-    putHtml(w.body.querySelector(".snav"), (w.findQuery || "").trim() ? findResultsHtml(w) : sidebarHtml(w));
+    putHtml(w.body.querySelector(".snav"), sidebarHtml(w));
+    putHtml(w.body.querySelector(".fres"), finding ? findResultsHtml(w) : "");
     w.body.querySelector('[data-nav="back"]').disabled = !w.nav.back.length;
     w.body.querySelector('[data-nav="fwd"]').disabled = !w.nav.fwd.length;
     const devn = w.body.querySelector(".hub .top .devn");
@@ -5064,8 +5113,13 @@ const hub = defineWindow({
     const ask = w.body.querySelector(".ask");
     ask.classList.toggle("on", !!w.ask);
     if (w.ask) {
-      ask.querySelector("p").textContent = w.ask.text;
-      ask.querySelector('[data-ask="yes"]').textContent = w.ask.ok;
+      const m = /^([^?]+\?)\s+(.+)$/s.exec(w.ask.text);
+      ask.querySelector("h3").textContent = m ? m[1] : w.ask.text;
+      ask.querySelector("p").textContent = m ? m[2] : "";
+      ask.querySelector("p").style.display = m ? "" : "none";
+      const yes = ask.querySelector('[data-ask="yes"]');
+      yes.textContent = w.ask.ok;
+      yes.className = /^(remove|uninstall|replace|delete)\b/i.test(w.ask.ok) ? "danger" : "primary";
       ask.querySelector('[data-ask="no"]').textContent = w.ask.noLabel;
     }
     w.body.querySelectorAll(".th").forEach(t => t.classList.toggle("on", t.dataset.theme === theme.id));
@@ -5106,19 +5160,24 @@ const hub = defineWindow({
     const hmsg = w.body.querySelector(".hk-msg");
     hmsg.textContent = hm.msg;
     hmsg.style.display = hm.msg ? "" : "none";
-    putHtml(w.body.querySelector(".hks"), hm.groups.map(g =>
-      `<h4 class="gh"><span>${esc(g.name)}</span></h4><div class="gl gopt">` + g.rows.map(r =>
-        `<div class="opt hk${r.waiting ? " wait" : ""}" data-anchor="hk:${esc(r.fullId)}"><div>${esc(r.name)}${r.waiting ? `<small>Press a key…</small>` : ""}</div>` +
-        `<div class="step"><b class="key${r.key ? "" : " none"}">${esc(axidpsHub.keyLabel(r.key) || "Not set")}</b>` +
-        (r.fixed ? "" : `<button class="wide" data-hkset="${esc(r.fullId)}">${r.waiting ? "Cancel" : "Set"}</button>` +
-          (r.key && !r.keep ? `<button class="wide" data-hkclear="${esc(r.fullId)}">Clear</button>` : "")) +
-        `</div></div>`).join("") + `</div>`).join(""));
+    // Each hotkey as keycaps: click, then press the keys (Esc keeps the old one, Delete clears it).
+    const kcap = r => r.fixed ? `<span class="kc fixed">${G.keys(r.key)}</span>`
+      : r.waiting ? `<button class="kc rec" data-hkset="${esc(r.fullId)}" data-tip="Esc keeps the old one">Type a shortcut…</button>`
+      : r.key ? `<button class="kc" data-hkset="${esc(r.fullId)}" data-tip="click to change">${G.keys(r.key)}</button>`
+      : `<button class="kc none" data-hkset="${esc(r.fullId)}">Add shortcut</button>`;
+    putHtml(w.body.querySelector(".hks"), hm.groups.map((g, gi) => {
+      const row = g.plugin && (w.storeRows || []).find(x => x.id === g.plugin);
+      const t = g.plugin ? axidpsHub.pluginTile({id: g.plugin, icon: row && row.icon, accent: row && row.accent, on: true}) : null;
+      return `<h4 class="gh">${t ? G.mini(t.colour, t.icon, 20) : ""}<span>${esc(g.name)}</span></h4>` +
+        `<div class="gl">${g.rows.map(r => G.row(r.name, kcap(r), {anchor: "hk:" + r.fullId})).join("")}</div>` +
+        (gi === 0 ? `<p class="gfoot">The hub's key can move but always has one.</p>` : "");
+    }).join(""));
     if (w.opt === "gw2api" && !ui.gw2asked) { ui.gw2asked = true; send({gw2api: "state"}); }
     putHtml(w.body.querySelector(".gw2keys"), gw2KeysHtml());
     const logDir = (saved.core || {}).log_dir || "";
-    putHtml(w.body.querySelector(".logdir-state"), logDir
-      ? `Logs go to <b>${esc(logDir)}</b><small>Set here. Use default goes back to the arcdps.cbtlogs folder.</small>`
-      : "Default folder<small>The arcdps.cbtlogs folder, where arcdps saves its logs and log uploaders look.</small>");
+    const ld = w.body.querySelector(".logdir-state");
+    ld.textContent = logDir || "arcdps.cbtlogs";
+    ld.dataset.tip = logDir ? "Use Default goes back to the arcdps.cbtlogs folder" : "the default: where arcdps saves its logs and log uploaders look";
     w.body.querySelector('[data-logdir="default"]').style.display = logDir ? "" : "none";
     const lm = w.body.querySelector(".logdir-msg");
     lm.textContent = ui.logDirMsg || "";
@@ -5130,10 +5189,13 @@ const hub = defineWindow({
     const am = w.body.querySelector(".addons-msg");
     am.textContent = ad.msg;
     am.style.display = ad.msg ? "" : "none";
-    putHtml(w.body.querySelector(".addons"), ad.rows.map(r =>
-      `<div class="opt${r.can ? "" : " dis"}" data-addon="${esc(r.file)}" data-want="${r.want ? 1 : 0}">` +
-      `<div>${esc(r.label)}${r.note ? `<small>${esc(r.note)}</small>` : ""}</div>` +
-      `<span class="tog${r.want ? " on" : ""}"><i></i></span></div>`).join(""));
+    // Loaders (Nexus, arcdps), then arcdps's plugins.
+    const loaders = ad.rows.filter(r => r.file === "nexus" || r.file === "arcdps"), plugs = ad.rows.filter(r => !loaders.includes(r));
+    const arow = r => G.row(r.label, G.tog(r.want), {attrs: `data-addon="${esc(r.file)}" data-want="${r.want ? 1 : 0}"`,
+      dis: !r.can, sub: r.note, anchor: loaders.includes(r) ? r.file : r === plugs[0] ? "arcdps-plugins" : ""});
+    const afoot = "Changes take effect at the next game start.";
+    putHtml(w.body.querySelector(".addons"), (loaders.length ? G.group("Loaders", loaders.map(arow), plugs.length ? "" : afoot) : "") +
+      (plugs.length ? G.group("arcdps plugins", plugs.map(arow), afoot) : ""));
     w.body.querySelector("[data-dragdetails] .tog").classList.toggle("on", !!(saved.dragDetails || saved.dragFree));
     w.body.querySelector("[data-maphide] .tog").classList.toggle("on", saved.mapHide !== false);
     w.body.querySelectorAll('.seg[data-look="detailAt"] button').forEach(b =>
@@ -5142,10 +5204,13 @@ const hub = defineWindow({
     w.body.querySelector(".dev-note").style.display = saved.dev === true ? "" : "none";
     w.body.querySelector("[data-autoupdate] .tog").classList.toggle("on", autoUpdate());
     w.body.querySelector("[data-betaupdates] .tog").classList.toggle("on", betaUpdates());
-    const ut = updateText(ui.update);
-    w.body.querySelector(".upd-text").textContent = ut;
-    w.body.querySelector(".upd-label").style.display = w.body.querySelector(".upd-text").style.display = ut ? "" : "none";
-    w.body.querySelector(".core-state").textContent = ui.live ? "running" : "not connected";
+    // Software Update's card: a check when up to date, an arrow when a version is on its way.
+    const ut = updateText(ui.update), coming = !!ui.update && /^(available|waiting_for_game|applying|managed_by_axiom)$/.test(ui.update.state);
+    putHtml(w.body.querySelector(".upbig"), icon("lucide:" + (coming ? "arrow-down-circle" : "check"), 28, "#ffffff", 1.9));
+    w.body.querySelector(".upmeta").textContent = [ut || "Checks when the game starts", ui.live ? "" : "Core not connected"].filter(Boolean).join(" · ");
+    w.body.querySelector(".upfoot").style.display = autoUpdate() ? "" : "none";
+    const vs = w.body.querySelector(".vslide");
+    vs.querySelector("em").style.width = vs.querySelector("u").style.left = pluginVolume() + "%";
     putHtml(w.body.querySelector(".lookpv"), lookSample());
     const adv = !!w.disc["updates-adv"];
     w.body.querySelector('[data-gdisc="updates-adv"]').classList.toggle("open", adv);
@@ -5553,7 +5618,13 @@ window.axidps = {
   // A plugin hotkey was pressed (DLL), the key pressed while the hub waited for one (null: Esc),
   // and whether the DLL watches for plugin hotkeys.
   hotkey(k) { pluginHost.hotkey(k); },
-  hotkeySet(k) { pluginHost.hotkeySet(k); },
+  hotkeySet(k) {
+    const said = pluginHost.hotkeySet(k);
+    if (!said) return;
+    if (said.keep) hubToast("The hub's key can move but always has one");
+    else if (said.hubKey) hubToast(`${axidpsHub.keyLabel(said.hubKey)} opens the hub; pick another`);
+    else if (said.taken) hubToast(`${axidpsHub.keyLabel(said.key)} was taken off “${said.taken}”`);
+  },
   hotkeysCan(can) { pluginHost.hotkeysCan(can); },
   // Whether the DLL takes axidps's own keys (hub, hide, move) from the Hotkeys page.
   ownKeysCan(can) { pluginHost.ownKeysCan(can); },

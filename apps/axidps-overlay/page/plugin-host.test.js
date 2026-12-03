@@ -1984,7 +1984,7 @@ test("hotkeys: the host gets the keys, a press reaches only its plugin, binding 
   // Bind b's hotkey to F7: the hub waits, the DLL sends the key, a loses it.
   h.bindStart("b.b/x");
   assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], pass: [], capture: true}});
-  h.hotkeySet("F7");
+  assert.deepStrictEqual(h.hotkeySet("F7"), {taken: h.bindings().rows.find(r => r.fullId === "a.a/go").name, key: "F7"});
   assert.deepStrictEqual(saved.hotkeys, {"a.a/go": "", "b.b/x": "F7"});
   assert.deepStrictEqual(sent.pop(), {hotkeys: {keys: ["F7"], pass: [], capture: false}});
   h.hotkey("F7");
@@ -1993,8 +1993,25 @@ test("hotkeys: the host gets the keys, a press reaches only its plugin, binding 
   h.bindStart("a.a/go");
   h.hotkeySet(null);
   assert.strictEqual(saved.hotkeys["a.a/go"], "");
-  h.hotkeySet("F2");
+  assert.strictEqual(h.hotkeySet("F2"), null);
   assert.strictEqual(saved.hotkeys["a.a/go"], "", "a key after the wait ended is ignored");
+  // Delete (or Backspace) while waiting clears the hotkey; the hub's own key keeps one.
+  h.bindStart("b.b/x");
+  assert.strictEqual(h.hotkeySet("Delete"), null);
+  assert.strictEqual(saved.hotkeys["b.b/x"], "");
+  h.bindStart("b.b/x");
+  h.hotkeySet("F7");
+  h.bindStart("b.b/x");
+  h.hotkeySet("Backspace");
+  assert.strictEqual(saved.hotkeys["b.b/x"], "");
+  h.bindStart("axidps:hub");
+  assert.deepStrictEqual(h.hotkeySet("Delete"), {keep: true});
+  assert.ok(h.bindings().rows.find(r => r.fullId === "axidps:hub").key, "the hub's key stays");
+  // The hub's key can't be given to another hotkey.
+  const hubKey = h.bindings().rows.find(r => r.fullId === "axidps:hub").key;
+  h.bindStart("b.b/x");
+  assert.deepStrictEqual(h.hotkeySet(hubKey), {hubKey});
+  assert.strictEqual(saved.hotkeys["b.b/x"], "");
   clearTimeout(h.bindTimer);
 });
 

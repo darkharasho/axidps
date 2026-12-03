@@ -282,7 +282,7 @@
   // keys over any plugin's default; the DLL watches for them itself (the host's `ownKeys`).
   const OWN_HOTKEYS = [{id: "hub", name: "Open or close the hub", def: "Shift+Alt+M"},
     {id: "hide", name: "Hide or show the overlay", def: "Shift+Alt+H"},
-    {id: "edit", name: "Move windows", def: "Shift+Alt+L"}];
+    {id: "edit", name: "Arrange windows", def: "Shift+Alt+L"}];
   const HUB_HOTKEY = "axidps:hub";
   const MAX_PLUGIN_HOTKEYS = 8;
   // How long the hub waits for a key to bind.
@@ -1472,12 +1472,27 @@
       if (this.env) this.env.renderAll();
     },
     // The key pressed while the hub waited (axidps.hotkeySet; null for Esc): bound, and taken off
-    // any other hotkey that had it.
+    // any other hotkey that had it. Delete or Backspace on its own clears the hotkey instead (the
+    // hub's own key keeps one). What happened, for the hub to say: {taken: the hotkey that lost the
+    // key, key}, {hubKey: key} when the key opens the hub, {keep: true} when the hub's key can't be
+    // cleared; null otherwise.
     hotkeySet(name) {
       const id = this.binding;
-      if (!id) return;
-      if (typeof name === "string" && name) this.bind(id, name);
+      if (!id) return null;
+      let said = null;
+      if (name === "Delete" || name === "Backspace") {
+        if (id === HUB_HOTKEY) said = {keep: true};
+        else this.bind(id, "");
+      } else if (typeof name === "string" && name) {
+        const rows = this.bindings().rows;
+        const hub = rows.find(r => r.fullId === HUB_HOTKEY);
+        const had = rows.find(r => r.key === name && r.fullId !== id);
+        if (id !== HUB_HOTKEY && hub && hub.key === name) said = {hubKey: name};
+        else if (had) said = {taken: had.name, key: name};
+        this.bind(id, name);
+      }
       this.bindStart(null);
+      return said;
     },
     // Put hotkey fullId on key name ("" for none), and save. The hub's key is never left without
     // one (nor taken by another hotkey): with the axidps button closed it is the only way in.

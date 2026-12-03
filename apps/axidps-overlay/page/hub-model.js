@@ -111,10 +111,10 @@ const axidpsHub = (() => {
   // next game start, and whether it can. A note whose addon is turning off says so, dismissed or not.
   const CLASHES = [
     [1, "cta", "Commander Tag Accessibility",
-      "Commander Tag Accessibility is loaded, so axidps isn't restyling icons. " +
+      "Commander Tag Accessibility is loaded, so AxiDPS isn't restyling icons. " +
       "Turn one of them off in Nexus to use the other."],
     [2, "outline", "arcdps Player Outline",
-      "arcdps Player Outline is loaded, so the axidps outline and markers are off. " +
+      "arcdps Player Outline is loaded, so the AxiDPS outline and markers are off. " +
       "Remove one of them to use the other."],
   ];
   function clashNotes(st, ok) {
@@ -123,8 +123,8 @@ const axidpsHub = (() => {
     const done = Array.isArray(ok) ? ok : [];
     return CLASHES.filter(([bit, key]) => (on & bit) && ((off & bit) || !done.includes(key)))
       .map(([bit, key, name, text]) => (off & bit)
-        ? {key, bit, off: true, can, text: `${name} turns off at the next game start, so the axidps one works.`}
-        : {key, bit, off: false, can, text});
+        ? {key, bit, name, off: true, can, text: `${name} turns off at the next game start, so the AxiDPS one works.`}
+        : {key, bit, name, off: false, can, text});
   }
   // The bits to ask the DLL to turn off once the player flips `bit` (st as above).
   function clashOffAsk(st, bit) {
@@ -255,7 +255,7 @@ const axidpsHub = (() => {
   // keys from the hub (false before it says, or an older one: they stay Alt+Shift+M, H and L).
   // keep: the row has no Clear (the hub's key: it can move, but never to none).
   const OWN_KEYS = [["axidps:hub", "Shift+Alt+M", "Open or close the hub"], ["axidps:hide", "Shift+Alt+H", "Hide or show the overlay"],
-    ["axidps:edit", "Shift+Alt+L", "Move windows"]];
+    ["axidps:edit", "Shift+Alt+L", "Arrange windows"]];
   function hotkeyRows(b, waiting, can, ownCan) {
     const all = Array.isArray(b && b.rows) ? b.rows : [];
     const rows = all.filter(r => !r.own);
@@ -491,23 +491,23 @@ const axidpsHub = (() => {
     ["Profiles", "profiles", "profiles", "layout character switch"],
     ["WvW siege, gates and walls", "combat", "wvw_gadgets", "count gadgets"],
     ["WvW guards and NPCs", "combat", "wvw_npcs", "count npc golems"],
-    ["Share healing and condition damage", "combat", "relay", "squad heals condi"],
+    ["Share healing and condi damage", "combat", "relay", "squad heals condition"],
     ["Log folder", "combat", "logdir", "logs elite insights evtc uploader"],
-    ["Keep a fight going after the squad leaves combat", "combat", "regroup", "regroup wait split log end pause"],
+    ["Keep a fight going", "combat", "regroup", "regroup wait split log end pause squad leaves combat"],
     ["Clear this fight", "combat", "clear-fight", "reset blank"],
-    ["Clear session", "combat", "clear-session", "reset whole session"],
+    ["Restart the session", "combat", "clear-session", "reset clear whole session"],
     ["Hotkeys", "hotkeys", "", "keys keybind shortcut"],
     ["Plugin notices", "notifications", "notices", "toast message"],
     ["Plugin sounds", "notifications", "sounds", "audio"],
-    ["Sound volume", "notifications", "volume", "loud audio"],
+    ["Volume", "notifications", "volume", "sound loud audio"],
     ["GW2 API keys", "accounts", "gw2api", "api key token account"],
     ["Nexus", "addons", "nexus", "addon loader dll"],
     ["arcdps", "addons", "arcdps", "addon dll"],
     ["arcdps plugins", "addons", "arcdps-plugins", "addon dll"],
-    ["Update plugins by themselves", "updates", "auto-update", "automatic plugins"],
+    ["Update plugins automatically", "updates", "auto-update", "automatic by themselves plugins"],
     ["Test builds", "updates", "test-builds", "beta prerelease"],
     ["Developer mode", "updates", "dev-mode", "sideload developer pass"],
-    ["Install updates automatically", "updates", "check", "check version new update"],
+    ["Install AxiDPS updates", "updates", "check", "automatically check version new update"],
   ].map(([label, page, anchor, kw]) => ({label, where: PAGE_TITLE[page], page, anchor, kw}));
 
   // The whole search list: SETTINGS, then the windows (each its own page), axidps's own hotkeys, the
