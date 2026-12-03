@@ -1180,8 +1180,9 @@ function onDragging(name, x, y, gx, gy) {
   animateGroup(g, before, d.side, null, box);
 }
 
-// Without drag progress (an older DLL): try the dropped window's edges, just inside each, as the
-// pointer; a window snapped beside a table has that edge within the dock band.
+// Without drag progress (an older DLL): run the drop through onDragging from the dropped window's
+// edges, just inside each. Its own rect is still used, so only a window touching or overlapping a
+// table's edge joins (a window snapped a 6px gap away does not).
 function dockOnDrop(w) {
   if (!saved.merge || !ui.editing || !w || !(mergeable(w) || w.def.group) || w.inGroup) return;
   const W = w.el.offsetWidth, H = w.el.offsetHeight, [x, y] = posOf(w);

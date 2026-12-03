@@ -51,10 +51,12 @@ const axidpsMerge = (() => {
   // Where a window dragged with its pointer at (px, py) would dock, in screen space. targets:
   // [{id, cells, rects: {k: {x, y, w, h}}, grid: {x, y, cols: [w], rows: [h]}}]. Over a table: its
   // nearest edge. In an empty cell of a target's grid: that cell. Within `band` outside a table's
-  // edge (and level with it): that edge. Otherwise null. With `rect` (the dragged window on screen),
-  // first: the table edge one of its edges is nearest, within `band` outside or overlapping it by
-  // up to half the smaller window, the two level for at least a quarter of the shorter one (40px
-  // at most); so it joins as its edge meets a table's, wherever it is held.
+  // edge (and level with it): that edge; with the default band (1px) a pointer just past an edge
+  // practically never does. Otherwise null. With `rect` (the dragged window on screen), first: the
+  // table edge one of its edges is nearest, when that edge is less than `band` away, i.e. touching
+  // or overlapping it by up to half the smaller window, the two level for at least a quarter of the
+  // shorter one (40px at most). A window snapped a gap away (6px) does not join; touching or
+  // overlapping does, wherever the pointer is held.
   function dockAt(px, py, targets, band, rect) {
     const byEdge = rect && edgeDock(rect, targets, band);
     if (byEdge) return byEdge;
@@ -163,6 +165,6 @@ const axidpsMerge = (() => {
   }
 
   return {compact, place, removeKey, dockAt, normalizeGroups, pieces, SPR, SPR_MS, GL, GL_MS, squish,
-    TEAR: 70, BAND: 10};
+    TEAR: 70, BAND: 1};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsMerge;
