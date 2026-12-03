@@ -157,6 +157,10 @@ bigger.
   The opened window gets the `"opened"` event. Once the player closes it, it is no longer tied
   to this window: opened again from the hub, it goes to its own spot. Not for hub pages. Needs axidps 0.2.0-rc.22 or
   later; check `typeof axidps.window.toggle === "function"`.
+  Called from a window with the `id` of one of your hub pages (`"in": "hub"`), it opens the hub on
+  your plugin's page instead (`data` is unused), not while the player arranges windows. axidps
+  versions before 1.1.1 ignore that call, so keep another way there, such as a line saying where
+  the page is.
 - `axidps.window.close()`: close this window. The player opens it again from the hub, or the
   window that opened it with `toggle` does (its next click opens it rather than closing it). A
   window opened with `toggle` gets `"opened"` with `{from: null, data: null}`. Use it when the

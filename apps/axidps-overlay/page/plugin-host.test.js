@@ -2637,3 +2637,18 @@ test("typing: a hub page's field takes the keys, a window's never", () => withFr
   assert.strictEqual(h.typing, null);
   assert.ok(!hubEnt.posted.some(m => m.type === "unfocus"));
 }));
+
+test("window.toggle with a hub page's id opens the hub on the plugin's page", () => withFrames(() => {
+  const p = plugin("x.y", { windows: [hubWin("s"), win("w"), win("v")] });
+  const { h } = hubHost([p], { plugins: { "x.y": { enabled: true, granted: ["fight"] } }, pos: {}, open: {}, cfg: {} });
+  const opened = [];
+  h.env.openPage = id => opened.push(id);
+  h.setList([p]);
+  const [hubEnt, winEnt] = h.entries;
+  assert.ok(winEnt.w, "the window has its window");
+  h.handle(winEnt, { type: "toggle", window: "s" });
+  assert.deepStrictEqual(opened, ["x.y"]);
+  // A hub page asking for itself (or another page) does nothing.
+  h.handle(hubEnt, { type: "toggle", window: "s" });
+  assert.deepStrictEqual(opened, ["x.y"]);
+}));

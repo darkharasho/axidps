@@ -701,6 +701,15 @@ function popOut(fullId) {
   scheduleReport();
 }
 // Back to the full hub, on the same page.
+// A plugin window's window.toggle named one of its hub pages: the hub opens on the plugin's page
+// (not while arranging, as the hub's button does).
+function openPluginHubPage(id) {
+  if (ui.editing) return;
+  ui.popout = null; // the full hub
+  if (!isOpen(hub)) setOpen(hub, true);
+  if (!hub.nav || hub.nav.page !== "plugin:" + id) hubGo(hub, "plugin:" + id);
+  else renderAll();
+}
 function popIn() {
   ui.popout = null;
   renderAll();
@@ -5808,7 +5817,8 @@ window.axidps = {
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
   posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm,
-  hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast, typing: pluginTyping});
+  hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast, typing: pluginTyping,
+  openPage: openPluginHubPage});
 renderAll();
 
 // index.html?demo: sample data, for working on the page without a game (?demo&edit: edit mode).
