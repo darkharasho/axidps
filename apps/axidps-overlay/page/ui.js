@@ -150,6 +150,20 @@ function pickTheme(id) {
   applyTheme();
   save();
   renderAll();
+  demoSync({theme: t.id});
+}
+// The browser demo only (no host): keep `?page=` / `?theme=` in the address up to date, so a reload
+// on save (`axidps plugin preview`) comes back to the same view, and tell the workbench around it
+// (workbench.html) what changed. `vals`: {page, theme}.
+// Where the demo's messages to the workbench may go: its own origin; any, from a file (no origin).
+const demoTarget = () => (location.protocol === "file:" ? "*" : location.origin);
+function demoSync(vals) {
+  // (Not HOSTED itself: this can run before that line has.)
+  if (/(?:^#|&)t=[0-9a-f]+/.test(location.hash) || !/(?:^\?|&)demo(?:[&=]|$)/.test(location.search)) return;
+  const q = new URLSearchParams(location.search);
+  for (const [k, v] of Object.entries(vals)) if (v) q.set(k, v);
+  history.replaceState(null, "", "?" + q.toString().replace(/=(?=&|$)/g, ""));
+  if (window.parent !== window) window.parent.postMessage({axidpsDemo: vals}, demoTarget());
 }
 // The backdrop blur to ask the DLL for (none behind opaque windows).
 function blurLevel() {
@@ -366,6 +380,9 @@ const toHost = (() => {
 function send(obj) { toHost(JSON.stringify(obj)); }
 // index.html?test (the harness): plugin windows' status and error counts go to the host log.
 const TEST = /(?:^\?|&)test(?:[&=]|$)/.test(location.search);
+// index.html?demo&onscreen (the workbench): each window drawn where the game would show it, not at
+// its atlas spot, so the page looks like the screen. Never with a host (it cuts from the atlas).
+const ON_SCREEN = !HOSTED && /(?:^\?|&)onscreen(?:[&=]|$)/.test(location.search);
 
 let saveTimer = 0;
 function save() {
@@ -474,6 +491,16 @@ const atlasSlots = new Map();
 const atlasSizes = new ResizeObserver(() => report());
 function packAtlas() {
   const els = [...document.getElementById("atlas").children].filter(el => !el.classList.contains("closed"));
+  if (ON_SCREEN) {
+    for (const el of els) {
+      const w = wins.find(v => v.el === el);
+      if (!w) continue;
+      const [x, y] = posOf(w);
+      el.style.left = Math.round(x) + "px";
+      el.style.top = Math.round(y) + "px";
+    }
+    return;
+  }
   const items = els.map(el => {
     const r = el.getBoundingClientRect();
     return {id: el, w: Math.ceil(r.width), h: Math.ceil(r.height), hub: el === hub.el};
@@ -546,6 +573,8 @@ function refit() {
   for (const w of wins) w.overAtlas = false;
 }
 const outside = w => {
+  // Drawn at screen positions (wider than the atlas), nothing is in the atlas to overflow it.
+  if (ON_SCREEN) return false;
   const r = w.el.getBoundingClientRect();
   return Math.floor(r.left) + Math.ceil(r.width) > ATLAS || Math.floor(r.top) + Math.ceil(r.height) > ATLAS;
 };
@@ -4132,6 +4161,7 @@ function hubGo(w, page) {
 function hubArrive(w) {
   if (pluginHost.binding) pluginHost.bindStart(null);
   const p = w.nav.page;
+  demoSync({page: p});
   if (p === "store" || p === "windows" || /^(store|plugin):/.test(p)) pluginHost.storeOpen();
   if (p === "accounts") send({gw2api: "state"});
   if (p === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
@@ -5419,6 +5449,9 @@ function sampleCursors() {
 }
 
 if (DEMO.includes("demo")) {
+  // &screen=2560x1440: the game's screen size (the windows' room and the hub's size follow it).
+  const sz = /screen=(\d+)x(\d+)/.exec(DEMO);
+  if (sz) axidps.screen(Number(sz[1]), Number(sz[2]));
   if (DEMO.includes("edit")) axidps.edit(true);
   const dt = /theme=(\w+)/.exec(DEMO);
   if (dt) pickTheme(dt[1]);
@@ -5431,7 +5464,13 @@ if (DEMO.includes("demo")) {
   if (op) hub.nav = axidpsHub.navStart(axidpsHub.pageFor(op[1]));
   const pq = /page=([\w:.-]+)/.exec(DEMO);
   // After the demo's windows and plugins are in (a window's page needs its window).
-  if (pq) setTimeout(() => { hub.nav = axidpsHub.navStart(pq[1]); renderAll(); }, 0);
+  // A plugin's or store page may wait for the plugin list (the preview server's): ask again until
+  // it's there, unless the player has gone somewhere since.
+  if (pq) [0, 500, 1500, 3000].forEach(t => setTimeout(() => {
+    if (t && (hub.nav.back.length || hub.nav.page === pq[1])) return;
+    hub.nav = axidpsHub.navStart(pq[1]);
+    renderAll();
+  }, t));
   // &find=words: the settings search typed so far (its results in the sidebar); &go=1 opens the first.
   const fq = /find=([\w%+.-]+)/.exec(DEMO);
   if (fq) setTimeout(() => {
@@ -5439,6 +5478,31 @@ if (DEMO.includes("demo")) {
     if (/go=1/.test(DEMO)) { const hit = axidpsHub.searchSettings(q, hubFindEntries(hub), 1)[0]; if (hit) hubFind(hub, hit); return; }
     hub.findQuery = q; ui.text = {id: HUB_SEARCH, value: q, caret: q.length, orig: ""}; renderAll();
   }, 50);
+  // &plugson: every listed plugin turned on (the preview server lists them a moment after start);
+  // &popped: then the first page with Pop out, popped.
+  if (DEMO.includes("plugson") || DEMO.includes("popped")) {
+    const on = () => {
+      for (const p of pluginHost.list) {
+        const s = (saved.plugins || {})[p && p.id];
+        if (p && !p.error && !(s && s.enabled)) pluginHost.enable(p.id);
+      }
+      if (!DEMO.includes("popped") || ui.popout) return;
+      const pg = pluginHost.hubPages(pluginHost.list, saved, {hosted: HOSTED}).find(x => x.popout && x.on);
+      if (pg) popOut(pg.fullId);
+    };
+    [300, 1000, 2000].forEach(t => setTimeout(on, t));
+  }
+  // In the workbench (workbench.html): what it can offer, once the plugins are in.
+  if (window.parent !== window) [500, 1500, 3000, 6000].forEach(t => setTimeout(() => {
+    // Every listed plugin (the demo's sidebar lists only those a store payload has).
+    const plugs = pluginHost.list.filter(p => p && typeof p === "object").map(p => ({id: String(p.id), title: String(p.name || p.id), on: true}));
+    const items = axidpsHub.sidebar({plugins: plugs})
+      .flatMap(s => s.items.map(i => ({id: i.id, label: i.label, group: s.title || "Hub"})));
+    const winsList = windowItems().map(i => ({id: "win:" + i.id, label: i.name, group: "Windows"}));
+    const store = (hub.storeRows || []).map(r => ({id: "store:" + r.id, label: r.title || r.id, group: "Store pages"}));
+    window.parent.postMessage({axidpsDemo: {catalog: {pages: items.concat(winsList, store), themes: THEMES.map(t => ({id: t.id, label: t.label}))}}},
+      demoTarget());
+  }, t));
   ui.addonsAsked = true;
   // toasts: a few plugin notices.
   if (DEMO.includes("toasts")) {
