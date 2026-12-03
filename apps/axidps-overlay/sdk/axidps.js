@@ -46,7 +46,23 @@
     if (feed.state === "idle") return "No fight yet.";
     return "No squad data for this fight yet.";
   }
-  const kit = {fmt, clock, esc, PROF, profColor, fightStatus, emptyText};
+  // The boons and conditions axidps ships icons for (axidps.buffIcon): the buff ids the feeds use
+  // (`boons` keys, `strips`/`cleanses` ids, combat `buff` skills), each icon's file under
+  // /_sdk/icons/buffs/, and the game's name for it.
+  const BUFFS = [
+    [743, "aegis", "Aegis"], [30328, "alacrity", "Alacrity"], [725, "fury", "Fury"],
+    [740, "might", "Might"], [717, "protection", "Protection"], [1187, "quickness", "Quickness"],
+    [718, "regeneration", "Regeneration"], [26980, "resistance", "Resistance"],
+    [873, "resolution", "Resolution"], [1122, "stability", "Stability"],
+    [719, "swiftness", "Swiftness"], [726, "vigor", "Vigor"],
+    [736, "bleeding", "Bleeding"], [720, "blind", "Blinded"], [737, "burning", "Burning"],
+    [722, "chilled", "Chilled"], [861, "confusion", "Confusion"], [721, "crippled", "Crippled"],
+    [791, "fear", "Fear"], [727, "immobile", "Immobile"], [723, "poison", "Poisoned"],
+    [26766, "slow", "Slow"], [27705, "taunt", "Taunt"], [19426, "torment", "Torment"],
+    [738, "vulnerability", "Vulnerability"], [742, "weakness", "Weakness"],
+  ].map(([id, file, name], i) => Object.freeze({id, name, file, kind: i < 12 ? "boon" : "condition"}));
+  Object.freeze(BUFFS);
+  const kit = {fmt, clock, esc, PROF, profColor, fightStatus, emptyText, BUFFS};
 
   // Text size (Settings): the meter windows' text as a percentage of the theme's size. Compact
   // mode is spacing only; rows, title bars and columns follow the text so it is never clipped.
@@ -531,6 +547,15 @@ b, strong { font-weight: 600; }
       specIcon(spec, kind) {
         if (typeof spec !== "string" || !spec) return "";
         return "/_sdk/icons/" + encodeURIComponent(spec) + (kind === "svg" ? ".svg" : ".png");
+      },
+      // The URL of a boon's or condition's icon (an SVG, sharp at any size), by buff id (a number
+      // or numeric string, as the `boons` keys are) or by name ("Might", "might"); "" for a buff
+      // axidps has no icon for (axidps 1.1.5 and later). axidps.BUFFS lists them.
+      buffIcon(buff) {
+        const k = typeof buff === "number" || (typeof buff === "string" && /^\d+$/.test(buff)) ? Number(buff) : null;
+        const n = k === null && typeof buff === "string" ? buff.trim().toLowerCase() : "";
+        const b = BUFFS.find(x => k !== null ? x.id === k : n && (x.file === n || x.name.toLowerCase() === n));
+        return b ? "/_sdk/icons/buffs/" + b.file + ".svg" : "";
       },
       ready(fn) {
         if (typeof fn !== "function") return;

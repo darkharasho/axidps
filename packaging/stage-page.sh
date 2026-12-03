@@ -33,3 +33,6 @@ mkdir -p "$SIDE/sdk/icons"
 cp "$ICONS/"*.png "$SIDE/sdk/icons/"
 # And as SVGs, sharp at any size (axidps.specIcon(spec, "svg")).
 cp "$ICONS/../svg/"*.svg "$SIDE/sdk/icons/"
+# Boon and condition SVGs for plugins, at /_sdk/icons/buffs/<name>.svg (axidps.buffIcon).
+mkdir -p "$SIDE/sdk/icons/buffs"
+cp "$DEST/icons/buffs/"*.svg "$SIDE/sdk/icons/buffs/"
