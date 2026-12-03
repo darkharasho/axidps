@@ -152,3 +152,8 @@ test("the tour is due on a fresh install, for older versions and for those who n
   assert.strictEqual(I.due(I.VERSION, false), false);
   assert.strictEqual(I.due(I.VERSION + 1, false), false);
 });
+
+test("the tour runs about 40% longer", () => {
+  const end = I.schedule(plan()).end;
+  assert.ok(end >= 21000 && end <= 27000, "tour length " + end);
+});

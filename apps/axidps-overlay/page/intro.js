@@ -22,8 +22,8 @@ const axidpsIntro = (() => {
   const BARS = [[6.5, 5, 21, 10], [6.5, 13, 28, 18], [6.5, 21, 16, 26]];
 
   // Timings, ms.
-  const T = {bloom: 300, bloomMs: 1000, wordIn: 900, wordOut: 2500, first: 2800, morph: 1150, read: 1500,
-    tuckK: 0.7, tuckGap: 130, fly: 1150, land: 2400, out: 300};
+  const T = {bloom: 300, bloomMs: 1000, wordIn: 900, wordOut: 2500, first: 3600, morph: 1150, read: 2700,
+    tuckK: 0.7, tuckGap: 130, fly: 1150, land: 3000, out: 300};
 
   const overlaps = (a, b, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 

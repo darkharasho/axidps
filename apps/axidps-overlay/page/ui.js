@@ -279,6 +279,7 @@ const ui = {
   popMovedAt: 0,       // when the popped hub was last dropped (its double-click), apart from the full hub's
   editing: false,      // the DLL's edit mode, as reported by the host
   editSeq: 0,          // our edit requests: odd = on, even = off
+  arrangeHint: false,  // Arrange opened by the first-run intro: its banner says what to do
   session: {},         // open state of windows that always start closed (the hub, Details)
   detailFrom: "",      // the window whose player click opened Details (it sits beside it)
   update: null,        // the launcher's self-update status (host, from update-status.json)
@@ -2851,6 +2852,7 @@ defineWindow({
       `<span class="bh"></span><span class="grow"></span>` +
       `<button data-act="more" data-tip="show the other controls">More</button>` +
       `<button class="primary" data-act="done">Done</button></div>` +
+      `<div class="ahint" style="display:none"></div>` +
       `<div class="more"><div class="list"></div>` +
       `<label data-act="zones" class="zl"><span class="tog"><i></i></span>Show the game's UI<small></small></label>` +
       `<div class="row"><button data-act="unblock" data-tip="move windows off the minimap, skill bar, chat and the rest">` +
@@ -2874,6 +2876,10 @@ defineWindow({
   },
   render(w) {
     w.body.querySelector(".bh").innerHTML = "<b>Drag</b> a window to move it" + (saved.merge ? " · <b>Drop</b> a table on another to join them" : "");
+    const ah = w.body.querySelector(".ahint");
+    ah.style.display = ui.arrangeHint ? "" : "none";
+    ah.innerHTML = ui.arrangeHint
+      ? esc("Drag your windows where you want them, then press Done. %KEY% brings this back.").replace("%KEY%", `<kbd>${esc(ownKeyText("axidps:edit", "Alt+Shift+L"))}</kbd>`) : "";
     w.body.querySelector(".more").style.display = w.more ? "" : "none";
     w.body.querySelector('[data-act="more"]').classList.toggle("on", !!w.more);
     // Pop-ups aren't arranged: axidps places them, and their plugin shows them.
@@ -4722,9 +4728,11 @@ const introCap = ([title, text]) => {
   return c;
 };
 // The hub's hotkey as the player has it (as the hub's own note says it).
-function hubKeyText() {
-  const row = pluginHost.canOwnKeys === true && pluginHost.bindings().rows.find(r => r.fullId === "axidps:hub");
-  return axidpsHub.keyLabel(row ? row.key : "") || "Alt+Shift+M";
+function hubKeyText() { return ownKeyText("axidps:hub", "Alt+Shift+M"); }
+// One of axidps's own hotkeys as the player has it, `fallback` when it isn't known or is unbound.
+function ownKeyText(fullId, fallback) {
+  const row = pluginHost.canOwnKeys === true && pluginHost.bindings().rows.find(r => r.fullId === fullId);
+  return axidpsHub.keyLabel(row ? row.key : "") || fallback;
 }
 // The tour's windows as they look with the made-up fight in them, copied (canvases too) for the
 // intro to move, each where it opens: all drawn at once first, so a window placed beside another
@@ -4833,7 +4841,9 @@ function startIntro() {
     // `at`: held on one moment (screenshots, tools/overlay-fake-dll.py).
     const f = axidpsIntro.frame(plan, sched, ui.intro.at != null ? ui.intro.at : now - ui.intro.t0);
     apply(f);
-    if (f.done) { endIntro({seen: true}); return; }
+    // Finished (not skipped): it counts as seen, then Arrange opens so a new player can place the
+    // windows. Ending first matters: entering Arrange ends a running tour unseen.
+    if (f.done) { endIntro({seen: true}); ui.arrangeHint = true; requestEdit(true); return; }
     ui.intro.timer = setTimeout(step, Math.max(1, 16 - (performance.now() - now)));
   };
   ui.intro.timer = setTimeout(step, 0);
@@ -5017,6 +5027,7 @@ window.axidps = {
     if (on && ui.intro) endIntro({seen: false});
     ui.editing = !!on;
     if (!on) {
+      ui.arrangeHint = false;
       if (mdrag) endPreview();
       onPullEnd();
       // Entered from the hub's button: the hub comes back on the Windows tab (once).
