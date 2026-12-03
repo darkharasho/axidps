@@ -463,6 +463,7 @@ mod tests {
             permissions: vec!["fight".into()],
             network: vec!["api.example.com".into()],
             api: 1,
+            preview: false,
         }
     }
 
@@ -872,6 +873,7 @@ mod tests {
             permissions: vec!["fight".into()],
             network: vec!["api.example.com".into()],
             api: 1,
+            preview: false,
         };
         assert!(auto_update_ok(&m, Trust::Verified, &base, Trust::Verified));
         assert!(auto_update_ok(&m, Trust::Unverified, &base, Trust::Unverified));

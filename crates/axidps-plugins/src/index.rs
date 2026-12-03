@@ -9,7 +9,7 @@ use crate::sign::verify_bytes;
 use crate::manifest::{Level, level};
 use crate::trust::{Signed, Trust};
 use serde_json::{Map, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The prefix the index signature covers.
 pub const INDEX_PREFIX: &str = "axidps-index-v1\n";
@@ -27,6 +27,8 @@ pub struct Version {
     pub permissions: Vec<String>,
     pub network: Vec<String>,
     pub api: u32,
+    /// For testers only (the listing's `preview_versions`).
+    pub preview: bool,
 }
 
 impl Signed {
@@ -62,6 +64,8 @@ pub struct Listing {
     /// The plugin repo's README.md at the newest version's tag, with its images.
     pub readme: Option<Readme>,
     pub versions: Vec<Version>,
+    /// The whole listing is for testers only (the index's `preview` list).
+    pub hidden: bool,
 }
 
 /// Images (thumbnail, screenshots, README images) are at most this many bytes.
@@ -128,6 +132,8 @@ pub struct Index {
     pub raw: Value,
     /// One line per listing or version that was skipped, and why.
     pub skipped: Vec<String>,
+    /// The store's testers: GitHub login and dev key (public half).
+    pub testers: Vec<(String, [u8; 32])>,
 }
 
 /// `index.json` checked against `sig_b64` (the contents of `index.json.sig`) and the index
@@ -147,12 +153,18 @@ pub fn parse(bytes: &[u8], sig_b64: &str, keys: &Keys) -> Result<Index, String> 
         Some(Value::Array(a)) => a,
         Some(_) => return Err("index: plugins is not a list".into()),
     };
+    let hidden_list = match o.get("preview") {
+        None | Some(Value::Null) => &[][..],
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err("index: preview is not a list".into()),
+    };
     let mut plugins = Vec::new();
     let mut skipped = Vec::new();
     let mut seen = HashSet::new();
-    for item in list {
+    // Public listings first, so an id in both lists keeps the public one.
+    for (item, hidden) in list.iter().map(|i| (i, false)).chain(hidden_list.iter().map(|i| (i, true))) {
         let label = item.get("id").and_then(Value::as_str).unwrap_or("?");
-        match listing(item, &mut skipped) {
+        match listing(item, hidden, &mut skipped) {
             Err(e) => skipped.push(clean(&format!("listing {label} skipped: {e}"))),
             Ok(l) if !seen.insert(l.id.clone()) => {
                 skipped.push(clean(&format!("listing {label} skipped: listed twice")))
@@ -160,10 +172,68 @@ pub fn parse(bytes: &[u8], sig_b64: &str, keys: &Keys) -> Result<Index, String> 
             Ok(l) => plugins.push(l),
         }
     }
-    Ok(Index { generated, plugins, raw, skipped })
+    let testers = testers(o.get("testers"), &mut skipped);
+    Ok(Index { generated, plugins, raw, skipped, testers })
 }
 
-fn listing(v: &Value, skipped: &mut Vec<String>) -> Result<Listing, String> {
+/// The index's `testers`: `[{"login", "key"}]`, the key 32 bytes in base64. Bad items are
+/// skipped with a line.
+fn testers(v: Option<&Value>, skipped: &mut Vec<String>) -> Vec<(String, [u8; 32])> {
+    use base64::Engine;
+    let list = match v {
+        None | Some(Value::Null) => return Vec::new(),
+        Some(Value::Array(a)) => a,
+        Some(_) => {
+            skipped.push("testers skipped: not a list".into());
+            return Vec::new();
+        }
+    };
+    let mut out = Vec::new();
+    for item in list {
+        let login = item.get("login").and_then(Value::as_str);
+        let key = item
+            .get("key")
+            .and_then(Value::as_str)
+            .and_then(|k| base64::engine::general_purpose::STANDARD.decode(k).ok())
+            .and_then(|k| <[u8; 32]>::try_from(k).ok());
+        match (login, key) {
+            (Some(l), Some(k)) => out.push((l.to_owned(), k)),
+            _ => skipped.push(clean(&format!("tester {} skipped: needs a login and a 32-byte key", login.unwrap_or("?")))),
+        }
+    }
+    out
+}
+
+impl Index {
+    /// `key` (this machine's dev key, public half) is on the store's tester list.
+    pub fn is_tester(&self, key: Option<[u8; 32]>) -> bool {
+        key.is_some_and(|k| self.testers.iter().any(|(_, t)| *t == k))
+    }
+
+    /// The store as this player sees it. A tester sees everything. Anyone else loses hidden
+    /// listings and preview versions, except that a plugin they have installed (`installed`:
+    /// id → version) stays with its versions up to the installed one, so it can still be
+    /// uninstalled and is offered nothing newer that is for testers only.
+    pub fn restrict(&mut self, tester: bool, installed: &HashMap<String, String>) {
+        if tester {
+            return;
+        }
+        self.plugins.retain_mut(|l| {
+            let public = l.versions.iter().any(|v| !v.preview);
+            if !l.hidden && public {
+                l.versions.retain(|v| !v.preview);
+                return true;
+            }
+            let Some(have) = installed.get(&l.id).and_then(|h| semver::Version::parse(h).ok()) else {
+                return false;
+            };
+            l.versions.retain(|v| semver::Version::parse(&v.version).is_ok_and(|v| v <= have));
+            !l.versions.is_empty()
+        });
+    }
+}
+
+fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing, String> {
     let o = v.as_object().ok_or("not an object")?;
     let id = str_of(o, "id")?;
     if !valid_id(&id) {
@@ -174,9 +244,14 @@ fn listing(v: &Value, skipped: &mut Vec<String>) -> Result<Listing, String> {
     }
     let mut versions: Vec<(semver::Version, Version)> = Vec::new();
     let list = o.get("versions").and_then(Value::as_array).ok_or("versions: not a list")?;
-    for item in list {
+    let previews = match o.get("preview_versions") {
+        None | Some(Value::Null) => &[][..],
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err("preview_versions: not a list".into()),
+    };
+    for (item, preview) in list.iter().map(|i| (i, false)).chain(previews.iter().map(|i| (i, true))) {
         let label = item.get("version").and_then(Value::as_str).unwrap_or("?");
-        match version(item) {
+        match version(item, preview) {
             Err(e) => skipped.push(clean(&format!("{id} {label} skipped: {e}"))),
             Ok((sv, _)) if versions.iter().any(|(s, _)| *s == sv) => {
                 skipped.push(clean(&format!("{id} {label} skipped: listed twice")))
@@ -256,10 +331,11 @@ fn listing(v: &Value, skipped: &mut Vec<String>) -> Result<Listing, String> {
         readme,
         id,
         versions: versions.into_iter().map(|(_, v)| v).collect(),
+        hidden,
     })
 }
 
-fn version(v: &Value) -> Result<(semver::Version, Version), String> {
+fn version(v: &Value, preview: bool) -> Result<(semver::Version, Version), String> {
     let o = v.as_object().ok_or("not an object")?;
     let version = str_of(o, "version")?;
     let sv = semver::Version::parse(&version)
@@ -288,6 +364,7 @@ fn version(v: &Value) -> Result<(semver::Version, Version), String> {
         permissions: list_of(o, "permissions")?,
         network: list_of(o, "network")?,
         api,
+        preview,
     };
     Ok((sv, ver))
 }
@@ -581,6 +658,7 @@ pub(crate) mod tests {
             permissions: perms.iter().map(|p| p.to_string()).collect(),
             network: vec![],
             api: 1,
+            preview: false,
         }
     }
 
@@ -598,6 +676,7 @@ pub(crate) mod tests {
             readme: None,
             versions: vec![version_of("1.0.0", &["textures"]), version_of("1.1.0", &["textures"]),
                            version_of("1.2.0", &["textures", "world"])],
+            hidden: false,
         }
     }
 
@@ -754,5 +833,80 @@ pub(crate) mod tests {
         s.revoked.as_mut().unwrap().ids.push(("someone.card".into(), "bad".into()));
         assert!(card.offer(&s).is_none());
         assert!(!card.awaiting_review(&s));
+    }
+
+    fn testers_sample() -> Index {
+        let pk = STANDARD.encode([9u8; 32]);
+        let v = json!({
+            "generated": "",
+            "plugins": [
+                {"id": "someone.card", "versions": [ver("1.0.0", 'b')],
+                 "preview_versions": [ver("1.1.0-beta.1", 'c'), ver("1.1.0-beta.2", 'd')]},
+                {"id": "someone.soon", "versions": [], "preview_versions": [ver("0.1.0-beta.1", 'e')]},
+                {"id": "someone.empty", "versions": []},
+            ],
+            "preview": [
+                {"id": "someone.secret", "versions": [ver("0.1.0", 'b'), ver("0.2.0", 'c')]},
+                {"id": "someone.card", "versions": [ver("9.0.0", 'b')]},
+            ],
+            "testers": [{"login": "tester", "key": pk}, {"login": "bad", "key": "eA=="}, {"key": pk}],
+        });
+        let bytes = serde_json::to_vec(&v).unwrap();
+        parse(&bytes, &sign_index(&bytes), &keys()).unwrap()
+    }
+
+    fn versions(idx: &Index, id: &str) -> Vec<String> {
+        idx.plugins.iter().find(|l| l.id == id).map_or(vec![], |l| l.versions.iter().map(|v| v.version.clone()).collect())
+    }
+
+    #[test]
+    fn hidden_listings_preview_versions_and_testers_parse() {
+        let idx = testers_sample();
+        let ids: Vec<&str> = idx.plugins.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(ids, ["someone.card", "someone.soon", "someone.secret"]);
+        assert!(idx.skipped.iter().any(|s| s.contains("someone.empty")), "{:?}", idx.skipped);
+        assert!(idx.skipped.iter().any(|s| s.contains("someone.card skipped: listed twice")), "public one kept");
+        let card = &idx.plugins[0];
+        assert!(!card.hidden && idx.plugins[2].hidden);
+        // Semver order across both lists: a release after its pre-releases.
+        assert_eq!(versions(&idx, "someone.card"), ["1.0.0", "1.1.0-beta.1", "1.1.0-beta.2"]);
+        assert_eq!(card.versions.iter().map(|v| v.preview).collect::<Vec<_>>(), [false, true, true]);
+        assert_eq!(idx.testers, vec![("tester".to_string(), [9u8; 32])]);
+        assert_eq!(idx.skipped.iter().filter(|s| s.starts_with("tester ")).count(), 2);
+        assert!(idx.is_tester(Some([9; 32])));
+        assert!(!idx.is_tester(Some([8; 32])) && !idx.is_tester(None));
+    }
+
+    #[test]
+    fn restrict_for_testers_and_everyone_else() {
+        let mut t = testers_sample();
+        t.restrict(true, &HashMap::new());
+        assert_eq!(t.plugins.len(), 3, "a tester sees everything");
+
+        let mut idx = testers_sample();
+        idx.restrict(false, &HashMap::new());
+        let ids: Vec<&str> = idx.plugins.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(ids, ["someone.card"]);
+        assert_eq!(versions(&idx, "someone.card"), ["1.0.0"]);
+
+        // Left the list: installed plugins stay, offered nothing past what they have.
+        let installed: HashMap<String, String> = [("someone.secret", "0.1.0"), ("someone.soon", "0.1.0-beta.1"),
+            ("someone.card", "1.1.0-beta.1")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let mut idx = testers_sample();
+        idx.restrict(false, &installed);
+        assert_eq!(versions(&idx, "someone.secret"), ["0.1.0"]);
+        assert_eq!(versions(&idx, "someone.soon"), ["0.1.0-beta.1"]);
+        assert_eq!(versions(&idx, "someone.card"), ["1.0.0"], "public listing: public versions only");
+    }
+
+    #[test]
+    fn tester_offer_follows_prereleases_to_the_release() {
+        let mut idx = testers_sample();
+        idx.restrict(true, &HashMap::new());
+        let card = idx.plugins[0].clone();
+        assert_eq!(card.offer(&Signed::default()).unwrap().version, "1.1.0-beta.2");
+        let mut l = card.clone();
+        l.versions.push(Version { version: "1.1.0".into(), preview: false, ..l.versions[0].clone() });
+        assert_eq!(l.offer(&Signed::default()).unwrap().version, "1.1.0");
     }
 }

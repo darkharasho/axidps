@@ -171,3 +171,19 @@ prints `public key: ...`. Send that key and your GitHub login to the axidps owne
 A pass names your GitHub login, your developer key, the plugin ids it covers (exact, or
 `yourname.*`), the deeper permissions it grants and an expiry date. It can be revoked like
 anything else the approver signs.
+
+### Store testers
+
+The owner keeps a list of store testers. Testers see plugins that aren't public yet, marked
+**Testers** in the store, and preview versions of public plugins, marked **Preview**. Both
+update the usual way: a tester on `0.2.0-beta.1` gets `0.2.0-beta.2`, then `0.2.0`.
+
+Testers use the same key as a developer pass: run `axidps plugin dev-key` and send the key and
+your GitHub login to the owner. Nothing else needs setting up, and developer mode isn't needed.
+Once you're on the list, `axidps plugin dev-key` says `store tester: yes` (after the store has
+refreshed). The store also says so at the top.
+
+Being a tester only changes what the store shows you. A preview still needs approval for any
+reviewed access, like any other version. If you leave the list, plugins you installed keep
+working: a hidden plugin stays in the store so you can uninstall it but gets no more updates,
+and a preview updates to the next public version.

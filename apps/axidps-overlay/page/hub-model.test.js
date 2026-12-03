@@ -77,6 +77,11 @@ test("pluginRows merges an installed store plugin into one row", () => {
   assert.strictEqual(rows[0].local, false);
 });
 
+test("pluginRows keeps the testers' marks", () => {
+  const {rows} = H.pluginRows([sc("a.b", "install", {hidden: true, preview: true}), sc("c.d", "install")], [], "all", "");
+  assert.deepStrictEqual(rows.map(r => [r.id, r.hidden, r.preview]), [["a.b", true, true], ["c.d", false, false]]);
+});
+
 test("a local plugin gets no Remove", () => {
   const {rows} = H.pluginRows([], [inst("mine")], "all", "");
   assert.strictEqual(rows[0].local, true);
