@@ -5814,6 +5814,10 @@ window.axidps = {
   profilePasted(text) { importProfile(text); },
   // The host's answer to a plugin's copy to the clipboard.
   copied(n, ok) { pluginHost.copied(n, ok); },
+  // The host's answers to plugins' files asks (and download progress) and world layer sets.
+  files(n, ok, err) { pluginHost.files(n, ok, err); },
+  filesProgress(n, got, total) { pluginHost.filesProgress(n, got, total); },
+  layer(n, ok, err) { pluginHost.layer(n, ok, err); },
   // The v1 meter position from the DLL's ini, used only if the layout has none yet.
   legacy(x, y) {
     if (!saved.pos.meter) { saved.pos.meter = [Math.round(x), Math.round(y)]; save(); renderAll(); }
