@@ -706,6 +706,10 @@ impl Processor {
         };
         let a = self.active.as_mut()?;
         a.counted |= counted;
+        // One of them while waiting: the squad is in combat again, so the wait is over.
+        if !fighting.is_empty() {
+            a.empty_since = None;
+        }
         a.in_combat.extend(fighting);
         a.fight.events.push((time_ms, *ev));
         if let Event::Pov { id } = *ev {
@@ -754,8 +758,10 @@ impl Processor {
     }
 
     /// End a fight that waited for the squad to come back and it didn't: it ends at the last
-    /// exit, `at`, and what was recorded while waiting (none of it the squad's fighting) is
-    /// dropped.
+    /// exit, `at`, and everything recorded while waiting is dropped. None of it brought the squad
+    /// back (a squad hit or combat enter would have cancelled the wait), but it can still be the
+    /// squad's: heals, cleanses, boons and other non-strike events on or by squad members, as well
+    /// as everything around them.
     fn end_waiting(&mut self, at: u64) -> Option<FightOutcome> {
         let a = self.active.as_mut()?;
         a.fight.events.retain(|&(t, _)| t <= at);
@@ -1076,6 +1082,27 @@ mod tests {
         assert!(p.push(300, &combat(1, false)).is_none());
         assert!(p.active.is_some());
         assert!(p.push(400, &combat(7, false)).is_some(), "now the last one");
+    }
+
+    /// A member identified while waiting who is already in combat cancels the wait: the squad
+    /// is fighting again.
+    #[test]
+    fn member_identified_while_waiting_cancels_the_wait() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(100, &combat(7, true)); // not squad yet
+        assert!(p.push(15_000, &combat(1, false)).is_none());
+        assert_eq!(p.active.as_ref().unwrap().empty_since, Some(15_000));
+        p.push(16_000, &add(7, 2));
+        for e in name_events(7, NameField::Account, ":Late.0007") {
+            p.push(16_000, &e);
+        }
+        assert_eq!(p.active.as_ref().unwrap().empty_since, None);
+        assert!(p.tick(20_001).is_none(), "the wait was cancelled");
+        assert!(p.push(25_000, &combat(7, false)).is_none());
+        let (f, _) = ended(p.tick(30_001));
+        assert_eq!(f.end_ms, 25_000);
     }
 
     /// Stacks applied before a fight are in its snapshot; a despawn drops them.
