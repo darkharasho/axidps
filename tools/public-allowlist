@@ -13,6 +13,7 @@ Cargo.lock
 package.json
 package-lock.json
 README.md
+CLAUDE.md
 RELEASE_NOTES.md
 LICENSE
 crates/axidps-protocol
