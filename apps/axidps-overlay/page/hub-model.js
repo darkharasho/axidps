@@ -470,10 +470,10 @@ const axidpsHub = (() => {
   const SETTINGS = [
     ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast colour color"],
     ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
-    ["Blur", "appearance", "blur", "background"],
+    ["Blur behind", "appearance", "blur", "background soften"],
     ["Corners", "appearance", "corners", "round radius square"],
     ["Text size", "appearance", "text-size", "font scale bigger smaller"],
-    ["Compact windows", "appearance", "compact", "dense tight padding"],
+    ["Compact", "appearance", "compact", "dense tight padding windows"],
     ["Show window names", "appearance", "names", "title bar"],
     ["Name size", "appearance", "name-size", "title font"],
     ["Name alignment", "appearance", "name-align", "title centre center left right"],

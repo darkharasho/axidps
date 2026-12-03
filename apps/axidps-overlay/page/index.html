@@ -1187,6 +1187,39 @@
   .hub .addmenu .choice button { height: 34px; justify-content: flex-start; }
   .hub .addmenu .acts { display: flex; gap: 8px; }
   .hub .addmenu .acts button { flex: 1; justify-content: center; height: 32px; }
+
+  /* ---- Appearance, as the design mockup draws it ---- */
+  .hub .lookpv { position: relative; height: 230px; margin: 0; border-radius: var(--h-r-card); overflow: hidden;
+    border: 1px solid var(--h-line); display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #3f5a3a, #24331f 40%, #5b4a2c 70%, #2b2a24);
+    /* the sample is in the theme's look, not the hub's */
+    --bg: var(--th-bg); --bar: var(--th-bar); --raise: var(--th-raise); --raise-hi: var(--th-raise-hi); --line: var(--th-line);
+    --line-hi: var(--th-line-hi); --text: var(--th-text); --title: var(--th-title); --dim: var(--th-dim); --faint: var(--th-faint);
+    --accent: var(--th-accent); --accent-line: var(--th-accent-line); --accent-soft: var(--th-accent-soft); --good: var(--th-good);
+    --bad: var(--th-bad); --font: var(--th-font); --fs: var(--th-fs); --r: var(--th-r); --rs: var(--th-rs); --bw: var(--th-bw); }
+  .hub .lookpv::before { content: ""; position: absolute; width: 160px; height: 160px; border-radius: 50%; background: #e6c56a;
+    left: 62%; top: -40px; opacity: .55; }
+  .hub .lookpv::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px;
+    background: linear-gradient(transparent, rgba(10,14,10,.7)); }
+  .hub .lookpv .pvwin { position: relative; z-index: 1; width: 290px; }
+  .hub .lookpv .pvwin .pvr i { opacity: .28; }
+  .hub .themes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+  .hub .th { height: auto; cursor: pointer; text-align: center; font-size: var(--h-fs-sm); color: var(--h-dim); border: 0;
+    background: none; display: block; overflow: visible; box-shadow: none; }
+  .hub .th.on { color: var(--h-title); box-shadow: none; }
+  .hub .th .sw2 { height: 48px; box-sizing: border-box; border-radius: 9px; border: 2px solid transparent; padding: 6px;
+    display: flex; flex-direction: column; gap: 4px; margin-bottom: 5px; outline: 1px solid var(--h-line); }
+  .hub .th .sw2 i { display: block; height: 5px; border-radius: 3px; }
+  .hub .th.on .sw2 { border-color: var(--h-acc); outline-color: transparent; }
+  .hub .aa { display: flex; align-items: center; gap: 10px; }
+  .hub .aa small { font-size: 10px; color: var(--h-dim); }
+  .hub .aa big { font-size: 15px; color: var(--h-dim); }
+  .hub .slide { flex: none; width: 170px; height: 20px; position: relative; margin: 0; cursor: pointer; }
+  .hub .slide::before { top: 8px; height: 4px; border-radius: 2px; background: var(--h-sw-off); }
+  .hub .slide em, .hub .slide i { display: none; }
+  .hub .slide u { top: 1px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff; border: 0;
+    box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .hub .slide-n { width: 40px; margin-left: 4px; text-align: right; font-weight: 400; }
 </style>
 </head>
 <body>

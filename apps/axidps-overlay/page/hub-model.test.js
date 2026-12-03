@@ -677,7 +677,7 @@ test("searchEntries takes anchored fields and axidps's own hotkeys", () => {
 test("searchSettings matches all words and ranks label hits first", () => {
   const all = H.searchEntries({windows: [{id: "blurwin", name: "My blur window"}]});
   const r = H.searchSettings("blur", all);
-  assert.strictEqual(r[0].label, "Blur");
+  assert.strictEqual(r[0].label, "Blur behind");
   assert.ok(r.some(e => e.page === "win:blurwin"));
   assert.strictEqual(H.searchSettings("opacity", all)[0].label, "Transparency");
   assert.strictEqual(H.searchSettings("SEE through", all)[0].label, "Transparency");

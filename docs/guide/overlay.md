@@ -105,7 +105,7 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   columns of a built-in window can't be changed; click **Make an Editable Copy** for a window of
   your own with the same columns.
 - **Advanced**: **Show fight state** (the footer light and fight time, or the title bar text; see
-  [Fight state](#window-names-and-fight-state)), which totals the footer shows, and which parts
+  [Fight state](#titles)), which totals the footer shows, and which parts
   are compact.
 - A plugin's window has **Title bar** and **See-through background**, and a link to the plugin's
   page for what the plugin itself does.
@@ -219,20 +219,22 @@ change afterwards.
 
 | Setting | What it does |
 | --- | --- |
-| Transparency | 100% down to 20%, in steps of 10. Lower is more see-through. |
-| Blur | Off, Soft, Medium, Strong. Softens the game behind see-through windows. |
-| Corners | Theme's, Square, Slight (4 px), Round (8 px), Rounder (14 px). How round the window corners are. Picking a theme brings its own. |
+| Transparency | 20% to 100%, in steps of 10. Further left is more see-through. |
+| Blur behind | Off, Soft, Medium, Strong. Softens the game behind see-through windows. |
+| Corners | Theme, Square, Slight (4 px), Round (8 px), Rounder (14 px). How round the window corners are. Picking a theme brings its own. |
 | Text size | Smallest, Small, Normal, Large, Larger, Largest. Rows and columns grow or shrink with it. |
-| Compact windows | Tighter rows, padding and title bars. The text keeps its size. A window can still be set its own way on its page. |
+| Compact | Tighter rows, padding and title bars. The text keeps its size. A window can still be set its own way on its page. |
 
-### Window names and fight state
+### Titles
 
 | Setting | What it does |
 | --- | --- |
 | Show window names | Off: no title bar at all, just the rows. The names come back while you move windows. |
-| Name size | The same steps as Text size. |
-| Alignment | Left, Centre, Right |
-| Fight state | **Light in the footer** (green in combat, red out of it, beside the fight time) or **Text in the title bar** |
+| Alignment | Left, Centre, Right (while names show) |
+| Fight state | **Footer light** (green in combat, red out of it, beside the fight time) or **Title text** |
+| Name size (Advanced) | The same steps as Text size. |
+
+These apply to every axidps window. Plugin windows follow them unless they're see-through.
 
 ## Profiles
 

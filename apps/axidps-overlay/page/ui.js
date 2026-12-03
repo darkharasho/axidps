@@ -105,6 +105,12 @@ function applyTheme() {
   root.setProperty("--font", st.font);
   for (const k of ["fs", "rs", "bw", "rh", "bh"]) root.setProperty("--" + k, st[k] + "px");
   root.setProperty("--r", cornerR() + "px");
+  // The same as --th-*, for what the hub shows in the theme's look (Appearance's sample): inside the
+  // hub the plain names are the hub's own colours.
+  TOKENS.forEach(k => root.setProperty("--th-" + k, lookTokens[k]));
+  root.setProperty("--th-font", st.font);
+  for (const k of ["fs", "rs", "bw"]) root.setProperty("--th-" + k, st[k] + "px");
+  root.setProperty("--th-r", cornerR() + "px");
   applyText();
   // The hub stays readable whatever the windows' opacity.
   root.setProperty("--bg-modal", alpha(T("bg"), Math.max(op, 0.9)));
@@ -142,7 +148,7 @@ function applyText() {
   }
 }
 // The window corner radius (Options > Look > Corners): the theme's unless one is picked.
-const CORNERS = [["theme", "Theme's"], [0, "Square"], [4, "Slight"], [8, "Round"], [14, "Rounder"]];
+const CORNERS = [["theme", "Theme"], [0, "Square"], [4, "Slight"], [8, "Round"], [14, "Rounder"]];
 const cornerR = () => Number.isFinite(saved.corners) ? saved.corners : theme.s.r;
 // Pick a theme: it brings its own look (corners too).
 function pickTheme(id) {
@@ -377,7 +383,7 @@ const MAX_GAP = 32;
 const snapGap = () => Math.max(0, Math.min(MAX_GAP, Math.round(Number(saved.snapGap ?? 6)) || 0));
 // Window names (Options): their size as a share of the text size, and where they sit.
 const TITLE_ALIGN = [["left", "Left"], ["center", "Centre"], ["right", "Right"]];
-const FIGHT_AT = [["foot", "Light in the footer"], ["title", "Text in the title bar"]];
+const FIGHT_AT = [["foot", "Footer light"], ["title", "Title text"]];
 const titleScale = () => axidpsText.size(saved.titleSize) / 100;
 // Where text size v sits along the text size slider, in %.
 const TS_STEP = 5;
@@ -3159,17 +3165,10 @@ function betaUpdates() { return !!(saved.app && saved.app.betaUpdates === true);
 
 // A theme's preview card: its own colours, font, title bar and row bars.
 function themeCard(t) {
-  const c = k => t.t[TOKENS.indexOf(k)], r = Math.min(t.s.r, 10);
-  const bar = (col, f) => t.s.rows === "line"
-    ? `<i style="width:${f}%;height:3px;background:${col};border-radius:2px"></i>`
-    : `<i style="width:${f}%;background:${col}66;border-left:2px solid ${col};border-radius:${Math.min(r, 3)}px"></i>`;
-  const line = t.s.bar === "line";
-  return `<div class="th" data-theme="${t.id}" style="background:${c("bg")};border-radius:${r}px;` +
-    `font-family:${esc(t.s.font)}"><div class="tb" style="color:${line ? c("accent") : c("title")};` +
-    `background:${t.s.bar === "fill" ? c("bar") : "transparent"};` +
-    `border-bottom:${line ? 2 : 1}px solid ${line ? c("accent-line") : c("line")};` +
-    `${t.s.caps ? "text-transform:uppercase;letter-spacing:.08em" : ""}">${t.label}</div>` +
-    `<div class="rows">${bar(c("accent"), 92)}${bar(c("good"), 70)}${bar(c("dim"), 48)}</div></div>`;
+  const c = k => t.t[TOKENS.indexOf(k)];
+  return `<div class="th" data-theme="${t.id}"><div class="sw2" style="background:${c("bg")}">` +
+    `<i style="background:${c("accent")};width:60%"></i><i style="background:${c("dim")};opacity:.6;width:85%"></i>` +
+    `<i style="background:${c("dim")};opacity:.4;width:45%"></i></div>${esc(t.label)}</div>`;
 }
 
 // ---- the Custom windows tab (the builder): a card per window --------------------------------
@@ -3813,12 +3812,13 @@ function renderOptions(w) {
 // level, corners, font and text size come in through the page's CSS variables; names and the fight
 // state follow their settings here). Not a .win, so tooltips and the wheel leave it alone.
 const SAMPLE_ROWS = [["Kappa", 1.24, 1], ["Break", 1.02, .82], ["Axi", .95, .76], ["Shadoww", .81, .65], ["Larvy", .64, .52]];
+const SAMPLE_COLOURS = ["#72c1d9", "#ffd166", "#b679d5", "#f68a87", "#52a76f"];
 function lookSample() {
   const names = saved.titles !== false, title = saved.fightAt === "title";
   const align = {center: "center", right: "flex-end"}[saved.titleAlign] || "flex-start";
   const bar = names ? `<div class="bar" style="justify-content:${align}"><b>axidps</b>` +
     (title ? `<span class="pvst">in combat 1:24</span>` : "") + `</div>` : "";
-  const rows = SAMPLE_ROWS.map(([n, v, f], i) => `<div class="pvr"><i style="width:${f * 100}%"></i>` +
+  const rows = SAMPLE_ROWS.map(([n, v, f], i) => `<div class="pvr"><i style="width:${f * 100}%;background:${SAMPLE_COLOURS[i]}"></i>` +
     `<span class="pvn">${i + 1}</span><span class="pvname">${n}</span><span>${v.toFixed(2)}M</span></div>`).join("");
   const foot = title ? "" : `<div class="foot hasfst"><span>5 players</span><span class="fst live"><em>1:24</em><i></i></span></div>`;
   return `<div class="pvwin${saved.compact ? " compact" : ""}">${bar}<div class="pvrows">${rows}</div>${foot}</div>`;
@@ -4616,33 +4616,33 @@ const hub = defineWindow({
       `<div class="opane"><div class="optpage">` +
       // Appearance: a sample meter in the look picked, the themes, then the windows' and names' look
       `<div class="opage" data-op="look"><div class="lookpv"></div>` +
-      `<h4 class="gh"><span>Theme</span></h4><div class="themes" data-anchor="theme">${THEMES.map(themeCard).join("")}</div>` +
-      `<h4 class="gh"><span>Windows</span></h4><div class="gl gopt">` +
-      `<div class="opt" data-anchor="opacity"><div>Transparency<small>Lower is more see-through. A theme brings its own.</small></div>` +
-      `<div class="slide" data-slide="opacity">${OPACITY.map((o, i) => `<i data-v="${o}" style="left:${i * STEP}%"></i>`).join("")}` +
-      `<u></u><em></em></div><b class="slide-n"></b></div>` +
-      `<div class="opt" data-anchor="blur"><div>Blur<small>Softens the game behind see-through windows.</small></div>` +
-      `<div class="seg" data-look="blur">${BLUR.map((b, i) => `<button data-v="${i}">${b}</button>`).join("")}</div></div>` +
-      `<div class="opt" data-anchor="corners"><div>Corners<small>A theme brings its own.</small></div>` +
-      `<div class="seg" data-look="corners">${CORNERS.map(([v, label]) =>
-        `<button data-v="${v}"${v === "theme" ? "" : ` data-tip="${v}px"`}>${label}</button>`).join("")}</div></div>` +
-      `<div class="opt" data-anchor="text-size"><div>Text size<small>Rows and columns grow or shrink to fit it.</small></div>` +
-      `<div class="slide tslide" data-tip="drag, or click a spot">${axidpsText.SIZES.map(([v, label]) =>
-        `<i style="left:${tsPct(v)}%" data-tip="${label}"></i>`).join("")}<u></u><em></em></div><b class="tslide-n"></b></div>` +
-      `<div class="opt" data-compact data-anchor="compact"><div>Compact windows<small>Tighter rows and title bars; the text keeps ` +
-      `its size. Each window can still be set its own way on its page.</small></div><span class="tog"><i></i></span></div></div>` +
-      `<h4 class="gh"><span>Window names</span></h4><div class="gl gopt">` +
-      `<div class="opt" data-titles data-anchor="names"><div>Show window names<small>Off: just the rows. ` +
-      `The names come back while you arrange windows.</small></div><span class="tog"><i></i></span></div>` +
-      `<div class="opt" data-anchor="name-size"><div>Name size</div>` +
-      `<div class="seg" data-look="titleSize">${axidpsText.SIZES.map(([v, label]) =>
-        `<button data-v="${v}" data-tip="${v}%">${label}</button>`).join("")}</div></div>` +
-      `<div class="opt" data-anchor="name-align"><div>Alignment</div>` +
-      `<div class="seg" data-look="titleAlign">${TITLE_ALIGN.map(([v, label]) =>
-        `<button data-v="${v}">${label}</button>`).join("")}</div></div>` +
-      `<div class="opt" data-anchor="fight-state"><div>Fight state<small>Green in combat, red out of it.</small></div>` +
-      `<div class="seg" data-look="fightAt">${FIGHT_AT.map(([v, label]) =>
-        `<button data-v="${v}">${label}</button>`).join("")}</div></div></div></div>` +
+      `<h4 class="gh" data-anchor="theme"><span>Theme</span></h4><div class="themes">${THEMES.map(themeCard).join("")}</div>` +
+      G.group("Windows", [
+        G.row("Transparency", `<div class="slide" data-slide="opacity" data-tip="drag, or click a spot"><u></u><em></em></div>` +
+          `<b class="slide-n val"></b>`, {anchor: "opacity"}),
+        G.row("Blur behind", `<div class="seg" data-look="blur">${BLUR.map((b, i) => `<button data-v="${i}">${b}</button>`).join("")}</div>`,
+          {anchor: "blur"}),
+        G.row("Corners", `<div class="seg" data-look="corners">${CORNERS.map(([v, label]) =>
+          `<button data-v="${v}"${v === "theme" ? "" : ` data-tip="${v}px"`}>${label}</button>`).join("")}</div>`, {anchor: "corners"}),
+        G.row(`Text size<small class="tslide-n"></small>`, `<div class="aa"><small>A</small>` +
+          `<div class="slide tslide" data-tip="drag, or click a spot"><u></u><em></em></div><big>A</big></div>`,
+          {anchor: "text-size", labelHtml: true}),
+        G.row("Compact", G.tog(false), {attrs: "data-compact", anchor: "compact",
+          sub: "Tighter rows and title bars. Text keeps its size."}),
+      ]) +
+      G.group("Titles", [
+        G.row("Show window names", G.tog(false), {attrs: "data-titles", anchor: "names",
+          sub: "Off: names show only while you arrange."}),
+        G.row("Alignment", `<div class="seg" data-look="titleAlign">${TITLE_ALIGN.map(([v, label]) =>
+          `<button data-v="${v}">${label}</button>`).join("")}</div>`, {anchor: "name-align"}),
+        G.row("Fight state", `<div class="seg" data-look="fightAt">${FIGHT_AT.map(([v, label]) =>
+          `<button data-v="${v}">${label}</button>`).join("")}</div>`, {anchor: "fight-state"}),
+      ], "These apply to every AxiDPS window. Plugin windows follow them unless they're see-through.") +
+      `<div class="gdisc" data-gdisc="look-adv">${icon("lucide:chevron-right", 15, "dim")}<span>Advanced</span></div>` +
+      `<div class="advbody">` +
+      G.group("", [G.row("Name size", `<div class="seg" data-look="titleSize">${axidpsText.SIZES.map(([v, label]) =>
+        `<button data-v="${v}" data-tip="${v}%">${label}</button>`).join("")}</div>`, {anchor: "name-size"})]) +
+      `</div></div>` +
       // Profiles
       `<div class="opage" data-op="profiles"><div class="gsp"></div><div class="profs" data-anchor="profiles"></div>` +
       `<p class="gfoot">A profile keeps which windows show, where, and how they look. Tie one to a character to switch in when you play it.</p></div>` +
@@ -4960,7 +4960,8 @@ const hub = defineWindow({
     const slide = q(".slide");
     const slideAt = e => {
       const r = slide.getBoundingClientRect();
-      const i = Math.max(0, Math.min(OPACITY.length - 1, Math.round((e.clientX - r.left) / r.width * (OPACITY.length - 1))));
+      // Less see-through to the right (OPACITY runs from 100% down).
+      const i = OPACITY.length - 1 - Math.max(0, Math.min(OPACITY.length - 1, Math.round((e.clientX - r.left) / r.width * (OPACITY.length - 1))));
       if (saved.opacity === OPACITY[i]) return;
       saved.opacity = OPACITY[i];
       applyTheme(); save(); renderAll();
@@ -5161,15 +5162,19 @@ const hub = defineWindow({
     const near = OPACITY.reduce((x, y) => Math.abs(y - op) < Math.abs(x - op) ? y : x);
     const oi = OPACITY.indexOf(near);
     const sl = w.body.querySelector(".slide");
-    sl.querySelector("em").style.width = oi * STEP + "%";
-    sl.querySelector("u").style.left = oi * STEP + "%";
+    sl.querySelector("em").style.width = sl.querySelector("u").style.left = (OPACITY.length - 1 - oi) * STEP + "%";
     w.body.querySelector(".slide-n").textContent = Math.round(near * 100) + "%";
     w.body.querySelectorAll('.seg[data-look="blur"] button').forEach(b =>
       b.classList.toggle("on", Number(b.dataset.v) === (saved.blur | 0)));
     const tsv = axidpsText.size(saved.textSize), ts = w.body.querySelector(".tslide");
     ts.querySelector("em").style.width = tsPct(tsv) + "%";
     ts.querySelector("u").style.left = tsPct(tsv) + "%";
-    w.body.querySelector(".tslide-n").textContent = tsv + "%";
+    const tsz = axidpsText.SIZES.find(([v]) => v === tsv);
+    w.body.querySelector(".tslide-n").textContent = tsz ? tsz[1] : tsv + "%";
+    w.body.querySelector('[data-anchor="name-align"]').style.display = saved.titles !== false ? "" : "none";
+    const lkadv = !!w.disc["look-adv"];
+    w.body.querySelector('[data-gdisc="look-adv"]').classList.toggle("open", lkadv);
+    w.body.querySelector('[data-gdisc="look-adv"] + .advbody').style.display = lkadv ? "" : "none";
     w.body.querySelectorAll('.seg[data-look="titleSize"] button').forEach(b =>
       b.classList.toggle("on", Number(b.dataset.v) === axidpsText.size(saved.titleSize)));
     w.body.querySelectorAll('.seg[data-look="corners"] button').forEach(b =>
