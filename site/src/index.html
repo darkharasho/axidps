@@ -91,79 +91,22 @@
   <div class="band-copy">
     <h2 id="hub-title">One hub for everything it does.</h2>
     <p>Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> in game and the hub opens over a dimmed screen.
-      Your windows, your plugins, your settings and your updates are all in it. There is nothing
-      else to install, and nothing to keep track of.</p>
+      Your windows, your plugins, your settings and your updates each have a page in one sidebar.
+      There is nothing else to install, and nothing to keep track of.</p>
     <dl class="facts">
       <dt>Windows</dt>
-      <dd>Show, hide, rename and arrange the meter windows, or build your own from any stats you pick.</dd>
+      <dd>See your screen in miniature. Show, hide, rename and arrange the meter windows, or build your own from any stats you pick.</dd>
       <dt>Plugins</dt>
-      <dd>Browse the store and switch plugins on in one click. Each one says what it reads before it runs.</dd>
-      <dt>Updates</dt>
-      <dd>New versions download in the background and install when you close the game.</dd>
+      <dd>Browse the store and switch plugins on in one click. Each installed plugin gets its own page, and says what it reads before it runs.</dd>
+      <dt>Search</dt>
+      <dd>Type in the sidebar to find any setting, window, hotkey or plugin, and jump straight to it.</dd>
     </dl>
-    <p class="fine">The hub below works. Try the tabs.</p>
+    <p class="fine">The hub below works. Click around, or search it.</p>
   </div>
 
   <div class="hub-world">
   <svg class="scene" data-scene data-seed="19" data-keep=".9" data-align="xMidYMid" aria-hidden="true"></svg>
-  <div class="hub" data-hub>
-    <div class="hub-top">
-      <span class="hub-brand"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5.5 20.5 L5.5 13.5M12 20.5 L12 8.5M18.5 20.5 L18.5 3.5"/></svg><b>axidps</b></span>
-      <div class="hub-tabs" role="tablist" aria-label="Hub">
-        <button role="tab" aria-selected="true" aria-controls="hub-windows" id="tab-windows">Windows</button>
-        <button role="tab" aria-selected="false" aria-controls="hub-plugins" id="tab-plugins" tabindex="-1">Plugins <span class="n" data-plug-n></span></button>
-        <button role="tab" aria-selected="false" aria-controls="hub-options" id="tab-options" tabindex="-1">Options</button>
-      </div>
-      <span class="hub-kbd">Alt+Shift+M opens and closes this</span>
-      <span class="hub-x" aria-hidden="true">&times;</span>
-    </div>
-
-    <div class="hub-panel" role="tabpanel" id="hub-windows" aria-labelledby="tab-windows">
-      <div class="hub-side">
-        <h3 class="hub-h">On screen</h3>
-        <ul class="wlist" data-hub-windows></ul>
-        <p class="hub-note">These are the windows in the demo at the top of the page.</p>
-      </div>
-      <div class="hub-main ws" data-win-settings></div>
-    </div>
-
-    <div class="hub-panel" role="tabpanel" id="hub-plugins" aria-labelledby="tab-plugins" hidden>
-      <div class="hub-side"><ul class="pfs" data-pfilters></ul></div>
-      <div class="hub-main pmain">
-        <div class="store-top"><span class="field search">Search plugins</span></div>
-        <ul class="srows" data-plugins></ul>
-      </div>
-    </div>
-
-    <div class="hub-panel" role="tabpanel" id="hub-options" aria-labelledby="tab-options" hidden>
-      <div class="hub-side"><ul class="pfs" data-onav>
-        <li><button type="button" class="pf on" data-op="look" aria-pressed="true">Look</button></li>
-        <li><button type="button" class="pf" data-op="updates" aria-pressed="false">Updates</button></li>
-      </ul></div>
-      <div class="hub-main opane">
-        <div data-opage="look">
-          <h3 class="hub-h">Look</h3>
-          <div class="th-grid" data-theme-cards role="radiogroup" aria-label="Theme"></div>
-          <p class="hub-note">Themes change this whole page too.</p>
-        </div>
-        <div data-opage="updates" hidden>
-          <h3 class="hub-h">Updates</h3>
-          <dl class="kv"><dt>AxiDPS</dt><dd data-update-ver>0.2.0</dd><dt>Core</dt><dd>running</dd></dl>
-          <div class="opt"><div>Install updates automatically<small>New versions install when you close the game.</small></div>
-            <button type="button" class="tog on" role="switch" aria-checked="true" aria-label="Install updates automatically" data-update-auto><i></i></button></div>
-          <div class="update" data-update>
-            <p class="update-line" data-update-line role="status" aria-live="polite">Up to date</p>
-            <div class="update-track" aria-hidden="true"><i data-update-bar></i></div>
-            <ul class="update-checks" data-update-checks></ul>
-            <div class="update-actions">
-              <button type="button" class="hbtn primary" data-update-go>Release a new version</button>
-              <button type="button" class="hbtn" data-update-close disabled>Close the game</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+  <div class="hub" data-hub aria-label="A working demo of the axidps hub"></div>
   </div>
 </section>
 
@@ -314,5 +257,6 @@
 </footer>
 
 <script src="/landing.js" type="module"></script>
+<script src="/hub.js" type="module"></script>
 </body>
 </html>
