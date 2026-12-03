@@ -3786,14 +3786,24 @@ const APPROVED = "darkharasho approved what this plugin can do. This version's c
 const filterOf = f => PLUGIN_FILTERS.some(x => x[0] === f) ? f : "all";
 // The store's three views, as the mockup names them.
 const STORE_SEGS = [["all", "Discover"], ["installed", "Installed"], ["updates", "Updates"]];
-// A listing's one action, as the mockup's pill: GET, UPDATE, REPLACE or OPEN (its page).
+// A listing's one action, as the mockup's pill: GET, UPDATE, REPLACE or OPEN (its page). Your own
+// copy loaded with a developer pass is on purpose: OPEN (Replace is on the store page).
 function storePill(r) {
   if (r.busy) return `<button class="gpill" disabled>…</button>`;
   if (r.store === "install") return `<button class="gpill" data-sact="install">GET</button>`;
   if (r.store === "update") return `<button class="gpill up" data-sact="update">UPDATE</button>`;
-  if (r.store === "replace") return `<button class="gpill" data-sact="replace" data-tip="replace the copy you added yourself">REPLACE</button>`;
+  if (r.store === "replace" && !(r.dev && r.installed)) return `<button class="gpill" data-sact="replace" data-tip="replace the copy you added yourself">REPLACE</button>`;
   if (r.installed) return `<button class="gpill" data-page="plugin:${esc(r.id)}">OPEN</button>`;
   return r.reason ? `<span class="val">${esc(r.reason)}</span>` : "";
+}
+// A store page's pills: the listing's one, then OPEN for one you have when that isn't it (your own
+// copy's page is where you turn it on), and REPLACE for your dev copy, whose pill is OPEN.
+function storePagePills(r) {
+  const one = storePill(r);
+  if (r.busy || !r.installed) return one;
+  if (r.store === "replace" && r.dev)
+    return one + `<button class="gpill" data-sact="replace" data-tip="replace the copy you added yourself">REPLACE</button>`;
+  return ["update", "replace"].includes(r.store) ? one + `<button class="gpill" data-page="plugin:${esc(r.id)}">OPEN</button>` : one;
 }
 // "#rrggbb" darkened toward black by f (0..1), for the store's hero gradient.
 function shade(hex, f) {
@@ -4310,7 +4320,7 @@ function renderPluginPage(w, r) {
   const who = r.local ? "Installed from your computer" : r.author;
   const head = `<div class="hero-row">${G.mini(tl.colour, tl.icon, 72)}<div class="grow"><h2 class="hbig">${esc(r.title)}</h2>` +
     `<div class="meta">${[who, ...(r.tags || [])].filter(Boolean).map(esc).join(" · ")}</div>` +
-    `<div class="sacts" data-p="${esc(r.id)}">${storePill(r)}${r.dev ? DEV_PILL : ""}${trustHtml(r, p)}</div></div></div>` +
+    `<div class="sacts" data-p="${esc(r.id)}">${storePagePills(r)}${r.dev ? DEV_PILL : ""}${trustHtml(r, p)}</div></div></div>` +
     (r.note && r.note !== r.reason ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "");
   // Every screenshot in a row (asked for as the page opens).
   const shots = r.media.screenshots.length ? `<div class="sshots">${r.media.screenshots.map(k => shotHtml(r, k, "shot")).join("")}</div>` : "";
