@@ -246,6 +246,8 @@ pub enum LayerJob {
     Enabled(Vec<String>),
     /// The player's map (from the pose; 0 is ignored): the table holds that map's layers.
     Map(u32),
+    /// Metres around the player's character where trails fade out (0 off; the player's setting).
+    ClearAround(f32),
 }
 
 /// A commit's answer: `{"icons", "trails", "points", "dropped", "missing"}` or the error.
@@ -310,6 +312,7 @@ impl Layers {
             geom_gen: now,
             geom: (Vec::new(), Vec::new()),
             placed: Vec::new(),
+            clear: 0.0,
         };
         let q = queued.clone();
         std::thread::spawn(move || {
@@ -456,6 +459,8 @@ struct Model {
     /// `geom_gen`; the gen moves only when these do.
     geom: (Vec<wire::Trail>, Vec<[f32; 3]>),
     placed: Vec<Placed>,
+    /// The table's clear radius (`ClearAround`).
+    clear: f32,
 }
 
 fn good_name(n: &str) -> bool {
@@ -552,6 +557,12 @@ impl Model {
                 let changed = self.layers.len() != before || self.enabled.as_ref() != Some(&list);
                 self.enabled = Some(list);
                 if changed {
+                    self.flush();
+                }
+            }
+            LayerJob::ClearAround(r) => {
+                if r != self.clear {
+                    self.clear = r;
                     self.flush();
                 }
             }
@@ -785,6 +796,7 @@ impl Model {
         let mut table = wire::Table {
             map: self.map,
             atlas_gen: self.atlas.generation(),
+            clear: self.clear,
             ..Default::default()
         };
         for (k, pl) in self.placed.iter().enumerate() {
@@ -1005,6 +1017,21 @@ mod tests {
         assert_eq!(tr.min, [1.0, 2.0, 3.0], "the break point is not in the box");
         assert_eq!(tr.max, [4.0, 5.0 + 2.0, 6.0], "a wall's box grows by its width");
         assert_eq!((tr.first, tr.count), (0, 3));
+    }
+
+    #[test]
+    fn clear_around_reaches_the_table_without_new_geometry() {
+        let mut e = env();
+        e.l.ask(LayerJob::Enabled(vec!["p".into()]));
+        e.set("p", "l", 5, vec![], vec![json!({"id": 1, "points": [[0, 0, 0], [1, 0, 0]]})]).unwrap();
+        let before = e.table();
+        assert_eq!(before.clear, 0.0);
+        e.l.ask(LayerJob::ClearAround(2.0));
+        e.wait();
+        let after = e.table();
+        assert_eq!(after.clear, 2.0);
+        assert_eq!(after.geom_gen, before.geom_gen, "the DLL keeps its trail geometry");
+        assert_eq!(after.trails.len(), 1);
     }
 
     #[test]

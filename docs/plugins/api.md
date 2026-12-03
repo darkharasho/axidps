@@ -417,6 +417,8 @@ is a break: the line stops there and starts again at the next point.
 **Fading.** An icon or trail is fully visible up to `fadeNear` metres from the camera and fades
 linearly to nothing at `fadeFar`. A negative value turns that end off: `fadeFar` negative means
 no far limit; `fadeNear` negative with a `fadeFar` is a hard cut at `fadeFar`.
+Trails also fade out within about 2 metres of the player's character, so they don't cover it,
+unless the player turns **Clear trails around your character** off (Appearance). Icons don't.
 
 **Result.** `set` resolves to `{icons, trails, points, dropped, missing}`: what was drawn, the
 trail points among it, how many items were left out for the limits below, and the paths that

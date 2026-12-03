@@ -348,7 +348,7 @@ const ui = {
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", corners: "theme", width: {}, noFight: {}, names: {},
-  win: {}, dragFree: false, dragDetails: false, mapHide: true, detailAt: "beside", profiles: [], profile: "",
+  win: {}, dragFree: false, dragDetails: false, mapHide: true, trailClear: true, detailAt: "beside", profiles: [], profile: "",
   clashOk: [], introVersion: axidpsIntro.VERSION};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
@@ -4748,6 +4748,10 @@ const hub = defineWindow({
         G.row("Fight state", `<div class="seg" data-look="fightAt">${FIGHT_AT.map(([v, label]) =>
           `<button data-v="${v}">${label}</button>`).join("")}</div>`, {anchor: "fight-state"}),
       ], "These apply to every AxiDPS window. Plugin windows follow them unless they're see-through.") +
+      G.group("Game world", [
+        G.row("Clear trails around your character", G.tog(false), {attrs: "data-trailclear", anchor: "trail-clear",
+          sub: "Plugins' trails fade out where you stand, so they don't cover your character."}),
+      ]) +
       `<div class="gdisc" data-gdisc="look-adv">${icon("lucide:chevron-right", 15, "dim")}<span>Advanced</span></div>` +
       `<div class="advbody">` +
       G.group("", [G.row("Name size", `<div class="seg" data-look="titleSize">${axidpsText.SIZES.map(([v, label]) =>
@@ -5175,6 +5179,11 @@ const hub = defineWindow({
         saved.app = Object.assign({}, saved.app, {betaUpdates: !betaUpdates()});
         save(); renderAll(); return;
       }
+      if (e.target.closest("[data-trailclear]")) {
+        // Read by the host from each save (trailClear: false turns it off).
+        saved.trailClear = saved.trailClear === false;
+        save(); renderAll(); return;
+      }
       if (e.target.closest("[data-compact]")) {
         // Every window follows it again (each can be set its own way after, in Windows).
         saved.compact = !saved.compact;
@@ -5310,6 +5319,7 @@ const hub = defineWindow({
     w.body.querySelector(".regroup-n").textContent = regroupS() + " s";
     w.body.querySelector(".rows-n").textContent = maxRows();
     w.body.querySelector("[data-compact] .tog").classList.toggle("on", !!saved.compact);
+    w.body.querySelector("[data-trailclear] .tog").classList.toggle("on", saved.trailClear !== false);
     w.body.querySelector("[data-merge] .tog").classList.toggle("on", !!saved.merge);
     w.body.querySelector("[data-dragfree] .tog").classList.toggle("on", !!saved.dragFree);
     putHtml(w.body.querySelector(".profs"), profilesHtml());
@@ -5635,7 +5645,7 @@ window.axidps = {
         noFight: s.noFight && typeof s.noFight === "object" && !Array.isArray(s.noFight) ? s.noFight : {},
         names: axidpsCustom.normalizeNames(s.names, k => renamable(wins.find(x => x.key === k))),
         win: normalizeWin(s.win), dragFree: s.dragFree === true, dragDetails: s.dragDetails === true,
-        mapHide: s.mapHide !== false,
+        mapHide: s.mapHide !== false, trailClear: s.trailClear !== false,
         detailAt: DETAIL_AT.some(([k]) => k === s.detailAt) ? s.detailAt : "beside",
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",

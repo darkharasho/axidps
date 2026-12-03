@@ -234,6 +234,12 @@ change afterwards.
 | Fight state | **Footer light** (green in combat, red out of it, beside the fight time) or **Title text** |
 | Name size (Advanced) | The same steps as Text size. |
 
+### Game world
+
+| Setting | What it does |
+| --- | --- |
+| Clear trails around your character | On by default. Trails that plugins draw in the world (a marker pack's paths, say) fade out within about 2 metres of your character, so they don't cover it. |
+
 These apply to every axidps window. Plugin windows follow them unless they're see-through.
 
 ## Profiles
