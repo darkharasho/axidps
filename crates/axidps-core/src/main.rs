@@ -823,6 +823,7 @@ impl App {
                         record.as_ref().and_then(|v| v.summary().name),
                     );
                     let squad = axidps_core::squad_roster::squad_roster(&fight, &registry);
+                    let facts = axidps_core::fight_facts::FightFacts::new(&fight, &registry, &log);
                     let wrote = write_fight(
                         &dir,
                         &log,
@@ -831,6 +832,7 @@ impl App {
                         meta,
                         record.as_ref(),
                         squad.as_ref(),
+                        &facts,
                         |a, e| err(format_args!("cannot write {}: {e}", a.display())),
                     );
                     match wrote {

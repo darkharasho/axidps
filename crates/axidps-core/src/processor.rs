@@ -127,6 +127,8 @@ pub struct Fight {
     pub wvw_teams: Teams,
     /// Buff formulas and core stats known just before the fight started (condition model).
     pub condi: Known,
+    /// The recorder's target just before the fight started (0 = none).
+    pub start_target: u32,
     /// Write the condition model's estimates for other players (else self-check only).
     pub condi_write: bool,
     /// The fight ended because the player left the map (EVTC logs set LOG_END's dst_agent to 1).
@@ -191,6 +193,8 @@ pub struct Processor {
     wvw_teams: Teams,
     /// Buff formulas and core stats, kept in and out of fights.
     condi: Known,
+    /// The recorder's current target (`Event::Target`; 0 = none), kept in and out of fights.
+    target: u32,
     active: Option<Active>,
     /// Latest values, kept across idle time and used to seed each new fight.
     map: Option<Event>,
@@ -298,6 +302,7 @@ impl Processor {
             registry: Registry::new(),
             buffs: Stacks::default(),
             condi: Known::default(),
+            target: 0,
             casts: Casts::default(),
             effects: Effects::default(),
             server: Server::default(),
@@ -430,6 +435,7 @@ impl Processor {
         self.casts.clear();
         self.effects.clear();
         self.condi.forget_instances();
+        self.target = 0;
         self.server.map_loaded();
         self.pov = None;
     }
@@ -449,6 +455,9 @@ impl Processor {
         self.casts.apply(time_ms, ev);
         self.effects.apply(ev);
         self.condi.apply(ev);
+        if let Event::Target { id } = *ev {
+            self.target = id;
+        }
         self.server.apply(time_ms, ev);
         self.squad_markers.apply(ev);
         let map = match self.map {
@@ -815,6 +824,7 @@ impl Processor {
                 wvw: self.wvw.clone(),
                 wvw_teams: self.wvw_teams,
                 condi: self.condi.clone(),
+                start_target: self.target,
                 condi_write: self.rules.condi_write,
                 map_exit: false,
                 start_reason: if trigger.is_some() {
@@ -1117,6 +1127,34 @@ mod tests {
         assert_ne!(a.fight_id, [0; 16]);
         assert_ne!(b.fight_id, [0; 16]);
         assert_ne!(a.fight_id, b.fight_id);
+    }
+
+    /// The recorder's target before the fight seeds `start_target` (for `TRGT`'s first row); a
+    /// map change forgets it, as it does the other instance ids.
+    #[test]
+    fn the_target_before_the_fight_seeds_the_fight() {
+        let map = |map_id| Event::Map {
+            map_id,
+            map_type: 11,
+            shard: 0,
+            gw2_build: 1,
+        };
+        let mut p = p();
+        p.push(0, &map(38));
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        p.push(500, &Event::Target { id: 100 });
+        p.push(1000, &combat(1, true));
+        assert_eq!(p.active.as_ref().unwrap().fight.start_target, 100);
+        p.push(2000, &Event::Target { id: 0 });
+        let (f, _) = ended(p.push(15_000, &combat(1, false)));
+        assert_eq!(f.start_target, 100);
+
+        p.push(20_000, &Event::Target { id: 100 });
+        p.push(20_500, &map(39));
+        squad(&mut p, 6);
+        p.push(21_000, &combat(1, true));
+        assert_eq!(p.active.as_ref().unwrap().fight.start_target, 0);
     }
 
     #[test]
