@@ -761,6 +761,25 @@ impl Processor {
                 .map(|id| (id, self.registry.agent(id).and_then(|a| a.account_guid))),
             _ => None,
         };
+        // Members who despawned (out of view, logged out) or left the squad while in combat: no
+        // exit we count will come for them, so they must not hold the fight open. Kept, the
+        // fight could end only by inactivity, which a busy squad never reaches.
+        let gone: Vec<u32> = match *ev {
+            Event::AgentRemove { .. } | Event::AgentAdd { .. } | Event::SquadGroup { .. } => self
+                .active
+                .as_ref()
+                .map(|a| {
+                    a.in_combat
+                        .iter()
+                        .copied()
+                        .filter(|&id| {
+                            !self.squad(id) || !self.registry.agent(id).is_some_and(|x| x.in_combat)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         let a = self.active.as_mut()?;
         a.counted |= counted;
         if let Some((id, guid)) = enemy {
@@ -791,7 +810,17 @@ impl Processor {
                     empties = a.in_combat.remove(&id) && a.in_combat.is_empty();
                 }
             }
+            // Left the squad mid-fight, then left combat: the exit still counts.
+            Event::Combat {
+                id,
+                in_combat: false,
+            } => {
+                empties = a.in_combat.remove(&id) && a.in_combat.is_empty();
+            }
             _ => {}
+        }
+        for id in gone {
+            empties |= a.in_combat.remove(&id) && a.in_combat.is_empty();
         }
         if activity {
             a.last_activity_ms = time_ms;
@@ -999,6 +1028,44 @@ mod tests {
         assert_eq!(f.events.last().unwrap().1, combat(2, false));
         assert!(reg.agent(1).is_some());
         assert!(p.active.is_none());
+    }
+
+    /// A member who despawns in combat (out of view, logged out) sends no exit: the others
+    /// leaving still ends the fight.
+    #[test]
+    fn despawned_member_does_not_hold_the_fight() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(1000, &combat(2, true));
+        assert!(p.push(5000, &Event::AgentRemove { id: 2 }).is_none());
+        let (f, _) = ended(p.push(12_000, &combat(1, false)));
+        assert_eq!(f.end_ms, 12_000);
+    }
+
+    /// The last member in combat despawning empties the fight: it ends (here at once, no grace).
+    #[test]
+    fn last_in_combat_member_despawning_ends_the_fight() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(1000, &combat(2, true));
+        assert!(p.push(10_000, &combat(1, false)).is_none());
+        let (f, _) = ended(p.push(12_000, &Event::AgentRemove { id: 2 }));
+        assert_eq!(f.end_ms, 12_000);
+    }
+
+    /// A member who leaves the squad in view (re-added with no subgroup) mid-fight no longer
+    /// holds it open.
+    #[test]
+    fn member_leaving_the_squad_does_not_hold_the_fight() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(1000, &combat(2, true));
+        assert!(p.push(5000, &add(2, 0)).is_none());
+        let (f, _) = ended(p.push(12_000, &combat(1, false)));
+        assert_eq!(f.end_ms, 12_000);
     }
 
     /// The squad leaves combat and is back within the grace: still one fight.
