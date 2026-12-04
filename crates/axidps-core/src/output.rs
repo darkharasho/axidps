@@ -126,7 +126,13 @@ pub fn write_fight(
         match write_axlog_file(&a, &evtc, meta, view) {
             Ok(no_results) => {
                 if let Some(reason) = no_results {
-                    eprintln!("{}: saved without stored results: {reason}", a.display());
+                    // A closed stderr must not panic here: the .zevtc is not in place yet.
+                    use std::io::Write;
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "{}: saved without stored results: {reason}",
+                        a.display()
+                    );
                 }
                 Some(a)
             }
