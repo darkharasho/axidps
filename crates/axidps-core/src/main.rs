@@ -810,16 +810,19 @@ impl App {
                 let (fights, start_ms) = (self.fights.clone(), fight.start_ms);
                 self.writer.borrow_mut().submit(Box::new(move || {
                     let (log, condi) = build_log_report(&fight, &registry);
-                    match write_fight(&dir, &log, end_unix_s, to_local) {
+                    let record = frozen.map(|mut v| {
+                        v.set_end_unix_ms(end_unix_s.max(0) as u64 * 1000);
+                        v
+                    });
+                    // The `.axilog` goes first and the `.zevtc` appears last, so a folder
+                    // watcher that sees the log finds its record already there.
+                    let wrote =
+                        write_fight(&dir, &log, end_unix_s, to_local, record.as_ref(), |a, e| {
+                            err(format_args!("cannot write {}: {e}", a.display()))
+                        });
+                    match wrote {
                         Ok(p) => {
                             out(format_args!("wrote {}", p.display()));
-                            if let Some(mut v) = frozen {
-                                v.set_end_unix_ms(end_unix_s.max(0) as u64 * 1000);
-                                let a = axidps_core::log_view::axilog_path(&p);
-                                if let Err(e) = axidps_core::log_view::write_axilog(&a, &v) {
-                                    err(format_args!("cannot write {}: {e}", a.display()));
-                                }
-                            }
                             saved.add(Saved {
                                 size: std::fs::metadata(&p).map_or(0, |m| m.len()),
                                 path: p.clone(),

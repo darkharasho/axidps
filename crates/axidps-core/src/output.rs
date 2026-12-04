@@ -3,7 +3,9 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use axidps_evtc::{Log, default_log_dir, encode, log_file_stem, write_log_atomic};
+use axidps_evtc::{Log, default_log_dir, encode, log_file_stem, write_log_atomic_with};
+
+use crate::log_view::{LogView, axilog_path, write_axilog};
 
 /// Guild Wars 2's Steam app id.
 const GW2_APP_ID: &str = "1284210";
@@ -98,14 +100,32 @@ fn proton_log_dir(home: &Path) -> Option<PathBuf> {
 /// Encode `log` and write it as `<end local time>_axidps.zevtc` in `dir`. The suffix matters:
 /// beside other loggers in the same log folder, which can name the same fight's log by the same time, and when
 /// ours took that name first the other logger could not rename its finished `.tmp.zip` and its log was lost.
+///
+/// `record`, the live meter's own numbers, is saved as the log's `.axilog` before the `.zevtc`
+/// is renamed into place, named from the log's final name (`_2` and all): whoever sees the
+/// `.zevtc` (a folder watcher, the past-fights list) finds its record already complete. A
+/// record that can't be saved goes to `record_failed` and the log is written all the same; a
+/// log that can't be written takes its record with it.
 pub fn write_fight(
     dir: &Path,
     log: &Log,
     end_unix_s: i64,
     to_local: impl Fn(i64) -> chrono::NaiveDateTime,
+    record: Option<&LogView>,
+    record_failed: impl FnOnce(&Path, io::Error),
 ) -> io::Result<PathBuf> {
     let stem = format!("{}_axidps", log_file_stem(to_local(end_unix_s)));
-    write_log_atomic(dir, &stem, &encode(log))
+    write_log_atomic_with(dir, &stem, &encode(log), |zevtc| {
+        let v = record?;
+        let a = axilog_path(zevtc);
+        match write_axilog(&a, v) {
+            Ok(()) => Some(a),
+            Err(e) => {
+                record_failed(&a, e);
+                None
+            }
+        }
+    })
 }
 
 #[cfg(test)]
@@ -205,10 +225,123 @@ mod tests {
         // 2026-11-18 20:06:01 UTC.
         let end = 1_795_032_361;
         let to_local = |s: i64| chrono::DateTime::from_timestamp(s, 0).unwrap().naive_utc();
-        let p = write_fight(&dir, &log, end, to_local).unwrap();
+        let p = write_fight(&dir, &log, end, to_local, None, |_, _| panic!()).unwrap();
         assert_eq!(p.file_name().unwrap(), "20261118-200601_axidps.zevtc");
         assert!(p.exists());
         // Another logger's log of the same fight keeps its own name free.
         assert!(!dir.join("20261118-200601.zevtc").exists());
+    }
+
+    fn empty_log() -> Log {
+        Log {
+            header: axidps_evtc::Header::wvw(),
+            agents: vec![],
+            skills: vec![],
+            events: vec![],
+        }
+    }
+
+    fn record(end_unix_ms: u64) -> LogView {
+        LogView {
+            summary: crate::log_view::Summary {
+                end_unix_ms,
+                duration_ms: 1000,
+                map: 38,
+                name: Some("EBG".into()),
+            },
+            rows: vec![],
+            timeline: serde_json::Value::Null,
+            healing: serde_json::Value::Null,
+            details: Default::default(),
+        }
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        v.sort();
+        v
+    }
+
+    const END: i64 = 1_795_032_361; // 2026-11-18 20:06:01 UTC.
+
+    fn utc(s: i64) -> chrono::NaiveDateTime {
+        chrono::DateTime::from_timestamp(s, 0).unwrap().naive_utc()
+    }
+
+    #[test]
+    fn the_record_is_saved_before_its_log_appears() {
+        let dir = tmp("order");
+        let rec = record(1);
+        let p = write_fight(&dir, &empty_log(), END, utc, Some(&rec), |_, e| {
+            panic!("{e}")
+        })
+        .unwrap();
+        assert_eq!(p, dir.join("20261118-200601_axidps.zevtc"));
+        assert_eq!(
+            names(&dir),
+            ["20261118-200601.axilog", "20261118-200601_axidps.zevtc"]
+        );
+        let a = crate::log_view::read_axilog(&dir.join("20261118-200601.axilog")).unwrap();
+        assert_eq!(a.summary(), rec.summary());
+        // The order itself: the `.axilog` is complete while the `.zevtc` is still the temp file.
+        let dir = tmp("order2");
+        let mut at_rename = None;
+        axidps_evtc::write_log_atomic_with(&dir, "20261118-200601_axidps", b"EVTC", |z| {
+            let a = axilog_path(z);
+            write_axilog(&a, &rec).unwrap();
+            at_rename = Some(names(&dir));
+            Some(a)
+        })
+        .unwrap();
+        assert_eq!(
+            at_rename.unwrap(),
+            ["20261118-200601.axilog", "20261118-200601_axidps.zevtc.tmp"]
+        );
+    }
+
+    #[test]
+    fn a_second_log_of_the_same_second_pairs_with_its_own_record() {
+        let dir = tmp("pair");
+        let (r1, r2) = (record(1), record(2));
+        let p1 = write_fight(&dir, &empty_log(), END, utc, Some(&r1), |_, e| {
+            panic!("{e}")
+        })
+        .unwrap();
+        let p2 = write_fight(&dir, &empty_log(), END, utc, Some(&r2), |_, e| {
+            panic!("{e}")
+        })
+        .unwrap();
+        assert_eq!(p1, dir.join("20261118-200601_axidps.zevtc"));
+        assert_eq!(p2, dir.join("20261118-200601_axidps_2.zevtc"));
+        assert_eq!(
+            names(&dir),
+            [
+                "20261118-200601.axilog",
+                "20261118-200601_axidps.zevtc",
+                "20261118-200601_axidps_2.axilog",
+                "20261118-200601_axidps_2.zevtc",
+            ]
+        );
+        // Each log reads back its own record, not the other's.
+        let s = |p: &Path| crate::log_view::summary_of(p).unwrap().end_unix_ms;
+        assert_eq!((s(&p1), s(&p2)), (1, 2));
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_saved_still_lets_the_log_through() {
+        let dir = tmp("nosave");
+        // A folder where the record goes: it can't be renamed over.
+        std::fs::create_dir_all(dir.join("20261118-200601.axilog/x")).unwrap();
+        let mut failed = None;
+        let p = write_fight(&dir, &empty_log(), END, utc, Some(&record(1)), |a, _| {
+            failed = Some(a.to_owned());
+        })
+        .unwrap();
+        assert_eq!(failed, Some(dir.join("20261118-200601.axilog")));
+        assert!(p.is_file());
+        assert!(!dir.join("20261118-200601.axilog.tmp").exists());
     }
 }

@@ -902,12 +902,16 @@ pub fn write_axilog(path: &Path, v: &LogView) -> io::Result<()> {
     serde_json::to_writer(&mut gz, v).map_err(invalid)?;
     let out = gz.finish()?;
     let tmp = path.with_extension("axilog.tmp");
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(&out)?;
-        f.sync_all()?;
+    let res = std::fs::File::create(&tmp)
+        .and_then(|mut f| {
+            f.write_all(&out)?;
+            f.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    std::fs::rename(&tmp, path)
+    res
 }
 
 fn axilog_head(r: &mut impl io::BufRead) -> io::Result<Summary> {
