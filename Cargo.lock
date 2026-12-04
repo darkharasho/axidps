@@ -335,6 +335,7 @@ dependencies = [
  "axidps-evtc",
  "axidps-protocol",
  "axidps-ringbuf",
+ "axilog-api",
  "axilog-core",
  "axlog-format",
  "chrono",
@@ -422,19 +423,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "axilog-api"
+version = "1.20.0"
+source = "git+https://github.com/darkharasho/axilog?rev=875d8db36b98f935a4ad0b595a1c51780bb12e86#875d8db36b98f935a4ad0b595a1c51780bb12e86"
+dependencies = [
+ "axilog-core",
+ "axilog-ei",
+ "axilog-schema",
+ "axlog-format",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "axilog-core"
-version = "1.19.0"
-source = "git+https://github.com/darkharasho/axilog?rev=9c1708b5aeb2d234ff3fe647f51391a758246462#9c1708b5aeb2d234ff3fe647f51391a758246462"
+version = "1.20.0"
+source = "git+https://github.com/darkharasho/axilog?rev=875d8db36b98f935a4ad0b595a1c51780bb12e86#875d8db36b98f935a4ad0b595a1c51780bb12e86"
 dependencies = [
  "axlog-format",
  "flate2",
+ "libm",
  "thiserror 1.0.69",
 ]
 
 [[package]]
+name = "axilog-ei"
+version = "1.20.0"
+source = "git+https://github.com/darkharasho/axilog?rev=875d8db36b98f935a4ad0b595a1c51780bb12e86#875d8db36b98f935a4ad0b595a1c51780bb12e86"
+dependencies = [
+ "axilog-core",
+ "axilog-schema",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "axilog-schema"
+version = "1.20.0"
+source = "git+https://github.com/darkharasho/axilog?rev=875d8db36b98f935a4ad0b595a1c51780bb12e86#875d8db36b98f935a4ad0b595a1c51780bb12e86"
+dependencies = [
+ "axilog-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "axlog-format"
-version = "1.19.0"
-source = "git+https://github.com/darkharasho/axilog?rev=9c1708b5aeb2d234ff3fe647f51391a758246462#9c1708b5aeb2d234ff3fe647f51391a758246462"
+version = "1.20.0"
+source = "git+https://github.com/darkharasho/axilog?rev=875d8db36b98f935a4ad0b595a1c51780bb12e86#875d8db36b98f935a4ad0b595a1c51780bb12e86"
 dependencies = [
  "crc32c",
  "serde",
@@ -1710,6 +1746,12 @@ dependencies = [
  "cfg-if",
  "winapi",
 ]
+
+[[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libredox"

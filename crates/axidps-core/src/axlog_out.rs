@@ -4,7 +4,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use axlog_format::{Codec, FormatError, Meta, Section, from_evtc_bytes, write_axlog};
+use axilog_api::results::{STORED_DEFAULT_OPTS, results_section};
+use axlog_format::{Codec, FormatError, Meta, RSLT_ID, Section, add_section, from_evtc_bytes, write_axlog};
 
 use crate::extension::fight_id_hex;
 use crate::log_view::LogView;
@@ -62,14 +63,51 @@ fn invalid(e: FormatError) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e)
 }
 
+/// Add the `RSLT` section (axilog's parse results, zstd) to `axlog`. `render` makes the section
+/// data from the file's bytes and the name it is parsed under. A render that fails or panics
+/// leaves `axlog` as it was and returns the reason: results are an optimisation, never a reason
+/// to lose a fight.
+pub fn add_results(
+    axlog: Vec<u8>,
+    file_name: &str,
+    render: impl FnOnce(&[u8], &str) -> Result<Vec<u8>, String>,
+) -> (Vec<u8>, Option<String>) {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    let data = match catch_unwind(AssertUnwindSafe(|| render(&axlog, file_name))) {
+        Ok(Ok(data)) => data,
+        Ok(Err(e)) => return (axlog, Some(e)),
+        Err(p) => {
+            let what = p
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".to_owned());
+            return (axlog, Some(format!("render panicked: {what}")));
+        }
+    };
+    match add_section(
+        &axlog,
+        &Section {
+            id: RSLT_ID,
+            codec: Codec::Zstd,
+            data,
+        },
+    ) {
+        Ok(out) => (out, None),
+        Err(e) => (axlog, Some(e.to_string())),
+    }
+}
+
 /// Write the `.axlog` for `evtc` (the bytes the `.zevtc` holds) at `path`: `meta`, the EVTC
-/// sections and, when there is one, the live meter's `view` as zstd JSON. Written atomically.
+/// sections, when there is one the live meter's `view` as zstd JSON, and `RSLT`, axilog's parse
+/// results stamped with the file's name. Written atomically. `Ok(Some(reason))` means it was
+/// saved without `RSLT`.
 pub fn write_axlog_file(
     path: &Path,
     evtc: &[u8],
     meta: Meta,
     view: Option<&LogView>,
-) -> io::Result<()> {
+) -> io::Result<Option<String>> {
     use std::io::Write;
     let mut file = from_evtc_bytes(evtc, meta).map_err(invalid)?;
     if let Some(v) = view {
@@ -81,6 +119,13 @@ pub fn write_axlog_file(
         });
     }
     let out = write_axlog(&file).map_err(invalid)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (out, no_results) = add_results(out, &name, |b, n| {
+        results_section(b, &STORED_DEFAULT_OPTS, n).map_err(|e| e.to_string())
+    });
     let tmp = path.with_extension("axlog.tmp");
     let res = std::fs::File::create(&tmp)
         .and_then(|mut f| {
@@ -91,7 +136,7 @@ pub fn write_axlog_file(
     if res.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
-    res
+    res.map(|()| no_results)
 }
 
 #[cfg(test)]
@@ -252,5 +297,55 @@ mod tests {
         assert_eq!(back.summary(), view.summary());
         assert!(!dir.join("v.axlog.tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn base_axlog() -> Vec<u8> {
+        let evtc = axidps_evtc::encode(&crate::assemble::build_log(&fight(vec![]), &world()));
+        write_axlog(&from_evtc_bytes(&evtc, Meta::default()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_axlog_carries_results_equal_to_a_fresh_parse() {
+        use axilog_api::results::{ServeRequest, Stored, stored_hit};
+        use axilog_api::{Outputs, json_bytes, render};
+        let dir = std::env::temp_dir().join(format!("axidps-axlog-rslt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("x.axlog");
+        let f = fight(vec![(2000, crate::assemble::tests::strike(1, 2, 10))]);
+        let evtc = axidps_evtc::encode(&crate::assemble::build_log(&f, &world()));
+        let reason = write_axlog_file(&path, &evtc, Meta::default(), None).unwrap();
+        assert_eq!(reason, None);
+        let bytes = std::fs::read(&path).unwrap();
+        let both = Outputs { native: true, ei: true };
+        let hit = stored_hit(
+            &bytes,
+            &ServeRequest { opts: STORED_DEFAULT_OPTS, outputs: both, blocks: None, raw: true },
+            Some("x.axlog"),
+        )
+        .expect("stored results serve");
+        let fresh = render(&bytes, &STORED_DEFAULT_OPTS, both, Some("x.axlog")).unwrap();
+        let raw = |s: Option<Stored>| match s {
+            Some(Stored::Raw(b)) => b,
+            _ => panic!("expected raw bytes"),
+        };
+        assert_eq!(raw(hit.native), json_bytes(&fresh.native.unwrap()).unwrap());
+        assert_eq!(raw(hit.ei), json_bytes(&fresh.ei.unwrap()).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn render_error_keeps_the_axlog_without_results() {
+        let base = base_axlog();
+        let (out, reason) = add_results(base.clone(), "x.axlog", |_, _| Err("boom".into()));
+        assert_eq!(out, base);
+        assert!(reason.unwrap().contains("boom"));
+    }
+
+    #[test]
+    fn render_panic_keeps_the_axlog_without_results() {
+        let base = base_axlog();
+        let (out, reason) = add_results(base.clone(), "x.axlog", |_, _| panic!("kaboom"));
+        assert_eq!(out, base);
+        assert!(reason.is_some());
     }
 }

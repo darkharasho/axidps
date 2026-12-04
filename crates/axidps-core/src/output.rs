@@ -104,8 +104,9 @@ fn proton_log_dir(home: &Path) -> Option<PathBuf> {
 /// beside other loggers in the same log folder, which can name the same fight's log by the same time, and when
 /// ours took that name first the other logger could not rename its finished `.tmp.zip` and its log was lost.
 ///
-/// An `.axlog` (the same EVTC bytes, `meta`, and `view`, the live meter's own numbers, when
-/// there is one) is saved before the `.zevtc` is renamed into place, named from the log's final
+/// An `.axlog` (the same EVTC bytes, `meta`, `view`, the live meter's own numbers, when
+/// there is one, and `RSLT`, axilog's stored parse results) is saved before the `.zevtc` is
+/// renamed into place, named from the log's final
 /// name (`_2` and all): whoever sees the `.zevtc` (a folder watcher, the past-fights list) finds
 /// it already complete. One that can't be saved goes to `companion_failed` and the log is
 /// written all the same; a log that can't be written takes its `.axlog` with it.
@@ -123,7 +124,12 @@ pub fn write_fight(
     write_log_atomic_with(dir, &stem, &evtc, |zevtc| {
         let a = axlog_path(zevtc);
         match write_axlog_file(&a, &evtc, meta, view) {
-            Ok(()) => Some(a),
+            Ok(no_results) => {
+                if let Some(reason) = no_results {
+                    eprintln!("{}: saved without stored results: {reason}", a.display());
+                }
+                Some(a)
+            }
             Err(e) => {
                 companion_failed(&a, e);
                 None
@@ -303,6 +309,14 @@ mod tests {
             meta_of(&dir.join("20261118-200601.axlog")).end_unix_ms,
             Some(1)
         );
+        let bytes = std::fs::read(dir.join("20261118-200601.axlog")).unwrap();
+        let container = axlog_format::read_container(&bytes).unwrap();
+        assert!(container.ids().any(|id| id == axlog_format::RSLT_ID));
+        let stored = axlog_format::decode_results(
+            &container.section(axlog_format::RSLT_ID).unwrap().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored.generated_from, "20261118-200601.axlog");
         // The order itself: the `.axlog` is complete while the `.zevtc` is still the temp file.
         let dir = tmp("order2");
         let mut at_rename = None;

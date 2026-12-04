@@ -1509,6 +1509,7 @@ mod tests {
             fight_name: fs.name.clone(),
             ..Default::default()
         };
+        let meta_for_crc = meta.clone();
         let good = {
             let dir = scratch("good");
             let p = dir.join("g.axlog");
@@ -1519,8 +1520,17 @@ mod tests {
         };
         let mut truncated = good.clone();
         truncated.truncate(40);
-        // VIEW is the last section: its last payload byte breaks its crc32c.
-        let mut bad_crc = good.clone();
+        // VIEW is the last section of a file without `RSLT` (which `write_axlog_file` appends
+        // after it): its last payload byte breaks its crc32c.
+        let mut bad_crc = {
+            let mut f = axlog_format::from_evtc_bytes(&raw, meta_for_crc).unwrap();
+            f.extra.push(axlog_format::Section {
+                id: crate::axlog_out::VIEW_ID,
+                codec: axlog_format::Codec::Zstd,
+                data: serde_json::to_vec(&frozen).unwrap(),
+            });
+            axlog_format::write_axlog(&f).unwrap()
+        };
         *bad_crc.last_mut().unwrap() ^= 0xff;
         assert!(
             axlog_format::read_section_from(
