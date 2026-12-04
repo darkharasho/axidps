@@ -5499,8 +5499,8 @@ const hub = defineWindow({
     putHtml(w.body.querySelector(".gw2keys"), gw2KeysHtml());
     const logDir = (saved.core || {}).log_dir || "";
     const ld = w.body.querySelector(".logdir-state");
-    ld.textContent = logDir || "arcdps.cbtlogs";
-    ld.dataset.tip = logDir ? "Use Default goes back to the arcdps.cbtlogs folder" : "the default: where arcdps saves its logs and log uploaders look";
+    ld.textContent = logDir || "Guild Wars 2\\axidps\\logs";
+    ld.dataset.tip = logDir ? "Use Default goes back to Documents\\Guild Wars 2\\axidps\\logs" : "the default: Documents\\Guild Wars 2\\axidps\\logs. Point log uploaders here";
     w.body.querySelector('[data-logdir="default"]').style.display = logDir ? "" : "none";
     const lm = w.body.querySelector(".logdir-msg");
     lm.textContent = ui.logDirMsg || "";
