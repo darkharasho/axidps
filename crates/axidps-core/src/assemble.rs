@@ -2394,10 +2394,49 @@ mod tests {
             .map(|e| (e.time, e.src_agent, e.value, e.buff))
             .collect();
         assert_eq!(tags, vec![(1000, a1, 3, 1)]);
+    }
 
-        // A despawn drops the tag: the next fight does not start with it.
+    /// A commander who leaves render range keeps their tag on the map, so the poll sends no clear
+    /// and nothing again when they come back: the tag must outlive the despawn, and a fight after
+    /// the respawn starts with it, as the arcdps log of the same fight does. While despawned they
+    /// are in no fight's snapshot, so no row names them; the poll's clear still removes the tag.
+    #[test]
+    fn a_commander_tag_outlives_a_despawn() {
+        let tag = |tag, commander| Event::Tag {
+            id: 1,
+            tag,
+            commander,
+        };
+        let start_tags = |r: &Registry| {
+            let mut f = fight(vec![(2000, strike(1, 3, 10))]);
+            f.start_snapshot = r.live_agents().cloned().collect();
+            sc_rows(&build_log(&f, r), TAG)
+                .iter()
+                .map(|e| (e.time, e.src_agent, e.value, e.buff))
+                .collect::<Vec<_>>()
+        };
+        let mut r = world();
+        feed(&mut r, &[tag(0, false), tag(3, true)]);
+
         feed(&mut r, &[Event::AgentRemove { id: 1 }]);
-        assert!(r.agent(1).unwrap().tags.is_empty());
+        assert!(!r.is_live(1));
+        let mut f = fight(vec![(2000, strike(2, 3, 10))]);
+        f.start_snapshot = r.live_agents().cloned().collect();
+        assert!(
+            sc_rows(&build_log(&f, &r), TAG).is_empty(),
+            "a despawned commander is in no fight"
+        );
+
+        // Back in range: the add and names come again, the tag does not.
+        feed(&mut r, &[add(1, 3)]);
+        feed(&mut r, &name_events(1, NameField::Character, "Test Char"));
+        feed(&mut r, &name_events(1, NameField::Account, "test.1234"));
+        let a1 = r.addr(1).unwrap();
+        assert_eq!(start_tags(&r), vec![(1000, a1, 3, 1)]);
+
+        // The poll's clear (the tag taken down) still ends it.
+        feed(&mut r, &[tag(0, false)]);
+        assert!(start_tags(&r).is_empty());
     }
 
     #[test]

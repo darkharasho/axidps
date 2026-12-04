@@ -54,7 +54,8 @@ pub struct AgentInfo {
     pub account_guid: Option<[u8; 16]>,
     /// Markers over the agent `(tag id, commander)` (sc 37), as the poll last sent them; empty =
     /// none. They seed each log's start rows, as EVTC logs carry the tags already up at log start
-    /// (a commander tagged before the fight). Cleared on despawn.
+    /// (a commander tagged before the fight). Kept through a despawn: only the poll's clear (0)
+    /// or a map change ends them.
     pub tags: Vec<(u32, bool)>,
 }
 
@@ -305,6 +306,10 @@ impl Registry {
                     a.account.clear();
                     a.wvw_rank_id = None;
                     a.account_guid = None;
+                    if other {
+                        // A different agent under the id: the old one's markers are not its.
+                        a.tags.clear();
+                    }
                 }
                 let a = self.ensure(id);
                 a.kind = kind;
@@ -350,7 +355,9 @@ impl Registry {
                     a.model = None;
                     a.shape.clear();
                     a.attack_parent = None;
-                    a.tags.clear();
+                    // Tags stay: a commander's marker stays up while they are out of range, so the
+                    // poll sends no clear and, when they are back, nothing again. A despawned
+                    // agent is in no fight's snapshot; the poll's own clear removes a tag.
                     a.master = None;
                     a.guild = None;
                 }
@@ -994,6 +1001,40 @@ pub(crate) mod tests {
             },
         );
         assert_eq!(r.agent(5).unwrap().subgroup, None, "another account");
+    }
+
+    /// Tags outlive a despawn and the same player's respawn (the poll sends nothing again while
+    /// the marker stays up); a different agent taking the id does not inherit them.
+    #[test]
+    fn tags_outlive_a_despawn_but_not_a_new_agent() {
+        let tag = Event::Tag {
+            id: 5,
+            tag: 3277,
+            commander: true,
+        };
+        let mut r = Registry::new();
+        r.apply(0, &add(5, 1));
+        r.apply(0, &tag);
+        r.apply(0, &Event::AgentRemove { id: 5 });
+        assert_eq!(r.agent(5).unwrap().tags, vec![(3277, true)], "despawn");
+        r.apply(0, &add(5, 1));
+        assert_eq!(r.agent(5).unwrap().tags, vec![(3277, true)], "respawn");
+        r.apply(0, &Event::AgentRemove { id: 5 });
+        r.apply(
+            0,
+            &Event::AgentAdd {
+                id: 5,
+                kind: AgentKind::Npc,
+                prof: 0,
+                elite: 0,
+                species: 77,
+                team: 9,
+                subgroup: 0,
+                wvw_rank: 0,
+                wvw_rank_def: 0,
+            },
+        );
+        assert!(r.agent(5).unwrap().tags.is_empty(), "another agent");
     }
 
     #[test]

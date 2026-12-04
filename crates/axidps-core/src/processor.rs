@@ -129,6 +129,10 @@ pub struct Processor {
     header_status: Option<([u8; 16], u32)>,
     /// The hub's counting settings: a WvW fight with only switched-off targets saves no log.
     counting: Counting,
+    /// The `Tag` events of the latest tick (all at its time). The DLL reads markers before
+    /// MumbleLink in each poll, so a new map's first tags arrive in the same tick as its `Map`,
+    /// ahead of it, and are not sent again while they stay up: a map change keeps them.
+    tick_tags: (u64, Vec<Event>),
 }
 
 fn nonzero(id: u32) -> Option<u32> {
@@ -232,6 +236,7 @@ impl Processor {
             pending_dropped: 0,
             header_status: None,
             counting: Counting::default(),
+            tick_tags: (0, Vec::new()),
         }
     }
 
@@ -324,9 +329,26 @@ impl Processor {
         }
     }
 
-    /// A new map: instance ids are reused per map, so forget everything keyed by them.
-    fn forget_instances(&mut self) {
+    /// Remember a `Tag` of the current tick (see `tick_tags`).
+    fn note_tag(&mut self, time_ms: u64, ev: &Event) {
+        if let Event::Tag { .. } = ev {
+            if self.tick_tags.0 != time_ms {
+                self.tick_tags = (time_ms, Vec::new());
+            }
+            self.tick_tags.1.push(*ev);
+        }
+    }
+
+    /// A new map at `time_ms`: instance ids are reused per map, so forget everything keyed by
+    /// them, but the tags sent in the map change's own tick, which are the new map's.
+    fn forget_instances(&mut self, time_ms: u64) {
         self.registry.reset_instances();
+        let (at, tags) = std::mem::take(&mut self.tick_tags);
+        if at == time_ms {
+            for ev in &tags {
+                self.registry.apply(time_ms, ev);
+            }
+        }
         self.buffs.clear();
         self.casts.clear();
         self.effects.clear();
@@ -366,6 +388,7 @@ impl Processor {
 
     pub fn push(&mut self, time_ms: u64, ev: &Event) -> Option<FightOutcome> {
         let mut outcome = self.check_inactive(time_ms);
+        self.note_tag(time_ms, ev);
 
         match *ev {
             Event::Status {
@@ -398,7 +421,7 @@ impl Processor {
                         a.fight.map_exit = true;
                         outcome = self.end_now(time_ms);
                     }
-                    self.forget_instances();
+                    self.forget_instances(time_ms);
                 } else if let Some(a) = self.active.as_mut() {
                     // First sight of the map while recording: it is this fight's map.
                     a.fight.map.get_or_insert(*ev);
@@ -446,6 +469,7 @@ impl Processor {
     /// Call it only while no fight is recording (the catch-up right after opening a ring).
     pub fn prime(&mut self, time_ms: u64, ev: &Event) {
         self.track_buffs(time_ms, ev);
+        self.note_tag(time_ms, ev);
         match *ev {
             Event::Status {
                 unix_s,
@@ -458,7 +482,7 @@ impl Processor {
             }
             Event::Map { .. } => {
                 if self.map_changed(ev) {
-                    self.forget_instances();
+                    self.forget_instances(time_ms);
                 }
                 self.map = Some(*ev);
             }
@@ -505,7 +529,10 @@ impl Processor {
             | Event::MissileLaunch { .. }
             | Event::MissileRemove { .. }
             | Event::MissileEffect { .. }
-            | Event::SquadGroup { .. } => self.registry.apply(time_ms, ev),
+            | Event::SquadGroup { .. }
+            // Tags up when core attached: they seed the next fight's start rows, and the poll
+            // sends them only on change.
+            | Event::Tag { .. } => self.registry.apply(time_ms, ev),
             Event::Strike { .. }
             | Event::ServerTick { .. }
             | Event::CoreStats { .. }
@@ -530,8 +557,7 @@ impl Processor {
             | Event::RelayCombat { .. }
             | Event::LogControl { .. }
             | Event::Motion { .. }
-            | Event::Barrier { .. }
-            | Event::Tag { .. } => {}
+            | Event::Barrier { .. } => {}
         }
     }
 
@@ -2116,5 +2142,48 @@ mod tests {
         let (f, _) = ended(p.push(10_000, &combat(2, false)));
         assert_eq!(f.events.len(), 4);
         assert_eq!(f.end_ms, 10_000);
+    }
+
+    fn tag(id: u32, tag: u32, commander: bool) -> Event {
+        Event::Tag { id, tag, commander }
+    }
+
+    /// The DLL reads markers before MumbleLink in each poll, so the first tags on a new map come
+    /// in the same tick as its `Map`, ahead of it, and are not sent again while they stay up.
+    /// They belong to the new map and must outlive the reset; tags from earlier ticks do not.
+    #[test]
+    fn tags_sent_with_a_map_change_outlive_it() {
+        let mut p = p();
+        p.push(0, &map(38));
+        squad(&mut p, 2);
+        p.push(500, &tag(2, 212, true));
+        p.push(1000, &tag(1, 0, false));
+        p.push(1000, &tag(1, 3277, true));
+        p.push(1000, &map(1654));
+        assert_eq!(
+            p.registry().agent(1).map(|a| a.tags.clone()),
+            Some(vec![(3277, true)])
+        );
+        assert!(
+            p.registry().agent(2).is_none_or(|a| a.tags.is_empty()),
+            "an earlier tick's tags belong to the old map"
+        );
+        // A later map change does not carry them again.
+        p.push(2000, &map(38));
+        assert!(p.registry().agent(1).is_none_or(|a| a.tags.is_empty()));
+    }
+
+    /// Tags up when core attached (primed from the ring) seed the next fight's start rows.
+    #[test]
+    fn primed_tags_are_kept() {
+        let mut p = p();
+        p.prime(0, &map(38));
+        p.prime(0, &add(1, 1));
+        p.prime(10, &tag(1, 0, false));
+        p.prime(10, &tag(1, 3277, true));
+        assert_eq!(
+            p.registry().agent(1).map(|a| a.tags.clone()),
+            Some(vec![(3277, true)])
+        );
     }
 }
