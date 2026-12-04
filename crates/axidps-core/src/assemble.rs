@@ -2397,6 +2397,7 @@ pub(crate) mod tests {
             wvw: Default::default(),
             wvw_teams: Default::default(),
             condi: Default::default(),
+            start_target: 0,
             condi_write: false,
             map_exit: false,
             start_reason: crate::processor::StartReason::Combat,
