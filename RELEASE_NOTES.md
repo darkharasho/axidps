@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.1.7 — December 3, 2026
+
+Fight reports name your commander again.
+
+## Fixed
+
+- **"Unknown" commander in fight reports.** Logs often had no commander in them, so tools that read them, such as AxiBridge's Discord and web reports, showed "Unknown". The commander's tag was dropped when they went out of view or you changed maps, and since December 1 the tag was no longer marked as the commander's. Logs now keep the tag, and your squad's commander is marked from the squad roster. Logs recorded before this update stay as they are. (#121)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.1.6 — December 3, 2026
 
 Fights end when they should again in busy WvW squads.

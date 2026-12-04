@@ -14,5 +14,5 @@ SALT=1
     Cargo.toml \
     apps/axidps-overlay/Cargo.toml apps/axidps-overlay/Cargo.lock \
     apps/axidps-overlay/rust-toolchain.toml apps/axidps-overlay/src \
-    crates/axidps-protocol crates/axidps-overlay-shm crates/axidps-plugins
+    crates/axidps-protocol crates/axidps-overlay-shm crates/axidps-plugins crates/axidps-cursors
 } | sha256sum | cut -c1-20

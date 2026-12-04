@@ -15,7 +15,7 @@ use crate::masters::Masters;
 use crate::names;
 use crate::npc_names::NPC_NAMES;
 use crate::processor::Fight;
-use crate::registry::{AgentInfo, Registry, squad_fields};
+use crate::registry::{AgentInfo, Registry, squad_fields, tag_commander};
 use crate::server::{Server, TickRows, instance_start, tick_before};
 use crate::skill_names::SKILL_NAMES;
 
@@ -1320,11 +1320,17 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             markers.insert(tag);
             events.extend(ctx.agent_row(f.start_ms, TAG, a.id).map(|mut e| {
                 e.value = tag as i32;
-                e.buff = u8::from(commander);
+                e.buff = u8::from(a.tag_commander(commander));
                 e
             }));
         }
     }
+    // Each agent's markers and squad role through the fight, for the tag rows' commander flag.
+    let mut held: BTreeMap<u32, (Vec<(u32, bool)>, u8)> = f
+        .start_snapshot
+        .iter()
+        .map(|a| (a.id, (a.tags.clone(), a.squad_role)))
+        .collect();
     let mut effect_ids: BTreeSet<u32> = BTreeSet::new();
     // Each event's rows get their masters once the event is done (the next turn, or after the
     // loop): a branch may `continue`.
@@ -1628,14 +1634,41 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
                 }
             }
             Event::Tag { id, tag, commander } => {
-                if tag != 0 {
+                let (tags, role) = held.entry(id).or_default();
+                if tag == 0 {
+                    tags.clear();
+                } else {
                     markers.insert(tag);
+                    if !tags.iter().any(|&(t, _)| t == tag) {
+                        tags.push((tag, commander));
+                    }
                 }
+                let flag = tag != 0 && tag_commander(commander, *role);
                 events.extend(ctx.agent_row(time, TAG, id).map(|mut e| {
                     e.value = tag as i32;
-                    e.buff = u8::from(commander);
+                    e.buff = u8::from(flag);
                     e
                 }));
+            }
+            // A tagged agent who becomes (or stops being) the squad's commander: its tags again
+            // with the new flag, as the poll sends a marker change (a clear, then each tag).
+            Event::SquadMember { id, role, .. } => {
+                let (tags, held_role) = held.entry(id).or_default();
+                let flags = |r: u8| -> Vec<bool> {
+                    tags.iter().map(|&(_, c)| tag_commander(c, r)).collect()
+                };
+                let (before, after) = (flags(*held_role), flags(role));
+                *held_role = role;
+                if before != after {
+                    events.extend(ctx.agent_row(time, TAG, id));
+                    for (&(tag, _), flag) in tags.iter().zip(after) {
+                        events.extend(ctx.agent_row(time, TAG, id).map(|mut e| {
+                            e.value = tag as i32;
+                            e.buff = u8::from(flag);
+                            e
+                        }));
+                    }
+                }
             }
             Event::Breakbar {
                 id,
@@ -1838,7 +1871,6 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             | Event::AgentGuild { .. }
             | Event::AgentGuid { .. }
             | Event::GroupKey { .. }
-            | Event::SquadMember { .. }
             | Event::ReadyCheck { .. }
             | Event::Target { .. }
             | Event::SquadGroup { .. }
@@ -2060,6 +2092,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             shape: Vec::new(),
             attack_parent: None,
             tags: Vec::new(),
+            squad_role: 0,
             wvw_rank_id: None,
             master: None,
             guild: None,
@@ -2404,10 +2437,150 @@ pub(crate) mod tests {
             .map(|e| (e.time, e.src_agent, e.value, e.buff))
             .collect();
         assert_eq!(tags, vec![(1000, a1, 3, 1)]);
+    }
 
-        // A despawn drops the tag: the next fight does not start with it.
+    /// The squad's commander (role 5) gets the commander flag on their tag rows even when the
+    /// poll's marker flag is 0, at the start and mid-fight; a lieutenant (2) does not.
+    #[test]
+    fn the_squad_commander_tag_row_has_the_commander_flag() {
+        let tag = |id, tag| Event::Tag {
+            id,
+            tag,
+            commander: false,
+        };
+        let role = |id, role| Event::SquadMember {
+            id,
+            role,
+            ready: false,
+        };
+        let mut r = world();
+        feed(
+            &mut r,
+            &[
+                tag(1, 0),
+                tag(1, 3277),
+                role(1, 5),
+                role(2, 2),
+                tag(2, 2171),
+            ],
+        );
+        let mut f = fight(vec![
+            (2000, strike(1, 3, 10)),
+            (3000, tag(1, 0)),
+            (3000, tag(1, 2573)),
+            (3500, tag(2, 0)),
+        ]);
+        f.start_snapshot = r.live_agents().cloned().collect();
+        let l = build_log(&f, &r);
+        let (a1, a2) = (r.addr(1).unwrap(), r.addr(2).unwrap());
+        let tags: Vec<_> = sc_rows(&l, TAG)
+            .iter()
+            .map(|e| (e.time, e.src_agent, e.value, e.buff))
+            .collect();
+        assert_eq!(
+            tags,
+            vec![
+                (1000, a1, 3277, 1),
+                (1000, a2, 2171, 0),
+                (3000, a1, 0, 0),
+                (3000, a1, 2573, 1),
+                (3500, a2, 0, 0),
+            ]
+        );
+    }
+
+    /// A tagged player who becomes the squad's commander mid-fight: their tags again, flagged;
+    /// and unflagged when they hand it on. A role that changes no flag adds no rows.
+    #[test]
+    fn a_role_change_resends_the_tags_with_the_new_flag() {
+        let role = |role| Event::SquadMember {
+            id: 1,
+            role,
+            ready: false,
+        };
+        let mut r = world();
+        feed(
+            &mut r,
+            &[
+                Event::Tag {
+                    id: 1,
+                    tag: 0,
+                    commander: false,
+                },
+                Event::Tag {
+                    id: 1,
+                    tag: 3277,
+                    commander: false,
+                },
+                role(4),
+            ],
+        );
+        let mut f = fight(vec![
+            (2000, strike(1, 3, 10)),
+            (2500, role(2)),
+            (3000, role(5)),
+            (4000, role(4)),
+        ]);
+        f.start_snapshot = r.live_agents().cloned().collect();
+        let l = build_log(&f, &r);
+        let a1 = r.addr(1).unwrap();
+        let tags: Vec<_> = sc_rows(&l, TAG)
+            .iter()
+            .map(|e| (e.time, e.src_agent, e.value, e.buff))
+            .collect();
+        assert_eq!(
+            tags,
+            vec![
+                (1000, a1, 3277, 0),
+                (3000, a1, 0, 0),
+                (3000, a1, 3277, 1),
+                (4000, a1, 0, 0),
+                (4000, a1, 3277, 0),
+            ]
+        );
+    }
+
+    /// A commander who leaves render range keeps their tag on the map, so the poll sends no clear
+    /// and nothing again when they come back: the tag must outlive the despawn, and a fight after
+    /// the respawn starts with it, as the arcdps log of the same fight does. While despawned they
+    /// are in no fight's snapshot, so no row names them; the poll's clear still removes the tag.
+    #[test]
+    fn a_commander_tag_outlives_a_despawn() {
+        let tag = |tag, commander| Event::Tag {
+            id: 1,
+            tag,
+            commander,
+        };
+        let start_tags = |r: &Registry| {
+            let mut f = fight(vec![(2000, strike(1, 3, 10))]);
+            f.start_snapshot = r.live_agents().cloned().collect();
+            sc_rows(&build_log(&f, r), TAG)
+                .iter()
+                .map(|e| (e.time, e.src_agent, e.value, e.buff))
+                .collect::<Vec<_>>()
+        };
+        let mut r = world();
+        feed(&mut r, &[tag(0, false), tag(3, true)]);
+
         feed(&mut r, &[Event::AgentRemove { id: 1 }]);
-        assert!(r.agent(1).unwrap().tags.is_empty());
+        assert!(!r.is_live(1));
+        let mut f = fight(vec![(2000, strike(2, 3, 10))]);
+        f.start_snapshot = r.live_agents().cloned().collect();
+        assert!(
+            sc_rows(&build_log(&f, &r), TAG).is_empty(),
+            "a despawned commander is in no fight"
+        );
+
+        // Back in range: the add and names come again, the tag does not.
+        feed(&mut r, &[add(1, 3)]);
+        feed(&mut r, &name_events(1, NameField::Character, "Test Char"));
+        feed(&mut r, &name_events(1, NameField::Account, "test.1234"));
+        let a1 = r.addr(1).unwrap();
+        assert_eq!(start_tags(&r), vec![(1000, a1, 3, 1)]);
+
+        // The poll's clear (the tag taken down) still ends it.
+        feed(&mut r, &[tag(0, false)]);
+        assert!(start_tags(&r).is_empty());
     }
 
     #[test]
@@ -5486,6 +5659,7 @@ pub(crate) mod tests {
             shape: Vec::new(),
             attack_parent: None,
             tags: Vec::new(),
+            squad_role: 0,
             wvw_rank_id: None,
             master: None,
             guild: None,
