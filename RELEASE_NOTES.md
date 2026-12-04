@@ -3,6 +3,24 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.1.5 — December 3, 2026
+
+Install updates without leaving the game, colour your boon table from red to green, and column resizing that works in game.
+
+## New
+
+- **Update now.** When an update is waiting for the game to close, Software Update in the hub now offers **Update now** if the new version works with the in-game part that's already loaded. It asks first: the fight in progress is split in two and the overlay disappears for a few seconds. The in-game part updates the next time you start the game. (#110)
+- **Percentages from red to green.** Custom tables have a new **Percentages** option under Advanced: **Plain** (the default) or **Red to green**, which colours boon uptime, generation and other percentage columns by their value, like arcdps. The colours follow your theme and stay readable on it. (#118)
+- **For plugin authors:** the `wvw` feed now has your carried supply (`you.supply`) and your team's tactic cooldowns (`objectives[].tactics`). Plugins can show boon and condition icons with `axidps.buffIcon` and `axidps.BUFFS`, like `specIcon` for classes. The plugin API reference is now split into pages, one for each area. (#112, #111, #113)
+
+## Fixed
+
+- **Resizing table columns.** Dragging a column's edge in a custom table, such as the boon table, did nothing in game: the grips were drawn outside the window. They now sit on the header edges and resize the column. (#117)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.1.4 — December 3, 2026
 
 Windows that grow upwards, column header alignment, a resizable Fights window, and a WvW option to skip logs of small skirmishes.
