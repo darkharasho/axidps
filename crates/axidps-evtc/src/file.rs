@@ -8,13 +8,14 @@ pub fn log_file_stem(end_local: chrono::NaiveDateTime) -> String {
     end_local.format("%Y%m%d-%H%M%S").to_string()
 }
 
-/// `<documents>/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`.
+/// `<documents>/Guild Wars 2/axidps/logs`, axidps's own log folder.
 pub fn default_log_dir(documents: &Path) -> PathBuf {
-    documents
-        .join("Guild Wars 2")
-        .join("addons")
-        .join("arcdps")
-        .join("arcdps.cbtlogs")
+    axidps_protocol::paths::log_dir_in(documents)
+}
+
+/// `<documents>/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`, where older versions saved logs.
+pub fn legacy_log_dir(documents: &Path) -> PathBuf {
+    axidps_protocol::paths::legacy_log_dir_in(documents)
 }
 
 /// Write `<stem>.zevtc` into `dir` atomically (temp file, sync, rename),
@@ -85,6 +86,10 @@ mod tests {
     fn default_dir() {
         assert_eq!(
             default_log_dir(Path::new("/d")),
+            Path::new("/d/Guild Wars 2/axidps/logs")
+        );
+        assert_eq!(
+            legacy_log_dir(Path::new("/d")),
             Path::new("/d/Guild Wars 2/addons/arcdps/arcdps.cbtlogs")
         );
     }
