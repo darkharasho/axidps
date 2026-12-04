@@ -36,7 +36,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       # The launcher's folder dialog (rfd -> ashpd) links Wayland and D-Bus.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libdbus-1-dev pkg-config
+      - run: sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update && sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends libwayland-dev libdbus-1-dev pkg-config
 
       - run: cargo test --workspace
 
@@ -111,8 +111,8 @@ jobs:
           targets: x86_64-pc-windows-gnu
 
       - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends gcc-mingw-w64-x86-64
 
       # Registry and git sources only (public crates). Never cache a target dir that holds the
       # private crates: a fork's pull request can restore any cache saved on main.
@@ -180,8 +180,8 @@ jobs:
       - if: runner.os == 'Linux' && steps.built.outputs.cache-hit != 'true'
         working-directory: .
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends \
             build-essential ca-certificates ccache clang cmake curl g++ git gperf \
             libdbus-1-dev libfreetype6-dev libgl1-mesa-dri libgles2-mesa-dev libglib2.0-dev \
             gstreamer1.0-plugins-good gstreamer1.0-plugins-bad libgstreamer-plugins-bad1.0-dev \
