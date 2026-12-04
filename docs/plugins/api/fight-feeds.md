@@ -14,7 +14,7 @@ changes, and the page passes it on.
 | `state` | `"idle"` (no fight yet), `"fight"` (in combat) or `"last"` (the last fight, ended). |
 | `cleared` | `true` after the player used Clear fight in the hub; `players` is then empty until the next fight. |
 | `fight` | `{duration_ms, map, name}`: the fight's length so far, the map id (`0` when idle) and, on a WvW map, a name from where it happened (`"EBG: Stonemist Castle"`, the objective nearest the player), else `null`. Idle has no `name`. |
-| `past` | `null` for the live fight. When the player looks back at an ended fight (the hub's fight picker), the id of that fight; `state`, `fight`, `players`, `timeline`, `healing` and `detail` are then that fight's, read back from the record core saved beside its log (`<time>.axilog`: the numbers as the live meter showed them at the fight's end). An older log without one is read with axilog instead. |
+| `past` | `null` for the live fight. When the player looks back at an ended fight (the hub's fight picker), the id of that fight; `state`, `fight`, `players`, `timeline`, `healing` and `detail` are then that fight's, read back from the `.axlog` core saves beside its log (`<time>.axlog`, the `VIEW` section: the numbers as the live meter showed them at the fight's end). Older fights keep their `.axilog`, or are read with axilog. |
 | `fights` | The fights in the logs axidps saved, newest first (up to 30): `{id, name, end, duration_ms, map}`, `end` in Unix ms. `id` is the log's time stamp as digits (`20261128194623`). |
 | `loading` | The id of a picked fight whose log core is still reading (the live numbers show meanwhile), else `null`. |
 | `live` | The live state (`"idle"`, `"fight"` or `"last"`), also while `past` shows an older fight. |

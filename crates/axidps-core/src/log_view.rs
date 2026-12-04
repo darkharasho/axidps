@@ -88,13 +88,20 @@ fn invalid(e: impl ToString) -> io::Error {
 impl LogView {
     /// Read, decode and analyze the log at `path`.
     pub fn open(path: &Path) -> io::Result<LogView> {
+        // Each source that fails, for any reason, hands over to the next.
+        let axlog = crate::axlog_out::axlog_path(path);
+        if let Ok(v) = read_axlog_view(&axlog) {
+            return Ok(v);
+        }
         // Our own record, when the fight was saved with one: the live meter's numbers.
         if let Ok(v) = read_axilog(&axilog_path(path)) {
             return Ok(v);
         }
-        let bytes = std::fs::read(path)?;
-        let mut v = Self::from_bytes(&bytes)?;
-        drop(bytes);
+        // An `.axlog` without a (readable) `VIEW` is still a log: analyze it, else the `.zevtc`.
+        let mut v = match std::fs::read(&axlog).map(|b| Self::from_bytes(&b)) {
+            Ok(Ok(v)) => v,
+            _ => Self::from_bytes(&std::fs::read(path)?)?,
+        };
         if v.summary.end_unix_ms == 0 {
             v.summary.end_unix_ms = name_time(path).unwrap_or(0);
         }
@@ -936,9 +943,46 @@ pub fn read_axilog(path: &Path) -> io::Result<LogView> {
     Ok(v)
 }
 
-/// [`LogView::summary`] for the log at `path` without analyzing it: from its `.axilog` when it
-/// has one, else the file is streamed and only the agent table and a few kinds of rows are kept.
+/// The list's summary from an `.axlog`'s `META`; `None` unless it has both wall times.
+fn meta_summary(m: &axlog_format::Meta) -> Option<Summary> {
+    let (start, end) = (m.start_unix_ms?, m.end_unix_ms?);
+    Some(Summary {
+        end_unix_ms: end,
+        duration_ms: end.saturating_sub(start),
+        map: m.map_id.unwrap_or(0),
+        name: m.fight_name.clone(),
+    })
+}
+
+/// The summary in an `.axlog`'s `META`.
+fn axlog_summary(r: &mut io::BufReader<std::fs::File>) -> io::Result<Summary> {
+    let meta = axlog_format::read_meta_from(r).map_err(invalid)?;
+    meta_summary(&meta).ok_or_else(|| invalid("no wall times in META"))
+}
+
+/// The view saved in the `.axlog` at `path` (its `VIEW`), with the summary from its `META` when
+/// that has one, so the list and the feed agree.
+fn read_axlog_view(path: &Path) -> io::Result<LogView> {
+    let mut r = io::BufReader::new(std::fs::File::open(path)?);
+    let bytes = axlog_format::read_section_from(&mut r, crate::axlog_out::VIEW_ID)
+        .map_err(invalid)?
+        .ok_or_else(|| invalid("no VIEW"))?;
+    let mut v: LogView = serde_json::from_slice(&bytes).map_err(invalid)?;
+    if let Ok(s) = axlog_summary(&mut r) {
+        v.summary = s;
+    }
+    Ok(v)
+}
+
+/// [`LogView::summary`] for the log at `path` without analyzing it: from its `.axlog` `META` or
+/// `.axilog` when it has one, else the file is streamed and only the agent table and a few kinds
+/// of rows are kept.
 pub fn summary_of(path: &Path) -> io::Result<Summary> {
+    if let Ok(f) = std::fs::File::open(crate::axlog_out::axlog_path(path))
+        && let Ok(s) = axlog_summary(&mut io::BufReader::new(f))
+    {
+        return Ok(s);
+    }
     if let Ok(f) = std::fs::File::open(axilog_path(path))
         && let Ok(s) = axilog_head(&mut io::BufReader::new(f))
     {
@@ -1339,6 +1383,172 @@ mod tests {
         let path2 = dir.join("raw").join("20261118-200601_axidps.zevtc");
         std::fs::write(&path2, &raw).unwrap();
         assert_eq!(summary_of(&path2).unwrap(), full);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A scratch folder for one test.
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("axidps-axlog-read-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn meta_at(start: Option<u64>, end: Option<u64>) -> axlog_format::Meta {
+        axlog_format::Meta {
+            start_unix_ms: start,
+            end_unix_ms: end,
+            map_id: Some(38),
+            fight_name: Some("From META".into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn summary_comes_from_axlog_meta() {
+        let (_, raw, _) = fight_with(None);
+        let dir = scratch("meta");
+        let zevtc = dir.join("20261118-200601_axidps.zevtc");
+        let meta = meta_at(Some(1_700_000_000_000), Some(1_700_000_061_500));
+        crate::axlog_out::write_axlog_file(&crate::axlog_out::axlog_path(&zevtc), &raw, meta, None)
+            .unwrap();
+        // No `.zevtc` on disk: META alone answers.
+        assert_eq!(
+            summary_of(&zevtc).unwrap(),
+            Summary {
+                end_unix_ms: 1_700_000_061_500,
+                duration_ms: 61_500,
+                map: 38,
+                name: Some("From META".into()),
+            }
+        );
+        // Without both times META can't answer; the next source (none here) does.
+        let half = dir.join("20261118-200602_axidps.zevtc");
+        let meta = meta_at(None, Some(1_700_000_061_500));
+        crate::axlog_out::write_axlog_file(&crate::axlog_out::axlog_path(&half), &raw, meta, None)
+            .unwrap();
+        assert!(summary_of(&half).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn open_reads_the_view_section() {
+        let (_, raw, mut frozen) = fight_with(None);
+        frozen.set_end_unix_ms(1_700_000_000_000);
+        let dir = scratch("view");
+        let zevtc = dir.join("20261118-200601_axidps.zevtc");
+        let meta = meta_at(Some(1_700_000_000_000), Some(1_700_000_061_500));
+        crate::axlog_out::write_axlog_file(
+            &crate::axlog_out::axlog_path(&zevtc),
+            &raw,
+            meta,
+            Some(&frozen),
+        )
+        .unwrap();
+        let v = LogView::open(&zevtc).unwrap();
+        assert_eq!(v.rows, frozen.rows);
+        assert_eq!(v.timeline, frozen.timeline);
+        assert_eq!(v.healing, frozen.healing);
+        // The summary is META's, so it matches the list.
+        assert_eq!(v.summary(), summary_of(&zevtc).unwrap());
+        assert_eq!(v.summary().end_unix_ms, 1_700_000_061_500);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn old_fight_with_axilog_still_opens() {
+        let (_, raw, mut frozen) = fight_with(None);
+        frozen.set_end_unix_ms(1_700_000_000_000);
+        let dir = scratch("old");
+        let zevtc = dir.join("20261118-200601_axidps.zevtc");
+        std::fs::write(&zevtc, axidps_evtc::zevtc("x", &raw)).unwrap();
+        write_axilog(&axilog_path(&zevtc), &frozen).unwrap();
+        let v = LogView::open(&zevtc).unwrap();
+        assert_eq!(v.rows, frozen.rows);
+        assert_eq!(v.summary(), frozen.summary());
+        assert_eq!(summary_of(&zevtc).unwrap(), frozen.summary());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn broken_axlog_falls_back() {
+        let (_, raw, mut frozen) = fight_with(None);
+        frozen.set_end_unix_ms(1_700_000_000_000);
+        // The META agrees with the `.axilog`, as one fight's two records do: a bad-CRC `VIEW`
+        // leaves META readable, and the list's summary is still right.
+        let fs = frozen.summary();
+        let meta = axlog_format::Meta {
+            start_unix_ms: Some(fs.end_unix_ms - fs.duration_ms),
+            end_unix_ms: Some(fs.end_unix_ms),
+            map_id: Some(fs.map),
+            fight_name: fs.name.clone(),
+            ..Default::default()
+        };
+        let good = {
+            let dir = scratch("good");
+            let p = dir.join("g.axlog");
+            crate::axlog_out::write_axlog_file(&p, &raw, meta, Some(&frozen)).unwrap();
+            let b = std::fs::read(&p).unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+            b
+        };
+        let mut truncated = good.clone();
+        truncated.truncate(40);
+        // VIEW is the last section: its last payload byte breaks its crc32c.
+        let mut bad_crc = good.clone();
+        *bad_crc.last_mut().unwrap() ^= 0xff;
+        assert!(
+            axlog_format::read_section_from(
+                &mut io::Cursor::new(&bad_crc),
+                crate::axlog_out::VIEW_ID
+            )
+            .is_err()
+        );
+        let mut major2 = good;
+        major2[8..10].copy_from_slice(&2u16.to_le_bytes());
+        for (tag, broken) in [("trunc", truncated), ("crc", bad_crc), ("major", major2)] {
+            // Beside a valid `.axilog`: its data.
+            let dir = scratch(tag);
+            let zevtc = dir.join("20261118-200601_axidps.zevtc");
+            std::fs::write(crate::axlog_out::axlog_path(&zevtc), &broken).unwrap();
+            write_axilog(&axilog_path(&zevtc), &frozen).unwrap();
+            let v = LogView::open(&zevtc).unwrap_or_else(|e| panic!("{tag}: {e}"));
+            assert_eq!(v.summary(), frozen.summary(), "{tag}");
+            assert_eq!(summary_of(&zevtc).unwrap(), frozen.summary(), "{tag}");
+            std::fs::remove_dir_all(&dir).unwrap();
+            // Without one: the `.zevtc`'s.
+            let dir = scratch(tag);
+            let zevtc = dir.join("20261118-200601_axidps.zevtc");
+            std::fs::write(crate::axlog_out::axlog_path(&zevtc), &broken).unwrap();
+            std::fs::write(&zevtc, axidps_evtc::zevtc("x", &raw)).unwrap();
+            let from_log = LogView::from_bytes(&raw).unwrap().summary();
+            let v = LogView::open(&zevtc).unwrap_or_else(|e| panic!("{tag}: {e}"));
+            assert_eq!(v.summary().duration_ms, from_log.duration_ms, "{tag}");
+            assert_eq!(v.summary().end_unix_ms, name_time(&zevtc).unwrap(), "{tag}");
+            let s = summary_of(&zevtc).unwrap_or_else(|e| panic!("{tag}: {e}"));
+            // A bad-CRC `VIEW` leaves META readable: the list still gets its summary.
+            let want = if tag == "crc" { frozen.summary() } else { v.summary() };
+            assert_eq!(s, want, "{tag}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn axlog_without_view_is_parsed() {
+        let (_, raw, _) = fight_with(None);
+        let dir = scratch("noview");
+        let zevtc = dir.join("20261118-200601_axidps.zevtc");
+        crate::axlog_out::write_axlog_file(
+            &crate::axlog_out::axlog_path(&zevtc),
+            &raw,
+            axlog_format::Meta::default(),
+            None,
+        )
+        .unwrap();
+        let v = LogView::open(&zevtc).unwrap();
+        let want = LogView::from_bytes(&raw).unwrap();
+        assert_eq!(v.rows, want.rows);
+        assert_eq!(v.summary().duration_ms, want.summary().duration_ms);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
