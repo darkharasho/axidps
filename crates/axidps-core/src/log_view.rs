@@ -893,6 +893,7 @@ fn name_time(path: &Path) -> Option<u64> {
 
 /// Save `v` as a `.axilog` at `path`: the magic line, the summary as one JSON line (so the
 /// list reads it alone), then the whole view as gzipped JSON. Written atomically.
+#[cfg(test)]
 pub fn write_axilog(path: &Path, v: &LogView) -> io::Result<()> {
     use std::io::Write;
     let mut out = AXILOG_MAGIC.to_vec();

@@ -789,7 +789,7 @@ impl App {
         }
     }
 
-    /// `frozen` is the live meter's record of an ended fight, saved as its `.axilog`.
+    /// `frozen` is the live meter's record of an ended fight, saved in its `.axlog`.
     fn report(&mut self, outcome: FightOutcome, frozen: Option<axidps_core::log_view::LogView>) {
         match outcome {
             FightOutcome::Ended { fight, registry } => {
@@ -814,12 +814,23 @@ impl App {
                         v.set_end_unix_ms(end_unix_s.max(0) as u64 * 1000);
                         v
                     });
-                    // The `.axilog` goes first and the `.zevtc` appears last, so a folder
-                    // watcher that sees the log finds its record already there.
-                    let wrote =
-                        write_fight(&dir, &log, end_unix_s, to_local, record.as_ref(), |a, e| {
-                            err(format_args!("cannot write {}: {e}", a.display()))
-                        });
+                    // The `.axlog` goes first and the `.zevtc` appears last, so a folder
+                    // watcher that sees the log finds its `.axlog` already there.
+                    let meta = axidps_core::axlog_out::fight_meta(
+                        &fight,
+                        &registry,
+                        end_unix_s.max(0) as u64 * 1000,
+                        record.as_ref().and_then(|v| v.summary().name),
+                    );
+                    let wrote = write_fight(
+                        &dir,
+                        &log,
+                        end_unix_s,
+                        to_local,
+                        meta,
+                        record.as_ref(),
+                        |a, e| err(format_args!("cannot write {}: {e}", a.display())),
+                    );
                     match wrote {
                         Ok(p) => {
                             out(format_args!("wrote {}", p.display()));

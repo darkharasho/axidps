@@ -13,6 +13,17 @@ pub const fn build_version() -> &'static str {
     }
 }
 
+/// The text `pack_version` made `v` from, as far as it can tell: `MAJOR.MINOR.PATCH` for a release
+/// (`pre` 255), `MAJOR.MINOR.PATCH-rc.N` for pre 1..=254 and `MAJOR.MINOR.PATCH-pre` for pre 0.
+pub fn unpack_version(v: u32) -> String {
+    let (major, minor, patch, pre) = (v >> 24, v >> 16 & 0xff, v >> 8 & 0xff, v & 0xff);
+    match pre {
+        255 => format!("{major}.{minor}.{patch}"),
+        0 => format!("{major}.{minor}.{patch}-pre"),
+        n => format!("{major}.{minor}.{patch}-rc.{n}"),
+    }
+}
+
 /// `v` as the `u32` the ring header, `v2::Event::Status` and the log's axidps versions row carry:
 /// `major << 24 | minor << 16 | patch << 8 | pre`, where `pre` is 255 for a release and otherwise
 /// the pre-release's last number (`-rc.6` gives 6; capped at 254; 0 if it has none), so packed
@@ -260,6 +271,14 @@ pub(crate) mod tests {
         assert!(pack_version("0.2.0-rc.23") < pack_version("0.2.0"));
         assert!(pack_version("0.2.0") < pack_version("0.2.1-rc.1"));
         assert_ne!(pack_version(build_version()), 0);
+    }
+
+    #[test]
+    fn unpack_inverts_pack() {
+        for s in ["1.1.7", "2.0.0-rc.6", "0.1.0"] {
+            assert_eq!(unpack_version(pack_version(s)), s);
+        }
+        assert_eq!(unpack_version(pack_version("0.3.0-beta")), "0.3.0-pre");
     }
 
     #[test]

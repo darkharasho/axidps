@@ -2282,7 +2282,7 @@ fn buff_damage_row(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::casts::Casts;
     use crate::registry::tests::{add, name_events};
@@ -2307,7 +2307,7 @@ mod tests {
         }
     }
 
-    fn strike(src: u32, dst: u32, skill: u32) -> Event {
+    pub(crate) fn strike(src: u32, dst: u32, skill: u32) -> Event {
         Event::Strike {
             src,
             dst,
@@ -2319,7 +2319,7 @@ mod tests {
     }
 
     /// Squad player id 1 ("Test Char"/"test.1234", subgroup 3, team 1), enemy player id 2, NPC id 3.
-    fn world() -> Registry {
+    pub(crate) fn world() -> Registry {
         let mut r = Registry::new();
         feed(&mut r, &[add(1, 3), add(2, 0), npc(3, 9)]);
         feed(&mut r, &name_events(1, NameField::Character, "Test Char"));
@@ -2338,7 +2338,7 @@ mod tests {
         }
     }
 
-    fn fight(events: Vec<(u64, Event)>) -> Fight {
+    pub(crate) fn fight(events: Vec<(u64, Event)>) -> Fight {
         Fight {
             fight_id: [0; 16],
             start_ms: 1000,

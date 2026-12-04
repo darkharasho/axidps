@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 
 use axidps_evtc::{Log, default_log_dir, encode, log_file_stem, write_log_atomic_with};
 
-use crate::log_view::{LogView, axilog_path, write_axilog};
+use axlog_format::Meta;
+
+use crate::axlog_out::{axlog_path, write_axlog_file};
+use crate::log_view::LogView;
 
 /// Guild Wars 2's Steam app id.
 const GW2_APP_ID: &str = "1284210";
@@ -101,27 +104,28 @@ fn proton_log_dir(home: &Path) -> Option<PathBuf> {
 /// beside other loggers in the same log folder, which can name the same fight's log by the same time, and when
 /// ours took that name first the other logger could not rename its finished `.tmp.zip` and its log was lost.
 ///
-/// `record`, the live meter's own numbers, is saved as the log's `.axilog` before the `.zevtc`
-/// is renamed into place, named from the log's final name (`_2` and all): whoever sees the
-/// `.zevtc` (a folder watcher, the past-fights list) finds its record already complete. A
-/// record that can't be saved goes to `record_failed` and the log is written all the same; a
-/// log that can't be written takes its record with it.
+/// An `.axlog` (the same EVTC bytes, `meta`, and `view`, the live meter's own numbers, when
+/// there is one) is saved before the `.zevtc` is renamed into place, named from the log's final
+/// name (`_2` and all): whoever sees the `.zevtc` (a folder watcher, the past-fights list) finds
+/// it already complete. One that can't be saved goes to `companion_failed` and the log is
+/// written all the same; a log that can't be written takes its `.axlog` with it.
 pub fn write_fight(
     dir: &Path,
     log: &Log,
     end_unix_s: i64,
     to_local: impl Fn(i64) -> chrono::NaiveDateTime,
-    record: Option<&LogView>,
-    record_failed: impl FnOnce(&Path, io::Error),
+    meta: Meta,
+    view: Option<&LogView>,
+    companion_failed: impl FnOnce(&Path, io::Error),
 ) -> io::Result<PathBuf> {
     let stem = format!("{}_axidps", log_file_stem(to_local(end_unix_s)));
-    write_log_atomic_with(dir, &stem, &encode(log), |zevtc| {
-        let v = record?;
-        let a = axilog_path(zevtc);
-        match write_axilog(&a, v) {
+    let evtc = encode(log);
+    write_log_atomic_with(dir, &stem, &evtc, |zevtc| {
+        let a = axlog_path(zevtc);
+        match write_axlog_file(&a, &evtc, meta, view) {
             Ok(()) => Some(a),
             Err(e) => {
-                record_failed(&a, e);
+                companion_failed(&a, e);
                 None
             }
         }
@@ -213,19 +217,18 @@ mod tests {
         assert_eq!(resolve_log_dir(Some(d.clone())), Some(d));
     }
 
+    fn no_meta() -> Meta {
+        Meta::default()
+    }
+
     #[test]
     fn write_fight_names_by_end_local_time() {
         let dir = tmp("write");
-        let log = Log {
-            header: axidps_evtc::Header::wvw(),
-            agents: vec![],
-            skills: vec![],
-            events: vec![],
-        };
+        let log = empty_log();
         // 2026-11-18 20:06:01 UTC.
         let end = 1_795_032_361;
         let to_local = |s: i64| chrono::DateTime::from_timestamp(s, 0).unwrap().naive_utc();
-        let p = write_fight(&dir, &log, end, to_local, None, |_, _| panic!()).unwrap();
+        let p = write_fight(&dir, &log, end, to_local, no_meta(), None, |_, _| panic!()).unwrap();
         assert_eq!(p.file_name().unwrap(), "20261118-200601_axidps.zevtc");
         assert!(p.exists());
         // Another logger's log of the same fight keeps its own name free.
@@ -271,46 +274,60 @@ mod tests {
         chrono::DateTime::from_timestamp(s, 0).unwrap().naive_utc()
     }
 
+    fn meta_end(end_unix_ms: u64) -> Meta {
+        Meta {
+            end_unix_ms: Some(end_unix_ms),
+            ..Meta::default()
+        }
+    }
+
+    fn meta_of(p: &Path) -> Meta {
+        axlog_format::read_axlog(&std::fs::read(p).unwrap())
+            .unwrap()
+            .meta
+    }
+
     #[test]
-    fn the_record_is_saved_before_its_log_appears() {
+    fn the_axlog_is_saved_before_its_log_appears() {
         let dir = tmp("order");
-        let rec = record(1);
-        let p = write_fight(&dir, &empty_log(), END, utc, Some(&rec), |_, e| {
+        let p = write_fight(&dir, &empty_log(), END, utc, meta_end(1), None, |_, e| {
             panic!("{e}")
         })
         .unwrap();
         assert_eq!(p, dir.join("20261118-200601_axidps.zevtc"));
         assert_eq!(
             names(&dir),
-            ["20261118-200601.axilog", "20261118-200601_axidps.zevtc"]
+            ["20261118-200601.axlog", "20261118-200601_axidps.zevtc"]
         );
-        let a = crate::log_view::read_axilog(&dir.join("20261118-200601.axilog")).unwrap();
-        assert_eq!(a.summary(), rec.summary());
-        // The order itself: the `.axilog` is complete while the `.zevtc` is still the temp file.
+        assert_eq!(
+            meta_of(&dir.join("20261118-200601.axlog")).end_unix_ms,
+            Some(1)
+        );
+        // The order itself: the `.axlog` is complete while the `.zevtc` is still the temp file.
         let dir = tmp("order2");
         let mut at_rename = None;
         axidps_evtc::write_log_atomic_with(&dir, "20261118-200601_axidps", b"EVTC", |z| {
-            let a = axilog_path(z);
-            write_axilog(&a, &rec).unwrap();
+            let a = axlog_path(z);
+            let evtc = encode(&empty_log());
+            write_axlog_file(&a, &evtc, no_meta(), None).unwrap();
             at_rename = Some(names(&dir));
             Some(a)
         })
         .unwrap();
         assert_eq!(
             at_rename.unwrap(),
-            ["20261118-200601.axilog", "20261118-200601_axidps.zevtc.tmp"]
+            ["20261118-200601.axlog", "20261118-200601_axidps.zevtc.tmp"]
         );
     }
 
     #[test]
-    fn a_second_log_of_the_same_second_pairs_with_its_own_record() {
+    fn a_second_log_of_the_same_second_pairs_with_its_own_axlog() {
         let dir = tmp("pair");
-        let (r1, r2) = (record(1), record(2));
-        let p1 = write_fight(&dir, &empty_log(), END, utc, Some(&r1), |_, e| {
+        let p1 = write_fight(&dir, &empty_log(), END, utc, meta_end(1), None, |_, e| {
             panic!("{e}")
         })
         .unwrap();
-        let p2 = write_fight(&dir, &empty_log(), END, utc, Some(&r2), |_, e| {
+        let p2 = write_fight(&dir, &empty_log(), END, utc, meta_end(2), None, |_, e| {
             panic!("{e}")
         })
         .unwrap();
@@ -319,29 +336,122 @@ mod tests {
         assert_eq!(
             names(&dir),
             [
-                "20261118-200601.axilog",
+                "20261118-200601.axlog",
                 "20261118-200601_axidps.zevtc",
-                "20261118-200601_axidps_2.axilog",
+                "20261118-200601_axidps_2.axlog",
                 "20261118-200601_axidps_2.zevtc",
             ]
         );
-        // Each log reads back its own record, not the other's.
-        let s = |p: &Path| crate::log_view::summary_of(p).unwrap().end_unix_ms;
-        assert_eq!((s(&p1), s(&p2)), (1, 2));
+        // Each log pairs with its own `.axlog`, not the other's.
+        let e = |p: &Path| meta_of(&axlog_path(p)).end_unix_ms;
+        assert_eq!((e(&p1), e(&p2)), (Some(1), Some(2)));
     }
 
     #[test]
-    fn a_record_that_cannot_be_saved_still_lets_the_log_through() {
+    fn an_axlog_that_cannot_be_saved_still_lets_the_log_through() {
         let dir = tmp("nosave");
-        // A folder where the record goes: it can't be renamed over.
-        std::fs::create_dir_all(dir.join("20261118-200601.axilog/x")).unwrap();
+        // A folder where the `.axlog` goes: it can't be renamed over.
+        std::fs::create_dir_all(dir.join("20261118-200601.axlog/x")).unwrap();
         let mut failed = None;
-        let p = write_fight(&dir, &empty_log(), END, utc, Some(&record(1)), |a, _| {
+        let p = write_fight(&dir, &empty_log(), END, utc, meta_end(1), None, |a, _| {
             failed = Some(a.to_owned());
         })
         .unwrap();
-        assert_eq!(failed, Some(dir.join("20261118-200601.axilog")));
+        assert_eq!(failed, Some(dir.join("20261118-200601.axlog")));
         assert!(p.is_file());
-        assert!(!dir.join("20261118-200601.axilog.tmp").exists());
+        assert!(!dir.join("20261118-200601.axlog.tmp").exists());
+    }
+
+    #[test]
+    fn no_axilog_is_written() {
+        let dir = tmp("noaxilog");
+        write_fight(
+            &dir,
+            &empty_log(),
+            END,
+            utc,
+            no_meta(),
+            Some(&record(1)),
+            |_, e| panic!("{e}"),
+        )
+        .unwrap();
+        assert!(names(&dir).iter().all(|n| !n.ends_with(".axilog")));
+    }
+
+    /// A fight with a squad player ("Squad.1234", id 1) and a non-squad one ("Stranger.5678",
+    /// id 2) whose account the registry knows.
+    fn mixed_log() -> Log {
+        use crate::registry::tests::name_events;
+        use axidps_protocol::v2::NameField;
+        let mut reg = crate::assemble::tests::world();
+        for ev in name_events(1, NameField::Account, "Squad.1234")
+            .into_iter()
+            .chain(name_events(2, NameField::Account, "Stranger.5678"))
+        {
+            reg.apply(0, &ev);
+        }
+        assert_eq!(reg.agent(2).unwrap().account, "Stranger.5678");
+        crate::assemble::build_log(&crate::assemble::tests::fight(vec![(2000, crate::assemble::tests::strike(1, 2, 10))]), &reg)
+    }
+
+    fn written_pair(tag: &str) -> (Vec<u8>, Vec<u8>) {
+        let dir = tmp(tag);
+        let p = write_fight(&dir, &mixed_log(), END, utc, no_meta(), None, |_, e| {
+            panic!("{e}")
+        })
+        .unwrap();
+        let zevtc = std::fs::read(&p).unwrap();
+        let axlog = std::fs::read(axlog_path(&p)).unwrap();
+        (zevtc, axlog)
+    }
+
+    fn contains(hay: &[u8], needle: &[u8]) -> bool {
+        hay.windows(needle.len()).any(|w| w == needle)
+    }
+
+    #[test]
+    fn axlog_mirrors_the_zevtc() {
+        let (zevtc, axlog) = written_pair("mirror");
+        let evtc = axidps_evtc::unzevtc(&zevtc).unwrap();
+        let f = axlog_format::read_axlog(&axlog).unwrap();
+        assert_eq!(axlog_format::to_evtc_bytes(&f), evtc);
+        assert_eq!(
+            axilog_core::evtc::decode_raw(&axlog).unwrap(),
+            axilog_core::evtc::decode_raw(&zevtc).unwrap()
+        );
+    }
+
+    #[test]
+    fn axlog_keeps_non_squad_names_out() {
+        let (zevtc, axlog) = written_pair("names");
+        let evtc = axidps_evtc::unzevtc(&zevtc).unwrap();
+        let from_zevtc = axlog_format::from_evtc_bytes(&evtc, no_meta()).unwrap();
+        let from_axlog = axlog_format::read_axlog(&axlog).unwrap();
+        let guardian = |f: &axlog_format::file::AxlogFile| {
+            f.evtc
+                .agents
+                .iter()
+                .filter(|a| a.name.starts_with(b"Guardian\0"))
+                .map(|a| a.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(guardian(&from_axlog).len(), 1, "the non-squad player");
+        assert_eq!(guardian(&from_axlog), guardian(&from_zevtc));
+        // The squad player's account is there, the stranger's is in neither file.
+        assert!(contains(&evtc, b"Squad.1234"));
+        let stranger = b"Stranger.5678";
+        assert!(!contains(&evtc, stranger));
+        assert!(!contains(
+            &axlog_format::to_evtc_bytes(&from_axlog),
+            stranger
+        ));
+        let agnt = axlog_format::read_section_from(
+            &mut std::io::Cursor::new(&axlog),
+            axlog_format::file::AGNT_ID,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!contains(&agnt, stranger));
+        assert!(!contains(&zevtc, stranger) && !contains(&axlog, stranger));
     }
 }

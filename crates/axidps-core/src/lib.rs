@@ -2,6 +2,7 @@
 
 pub mod around;
 pub mod assemble;
+pub mod axlog_out;
 pub mod boons;
 pub mod buff_tables;
 pub mod buffs;
