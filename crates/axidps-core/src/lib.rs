@@ -32,5 +32,6 @@ pub mod server;
 pub mod skill_names;
 pub mod squad;
 pub mod squad_markers;
+pub mod squad_roster;
 pub mod wvw;
 pub mod wvw_feed;

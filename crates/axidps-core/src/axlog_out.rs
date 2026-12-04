@@ -1,10 +1,11 @@
-//! The `.axlog` written beside each `.zevtc`: the same EVTC bytes, plus a `META` section and the
-//! live meter's `VIEW`.
+//! The `.axlog` written beside each `.zevtc`: the same EVTC bytes, plus a `META` section, the
+//! live meter's `VIEW` and the squad roster's `SQAD`.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use axilog_api::results::{STORED_DEFAULT_OPTS, results_section};
+use axlog_format::squad::{SQAD_ID, SquadRoster, encode_squad};
 use axlog_format::{Codec, FormatError, Meta, RSLT_ID, Section, add_section, from_evtc_bytes, write_axlog};
 
 use crate::extension::fight_id_hex;
@@ -99,14 +100,15 @@ pub fn add_results(
 }
 
 /// Write the `.axlog` for `evtc` (the bytes the `.zevtc` holds) at `path`: `meta`, the EVTC
-/// sections, when there is one the live meter's `view` as zstd JSON, and `RSLT`, axilog's parse
-/// results stamped with the file's name. Written atomically. `Ok(Some(reason))` means it was
-/// saved without `RSLT`.
+/// sections, when there is one the live meter's `view` as zstd JSON, when there was a squad its
+/// roster as `SQAD`, and `RSLT`, axilog's parse results stamped with the file's name. Written
+/// atomically. `Ok(Some(reason))` means it was saved without `RSLT`.
 pub fn write_axlog_file(
     path: &Path,
     evtc: &[u8],
     meta: Meta,
     view: Option<&LogView>,
+    squad: Option<&SquadRoster>,
 ) -> io::Result<Option<String>> {
     use std::io::Write;
     let mut file = from_evtc_bytes(evtc, meta).map_err(invalid)?;
@@ -116,6 +118,14 @@ pub fn write_axlog_file(
             id: VIEW_ID,
             codec: Codec::Zstd,
             data,
+        });
+    }
+    // Before `RSLT` (added below), so the stored results include the `squad` block.
+    if let Some(r) = squad {
+        file.extra.push(Section {
+            id: SQAD_ID,
+            codec: Codec::Zstd,
+            data: encode_squad(r).map_err(invalid)?,
         });
     }
     let out = write_axlog(&file).map_err(invalid)?;
@@ -214,7 +224,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("x.axlog");
         let evtc = axidps_evtc::encode(&crate::assemble::build_log(&f, &world()));
-        write_axlog_file(&path, &evtc, m.clone(), None).unwrap();
+        write_axlog_file(&path, &evtc, m.clone(), None, None).unwrap();
         let read = axlog_format::read_axlog(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(read.meta, m);
         let _ = std::fs::remove_dir_all(&dir);
@@ -265,6 +275,7 @@ mod tests {
             to_local,
             meta,
             None,
+            None,
             |_, e| panic!("{e}"),
         )
         .unwrap();
@@ -288,7 +299,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("v.axlog");
         let evtc = axidps_evtc::encode(&crate::assemble::build_log(&fight(vec![]), &world()));
-        write_axlog_file(&path, &evtc, Meta::default(), Some(&view)).unwrap();
+        write_axlog_file(&path, &evtc, Meta::default(), Some(&view), None).unwrap();
         let mut f = std::fs::File::open(&path).unwrap();
         let bytes = axlog_format::read_section_from(&mut f, VIEW_ID)
             .unwrap()
@@ -313,7 +324,7 @@ mod tests {
         let path = dir.join("x.axlog");
         let f = fight(vec![(2000, crate::assemble::tests::strike(1, 2, 10))]);
         let evtc = axidps_evtc::encode(&crate::assemble::build_log(&f, &world()));
-        let reason = write_axlog_file(&path, &evtc, Meta::default(), None).unwrap();
+        let reason = write_axlog_file(&path, &evtc, Meta::default(), None, None).unwrap();
         assert_eq!(reason, None);
         let bytes = std::fs::read(&path).unwrap();
         let both = Outputs { native: true, ei: true };
@@ -330,6 +341,53 @@ mod tests {
         };
         assert_eq!(raw(hit.native), json_bytes(&fresh.native.unwrap()).unwrap());
         assert_eq!(raw(hit.ei), json_bytes(&fresh.ei.unwrap()).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `SQAD` decodes to the roster written, sits before `RSLT` (so the stored results carry
+    /// the `squad` block), and the core sections still match the `.zevtc`'s EVTC.
+    #[test]
+    fn the_axlog_carries_the_squad_roster() {
+        use axilog_api::results::{ServeRequest, Stored, stored_hit};
+        use axilog_api::{Outputs, json_bytes, render};
+        use axidps_protocol::v2::Event;
+        use axlog_format::squad::{SQAD_ID, decode_squad};
+        let dir = std::env::temp_dir().join(format!("axidps-axlog-sqad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.axlog");
+        let reg = world();
+        let mut f = fight(vec![
+            (2000, crate::assemble::tests::strike(1, 2, 10)),
+            (2500, Event::SquadMember { id: 1, role: 5, ready: false }),
+            (3000, Event::ReadyCheck { active: true }),
+        ]);
+        f.start_snapshot = reg.live_agents().cloned().collect();
+        let roster = crate::squad_roster::squad_roster(&f, &reg).expect("a squad");
+        let evtc = axidps_evtc::encode(&crate::assemble::build_log(&f, &reg));
+        let reason = write_axlog_file(&path, &evtc, Meta::default(), None, Some(&roster)).unwrap();
+        assert_eq!(reason, None);
+        let bytes = std::fs::read(&path).unwrap();
+        let file = axlog_format::read_axlog(&bytes).unwrap();
+        assert_eq!(axlog_format::to_evtc_bytes(&file), evtc);
+        let ids: Vec<_> = file.extra.iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec![SQAD_ID, RSLT_ID]);
+        assert_eq!(decode_squad(&file.extra[0].data).unwrap(), roster);
+
+        let native = Outputs { native: true, ei: false };
+        let hit = stored_hit(
+            &bytes,
+            &ServeRequest { opts: STORED_DEFAULT_OPTS, outputs: native, blocks: None, raw: true },
+            Some("s.axlog"),
+        )
+        .expect("stored results serve");
+        let Some(Stored::Raw(stored)) = hit.native else { panic!("expected raw bytes") };
+        let fresh = render(&bytes, &STORED_DEFAULT_OPTS, native, Some("s.axlog")).unwrap();
+        assert_eq!(stored, json_bytes(&fresh.native.unwrap()).unwrap());
+        let json: serde_json::Value = serde_json::from_slice(&stored).unwrap();
+        let squad = &json["squad"];
+        assert_eq!(squad["members"][0]["account"], "test.1234");
+        assert_eq!(squad["members"][0]["roles"][0]["role"], "commander");
+        assert_eq!(squad["ready_checks"].as_array().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

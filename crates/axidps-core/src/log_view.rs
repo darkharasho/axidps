@@ -1412,8 +1412,14 @@ mod tests {
         let dir = scratch("meta");
         let zevtc = dir.join("20261118-200601_axidps.zevtc");
         let meta = meta_at(Some(1_700_000_000_000), Some(1_700_000_061_500));
-        crate::axlog_out::write_axlog_file(&crate::axlog_out::axlog_path(&zevtc), &raw, meta, None)
-            .unwrap();
+        crate::axlog_out::write_axlog_file(
+            &crate::axlog_out::axlog_path(&zevtc),
+            &raw,
+            meta,
+            None,
+            None,
+        )
+        .unwrap();
         // No `.zevtc` on disk: META alone answers.
         assert_eq!(
             summary_of(&zevtc).unwrap(),
@@ -1427,8 +1433,14 @@ mod tests {
         // Without both times META can't answer; the next source (none here) does.
         let half = dir.join("20261118-200602_axidps.zevtc");
         let meta = meta_at(None, Some(1_700_000_061_500));
-        crate::axlog_out::write_axlog_file(&crate::axlog_out::axlog_path(&half), &raw, meta, None)
-            .unwrap();
+        crate::axlog_out::write_axlog_file(
+            &crate::axlog_out::axlog_path(&half),
+            &raw,
+            meta,
+            None,
+            None,
+        )
+        .unwrap();
         assert!(summary_of(&half).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1449,8 +1461,14 @@ mod tests {
         std::fs::write(&zevtc, &zbytes).unwrap();
         let mut meta = meta_at(Some(1_700_000_000_000), Some(1_700_000_061_500));
         meta.fight_name = None;
-        crate::axlog_out::write_axlog_file(&crate::axlog_out::axlog_path(&zevtc), &raw, meta, None)
-            .unwrap();
+        crate::axlog_out::write_axlog_file(
+            &crate::axlog_out::axlog_path(&zevtc),
+            &raw,
+            meta,
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(summary_of(&zevtc).unwrap(), scanned);
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_dir_all(&plain).unwrap();
@@ -1468,6 +1486,7 @@ mod tests {
             &raw,
             meta,
             Some(&frozen),
+            None,
         )
         .unwrap();
         let v = LogView::open(&zevtc).unwrap();
@@ -1513,7 +1532,7 @@ mod tests {
         let good = {
             let dir = scratch("good");
             let p = dir.join("g.axlog");
-            crate::axlog_out::write_axlog_file(&p, &raw, meta, Some(&frozen)).unwrap();
+            crate::axlog_out::write_axlog_file(&p, &raw, meta, Some(&frozen), None).unwrap();
             let b = std::fs::read(&p).unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
             b
@@ -1577,6 +1596,7 @@ mod tests {
             &crate::axlog_out::axlog_path(&zevtc),
             &raw,
             axlog_format::Meta::default(),
+            None,
             None,
         )
         .unwrap();
