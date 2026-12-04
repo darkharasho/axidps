@@ -9,6 +9,7 @@ use axidps_evtc::{
 };
 
 use axlog_format::Meta;
+use axlog_format::squad::SquadRoster;
 
 use crate::axlog_out::{axlog_path, write_axlog_file};
 use crate::log_view::LogView;
@@ -148,11 +149,13 @@ fn proton_documents(home: &Path) -> Option<PathBuf> {
 /// ours took that name first the other logger could not rename its finished `.tmp.zip` and its log was lost.
 ///
 /// An `.axlog` (the same EVTC bytes, `meta`, `view`, the live meter's own numbers, when
-/// there is one, and `RSLT`, axilog's stored parse results) is saved before the `.zevtc` is
+/// there is one, `squad`, the squad roster, when there was a squad, and `RSLT`, axilog's
+/// stored parse results) is saved before the `.zevtc` is
 /// renamed into place, named from the log's final
 /// name (`_2` and all): whoever sees the `.zevtc` (a folder watcher, the past-fights list) finds
 /// it already complete. One that can't be saved goes to `companion_failed` and the log is
 /// written all the same; a log that can't be written takes its `.axlog` with it.
+#[allow(clippy::too_many_arguments)]
 pub fn write_fight(
     dir: &Path,
     log: &Log,
@@ -160,13 +163,14 @@ pub fn write_fight(
     to_local: impl Fn(i64) -> chrono::NaiveDateTime,
     meta: Meta,
     view: Option<&LogView>,
+    squad: Option<&SquadRoster>,
     companion_failed: impl FnOnce(&Path, io::Error),
 ) -> io::Result<PathBuf> {
     let stem = format!("{}_axidps", log_file_stem(to_local(end_unix_s)));
     let evtc = encode(log);
     write_log_atomic_with(dir, &stem, &evtc, |zevtc| {
         let a = axlog_path(zevtc);
-        match write_axlog_file(&a, &evtc, meta, view) {
+        match write_axlog_file(&a, &evtc, meta, view, squad) {
             Ok(no_results) => {
                 if let Some(reason) = no_results {
                     // A closed stderr must not panic here: the .zevtc is not in place yet.
@@ -272,6 +276,7 @@ mod tests {
             to_local,
             no_meta(),
             None,
+            None,
             |_, _| panic!(),
         )
         .unwrap();
@@ -317,7 +322,10 @@ mod tests {
         // 2026-11-18 20:06:01 UTC.
         let end = 1_795_032_361;
         let to_local = |s: i64| chrono::DateTime::from_timestamp(s, 0).unwrap().naive_utc();
-        let p = write_fight(&dir, &log, end, to_local, no_meta(), None, |_, _| panic!()).unwrap();
+        let p = write_fight(&dir, &log, end, to_local, no_meta(), None, None, |_, _| {
+            panic!()
+        })
+        .unwrap();
         assert_eq!(p.file_name().unwrap(), "20261118-200601_axidps.zevtc");
         assert!(p.exists());
         // Another logger's log of the same fight keeps its own name free.
@@ -379,7 +387,7 @@ mod tests {
     #[test]
     fn the_axlog_is_saved_before_its_log_appears() {
         let dir = tmp("order");
-        let p = write_fight(&dir, &empty_log(), END, utc, meta_end(1), None, |_, e| {
+        let p = write_fight(&dir, &empty_log(), END, utc, meta_end(1), None, None, |_, e| {
             panic!("{e}")
         })
         .unwrap();
@@ -406,7 +414,7 @@ mod tests {
         axidps_evtc::write_log_atomic_with(&dir, "20261118-200601_axidps", b"EVTC", |z| {
             let a = axlog_path(z);
             let evtc = encode(&empty_log());
-            write_axlog_file(&a, &evtc, no_meta(), None).unwrap();
+            write_axlog_file(&a, &evtc, no_meta(), None, None).unwrap();
             at_rename = Some(names(&dir));
             Some(a)
         })
@@ -420,11 +428,11 @@ mod tests {
     #[test]
     fn a_second_log_of_the_same_second_pairs_with_its_own_axlog() {
         let dir = tmp("pair");
-        let p1 = write_fight(&dir, &empty_log(), END, utc, meta_end(1), None, |_, e| {
+        let p1 = write_fight(&dir, &empty_log(), END, utc, meta_end(1), None, None, |_, e| {
             panic!("{e}")
         })
         .unwrap();
-        let p2 = write_fight(&dir, &empty_log(), END, utc, meta_end(2), None, |_, e| {
+        let p2 = write_fight(&dir, &empty_log(), END, utc, meta_end(2), None, None, |_, e| {
             panic!("{e}")
         })
         .unwrap();
@@ -450,7 +458,7 @@ mod tests {
         // A folder where the `.axlog` goes: it can't be renamed over.
         std::fs::create_dir_all(dir.join("20261118-200601.axlog/x")).unwrap();
         let mut failed = None;
-        let p = write_fight(&dir, &empty_log(), END, utc, meta_end(1), None, |a, _| {
+        let p = write_fight(&dir, &empty_log(), END, utc, meta_end(1), None, None, |a, _| {
             failed = Some(a.to_owned());
         })
         .unwrap();
@@ -469,6 +477,7 @@ mod tests {
             utc,
             no_meta(),
             Some(&record(1)),
+            None,
             |_, e| panic!("{e}"),
         )
         .unwrap();
@@ -493,7 +502,7 @@ mod tests {
 
     fn written_pair(tag: &str) -> (Vec<u8>, Vec<u8>) {
         let dir = tmp(tag);
-        let p = write_fight(&dir, &mixed_log(), END, utc, no_meta(), None, |_, e| {
+        let p = write_fight(&dir, &mixed_log(), END, utc, no_meta(), None, None, |_, e| {
             panic!("{e}")
         })
         .unwrap();

@@ -5,6 +5,10 @@ posts it to Discord. Pre-releases may have one; without it they get a placeholde
 
 Unreleased
 
+## Added
+
+- **Your squad is saved with each fight.** The `.axlog` beside each log now records who was in the squad, their subgroup and role over time, and ready checks, so AxiBridge can find your commander even when nobody has the commander tag.
+
 ## Changed
 
 - **Fight logs have their own folder.** AxiDPS now saves fights to `Documents\Guild Wars 2\axidps\logs` instead of arcdps's log folder. Point Elite Insights or your log uploader at the new folder. Fights already saved in arcdps's folder still show in Past fights. A folder you set in Options still wins. If you also run arcdps, it keeps saving its own logs to its own folder.

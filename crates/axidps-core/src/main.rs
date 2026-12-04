@@ -822,6 +822,7 @@ impl App {
                         end_unix_s.max(0) as u64 * 1000,
                         record.as_ref().and_then(|v| v.summary().name),
                     );
+                    let squad = axidps_core::squad_roster::squad_roster(&fight, &registry);
                     let wrote = write_fight(
                         &dir,
                         &log,
@@ -829,6 +830,7 @@ impl App {
                         to_local,
                         meta,
                         record.as_ref(),
+                        squad.as_ref(),
                         |a, e| err(format_args!("cannot write {}: {e}", a.display())),
                     );
                     match wrote {
