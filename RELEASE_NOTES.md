@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.1.6 — December 3, 2026
+
+Fights end when they should again in busy WvW squads.
+
+## Fixed
+
+- **Fights that never ended.** If a squad member went out of view, logged off or left the squad while still in combat, the fight waited for them to leave combat, which never happened. The fight then ran on for many minutes, the meter stayed "in combat", and the log covered several fights at once. Players who leave now stop holding the fight open, and it ends when the rest of the squad is out of combat. (#119)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.1.5 — December 3, 2026
 
 Install updates without leaving the game, colour your boon table from red to green, and column resizing that works in game.
