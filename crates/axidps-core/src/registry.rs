@@ -57,9 +57,29 @@ pub struct AgentInfo {
     /// (a commander tagged before the fight). Kept through a despawn: only the poll's clear (0)
     /// or a map change ends them.
     pub tags: Vec<(u32, bool)>,
+    /// Players: the squad role from the poll's `SquadMember` (0 = none or not sent;
+    /// [`ROLE_COMMANDER`] = the squad's commander). Kept through a despawn, as the tags are: the
+    /// poll sends it again only after the next add. Cleared when another agent takes the id.
+    pub squad_role: u8,
+}
+
+/// `SquadMember` role of the squad's commander (the squad leader, who carries its tag).
+pub const ROLE_COMMANDER: u8 = 5;
+
+/// [`AgentInfo::tag_commander`] for a marker flag `commander` on an agent with squad role `role`.
+pub fn tag_commander(commander: bool, role: u8) -> bool {
+    commander || role == ROLE_COMMANDER
 }
 
 impl AgentInfo {
+    /// The commander flag (EVTC sc 37 `buff`) of a tag row for one of this agent's markers: the
+    /// poll's own flag (the marker def's), or the agent leading the squad. The def flag reads 0
+    /// in some sessions while the squad role still names the commander, and a squad's commander
+    /// always carries a commander tag.
+    pub fn tag_commander(&self, commander: bool) -> bool {
+        tag_commander(commander, self.squad_role)
+    }
+
     pub(crate) fn placeholder(id: u32) -> Self {
         Self {
             id,
@@ -82,6 +102,7 @@ impl AgentInfo {
             shape: Vec::new(),
             attack_parent: None,
             tags: Vec::new(),
+            squad_role: 0,
             wvw_rank_id: None,
             master: None,
             guild: None,
@@ -307,8 +328,10 @@ impl Registry {
                     a.wvw_rank_id = None;
                     a.account_guid = None;
                     if other {
-                        // A different agent under the id: the old one's markers are not its.
+                        // A different agent under the id: the old one's markers and role are
+                        // not its.
                         a.tags.clear();
+                        a.squad_role = 0;
                     }
                 }
                 let a = self.ensure(id);
@@ -498,6 +521,7 @@ impl Registry {
                     tags.push((tag, commander));
                 }
             }
+            Event::SquadMember { id, role, .. } => self.ensure(id).squad_role = role,
             Event::AttackTarget { id, parent } => {
                 let a = self.ensure(id);
                 a.master = Some(parent);
@@ -566,7 +590,6 @@ impl Registry {
             | Event::Reward { .. }
             | Event::WvwTeam { .. }
             | Event::GroupKey { .. }
-            | Event::SquadMember { .. }
             | Event::ReadyCheck { .. }
             | Event::Target { .. }
             | Event::RelayCombat { .. }
@@ -1015,10 +1038,20 @@ pub(crate) mod tests {
         let mut r = Registry::new();
         r.apply(0, &add(5, 1));
         r.apply(0, &tag);
+        r.apply(
+            0,
+            &Event::SquadMember {
+                id: 5,
+                role: ROLE_COMMANDER,
+                ready: false,
+            },
+        );
         r.apply(0, &Event::AgentRemove { id: 5 });
         assert_eq!(r.agent(5).unwrap().tags, vec![(3277, true)], "despawn");
+        assert_eq!(r.agent(5).unwrap().squad_role, ROLE_COMMANDER, "despawn");
         r.apply(0, &add(5, 1));
         assert_eq!(r.agent(5).unwrap().tags, vec![(3277, true)], "respawn");
+        assert_eq!(r.agent(5).unwrap().squad_role, ROLE_COMMANDER, "respawn");
         r.apply(0, &Event::AgentRemove { id: 5 });
         r.apply(
             0,
@@ -1035,6 +1068,7 @@ pub(crate) mod tests {
             },
         );
         assert!(r.agent(5).unwrap().tags.is_empty(), "another agent");
+        assert_eq!(r.agent(5).unwrap().squad_role, 0, "another agent");
     }
 
     #[test]

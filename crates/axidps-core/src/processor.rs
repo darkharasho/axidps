@@ -129,9 +129,10 @@ pub struct Processor {
     header_status: Option<([u8; 16], u32)>,
     /// The hub's counting settings: a WvW fight with only switched-off targets saves no log.
     counting: Counting,
-    /// The `Tag` events of the latest tick (all at its time). The DLL reads markers before
-    /// MumbleLink in each poll, so a new map's first tags arrive in the same tick as its `Map`,
-    /// ahead of it, and are not sent again while they stay up: a map change keeps them.
+    /// The `Tag` and `SquadMember` events of the latest tick (all at its time). The DLL reads
+    /// markers before MumbleLink in each poll, so a new map's first tags arrive in the same tick
+    /// as its `Map`, ahead of it, and are not sent again while they stay up: a map change keeps
+    /// them. Squad roles are sent on change too, so they are kept the same way.
     tick_tags: (u64, Vec<Event>),
 }
 
@@ -329,9 +330,9 @@ impl Processor {
         }
     }
 
-    /// Remember a `Tag` of the current tick (see `tick_tags`).
+    /// Remember a `Tag` or `SquadMember` of the current tick (see `tick_tags`).
     fn note_tag(&mut self, time_ms: u64, ev: &Event) {
-        if let Event::Tag { .. } = ev {
+        if let Event::Tag { .. } | Event::SquadMember { .. } = ev {
             if self.tick_tags.0 != time_ms {
                 self.tick_tags = (time_ms, Vec::new());
             }
@@ -530,9 +531,10 @@ impl Processor {
             | Event::MissileRemove { .. }
             | Event::MissileEffect { .. }
             | Event::SquadGroup { .. }
-            // Tags up when core attached: they seed the next fight's start rows, and the poll
-            // sends them only on change.
-            | Event::Tag { .. } => self.registry.apply(time_ms, ev),
+            // Tags up and squad roles held when core attached: they seed the next fight's start
+            // rows, and the poll sends them only on change.
+            | Event::Tag { .. }
+            | Event::SquadMember { .. } => self.registry.apply(time_ms, ev),
             Event::Strike { .. }
             | Event::ServerTick { .. }
             | Event::CoreStats { .. }
@@ -551,7 +553,6 @@ impl Processor {
             | Event::RelayHeal { .. }
             | Event::RelayBuffDamage { .. }
             | Event::GroupKey { .. }
-            | Event::SquadMember { .. }
             | Event::ReadyCheck { .. }
             | Event::Target { .. }
             | Event::RelayCombat { .. }
