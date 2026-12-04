@@ -3,7 +3,10 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use axidps_evtc::{Log, default_log_dir, encode, log_file_stem, write_log_atomic_with};
+use axidps_evtc::{
+    Log, default_log_dir, encode, legacy_log_dir as legacy_default_log_dir, log_file_stem,
+    write_log_atomic_with,
+};
 
 use axlog_format::Meta;
 
@@ -85,11 +88,51 @@ pub fn resolve_log_dir(explicit: Option<PathBuf>) -> Option<PathBuf> {
     }
 }
 
+/// The folder older versions saved to (arcdps's own log folder), under the same Documents
+/// folder as [`resolve_log_dir`]'s default. Past fights are also listed from here.
+pub fn legacy_log_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        dirs::document_dir().map(|d| legacy_default_log_dir(&d))
+    }
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        proton_legacy_log_dir(&home)
+    }
+}
+
+/// The arcdps folder beside a log folder in the default layout: for
+/// `<docs>/Guild Wars 2/axidps/logs` this is `<docs>/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`.
+/// This finds old fights in the prefix the game actually runs in (Lutris, Bottles, a second
+/// Steam library), which [`legacy_log_dir`] cannot. `None` for any other folder.
+pub fn legacy_log_dir_beside(dir: &Path) -> Option<PathBuf> {
+    let logs = dir.file_name()?;
+    let axidps = dir.parent()?;
+    let gw2 = axidps.parent()?;
+    if logs != "logs" || axidps.file_name()? != "axidps" || gw2.file_name()? != "Guild Wars 2" {
+        return None;
+    }
+    Some(legacy_default_log_dir(gw2.parent()?))
+}
+
+/// [`legacy_log_dir`] under the Proton prefix found from `home` (same guard as [`proton_log_dir`]).
+#[cfg_attr(windows, allow(dead_code))]
+fn proton_legacy_log_dir(home: &Path) -> Option<PathBuf> {
+    proton_documents(home).map(|d| legacy_default_log_dir(&d))
+}
+
 /// The log folder under the Proton prefix found from `home`'s Steam roots. A prefix whose
 /// Documents folder resolves (through symlinks) into `home/Documents` counts as not found:
 /// logs never go to the user's own Documents folder.
 #[cfg_attr(windows, allow(dead_code))]
 fn proton_log_dir(home: &Path) -> Option<PathBuf> {
+    proton_documents(home).map(|d| default_log_dir(&d))
+}
+
+/// The prefix's Documents folder, unless it resolves into `home/Documents`.
+#[cfg_attr(windows, allow(dead_code))]
+fn proton_documents(home: &Path) -> Option<PathBuf> {
     let docs = find_proton_documents(&steam_roots_in(home))?;
     let real = std::fs::canonicalize(&docs).ok()?;
     let home_docs = home.join("Documents");
@@ -97,7 +140,7 @@ fn proton_log_dir(home: &Path) -> Option<PathBuf> {
     if real.starts_with(&home_docs) {
         return None;
     }
-    Some(default_log_dir(&docs))
+    Some(docs)
 }
 
 /// Encode `log` and write it as `<end local time>_axidps.zevtc` in `dir`. The suffix matters:
@@ -199,6 +242,40 @@ mod tests {
         std::fs::create_dir_all(&docs).unwrap();
         std::fs::create_dir_all(home.join("Documents")).unwrap();
         assert_eq!(proton_log_dir(&home), Some(default_log_dir(&docs)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn proton_default_is_the_axidps_folder_and_legacy_is_arcdps() {
+        let home = tmp("home-tails");
+        let docs = prefix_docs(&home);
+        std::fs::create_dir_all(&docs).unwrap();
+        assert_eq!(
+            proton_log_dir(&home),
+            Some(docs.join("Guild Wars 2/axidps/logs"))
+        );
+        assert_eq!(
+            proton_legacy_log_dir(&home),
+            Some(docs.join("Guild Wars 2/addons/arcdps/arcdps.cbtlogs"))
+        );
+    }
+
+    #[test]
+    fn write_fight_creates_a_missing_folder() {
+        let dir = tmp("missing").join("Guild Wars 2/axidps/logs");
+        assert!(!dir.exists());
+        let to_local = |s: i64| chrono::DateTime::from_timestamp(s, 0).unwrap().naive_utc();
+        let p = write_fight(
+            &dir,
+            &empty_log(),
+            1_795_032_361,
+            to_local,
+            no_meta(),
+            None,
+            |_, _| panic!(),
+        )
+        .unwrap();
+        assert!(p.exists());
     }
 
     #[cfg(unix)]
@@ -473,5 +550,19 @@ mod tests {
         .unwrap();
         assert!(!contains(&agnt, stranger));
         assert!(!contains(&zevtc, stranger) && !contains(&axlog, stranger));
+    }
+}
+
+#[cfg(test)]
+mod legacy_beside_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_folder_beside_the_default_layout() {
+        let docs = Path::new("/pfx/drive_c/users/steamuser/Documents");
+        let dir = default_log_dir(docs);
+        assert_eq!(legacy_log_dir_beside(&dir), Some(legacy_default_log_dir(docs)));
+        assert_eq!(legacy_log_dir_beside(Path::new("/custom/logs")), None);
+        assert_eq!(legacy_log_dir_beside(&legacy_default_log_dir(docs)), None);
     }
 }

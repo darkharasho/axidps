@@ -1,19 +1,24 @@
 # Logs
 
 axidps writes every fight it keeps as an EVTC log (`.zevtc`), the format arcdps writes. You
-don't set anything up: it goes in the folder arcdps uses, where Elite Insights and log
-uploaders already look.
+don't set anything up: it goes in axidps's own log folder. Point Elite Insights or your log
+uploader at that folder once.
 
 ## Where logs go
 
 | System | Folder |
 | --- | --- |
-| Windows | `Documents\Guild Wars 2\addons\arcdps\arcdps.cbtlogs` |
-| Linux, Steam (Proton) | The same path inside the game's Proton prefix: `<Steam library>/steamapps/compatdata/1284210/pfx/drive_c/users/steamuser/Documents/Guild Wars 2/addons/arcdps/arcdps.cbtlogs` |
+| Windows | `Documents\Guild Wars 2\axidps\logs` |
+| Linux, Steam (Proton) | The same path inside the game's Proton prefix: `<Steam library>/steamapps/compatdata/1284210/pfx/drive_c/users/steamuser/Documents/Guild Wars 2/axidps/logs` |
 | Linux, Lutris, Bottles or Wine | The same path inside the Wine prefix the game folder is in (`drive_c/users/<user>/Documents/...`) |
 
 On Linux, axidps never writes logs to your own `~/Documents`. If it finds no prefix, it writes
 no logs and waits for one (see [Troubleshooting](troubleshooting.md#no-logs-on-linux)).
+
+AxiDPS makes the folder the first time it saves a log.
+
+Older versions saved logs in arcdps's folder (`Documents\Guild Wars 2\addons\arcdps\arcdps.cbtlogs`).
+Fights saved there still appear in Past fights; nothing is moved.
 
 To save logs somewhere else, copy the folder's path, then in the hub go to **Combat & Logs** and
 press **Paste Folder** (typing doesn't work in the overlay). AxiDPS makes the folder if
@@ -86,11 +91,14 @@ later release.
 
 ## Elite Insights and uploaders
 
-Point Elite Insights, or any uploader that watches `arcdps.cbtlogs`, at the folder above. axidps
-needs nothing else from them.
+Point Elite Insights, or your log uploader, at the folder above (`Documents\Guild Wars 2\axidps\logs`,
+or the folder you chose). An uploader that only watches `arcdps.cbtlogs` won't see axidps's logs
+until you add this folder. axidps needs nothing else from them.
 
-If you also run arcdps, both write a log of the same fight into the same folder. axidps's name
-ends in `_axidps`, so the two never take each other's name.
+If you also run arcdps, it keeps writing its own logs to its own folder (`arcdps.cbtlogs`), so
+each fight has one log from each, in separate folders. If you point axidps at `arcdps.cbtlogs`
+in the hub, both go in that folder; axidps's name ends in `_axidps`, so the two never take each
+other's name.
 
 ## Multiboxing
 
@@ -106,7 +114,7 @@ These are for development and testing; the launcher doesn't use them. `axidps-co
 
 | Option | What it does |
 | --- | --- |
-| `--log-dir <folder>` | Write logs here instead. |
+| `--log-dir <folder>` | Write logs here instead of `Documents/Guild Wars 2/axidps/logs`. |
 | `--trigger squad\|any` | `squad` (the default): only squad members start a fight. `any`: every agent counts as a squad member. |
 | `--min-squad <n>` | Keep a log only if at least this many squad members were seen (default 5). |
 | `--min-duration-s <n>` | Keep a log only if it lasted at least this long (default 10). |

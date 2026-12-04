@@ -96,6 +96,23 @@ pub const MARKER_FILE: &str = "axidps-game";
 /// launcher's path unit still watches it, so a game running such a DLL still starts it.
 pub const LEGACY_GAME_MARKER: &str = "/dev/shm/axidps-game";
 
+/// Where axidps saves fight logs, under the Documents folder:
+/// `<documents>/Guild Wars 2/axidps/logs`. The one definition; core, the tray and the
+/// launcher's prefix lookup all use it.
+pub fn log_dir_in(documents: &std::path::Path) -> PathBuf {
+    documents.join("Guild Wars 2").join("axidps").join("logs")
+}
+
+/// Where older versions saved fight logs (arcdps's own folder), under the Documents folder:
+/// `<documents>/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`. Past fights are still listed from it.
+pub fn legacy_log_dir_in(documents: &std::path::Path) -> PathBuf {
+    documents
+        .join("Guild Wars 2")
+        .join("addons")
+        .join("arcdps")
+        .join("arcdps.cbtlogs")
+}
+
 /// axidps's config folder: `%APPDATA%\axidps` on Windows, else `$XDG_CONFIG_HOME/axidps` or
 /// `$HOME/.config/axidps`.
 pub fn config_dir() -> Option<PathBuf> {
@@ -157,6 +174,19 @@ pub fn data_dir_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_folders_under_documents() {
+        let d = std::path::Path::new("/d");
+        assert_eq!(log_dir_in(d), PathBuf::from("/d/Guild Wars 2/axidps/logs"));
+        assert_eq!(
+            legacy_log_dir_in(d),
+            PathBuf::from("/d/Guild Wars 2/addons/arcdps/arcdps.cbtlogs")
+        );
+        // A Windows Documents folder gets the same tail.
+        let win = log_dir_in(std::path::Path::new(r"C:\Users\player\Documents"));
+        assert!(win.ends_with("Guild Wars 2/axidps/logs"), "{win:?}");
+    }
 
     /// A path function under test.
     type PathFn = fn(RingHost) -> io::Result<PathBuf>;

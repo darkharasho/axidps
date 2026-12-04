@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -49,7 +49,7 @@ enum TriggerArg {
 #[derive(Parser)]
 #[command(name = "axidps-core", about = "axidps log capture")]
 struct Args {
-    /// Log folder (default: the GW2 arcdps.cbtlogs folder in the Documents folder).
+    /// Log folder (default: `Guild Wars 2/axidps/logs` in the Documents folder).
     #[arg(long)]
     log_dir: Option<PathBuf>,
     /// Read only this event ring. Default: every game client's ring in the shared folder
@@ -692,10 +692,10 @@ impl App {
                         out(format_args!("log folder: {}", want.display()));
                         self.dir = want;
                         if let Some(index) = self.fights.clone() {
-                            let dir = self.dir.clone();
+                            let dirs = scan_dirs(&self.dir);
                             let _ = std::thread::Builder::new()
                                 .name("past-fights".into())
-                                .spawn(move || index.scan(&dir));
+                                .spawn(move || index.scan(&dirs));
                         }
                     }
                     // The overlay's details window: whose breakdown the feed carries.
@@ -1056,10 +1056,10 @@ fn main() -> ExitCode {
             axidps_protocol::paths::config_dir().map(|d| d.join("fights.json")),
         );
         {
-            let (index, dir) = (index.clone(), app.dir.clone());
+            let (index, dirs) = (index.clone(), scan_dirs(&app.dir));
             let _ = std::thread::Builder::new()
                 .name("past-fights".into())
-                .spawn(move || index.scan(&dir));
+                .spawn(move || index.scan(&dirs));
         }
         app.fights = Some(index.clone());
         app.live = Some(Live {
@@ -1134,8 +1134,16 @@ fn finish(writer: Rc<RefCell<LogWriter>>) -> ExitCode {
     }
 }
 
-/// ui.json as a value: a missing file is the defaults (`Null`); an existing file that cannot
-/// be read or parsed is `None`.
+/// The folders past fights are listed from: the log folder in use, then the arcdps folder
+/// beside it (the prefix the game runs in), then the default arcdps folder older versions
+/// saved to, so fights saved there still show. The scan skips a folder it already read.
+fn scan_dirs(dir: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![dir.to_path_buf()];
+    dirs.extend(axidps_core::output::legacy_log_dir_beside(dir));
+    dirs.extend(axidps_core::output::legacy_log_dir());
+    dirs
+}
+
 /// The log folder chosen in the hub (`core.log_dir` in ui.json), if one is set: a non-empty
 /// absolute path. Anything else means the default folder.
 fn hub_log_dir(v: &serde_json::Value) -> Option<PathBuf> {
@@ -1149,6 +1157,8 @@ fn hub_log_dir_now(args: &Args) -> Option<PathBuf> {
     hub_log_dir(&read_ui_json(&ui_json_path()?)?)
 }
 
+/// ui.json as a value: a missing file is the defaults (`Null`); an existing file that cannot
+/// be read or parsed is `None`.
 fn read_ui_json(path: &std::path::Path) -> Option<serde_json::Value> {
     match std::fs::read_to_string(path) {
         Ok(s) => serde_json::from_str(&s).ok(),

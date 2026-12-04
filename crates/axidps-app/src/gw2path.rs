@@ -426,13 +426,7 @@ pub fn prefix_log_dir(game: &Path, home: &Path, user: Option<&str>) -> Option<Pa
     if real.starts_with(&home_docs) {
         return None;
     }
-    // Same layout as axidps_evtc::default_log_dir.
-    Some(
-        docs.join("Guild Wars 2")
-            .join("addons")
-            .join("arcdps")
-            .join("arcdps.cbtlogs"),
-    )
+    Some(axidps_protocol::paths::log_dir_in(&docs))
 }
 
 #[cfg(test)]
@@ -627,7 +621,7 @@ mod tests {
     }
 
     fn logs(docs: &Path) -> PathBuf {
-        docs.join("Guild Wars 2/addons/arcdps/arcdps.cbtlogs")
+        docs.join("Guild Wars 2/axidps/logs")
     }
 
     #[test]

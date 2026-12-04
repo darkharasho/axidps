@@ -367,6 +367,7 @@ dependencies = [
 name = "axidps-evtc"
 version = "0.1.0"
 dependencies = [
+ "axidps-protocol",
  "chrono",
  "flate2",
  "tempfile",
