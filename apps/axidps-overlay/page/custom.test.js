@@ -1015,3 +1015,24 @@ test("dropState clears everything so a reused id starts fresh", () => {
   assert.deepStrictEqual(saved.pos, {c1: {x: 2}});
   C.dropState({}, "c9");
 });
+
+// #115: Servo never makes a table cell the containing block of an absolutely positioned child, so a
+// column grip placed straight in its th landed at the table's far edge, outside the window, and
+// no column could be resized in the game. The grip sits in a positioned box (.ch) in the cell.
+test("custom table column grips sit in a positioned box inside the header cell", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const build = ui.slice(ui.indexOf("function buildCustom("), ui.indexOf("function headCell("));
+  assert.match(build, /const head = \(html, id\) => `<div class="ch">\$\{html\}\$\{grip\(id\)\}<\/div>`/);
+  // Every grip goes through head(): none is written into a th directly.
+  assert.strictEqual([...build.matchAll(/\$\{grip\(/g)].length, 1, "grip() used only inside head()");
+  assert.match(build, /<th class="l" data-k="name">\$\{head\("Name", "name"\)\}<\/th>/);
+  assert.match(html, /table\.ctab th \.ch \{ position: relative;/);
+  // A th or td can't be a grip's containing block in Servo: no rule relies on it.
+  const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
+  for (const m of css.matchAll(/([^{}]*)\{([^}]*)\}/g)) {
+    const last = m[1].split(",").map(s => s.trim().split(/\s+/).pop());
+    if (last.some(s => /^(th|td)\b/.test(s))) assert.doesNotMatch(m[2], /position:\s*(relative|absolute)/, m[1].trim());
+  }
+});
