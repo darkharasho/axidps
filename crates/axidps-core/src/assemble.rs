@@ -566,6 +566,34 @@ struct Ctx<'a> {
     now: std::cell::Cell<u64>,
 }
 
+/// The addr [`build_log`] writes an agent id with at a time, for the sections stored beside a
+/// fight's EVTC (`TRGT`, `STAT`): one player's lives share one addr, as in the log's rows. Only
+/// addrs in the log's agent table are given.
+pub struct AgentAddrs<'a> {
+    ctx: Ctx<'a>,
+    table: BTreeSet<u64>,
+}
+
+impl<'a> AgentAddrs<'a> {
+    /// `log` is [`build_log`]'s for `f` and `reg`.
+    pub fn new(f: &Fight, reg: &'a Registry, log: &Log) -> Self {
+        AgentAddrs {
+            ctx: Ctx {
+                reg,
+                lives: Lives::new(&first_seen(f), reg, f.pov),
+                now: std::cell::Cell::new(f.start_ms),
+            },
+            table: log.agents.iter().map(|a| a.addr).collect(),
+        }
+    }
+
+    /// `id`'s addr at `time`; `None` when the log has no agent for it.
+    pub fn at(&self, time: u64, id: u32) -> Option<u64> {
+        self.ctx.now.set(time);
+        self.ctx.addr(id).filter(|a| self.table.contains(a))
+    }
+}
+
 /// The fight's instance ids in order of first appearance: the agents present at the start,
 /// then the fight's events by time.
 fn first_seen(f: &Fight) -> Vec<u32> {
@@ -5836,7 +5864,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn life(id: u32, prof: u32, elite: u32, team: u32, subgroup: u8) -> Event {
+    pub(crate) fn life(id: u32, prof: u32, elite: u32, team: u32, subgroup: u8) -> Event {
         Event::AgentAdd {
             id,
             kind: AgentKind::Player,
@@ -5851,7 +5879,7 @@ pub(crate) mod tests {
     }
 
     /// Apply `evs` to `r` (as the processor does) and make them the fight's events.
-    fn lived(r: &mut Registry, evs: Vec<(u64, Event)>) -> Fight {
+    pub(crate) fn lived(r: &mut Registry, evs: Vec<(u64, Event)>) -> Fight {
         for (t, e) in &evs {
             r.apply(*t, e);
         }
@@ -5992,7 +6020,7 @@ pub(crate) mod tests {
     }
 
     /// An account GUID as the game holds it (variant byte 0x81 at [8]).
-    const GUID_A: [u8; 16] = [
+    pub(crate) const GUID_A: [u8; 16] = [
         0xa7, 0x02, 0x81, 0xbf, 0x12, 0x34, 0x56, 0x78, 0x81, 0xbf, 0xde, 0xf0, 0x11, 0x22, 0x33,
         0x44,
     ];
@@ -6001,7 +6029,7 @@ pub(crate) mod tests {
         0x02,
     ];
 
-    fn guid(id: u32, g: [u8; 16]) -> Event {
+    pub(crate) fn guid(id: u32, g: [u8; 16]) -> Event {
         Event::AgentGuid { id, guid: g }
     }
 

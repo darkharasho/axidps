@@ -272,6 +272,16 @@ impl Known {
         self.stats.get(&id)
     }
 
+    /// Every agent's core stats, by id.
+    pub fn all_stats(&self) -> impl Iterator<Item = (u32, &Stats)> {
+        self.stats.iter().map(|(&id, s)| (id, s))
+    }
+
+    /// Every player's gear, by id.
+    pub fn all_gear(&self) -> impl Iterator<Item = (u32, &Gear)> {
+        self.gear.iter().map(|(&id, g)| (id, g))
+    }
+
     /// Every modifier of `buff`, once all of them arrived.
     pub fn modifiers(&self, buff: u32) -> Option<Vec<Modifier>> {
         self.formulas.get(&buff)?.iter().copied().collect()
