@@ -8,8 +8,9 @@ license.workspace = true
 axidps-protocol = { path = "../axidps-protocol" }
 axidps-evtc = { path = "../axidps-evtc" }
 axidps-ringbuf = { path = "../axidps-ringbuf" }
-axilog-core = { git = "https://github.com/darkharasho/axilog", rev = "9c1708b5aeb2d234ff3fe647f51391a758246462" }
-axlog-format = { git = "https://github.com/darkharasho/axilog", rev = "9c1708b5aeb2d234ff3fe647f51391a758246462" }
+axilog-core = { git = "https://github.com/darkharasho/axilog", rev = "875d8db36b98f935a4ad0b595a1c51780bb12e86" }
+axlog-format = { git = "https://github.com/darkharasho/axilog", rev = "875d8db36b98f935a4ad0b595a1c51780bb12e86" }
+axilog-api = { git = "https://github.com/darkharasho/axilog", rev = "875d8db36b98f935a4ad0b595a1c51780bb12e86" }
 getrandom = "0.3"
 clap = { version = "4", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["alloc", "clock"] }
