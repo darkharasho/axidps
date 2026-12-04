@@ -2358,6 +2358,8 @@ mod tests {
             condi: Default::default(),
             condi_write: false,
             map_exit: false,
+            start_reason: crate::processor::StartReason::Combat,
+            end_reason: Some(crate::processor::EndReason::SquadLeftCombat),
         }
     }
 

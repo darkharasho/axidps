@@ -19,6 +19,55 @@ use crate::wvw::{Objectives, Teams};
 /// `GroupState::Live`; this crate deliberately does not depend on the DLL's crates).
 const CORE_LIVE: u8 = 0;
 
+/// Why a fight started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartReason {
+    /// A squad member entered combat (or a strike involving one).
+    Combat,
+    /// `LogControl::Start`.
+    LogControl,
+}
+
+impl StartReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StartReason::Combat => "combat",
+            StartReason::LogControl => "log_control",
+        }
+    }
+}
+
+/// What ended a fight (even when its end time moves back to the last squad exit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndReason {
+    MapExit,
+    LogControl,
+    /// The core group tripped (`Status`).
+    Status,
+    /// The last squad member left combat and no regroup grace applies.
+    SquadLeftCombat,
+    /// The squad stayed out of combat past the regroup grace.
+    RegroupTimeout,
+    /// No squad activity for `inactive_ms`.
+    Inactive,
+    /// The recording was flushed (shutdown).
+    Shutdown,
+}
+
+impl EndReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EndReason::MapExit => "map_exit",
+            EndReason::LogControl => "log_control",
+            EndReason::Status => "status",
+            EndReason::SquadLeftCombat => "squad_out_of_combat",
+            EndReason::RegroupTimeout => "regroup_timeout",
+            EndReason::Inactive => "inactive",
+            EndReason::Shutdown => "shutdown",
+        }
+    }
+}
+
 /// One recorded fight.
 #[derive(Debug, Clone)]
 pub struct Fight {
@@ -58,6 +107,9 @@ pub struct Fight {
     pub condi_write: bool,
     /// The fight ended because the player left the map (EVTC logs set LOG_END's dst_agent to 1).
     pub map_exit: bool,
+    pub start_reason: StartReason,
+    /// `None` while recording; always `Some` on `FightOutcome::Ended`.
+    pub end_reason: Option<EndReason>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -381,7 +433,7 @@ impl Processor {
                         // The log records why it ended: the tripped state, not the start one.
                         a.fight.status = Some(*ev);
                         a.fight.unix_at = Some((time_ms, unix_s));
-                        outcome = self.end_now(time_ms);
+                        outcome = self.end_now(time_ms, EndReason::Status);
                     }
                 } else {
                     self.blocked = false;
@@ -396,7 +448,7 @@ impl Processor {
                 if self.map_changed(ev) {
                     if let Some(a) = self.active.as_mut() {
                         a.fight.map_exit = true;
-                        outcome = self.end_now(time_ms);
+                        outcome = self.end_now(time_ms, EndReason::MapExit);
                     }
                     self.forget_instances();
                 } else if let Some(a) = self.active.as_mut() {
@@ -408,7 +460,7 @@ impl Processor {
             Event::LogControl { action, .. } => match action {
                 LogAction::End => {
                     if self.active.is_some() {
-                        outcome = self.end_now(time_ms);
+                        outcome = self.end_now(time_ms, EndReason::LogControl);
                     }
                 }
                 LogAction::Start => {
@@ -617,10 +669,10 @@ impl Processor {
     pub fn flush(&mut self) -> Option<FightOutcome> {
         let a = self.active.as_ref()?;
         match a.empty_since {
-            Some(at) => self.end_waiting(at),
+            Some(at) => self.end_waiting(at, EndReason::Shutdown),
             None => {
                 let at = a.last_activity_ms;
-                self.end_at(at)
+                self.end_at(at, EndReason::Shutdown)
             }
         }
     }
@@ -631,14 +683,14 @@ impl Processor {
         // `inactive_ms`).
         if let Some(at) = a.empty_since {
             return if now_ms.saturating_sub(at) > self.rules.regroup_ms {
-                self.end_waiting(at)
+                self.end_waiting(at, EndReason::RegroupTimeout)
             } else {
                 None
             };
         }
         let last = a.last_activity_ms;
         if now_ms.saturating_sub(last) > self.rules.inactive_ms {
-            self.end_at(last)
+            self.end_at(last, EndReason::Inactive)
         } else {
             None
         }
@@ -713,6 +765,12 @@ impl Processor {
                 condi: self.condi.clone(),
                 condi_write: self.rules.condi_write,
                 map_exit: false,
+                start_reason: if trigger.is_some() {
+                    StartReason::Combat
+                } else {
+                    StartReason::LogControl
+                },
+                end_reason: None,
             },
             last_activity_ms: time_ms,
             in_combat,
@@ -831,7 +889,7 @@ impl Processor {
         if !empties {
             None
         } else if self.rules.regroup_ms == 0 {
-            self.end_at(time_ms)
+            self.end_at(time_ms, EndReason::SquadLeftCombat)
         } else {
             a.empty_since = Some(time_ms);
             None
@@ -840,10 +898,10 @@ impl Processor {
 
     /// End the recording fight now (map change, core off, `LogControl::End`), or at the last
     /// exit if it is waiting for the squad to come back.
-    fn end_now(&mut self, time_ms: u64) -> Option<FightOutcome> {
+    fn end_now(&mut self, time_ms: u64, reason: EndReason) -> Option<FightOutcome> {
         match self.active.as_ref()?.empty_since {
-            Some(at) => self.end_waiting(at),
-            None => self.end_at(time_ms),
+            Some(at) => self.end_waiting(at, reason),
+            None => self.end_at(time_ms, reason),
         }
     }
 
@@ -852,18 +910,19 @@ impl Processor {
     /// back (a squad hit or combat enter would have cancelled the wait), but it can still be the
     /// squad's: heals, cleanses, boons and other non-strike events on or by squad members, as well
     /// as everything around them.
-    fn end_waiting(&mut self, at: u64) -> Option<FightOutcome> {
+    fn end_waiting(&mut self, at: u64, reason: EndReason) -> Option<FightOutcome> {
         let a = self.active.as_mut()?;
         a.fight.events.retain(|&(t, _)| t <= at);
-        self.end_at(at)
+        self.end_at(at, reason)
     }
 
-    fn end_at(&mut self, end_ms: u64) -> Option<FightOutcome> {
+    fn end_at(&mut self, end_ms: u64, reason: EndReason) -> Option<FightOutcome> {
         let skipping = self.skipping();
         let active = self.active.take()?;
         let counted = active.counted;
         let mut fight = active.fight;
         fight.end_ms = end_ms.max(fight.start_ms);
+        fight.end_reason = Some(reason);
         // Enemies fought up to the end (a fight that waited in vain ends at the last exit).
         let enemies = enemy_count(&active.enemies, fight.end_ms);
         let duration_ms = fight.end_ms - fight.start_ms;
@@ -2116,5 +2175,143 @@ mod tests {
         let (f, _) = ended(p.push(10_000, &combat(2, false)));
         assert_eq!(f.events.len(), 4);
         assert_eq!(f.end_ms, 10_000);
+    }
+
+    fn log_end() -> Event {
+        Event::LogControl {
+            action: LogAction::End,
+            reason: 0,
+        }
+    }
+
+    #[test]
+    fn reason_names_are_the_meta_strings() {
+        assert_eq!(StartReason::Combat.as_str(), "combat");
+        assert_eq!(StartReason::LogControl.as_str(), "log_control");
+        assert_eq!(EndReason::MapExit.as_str(), "map_exit");
+        assert_eq!(EndReason::LogControl.as_str(), "log_control");
+        assert_eq!(EndReason::Status.as_str(), "status");
+        assert_eq!(EndReason::SquadLeftCombat.as_str(), "squad_out_of_combat");
+        assert_eq!(EndReason::RegroupTimeout.as_str(), "regroup_timeout");
+        assert_eq!(EndReason::Inactive.as_str(), "inactive");
+        assert_eq!(EndReason::Shutdown.as_str(), "shutdown");
+    }
+
+    #[test]
+    fn combat_start_is_its_reason() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        let a = p.active.as_ref().unwrap();
+        assert_eq!(a.fight.start_reason, StartReason::Combat);
+        assert_eq!(a.fight.end_reason, None, "None while recording");
+    }
+
+    #[test]
+    fn log_control_start_is_its_reason() {
+        let mut p = p();
+        p.push(
+            100,
+            &Event::LogControl {
+                action: LogAction::Start,
+                reason: 0,
+            },
+        );
+        assert_eq!(
+            p.active.as_ref().unwrap().fight.start_reason,
+            StartReason::LogControl
+        );
+    }
+
+    #[test]
+    fn log_control_end_is_its_reason() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        let (f, _) = ended(p.push(12_000, &log_end()));
+        assert_eq!(f.end_reason, Some(EndReason::LogControl));
+    }
+
+    #[test]
+    fn log_control_end_while_waiting_keeps_its_reason() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        let (f, _) = ended(p.push(16_000, &log_end()));
+        assert_eq!(f.end_ms, 15_000);
+        assert_eq!(f.end_reason, Some(EndReason::LogControl));
+    }
+
+    #[test]
+    fn map_exit_end_is_its_reason() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &map(38));
+        p.push(1000, &combat(1, true));
+        let (f, _) = ended(p.push(13_000, &map(95)));
+        assert_eq!(f.end_reason, Some(EndReason::MapExit));
+    }
+
+    #[test]
+    fn status_trip_end_is_its_reason() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &status(0, 1_700_000_000));
+        p.push(1000, &combat(1, true));
+        let (f, _) = ended(p.push(13_000, &status(2, 1_700_000_013)));
+        assert_eq!(f.end_reason, Some(EndReason::Status));
+    }
+
+    #[test]
+    fn squad_left_combat_end_is_its_reason() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        let (f, _) = ended(p.push(15_000, &combat(1, false)));
+        assert_eq!(f.end_reason, Some(EndReason::SquadLeftCombat));
+    }
+
+    #[test]
+    fn regroup_expiry_is_its_reason() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        let (f, _) = ended(p.tick(20_001));
+        assert_eq!(f.end_ms, 15_000);
+        assert_eq!(f.end_reason, Some(EndReason::RegroupTimeout));
+    }
+
+    #[test]
+    fn inactivity_end_is_its_reason() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(11_000, &strike(1, 100));
+        let (f, _) = ended(p.tick(31_001));
+        assert_eq!(f.end_ms, 11_000);
+        assert_eq!(f.end_reason, Some(EndReason::Inactive));
+    }
+
+    #[test]
+    fn flush_end_is_its_reason() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(12_000, &strike(1, 100));
+        let (f, _) = ended(p.flush());
+        assert_eq!(f.end_reason, Some(EndReason::Shutdown));
+    }
+
+    #[test]
+    fn flush_while_waiting_is_its_reason() {
+        let mut p = p_grace();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        let (f, _) = ended(p.flush());
+        assert_eq!(f.end_ms, 15_000);
+        assert_eq!(f.end_reason, Some(EndReason::Shutdown));
     }
 }
