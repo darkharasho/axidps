@@ -125,8 +125,8 @@ mod tests {
         let r = &rows[v + 1];
         assert_eq!(r.skillid, 0x102);
         assert_eq!(r.pad, SIG);
-        assert_eq!(r.src_agent, 0x0807_0605_0403_0201);
-        assert_eq!(r.dst_agent, 0x100f_0e0d_0c0b_0a09);
+        assert_eq!(r.src_agent, u64::from_le_bytes(id[..8].try_into().unwrap()));
+        assert_eq!(r.dst_agent, u64::from_le_bytes(id[8..].try_into().unwrap()));
         assert_eq!(r.time, 10);
     }
 
