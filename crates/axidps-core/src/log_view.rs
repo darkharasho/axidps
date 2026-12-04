@@ -1418,6 +1418,7 @@ mod tests {
             meta,
             None,
             None,
+            &Default::default(),
         )
         .unwrap();
         // No `.zevtc` on disk: META alone answers.
@@ -1439,6 +1440,7 @@ mod tests {
             meta,
             None,
             None,
+            &Default::default(),
         )
         .unwrap();
         assert!(summary_of(&half).is_err());
@@ -1467,6 +1469,7 @@ mod tests {
             meta,
             None,
             None,
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(summary_of(&zevtc).unwrap(), scanned);
@@ -1487,6 +1490,7 @@ mod tests {
             meta,
             Some(&frozen),
             None,
+            &Default::default(),
         )
         .unwrap();
         let v = LogView::open(&zevtc).unwrap();
@@ -1532,7 +1536,15 @@ mod tests {
         let good = {
             let dir = scratch("good");
             let p = dir.join("g.axlog");
-            crate::axlog_out::write_axlog_file(&p, &raw, meta, Some(&frozen), None).unwrap();
+            crate::axlog_out::write_axlog_file(
+                &p,
+                &raw,
+                meta,
+                Some(&frozen),
+                None,
+                &Default::default(),
+            )
+            .unwrap();
             let b = std::fs::read(&p).unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
             b
@@ -1598,6 +1610,7 @@ mod tests {
             axlog_format::Meta::default(),
             None,
             None,
+            &Default::default(),
         )
         .unwrap();
         let v = LogView::open(&zevtc).unwrap();
