@@ -7,12 +7,15 @@ use axidps_protocol::v2::PROTOCOL_VERSION;
 pub const SIG: u32 = 0x4449_5841; // public-check:ok
 /// 2: the versions row's DLL version is `axidps_protocol::ident::pack_version` of the DLL's build
 /// version (release candidates apart). Revision 1 packed `major << 16 | minor << 8 | patch` of a
-/// crate version that never changed (0.1.0).
-pub const REVISION: u64 = 2;
+/// crate version that never changed (0.1.0). 3: adds the fight-id row (`ROW_FIGHT_ID`), pairing
+/// the log with its `.axlog`.
+pub const REVISION: u64 = 3;
 /// Ring events dropped during the fight.
 pub const ROW_DROPS: u32 = 0x100;
 /// `src_agent` = DLL version (see [`REVISION`]), `dst_agent` = protocol version.
 pub const ROW_VERSIONS: u32 = 0x101;
+/// `src_agent` = bytes 0..8 and `dst_agent` = bytes 8..16 of the fight id, little-endian.
+pub const ROW_FIGHT_ID: u32 = 0x102;
 /// Group rows written: core, buffs, casts, condition, positions, markers, effects, heal, objectives.
 pub const GROUPS: usize = 9;
 
@@ -26,13 +29,14 @@ pub fn rows(
     group_state: [u8; 16],
     dropped: u64,
     dll_version: u32,
+    fight_id: [u8; 16],
 ) -> (Vec<EvtcEvent>, EvtcEvent) {
     let row = |time: u64| EvtcEvent {
         time,
         is_statechange: STATECHANGE_EXTENSION,
         ..Default::default()
     };
-    let mut out = Vec::with_capacity(GROUPS + 2);
+    let mut out = Vec::with_capacity(GROUPS + 3);
     out.push(EvtcEvent {
         src_agent: u64::from(SIG) | (REVISION << 32),
         pad: 0,
@@ -51,6 +55,14 @@ pub fn rows(
         skillid: ROW_VERSIONS,
         src_agent: u64::from(dll_version),
         dst_agent: u64::from(PROTOCOL_VERSION),
+        ..row(start_ms)
+    });
+    let half = |i: usize| u64::from_le_bytes(fight_id[i..i + 8].try_into().unwrap_or([0; 8]));
+    out.push(EvtcEvent {
+        pad: SIG,
+        skillid: ROW_FIGHT_ID,
+        src_agent: half(0),
+        dst_agent: half(8),
         ..row(start_ms)
     });
     let drops = EvtcEvent {
@@ -78,6 +90,11 @@ pub const HEAL_TARGET_DOWNED: u8 = 1 << 5;
 pub const HEAL_FROM_DST: u8 = 1 << 6;
 pub const HEAL_FROM_SRC: u8 = 1 << 7;
 
+/// The fight id as 32 lowercase hex characters, bytes in order (`META.fight_id`).
+pub fn fight_id_hex(id: &[u8; 16]) -> String {
+    id.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The healing extension's registration row, as the addon writes it with extension event `e9` at squad
 /// combat start: `is_statechange` 40, `pad` 0, `src_agent` = signature | revision << 32 |
 /// version length << 56, `dst_agent` = the version string's bytes.
@@ -92,5 +109,34 @@ pub fn healing_registration(time: u64) -> EvtcEvent {
             | ((HEALING_VERSION.len() as u64) << 56),
         dst_agent: u64::from_le_bytes(version),
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fight_id_row_follows_versions_row() {
+        let id: [u8; 16] = std::array::from_fn(|i| i as u8 + 1);
+        let (rows, _) = rows(10, 20, [0; 16], 0, 0, id);
+        assert_eq!(rows[0].src_agent >> 32, 3);
+        let v = rows.iter().position(|e| e.skillid == ROW_VERSIONS).unwrap();
+        let r = &rows[v + 1];
+        assert_eq!(r.skillid, 0x102);
+        assert_eq!(r.pad, SIG);
+        assert_eq!(r.src_agent, 0x0807_0605_0403_0201);
+        assert_eq!(r.dst_agent, 0x100f_0e0d_0c0b_0a09);
+        assert_eq!(r.time, 10);
+    }
+
+    #[test]
+    fn fight_id_hex_is_lowercase_byte_order() {
+        let mut id = [0u8; 16];
+        id[0] = 0xAB;
+        id[15] = 0x01;
+        let s = fight_id_hex(&id);
+        assert_eq!(s.len(), 32);
+        assert!(s.starts_with("ab00") && s.ends_with("01"));
     }
 }

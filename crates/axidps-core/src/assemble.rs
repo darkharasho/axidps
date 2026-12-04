@@ -1103,7 +1103,14 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
         }) => (group_state, dll_version),
         _ => ([UNKNOWN_GROUP_STATE; 16], 0),
     };
-    let (ext, drops) = extension::rows(f.start_ms, f.end_ms, group_state, f.dropped, dll_version);
+    let (ext, drops) = extension::rows(
+        f.start_ms,
+        f.end_ms,
+        group_state,
+        f.dropped,
+        dll_version,
+        f.fight_id,
+    );
     events.extend(ext);
     // The healing extension's registration, when its rows can be in this log: the condition
     // group (the combat-hit capture) was live, or a heal came in.
@@ -2333,6 +2340,7 @@ mod tests {
 
     fn fight(events: Vec<(u64, Event)>) -> Fight {
         Fight {
+            fight_id: [0; 16],
             start_ms: 1000,
             end_ms: 5000,
             events,
@@ -2468,11 +2476,25 @@ mod tests {
     }
 
     #[test]
+    fn build_log_carries_the_fight_id_once() {
+        let mut f = fight(vec![]);
+        f.fight_id = [7; 16];
+        let l = build_log(&f, &world());
+        let ids: Vec<_> = sc_rows(&l, 40)
+            .into_iter()
+            .filter(|e| e.pad == extension::SIG && e.skillid == extension::ROW_FIGHT_ID)
+            .collect();
+        assert_eq!(ids.len(), 1);
+        assert_eq!(ids[0].src_agent, u64::from_le_bytes([7; 8]));
+        assert_eq!(ids[0].dst_agent, u64::from_le_bytes([7; 8]));
+    }
+
+    #[test]
     fn extension_registration_and_group_rows() {
         let l = build_log(&fight(vec![]), &world());
         let ext = sc_rows(&l, 40);
         let reg_row = ext.iter().find(|e| e.pad == 0).unwrap();
-        assert_eq!(reg_row.src_agent, 0x4449_5841 | 2 << 32); // public-check:ok
+        assert_eq!(reg_row.src_agent, 0x4449_5841 | 3 << 32); // public-check:ok
         let groups: Vec<_> = ext
             .iter()
             .filter(|e| e.pad == extension::SIG && e.skillid < 9)
@@ -2644,7 +2666,7 @@ mod tests {
             (40, extension::SIG, 0x100, 7)
         );
         assert_eq!(l.events[n - 1].is_statechange, 10);
-        let (_, row) = extension::rows(0, 0, [0; 16], u64::MAX, 0);
+        let (_, row) = extension::rows(0, 0, [0; 16], u64::MAX, 0, [0; 16]);
         assert_eq!(row.value, i32::MAX);
     }
 
@@ -4541,9 +4563,9 @@ mod tests {
             (e.time, e.value, e.skillid, e.pad, e.is_offcycle),
             (1000, 0, 0, 0, 0)
         );
-        // After the axidps rows (its versions row is the last of them).
+        // After the axidps rows (its fight-id row is the last of them).
         let at = l.events.iter().position(|x| x == e).unwrap();
-        assert_eq!(l.events[at - 1].skillid, extension::ROW_VERSIONS);
+        assert_eq!(l.events[at - 1].skillid, extension::ROW_FIGHT_ID);
         // A heal alone (group state unknown) also writes it.
         let mut f = fight(vec![(2000, heal(1, 1, 718, 5, 0, true))]);
         f.status = None;

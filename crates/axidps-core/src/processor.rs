@@ -68,9 +68,31 @@ impl EndReason {
     }
 }
 
+/// A random non-zero id. If the OS has no randomness (it should), hash the start time and the
+/// clock instead of panicking.
+fn new_fight_id(start_ms: u64) -> [u8; 16] {
+    let mut id = [0u8; 16];
+    if getrandom::fill(&mut id).is_err() || id == [0; 16] {
+        use std::hash::{BuildHasher, Hasher};
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        for (i, half) in id.chunks_mut(8).enumerate() {
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u64(start_ms);
+            h.write_u128(nanos);
+            h.write_usize(i);
+            half.copy_from_slice(&(h.finish() | 1).to_le_bytes());
+        }
+    }
+    id
+}
+
 /// One recorded fight.
 #[derive(Debug, Clone)]
 pub struct Fight {
+    /// Random per fight; the `.zevtc`'s AXID row and the `.axlog`'s `META.fight_id` carry it.
+    pub fight_id: [u8; 16],
     pub start_ms: u64,
     pub end_ms: u64,
     /// Every event that arrived while recording, in order, starting with the triggering one. A
@@ -745,6 +767,7 @@ impl Processor {
         }
         self.active = Some(Active {
             fight: Fight {
+                fight_id: new_fight_id(time_ms),
                 start_ms: time_ms,
                 end_ms: time_ms,
                 events: Vec::new(),
@@ -1048,6 +1071,23 @@ mod tests {
             Some(FightOutcome::Ended { fight, registry }) => (fight, registry),
             other => panic!("expected Ended, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn each_fight_gets_its_own_id() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(1000, &combat(2, true));
+        p.push(12_000, &combat(1, false));
+        let (a, _) = ended(p.push(15_000, &combat(2, false)));
+        p.push(100_000, &combat(1, true));
+        p.push(101_000, &combat(2, true));
+        p.push(112_000, &combat(1, false));
+        let (b, _) = ended(p.push(115_000, &combat(2, false)));
+        assert_ne!(a.fight_id, [0; 16]);
+        assert_ne!(b.fight_id, [0; 16]);
+        assert_ne!(a.fight_id, b.fight_id);
     }
 
     #[test]

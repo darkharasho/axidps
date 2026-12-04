@@ -414,7 +414,23 @@ fn replay_of_a_recording_writes_the_same_log() {
         String::from_utf8_lossy(&o2.stderr)
     );
 
-    let read = |p: PathBuf| axidps_evtc::unzevtc(&std::fs::read(p).unwrap()).unwrap();
+    // The fight id is random per run: blank the AXID fight-id row's agents (skillid 0x102,
+    // is_statechange 40, pad "AXID") so the rest compares event for event.
+    let read = |p: PathBuf| {
+        let mut v = axidps_evtc::unzevtc(&std::fs::read(p).unwrap()).unwrap();
+        let mut blanked = 0;
+        for i in 0..v.len().saturating_sub(63) {
+            if v[i + 36..i + 40] == 0x102u32.to_le_bytes()
+                && v[i + 56] == 40
+                && v[i + 60..i + 64] == 0x4449_5841u32.to_le_bytes() // public-check:ok
+            {
+                v[i + 8..i + 24].fill(0);
+                blanked += 1;
+            }
+        }
+        assert_eq!(blanked, 1, "one fight-id row");
+        v
+    };
     let a = read(only_log(&live, "zevtc"));
     let b = read(only_log(&again, "zevtc"));
     assert!(a == b, "replayed log differs (live stdout: {o})");

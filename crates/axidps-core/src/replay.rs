@@ -232,7 +232,9 @@ mod tests {
         let mut p = Processor::new(WvwRules::default());
         let mut logs = Vec::new();
         for s in steps {
-            if let Some(FightOutcome::Ended { fight, registry }) = apply(&mut p, &s) {
+            if let Some(FightOutcome::Ended { mut fight, registry }) = apply(&mut p, &s) {
+                // The id is random per fight; the runs are compared event for event.
+                fight.fight_id = [0; 16];
                 logs.push(encode(&build_log(&fight, &registry)));
             }
         }
