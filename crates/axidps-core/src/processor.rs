@@ -29,6 +29,7 @@ pub enum StartReason {
 }
 
 impl StartReason {
+    /// The text saved in the `.axlog` `META`. It is a stable on-disk contract: don't rename it.
     pub fn as_str(self) -> &'static str {
         match self {
             StartReason::Combat => "combat",
@@ -55,6 +56,7 @@ pub enum EndReason {
 }
 
 impl EndReason {
+    /// The text saved in the `.axlog` `META`. It is a stable on-disk contract: don't rename it.
     pub fn as_str(self) -> &'static str {
         match self {
             EndReason::MapExit => "map_exit",

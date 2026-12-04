@@ -175,6 +175,63 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The `0x102` AXID row's fight id in an EVTC, as hex.
+    fn zevtc_fight_id(evtc: &[u8]) -> Vec<String> {
+        use axidps_evtc::{AGENT_SIZE, EVENT_SIZE, HEADER_SIZE, SKILL_SIZE};
+        let u32_at = |o: usize| u32::from_le_bytes(evtc[o..o + 4].try_into().unwrap()) as usize;
+        let agents = u32_at(HEADER_SIZE);
+        let skills_at = HEADER_SIZE + 4 + agents * AGENT_SIZE;
+        let events_at = skills_at + 4 + u32_at(skills_at) * SKILL_SIZE;
+        evtc[events_at..]
+            .chunks_exact(EVENT_SIZE)
+            .filter(|e| {
+                e[56] == 40
+                    && u32::from_le_bytes(e[60..64].try_into().unwrap()) == crate::extension::SIG
+                    && u32::from_le_bytes(e[36..40].try_into().unwrap())
+                        == crate::extension::ROW_FIGHT_ID
+            })
+            .map(|e| {
+                let mut id = [0u8; 16];
+                id[..8].copy_from_slice(&e[8..16]);
+                id[8..].copy_from_slice(&e[16..24]);
+                fight_id_hex(&id)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_written_fight_has_the_same_id_in_both_files() {
+        let mut f = fight(vec![]);
+        f.fight_id = [
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54,
+            0x32, 0x10,
+        ];
+        let end_ms = 1_795_032_361_000;
+        let meta = fight_meta(&f, &world(), end_ms, None);
+        let log = crate::assemble::build_log(&f, &world());
+        let dir = std::env::temp_dir().join(format!("axidps-axlog-id-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let to_local = |s: i64| chrono::DateTime::from_timestamp(s, 0).unwrap().naive_utc();
+        let zevtc = crate::output::write_fight(
+            &dir,
+            &log,
+            (end_ms / 1000) as i64,
+            to_local,
+            meta,
+            None,
+            |_, e| panic!("{e}"),
+        )
+        .unwrap();
+
+        let axlog = axlog_format::read_axlog(&std::fs::read(axlog_path(&zevtc)).unwrap()).unwrap();
+        let in_meta = axlog.meta.fight_id.expect("META has the fight id");
+        let evtc = axidps_evtc::unzevtc(&std::fs::read(&zevtc).unwrap()).unwrap();
+        assert_eq!(zevtc_fight_id(&evtc), vec![in_meta.clone()]);
+        assert_eq!(in_meta, "0123456789abcdeffedcba9876543210");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn view_round_trips() {
         let view = LogView::from_bytes(&axidps_evtc::encode(&crate::assemble::build_log(

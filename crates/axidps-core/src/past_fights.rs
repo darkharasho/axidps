@@ -5,8 +5,8 @@
 //! started (`PastFights::set_session_start`). Each entry's name, length and map
 //! come from a cheap read of its log, kept in `fights.json` in the config folder so a restart
 //! doesn't read them all again. When the overlay picks one (ui.json `past`), it is read on a
-//! background thread: from the `.axilog` core saved beside its log (the live meter's own numbers),
-//! else the log is parsed with axilog. The feed then carries that fight's numbers in place of the
+//! background thread: from the `.axlog` core saved beside its log (its `VIEW`, the live meter's own numbers; an
+//! older `.axilog` still reads), else the log is parsed with axilog. The feed then carries that fight's numbers in place of the
 //! live ones, in the same shapes, until Live is picked or a new fight starts.
 //!
 //! A fight's id is its log's time stamp as digits (`20261128-194623` -> `20261128194623`): the

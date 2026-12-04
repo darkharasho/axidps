@@ -21,7 +21,7 @@ pub const GROUPS: usize = 9;
 
 const STATECHANGE_EXTENSION: u8 = 40;
 
-/// The rows that follow LOG_START (registration, 9 group rows, versions), and the drops row
+/// The rows that follow LOG_START (registration, 9 group rows, versions, fight id), and the drops row
 /// that goes just before LOG_END. `dropped` saturates into the row's `value`.
 pub fn rows(
     start_ms: u64,

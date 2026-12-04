@@ -633,7 +633,7 @@ pub struct LiveStats {
     squad_track: Vec<[f32; 2]>,
     /// The last name worked out from them, by their lengths then.
     name_cache: Option<((usize, usize), Option<String>)>,
-    /// The fight that just ended, frozen as our own record of it (saved as its `.axilog`).
+    /// The fight that just ended, frozen as our own record of it (saved as its `.axlog` `VIEW`).
     frozen: Option<crate::log_view::LogView>,
     /// The last ended fight's Details for every account, and its length: while a new fight has
     /// no numbers yet the overlay still shows that one, so the feed carries its Details too.

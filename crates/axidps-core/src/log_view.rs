@@ -976,10 +976,12 @@ fn read_axlog_view(path: &Path) -> io::Result<LogView> {
 
 /// [`LogView::summary`] for the log at `path` without analyzing it: from its `.axlog` `META` or
 /// `.axilog` when it has one, else the file is streamed and only the agent table and a few kinds
-/// of rows are kept.
+/// of rows are kept. A `META` without a `fight_name` (the fight had no frozen view) doesn't
+/// answer: the later sources can still work a name out.
 pub fn summary_of(path: &Path) -> io::Result<Summary> {
     if let Ok(f) = std::fs::File::open(crate::axlog_out::axlog_path(path))
         && let Ok(s) = axlog_summary(&mut io::BufReader::new(f))
+        && s.name.is_some()
     {
         return Ok(s);
     }
@@ -1429,6 +1431,29 @@ mod tests {
             .unwrap();
         assert!(summary_of(&half).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn nameless_meta_falls_through_to_the_scan() {
+        let (_, raw, _) = fight_with(None);
+        let zbytes = axidps_evtc::zevtc("x", &raw);
+        let name = "20261118-200601_axidps.zevtc";
+        // What the scan alone gives for this log.
+        let plain = scratch("nameless-plain");
+        std::fs::write(plain.join(name), &zbytes).unwrap();
+        let scanned = summary_of(&plain.join(name)).unwrap();
+        assert!(scanned.name.is_some());
+        // The same log with an `.axlog` whose META has times but no name.
+        let dir = scratch("nameless");
+        let zevtc = dir.join(name);
+        std::fs::write(&zevtc, &zbytes).unwrap();
+        let mut meta = meta_at(Some(1_700_000_000_000), Some(1_700_000_061_500));
+        meta.fight_name = None;
+        crate::axlog_out::write_axlog_file(&crate::axlog_out::axlog_path(&zevtc), &raw, meta, None)
+            .unwrap();
+        assert_eq!(summary_of(&zevtc).unwrap(), scanned);
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&plain).unwrap();
     }
 
     #[test]
