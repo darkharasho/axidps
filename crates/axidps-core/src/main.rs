@@ -1134,10 +1134,12 @@ fn finish(writer: Rc<RefCell<LogWriter>>) -> ExitCode {
     }
 }
 
-/// The folders past fights are listed from: the log folder in use, then the folder older
-/// versions saved to (arcdps's), so fights saved there still show.
+/// The folders past fights are listed from: the log folder in use, then the arcdps folder
+/// beside it (the prefix the game runs in), then the default arcdps folder older versions
+/// saved to, so fights saved there still show. The scan skips a folder it already read.
 fn scan_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![dir.to_path_buf()];
+    dirs.extend(axidps_core::output::legacy_log_dir_beside(dir));
     dirs.extend(axidps_core::output::legacy_log_dir());
     dirs
 }

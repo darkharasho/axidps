@@ -102,6 +102,20 @@ pub fn legacy_log_dir() -> Option<PathBuf> {
     }
 }
 
+/// The arcdps folder beside a log folder in the default layout: for
+/// `<docs>/Guild Wars 2/axidps/logs` this is `<docs>/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`.
+/// This finds old fights in the prefix the game actually runs in (Lutris, Bottles, a second
+/// Steam library), which [`legacy_log_dir`] cannot. `None` for any other folder.
+pub fn legacy_log_dir_beside(dir: &Path) -> Option<PathBuf> {
+    let logs = dir.file_name()?;
+    let axidps = dir.parent()?;
+    let gw2 = axidps.parent()?;
+    if logs != "logs" || axidps.file_name()? != "axidps" || gw2.file_name()? != "Guild Wars 2" {
+        return None;
+    }
+    Some(legacy_default_log_dir(gw2.parent()?))
+}
+
 /// [`legacy_log_dir`] under the Proton prefix found from `home` (same guard as [`proton_log_dir`]).
 #[cfg_attr(windows, allow(dead_code))]
 fn proton_legacy_log_dir(home: &Path) -> Option<PathBuf> {
@@ -536,5 +550,19 @@ mod tests {
         .unwrap();
         assert!(!contains(&agnt, stranger));
         assert!(!contains(&zevtc, stranger) && !contains(&axlog, stranger));
+    }
+}
+
+#[cfg(test)]
+mod legacy_beside_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_folder_beside_the_default_layout() {
+        let docs = Path::new("/pfx/drive_c/users/steamuser/Documents");
+        let dir = default_log_dir(docs);
+        assert_eq!(legacy_log_dir_beside(&dir), Some(legacy_default_log_dir(docs)));
+        assert_eq!(legacy_log_dir_beside(Path::new("/custom/logs")), None);
+        assert_eq!(legacy_log_dir_beside(&legacy_default_log_dir(docs)), None);
     }
 }
