@@ -136,6 +136,9 @@ const axidpsCustom = (() => {
   const HEAD_KINDS = ["text", "icons"];
   // cells "bars": a table's boon cells sit on a bar as wide as the value, red to green (arcdps's boon table).
   const CELL_KINDS = ["plain", "bars"];
+  // pcts "scale": a table's % cells (boon uptime and generation, % share columns) are coloured by
+  // their value, red at 0% to green at 100% (arcdps's boon table). Off ("plain") by default.
+  const PCT_KINDS = ["plain", "scale"];
   // A column's width (px at Normal text) when dragged in the window.
   const MIN_COL = 16, MAX_COL = 400;
   // A boons window with no measure left.
@@ -192,6 +195,7 @@ const axidpsCustom = (() => {
       id, name, rows, stats,
       heads: HEAD_KINDS.includes(raw.heads) ? raw.heads : "text",
       cells: CELL_KINDS.includes(raw.cells) ? raw.cells : "plain",
+      pcts: PCT_KINDS.includes(raw.pcts) ? raw.pcts : "plain",
       nameMax: nm >= 1 ? Math.min(nm, NAME_MAX) : null,
       widths,
       who: {base: BASES.includes(who.base) ? who.base : "squad", filters},
@@ -307,6 +311,50 @@ const axidpsCustom = (() => {
     if (!st || st.kind !== "boon" || v == null || !Number.isFinite(v)) return null;
     const frac = Math.max(0, Math.min(1, v / (st.intensity ? BAR_STACKS : 100)));
     return {frac, hue: Math.round(frac * 120)};
+  }
+
+  // A % cell's value as 0-1 of 100% (clamped: generation can pass 100%): a boon's uptime or
+  // generation, or a column shown as a share (as "share"). null for a cell that is no % (stacks of
+  // Might and Stability, totals, rates, a pair's bracketed share) or has no number.
+  function pctFrac(key, as, v) {
+    const st = STATS[key];
+    if (!st || v == null || !Number.isFinite(v)) return null;
+    const pct = st.kind === "boon" ? !st.intensity : !st.kind && !st.pair && as === "share";
+    return pct ? Math.max(0, Math.min(1, v / 100)) : null;
+  }
+
+  // The colour of a % cell's text (pcts "scale") at frac 0-1: from the theme's bad colour (0) to
+  // its good colour (1), the hue going the short way round (red, orange, yellow, green), then made
+  // lighter on a dark background or darker on a light one until it reads (contrast 4.5:1 or more).
+  // bad, good and bg: "#rrggbb". Returns "#rrggbb".
+  const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  function rgbHsl([r, g, b]) {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    if (!d) return [0, 0, l];
+    const s = d / (1 - Math.abs(2 * l - 1));
+    const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, s, l];
+  }
+  function hslRgb(h, s, l) {
+    const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+    const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return [r + m, g + m, b + m];
+  }
+  const lum = rgb => {
+    const [r, g, b] = rgb.map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const PCT_CONTRAST = 4.5;
+  function pctInk(frac, bad, good, bg) {
+    const f = Math.max(0, Math.min(1, Number(frac) || 0));
+    const [hb, sb, lb] = rgbHsl(hexRgb(bad)), [hg, sg, lg] = rgbHsl(hexRgb(good)), back = hexRgb(bg);
+    const turn = ((hg - hb + 540) % 360) - 180;
+    const h = ((hb + turn * f) % 360 + 360) % 360, s = sb + (sg - sb) * f;
+    let l = lb + (lg - lb) * f;
+    const dark = lum(back) < 0.18;
+    for (let i = 0; i < 50 && contrast(hslRgb(h, s, l), back) < PCT_CONTRAST; i++) l = dark ? Math.min(1, l + 0.02) : Math.max(0, l - 0.02);
+    return "#" + hslRgb(h, s, l).map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("");
   }
 
   // A player's value for a catalog key. Totals for base keys; rates are per second; boons as a
@@ -793,6 +841,6 @@ const axidpsCustom = (() => {
   return {copyState, dropState, STATS, BASE_KEYS, FIGHT_KEYS, BOON_MEASURE_KEYS, CHART_KEYS, MAX_CUSTOM, MAX_STATS, NAME_MAX, SPANS, LOOKS, SQUAD_BOONS,
     MIN_COL, MAX_COL, colId, shortName,
     filterWho, statValue, computeRows, pageRows, normalizeSpec, normalizeAll, normalizeNames, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
-    boonRate, formatBoon, boonBar, headText, headWidth, colWidth};
+    boonRate, formatBoon, boonBar, pctFrac, pctInk, PCT_CONTRAST, headText, headWidth, colWidth};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsCustom;

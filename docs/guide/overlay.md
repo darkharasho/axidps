@@ -191,6 +191,7 @@ for every boon. A custom window's page:
 | How many rows | How many players show at once: Auto (**Players per table** on the Windows page) or a number. Scroll the wheel over the window for the rest. |
 | Boon headers | Short names (`Mgt`, `Qck`) or the boons' icons. Shown when a column is a boon. |
 | Boon cells | Plain numbers, or **Bars**: each boon cell sits on a bar as long as its uptime (or its stacks out of 25, for Might and Stability), from red to green, as in arcdps's boon table. Shown when a column is a boon. |
+| Percentages | Plain, or **Red to green**: each percentage is coloured by its value, red at 0% through orange and yellow to green at 100%, as in arcdps's boon table. Covers boon uptime and generation (a generation over 100% stays green) and columns shown as a share (`%`). Might and Stability count stacks, so they stay plain. With **Boon cells** on Bars, boon cells keep their bars and the colour goes on the other percentages. The colours come from your theme, so they read on every theme. Off by default; shown when a column is a percentage. |
 | Name length | Full names, or cut to 1 to 12 letters. |
 | Column widths | Drag the divider at the right edge of a column's header to make it narrower or wider (not while arranging windows: there a drag moves the window). **Reset widths** goes back to the usual sizes. |
 
