@@ -12,7 +12,7 @@
 //! A fight's id is its log's time stamp as digits (`20261128-194623` -> `20261128194623`): the
 //! same across restarts, and known as soon as the log is written.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -148,17 +148,34 @@ impl Index {
         }
     }
 
-    /// List the newest of our logs in `dir`: summaries from `fights.json`, the rest read from
-    /// their logs (newest first, so the list fills from the top). Run on its own thread.
-    pub fn scan(&self, dir: &Path) {
+    /// List the newest of our logs in `dirs` (the current log folder first, then the folder
+    /// older versions saved to): summaries from `fights.json`, the rest read from their logs
+    /// (newest first, so the list fills from the top). Each fight keeps the path it was found
+    /// at, so it is opened from that folder. Run on its own thread.
+    pub fn scan(&self, dirs: &[PathBuf]) {
         let cached = self.load_cache();
-        let mut files: Vec<(u64, PathBuf)> = std::fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|d| d.path())
-            .filter_map(|p| Some((id_of(&p)?, p)))
-            .collect();
+        let mut files: Vec<(u64, PathBuf)> = Vec::new();
+        let mut ids = HashSet::new();
+        let mut seen = HashSet::new();
+        for dir in dirs {
+            // The same folder reached two ways (the log folder set to the old one) is read once.
+            if !seen.insert(std::fs::canonicalize(dir).unwrap_or_else(|_| dir.clone())) {
+                continue;
+            }
+            for p in std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|d| d.path())
+            {
+                // A fight in two folders is listed from the first one.
+                if let Some(id) = id_of(&p)
+                    && ids.insert(id)
+                {
+                    files.push((id, p));
+                }
+            }
+        }
         files.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
         files.truncate(MAX);
         // Those found in the cache first, in one go.
@@ -502,6 +519,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Fights in both the current and the legacy folder are listed, each with the folder it was
+    /// found in; the same folder given twice (spelled differently) lists its fights once.
+    #[test]
+    fn scan_lists_both_folders_without_duplicates() {
+        let root = std::env::temp_dir().join(format!("axidps-past-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (new, old) = (root.join("new"), root.join("old"));
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::create_dir_all(&old).unwrap();
+        let a = "20261128-194623_axidps.zevtc";
+        let b = "20261129-101010_axidps.zevtc";
+        std::fs::write(new.join(a), b"x").unwrap();
+        std::fs::write(old.join(b), b"x").unwrap();
+        let cache = root.join("fights.json");
+        let row =
+            |f: &str| json!({"file": f, "end": 1, "duration_ms": 1000, "map": 38, "name": "EBG"});
+        std::fs::write(
+            &cache,
+            serde_json::to_vec(&json!([row(a), row(b)])).unwrap(),
+        )
+        .unwrap();
+        let ix = Index::new(Some(cache));
+        let alias = new.join("..").join("new");
+        ix.scan(&[new.clone(), old.clone(), alias]);
+        let e = ix.entries();
+        assert_eq!(e.len(), 2, "{e:?}");
+        assert_eq!(
+            e[0].path,
+            old.join(b),
+            "opened from the folder it was found in"
+        );
+        assert_eq!(e[1].path, new.join(a));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// The whole path on a real log folder: `AXIDPS_LOG_DIR=<dir> cargo test --release -p
     /// axidps-core --lib past_fights::tests::real_folder -- --ignored --nocapture`.
     #[test]
@@ -512,7 +564,7 @@ mod tests {
         };
         let ix = Index::new(None);
         let t = std::time::Instant::now();
-        ix.scan(Path::new(&dir));
+        ix.scan(&[PathBuf::from(&dir)]);
         let list = ix.entries();
         eprintln!("scan {:?}, {} fights", t.elapsed(), list.len());
         for e in &list {
