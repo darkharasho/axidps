@@ -425,8 +425,8 @@ dependencies = [
 
 [[package]]
 name = "axilog-api"
-version = "1.21.0"
-source = "git+https://github.com/darkharasho/axilog?rev=6e4cce5d67034c3146b6dc8f1ac49a6d362028e8#6e4cce5d67034c3146b6dc8f1ac49a6d362028e8"
+version = "1.23.0"
+source = "git+https://github.com/darkharasho/axilog?rev=6eb9b5765832cf699cb2209b78b1f70d09cad863#6eb9b5765832cf699cb2209b78b1f70d09cad863"
 dependencies = [
  "axilog-core",
  "axilog-ei",
@@ -438,8 +438,8 @@ dependencies = [
 
 [[package]]
 name = "axilog-core"
-version = "1.21.0"
-source = "git+https://github.com/darkharasho/axilog?rev=6e4cce5d67034c3146b6dc8f1ac49a6d362028e8#6e4cce5d67034c3146b6dc8f1ac49a6d362028e8"
+version = "1.23.0"
+source = "git+https://github.com/darkharasho/axilog?rev=6eb9b5765832cf699cb2209b78b1f70d09cad863#6eb9b5765832cf699cb2209b78b1f70d09cad863"
 dependencies = [
  "axlog-format",
  "flate2",
@@ -449,8 +449,8 @@ dependencies = [
 
 [[package]]
 name = "axilog-ei"
-version = "1.21.0"
-source = "git+https://github.com/darkharasho/axilog?rev=6e4cce5d67034c3146b6dc8f1ac49a6d362028e8#6e4cce5d67034c3146b6dc8f1ac49a6d362028e8"
+version = "1.23.0"
+source = "git+https://github.com/darkharasho/axilog?rev=6eb9b5765832cf699cb2209b78b1f70d09cad863#6eb9b5765832cf699cb2209b78b1f70d09cad863"
 dependencies = [
  "axilog-core",
  "axilog-schema",
@@ -460,8 +460,8 @@ dependencies = [
 
 [[package]]
 name = "axilog-schema"
-version = "1.21.0"
-source = "git+https://github.com/darkharasho/axilog?rev=6e4cce5d67034c3146b6dc8f1ac49a6d362028e8#6e4cce5d67034c3146b6dc8f1ac49a6d362028e8"
+version = "1.23.0"
+source = "git+https://github.com/darkharasho/axilog?rev=6eb9b5765832cf699cb2209b78b1f70d09cad863#6eb9b5765832cf699cb2209b78b1f70d09cad863"
 dependencies = [
  "axilog-core",
  "serde",
@@ -470,8 +470,8 @@ dependencies = [
 
 [[package]]
 name = "axlog-format"
-version = "1.21.0"
-source = "git+https://github.com/darkharasho/axilog?rev=6e4cce5d67034c3146b6dc8f1ac49a6d362028e8#6e4cce5d67034c3146b6dc8f1ac49a6d362028e8"
+version = "1.23.0"
+source = "git+https://github.com/darkharasho/axilog?rev=6eb9b5765832cf699cb2209b78b1f70d09cad863#6eb9b5765832cf699cb2209b78b1f70d09cad863"
 dependencies = [
  "crc32c",
  "serde",
