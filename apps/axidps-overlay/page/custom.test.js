@@ -68,7 +68,7 @@ test("normalizeSpec defaults", () => {
   assert.deepStrictEqual(normalizeSpec({}, "c1"), {
     id: "c1", name: "Window 1", rows: "players", stats: [{ key: "damage", as: "total" }],
     who: { base: "squad", filters: [] }, span: "fight", look: "table",
-    sort: { key: "damage", asc: false }, limit: null, heads: "text", cells: "plain", nameMax: null, widths: {},
+    sort: { key: "damage", asc: false }, limit: null, heads: "text", cells: "plain", pcts: "plain", nameMax: null, widths: {},
   });
   assert.deepStrictEqual(blankSpec("c3"), normalizeSpec({}, "c3"));
 });
@@ -118,7 +118,7 @@ test("migrateTables", () => {
   assert.deepStrictEqual(saved.custom, [{
     id: "c1", name: "Stab", rows: "players", stats: [{ key: "cleanses", as: "total" }],
     who: { base: "group", filters: [] }, span: "fight", look: "table",
-    sort: { key: "cleanses", asc: true }, limit: null, heads: "text", cells: "plain", nameMax: null, widths: {},
+    sort: { key: "cleanses", asc: true }, limit: null, heads: "text", cells: "plain", pcts: "plain", nameMax: null, widths: {},
   }]);
   assert.deepStrictEqual(saved.pos.c1, [5, 6]);
   assert.strictEqual(saved.open.c1, false);
@@ -959,6 +959,66 @@ test("normalizeSpec: cells", () => {
   assert.strictEqual(mk({}).cells, "plain");
   assert.strictEqual(mk({ cells: "bars" }).cells, "bars");
   assert.strictEqual(mk({ cells: "x" }).cells, "plain");
+});
+
+test("normalizeSpec: pcts (colour percentages) is off unless asked for", () => {
+  assert.strictEqual(mk({}).pcts, "plain");
+  assert.strictEqual(mk({ pcts: "scale" }).pcts, "scale");
+  assert.strictEqual(mk({ pcts: true }).pcts, "plain");
+  assert.strictEqual(mk({ pcts: "x" }).pcts, "plain");
+});
+
+test("pctFrac: boon uptime and generation, and share columns; never stacks, totals or pairs", () => {
+  assert.strictEqual(C.pctFrac("boon:1187:up", "total", 50), 0.5);
+  assert.strictEqual(C.pctFrac("boon:1187:squad", "total", 130), 1, "generation past 100% is full green");
+  assert.strictEqual(C.pctFrac("boon:1187:up", "total", 0), 0);
+  assert.strictEqual(C.pctFrac("boon:740:up", "total", 12), null, "Might is stacks");
+  assert.strictEqual(C.pctFrac("boon:1122:up", "total", 12), null, "Stability is stacks");
+  assert.strictEqual(C.pctFrac("damage", "share", 25), 0.25);
+  assert.strictEqual(C.pctFrac("damage", "total", 25), null);
+  assert.strictEqual(C.pctFrac("dps", "per_s", 25), null);
+  assert.strictEqual(C.pctFrac("dmg_pct", "total", 25), null, "a pair's bracketed share is not the cell");
+  assert.strictEqual(C.pctFrac("boon:1187:up", "total", null), null);
+  assert.strictEqual(C.pctFrac("boon:1187:up", "total", NaN), null);
+  assert.strictEqual(C.pctFrac("nope", "share", 5), null);
+});
+
+// Every theme's bad, good and window background, read from ui.js's THEMES.
+function themeInks() {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const tokens = JSON.parse("[" + /const TOKENS = \[([^\]]*)\]/.exec(ui)[1].replace(/\s+/g, " ") + "]");
+  const out = {};
+  for (const m of ui.matchAll(/\{id: "(\w+)", label: "[^"]*", t: \[([^\]]*)\]/g)) {
+    const t = JSON.parse("[" + m[2].replace(/\s+/g, " ") + "]");
+    out[m[1]] = {bad: t[tokens.indexOf("bad")], good: t[tokens.indexOf("good")], bg: t[tokens.indexOf("bg")]};
+  }
+  return out;
+}
+
+test("pctInk: red to green in each theme's own colours, readable on its background", () => {
+  const themes = themeInks();
+  assert.ok(Object.keys(themes).length >= 7, "found the themes");
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const lum = h => { const [r, g, b] = rgb(h).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const hue = h => { const [r, g, b] = rgb(h), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+    return d ? (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 : 0; };
+  for (const [id, t] of Object.entries(themes)) {
+    for (let f = 0; f <= 1.0001; f += 0.05) {
+      const ink = C.pctInk(f, t.bad, t.good, t.bg);
+      assert.match(ink, /^#[0-9a-f]{6}$/, id);
+      assert.ok(contrast(ink, t.bg) >= C.PCT_CONTRAST - 0.05, `${id} at ${Math.round(f * 100)}%: ${ink} on ${t.bg}`);
+    }
+    // Red at 0, yellow half way, green at 100.
+    const h0 = hue(C.pctInk(0, t.bad, t.good, t.bg)), h50 = hue(C.pctInk(0.5, t.bad, t.good, t.bg)), h100 = hue(C.pctInk(1, t.bad, t.good, t.bg));
+    assert.ok(h0 >= 330 || h0 <= 15, `${id} 0% is red (${h0})`);
+    assert.ok(h50 >= 35 && h50 <= 80, `${id} 50% is orange-yellow (${h50})`);
+    assert.ok(h100 >= 70 && h100 <= 160, `${id} 100% is green (${h100})`);
+  }
+  // Out of range clamps.
+  assert.strictEqual(C.pctInk(-1, "#ff0000", "#00ff00", "#000000"), C.pctInk(0, "#ff0000", "#00ff00", "#000000"));
+  assert.strictEqual(C.pctInk(2, "#ff0000", "#00ff00", "#000000"), C.pctInk(1, "#ff0000", "#00ff00", "#000000"));
 });
 
 test("boonBar: width by uptime (stacks out of 25), hue red to green", () => {

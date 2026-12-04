@@ -2502,6 +2502,14 @@ function boonCellAttrs(spec, key, v) {
   return ` class="bb" style="background:linear-gradient(to right, hsl(${b.hue} 62% 30% / .8), hsl(${b.hue} 70% 42% / .85))` +
     ` left center / calc(${pct}% - 1px) calc(100% - 2px) no-repeat"`;
 }
+// A % cell's colour (spec.pcts "scale"): red at 0% to green at 100%, in the theme's own bad and
+// good colours, kept readable on its background. "" when off or the cell is no %.
+function pctAttrs(spec, key, as, v) {
+  const f = spec.pcts === "scale" ? axidpsCustom.pctFrac(key, as, v) : null;
+  return f == null ? "" : ` style="color:${axidpsCustom.pctInk(f, T("bad"), T("good"), T("bg"))}"`;
+}
+// The table has a % column for spec.pcts to colour.
+const hasPcts = spec => spec.rows === "boons" || spec.stats.some(s => axidpsCustom.pctFrac(s.key, s.as, 0) !== null);
 const statHead = s => axidpsCustom.headText(s);
 const statTip = s => STATS[s.key].tip + (s.as === "share" ? " (% of everyone shown)" :
   s.as === "per_s" && !STATS[s.key].rate ? " per second" : "");
@@ -2714,8 +2722,10 @@ function renderCustom(w) {
   for (const r of rows) if ((r.values[bi] || 0) > top) top = r.values[bi];
   const frac = r => (Math.max(0, r.values[bi] || 0) / top * 100).toFixed(1);
   const part = (s, p) => partial(STATS[s.key], p);
-  // A player's or subgroup's cell: dimmed when partial, a boon on its bar (spec.cells "bars").
-  const cell = (s, j, r, p) => `<td data-k="${esc(s.key)}"${part(s, p) ? ' class="part"' : boonCellAttrs(spec, s.key, r.values[j])}>` +
+  // A player's or subgroup's cell: dimmed when partial, a boon on its bar (spec.cells "bars"), else
+  // a % coloured by its value (spec.pcts "scale").
+  const cell = (s, j, r, p) => `<td data-k="${esc(s.key)}"${part(s, p) ? ' class="part"'
+    : boonCellAttrs(spec, s.key, r.values[j]) || pctAttrs(spec, s.key, s.as, r.values[j])}>` +
     `${esc(customText(s, r.values[j], null, p, view, r.shares && r.shares[j]))}</td>`;
   if (spec.look === "bars") {
     const s = spec.stats[0];
@@ -2738,7 +2748,8 @@ function renderCustom(w) {
         const u = skillIcon(p.boon);
         return `<tr class="p">${rk ? `<td>${w.offset + i + 1}</td>` : ""}<td class="l name">` +
           `${u ? `<img src="${esc(u)}" alt="">` : ""}${esc(axidpsCustom.shortName(p.name, spec.nameMax))}</td>` +
-          spec.stats.map((s, j) => `<td${boonCellAttrs(spec, r.keys[j], r.values[j])}>${esc(customText(s, r.values[j], r.keys[j]))}</td>`).join("") + `</tr>`;
+          spec.stats.map((s, j) => `<td${boonCellAttrs(spec, r.keys[j], r.values[j]) || pctAttrs(spec, r.keys[j], "total", r.values[j])}>` +
+            `${esc(customText(s, r.values[j], r.keys[j]))}</td>`).join("") + `</tr>`;
       }
       // A subgroup's row (rows "groups" or "both"): no player to open, no rank.
       if (p.subgroup) {
@@ -3269,6 +3280,7 @@ const SEG_TEXT = {
   rows: [["players", "A player"], ["groups", "A subgroup"], ["both", "Both"], ["total", "One total"], ["boons", "A boon"]],
   heads: [["text", "Short names"], ["icons", "Icons"]],
   cells: [["plain", "Plain"], ["bars", "Bars"]],
+  pcts: [["plain", "Plain"], ["scale", "Red to green"]],
   who: [["squad", "Squad"], ["group", "My subgroup"], ["me", "Just me"]],
   span: [["fight", "This fight"], ["last:10", "Last 10s"], ["last:30", "Last 30s"], ["last:60", "Last 60s"], ["session", "Whole session"]],
   look: [["table", "Table"], ["bars", "Bars"], ["number", "One number"], ["chart", "Chart"]],
@@ -3290,7 +3302,8 @@ function filterChoices(spec) {
 // only: the values offered (default: all of them).
 const seg = (f, cur, only) => `<div class="seg" data-f="${f}">` + SEG_TEXT[f].filter(([v]) => !only || only.includes(v)).map(([v, t]) =>
   `<button data-cact="set" data-v="${v}"${v === cur ? ' class="on"' : ""}>${t}</button>`).join("") + `</div>`;
-const crow = (label, body) => `<div class="crow"><span>${label}</span><div>${body}</div></div>`;
+// anchor: the row settings search lights up.
+const crow = (label, body, anchor) => `<div class="crow"${anchor ? ` data-anchor="${esc(anchor)}"` : ""}><span>${label}</span><div>${body}</div></div>`;
 const HEAL_KEY = k => /^heal/.test(k) || k === "hps" || k === "bps" || k === "barrier";
 
 // Column or subgroup choices a built-in table kept from before custom windows (they can no longer
@@ -3382,6 +3395,7 @@ function customSettings(spec, full, filterOpen, note, addOpen) {
   const sized = Object.keys(spec.widths || {}).length > 0;
   const look = (table && hasBoon ? crow("Boon headers", seg("heads", spec.heads)) : "") +
     (table && boonCells ? crow("Boon cells", seg("cells", spec.cells)) : "") +
+    (table && hasPcts(spec) ? crow("Percentages", seg("pcts", spec.pcts), "pcts") : "") +
     (named ? crow("Name length", `<div class="step"><button data-cact="names-" aria-label="Shorter">&minus;</button>` +
       `<b>${spec.nameMax ? `${spec.nameMax} letters` : "Full"}</b><button data-cact="names+" aria-label="Longer"` +
       `${spec.nameMax ? "" : " disabled"}>+</button></div>`) : "") +
@@ -4642,7 +4656,8 @@ function hubFindEntries(w) {
     windows: windowItems().map(i => {
       const x = winById(i.id);
       return {id: i.id, name: i.name, note: i.note,
-        sets: x ? [widthable(x) && "width", heightable(x) && "height", growable(x) && !x.def.plugin && "grow"].filter(Boolean) : []};
+        sets: x ? [widthable(x) && "width", heightable(x) && "height", growable(x) && !x.def.plugin && "grow",
+          x.def.custom && x.def.spec.look === "table" && hasPcts(x.def.spec) && "pcts"].filter(Boolean) : []};
     }),
     ownKeys: hm.groups[0] ? hm.groups[0].rows : [],
     plugins,
@@ -6154,14 +6169,14 @@ if (DEMO.includes("demo")) {
         {id: "c2", name: "Damage %", look: "bars", stats: [{key: "dmg_pct"}], limit: 8});
     }
     // custom=boontable: every boon's uptime by subgroup, then its players (icon headers, short
-    // names, narrow columns), and the same by subgroup only.
+    // names, narrow columns), and the same by subgroup only, its percentages red to green.
     if (DEMO.includes("boontable")) {
       specs.length = 0;
       const ups = axidpsCustom.SQUAD_BOONS.map(b => ({key: `boon:${b}:up`}));
       const narrow = Object.fromEntries(ups.map(s => [`${s.key}|total`, 40]));
       specs.push({id: "c1", name: "Boon table", rows: "both", heads: "icons", cells: "bars", nameMax: 6, stats: ups,
         sort: {key: "name", asc: true}, widths: Object.assign({name: 70}, narrow)},
-        {id: "c2", name: "Subgroups", rows: "groups", heads: "icons", stats: ups, sort: {key: "name", asc: true}});
+        {id: "c2", name: "Subgroups", rows: "groups", heads: "icons", pcts: "scale", stats: ups, sort: {key: "name", asc: true}});
     }
     if (DEMO.includes("xss")) specs[0].name = "<img src=x onerror=alert(1)>";
     saved.custom = axidpsCustom.normalizeAll(specs);

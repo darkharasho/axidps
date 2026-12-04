@@ -64,6 +64,8 @@ The targets are the squad players (with a subgroup) who took part in this fight'
 
 Intensity boons (Might, Stability) are measured in stacks: stack-milliseconds. The numbers follow axilog's boon simulator.
 
+A table shows the other boons as percentages. With its **Percentages** option on Red to green (off by default), each one is coloured by its value: red at 0%, green at 100% and over, as in arcdps's boon table. Columns shown as a share (`%`) are coloured the same way. Might and Stability stacks stay plain.
+
 Allowed because: fight outcome, how long a boon was up and who applied it.
 
 | Boon | Id | Measures |

@@ -751,3 +751,11 @@ test("search finds column header alignment and each window's own size settings",
   // Two windows and five of their settings (an unknown one is left out).
   assert.strictEqual(all.length, H.SETTINGS.length + 2 + 5);
 });
+
+test("settings search finds a custom table's Percentages option (colour red to green)", () => {
+  const all = H.searchEntries({windows: [{id: "c1", name: "Boon table", note: "Your window", sets: ["width", "pcts"]}]});
+  for (const q of ["percentages", "red green", "uptime colour"]) {
+    assert.deepStrictEqual(H.searchSettings(q, all).map(e => [e.label, e.where, e.page, e.anchor]),
+      [["Percentages", "Windows · Boon table", "win:c1", "pcts"]], q);
+  }
+});
