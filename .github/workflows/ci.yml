@@ -154,10 +154,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Installs the channel and components from apps/axidps-overlay/rust-toolchain.toml.
-      - run: rustup toolchain install
+      # Most pull requests don't touch the overlay host. When main already built these exact
+      # sources (cache-warm.yml saves the binary under tools/overlay-host-key), the pull request
+      # that brought them ran this check, so skip the Servo build, which takes 15-20 minutes.
+      - id: key
+        shell: bash
+        working-directory: .
+        run: echo "key=$(tools/overlay-host-key)" >> "$GITHUB_OUTPUT"
 
-      - if: runner.os == 'Linux'
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          lookup-only: true
+          path: overlay-bin
+          key: overlay-host-${{ runner.os == 'Windows' && 'windows' || 'linux-ubuntu24' }}-${{ steps.key.outputs.key }}
+
+      - if: steps.built.outputs.cache-hit == 'true'
+        shell: bash
+        run: echo "The overlay host is unchanged from a main build; skipping its check."
+
+      # Installs the channel and components from apps/axidps-overlay/rust-toolchain.toml.
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+
+      - if: runner.os == 'Linux' && steps.built.outputs.cache-hit != 'true'
         working-directory: .
         run: |
           sudo apt-get update
@@ -174,13 +194,13 @@ jobs:
 
       # Servo's winget.json wants CMake, LLVM and Ninja (CMake and Ninja ship on the runner).
       # WiX is only for Servo's own installer. mozjs-sys also needs MozTools on Windows.
-      - if: runner.os == 'Windows'
+      - if: runner.os == 'Windows' && steps.built.outputs.cache-hit != 'true'
         uses: KyleMayes/install-llvm-action@v2
         with:
           version: "20.1"
           directory: ${{ runner.temp }}/llvm
 
-      - if: runner.os == 'Windows'
+      - if: runner.os == 'Windows' && steps.built.outputs.cache-hit != 'true'
         working-directory: .
         shell: pwsh
         run: |
@@ -194,7 +214,8 @@ jobs:
           git config --system core.longpaths true
           echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> $env:GITHUB_ENV
 
-      - id: cache
+      - if: steps.built.outputs.cache-hit != 'true'
+        id: cache
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -204,16 +225,17 @@ jobs:
           key: cargo-overlay-${{ runner.os }}-${{ hashFiles('apps/axidps-overlay/Cargo.lock') }}
           restore-keys: cargo-overlay-${{ runner.os }}-
 
-      - run: cargo check --release
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: cargo check --release
 
       # The host's own tests (the plugin scheme and its network guard). Linux only: a full
       # Servo codegen on both runners would double the job's longest step.
-      - if: runner.os == 'Linux'
+      - if: runner.os == 'Linux' && steps.built.outputs.cache-hit != 'true'
         run: cargo test --release
 
       # Saved from main only: caches saved on a pull request or tag are scoped to it, so no
       # later run could use them, and they push main's out of the 10 GB limit.
-      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' && steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
