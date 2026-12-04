@@ -122,7 +122,11 @@
   td.name img { width: calc(14px * var(--ts, 1)); height: calc(14px * var(--ts, 1)); vertical-align: -3px; margin-right: 5px; }
   /* Custom tables: boon icon headers, a drag grip on each header's right edge, subgroup rows
      (rows "groups" or "both") and the players listed under them. */
-  table.ctab th { position: relative; }
+  /* A header's text and grip sit in .ch, the grip's containing block: Servo never makes a table
+     cell one, so a grip placed in the th itself lands at the table's far edge (#115). */
+  table.ctab th { padding: 0; }
+  table.ctab th .ch { position: relative; height: var(--hh, 22px); line-height: var(--hh, 22px); padding: 0 6px;
+    overflow: hidden; text-overflow: ellipsis; }
   th img.bh { width: calc(17px * var(--ts, 1)); height: calc(17px * var(--ts, 1)); vertical-align: -4px; }
   th img.bh + span { margin-left: 2px; }
   /* 10 px to grab, with a faint divider so the edge can be found; hidden while arranging, where a

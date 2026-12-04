@@ -1651,7 +1651,7 @@ function tableWindow(def) {
     const rk = rankOn(w);
     w.body.style.width = (boxW(def.nameW, w) + (rk ? colW(28, w) : 0) + cols.reduce((n, c) => n + c.w, 0)) + "px";
     w.body.innerHTML = `<table><colgroup>${rk ? `<col style="width:${colW(28, w)}px">` : ""}<col>` +
-      cols.map(c => `<col style="width:${c.w}px">`).join("") + `</colgroup><thead><tr>${rk ? "<th>#</th>" : ""}` +
+      cols.map(c => `<col style="width:${c.w}px">`).join("") + `</colgroup><thead><tr>${rk ? `<th><div class="ch">#</div></th>` : ""}` +
       `<th class="l" data-k="name">Name</th>` +
       cols.map(c => `<th data-k="${c.k}" data-tip="${esc(c.tip)}">${esc(c.label)}</th>`).join("") +
       `</tr></thead><tbody></tbody></table><div class="empty"></div>` +
@@ -2624,12 +2624,15 @@ function buildCustom(w) {
     const rk = rankOn(w);
     const nameW = ws.name ? colW(ws.name, w) : boxW(170, w);
     w.body.style.width = (nameW + (rk ? colW(28, w) : 0) + cols.reduce((n, c) => n + c.w, 0)) + "px";
+    // A header's text and grip go in a positioned box (.ch): Servo never makes a th the grip's
+    // containing block (#115).
     const grip = id => `<i class="cgrip" data-col="${esc(id)}" data-tip="drag to resize"></i>`;
+    const head = (html, id) => `<div class="ch">${html}${grip(id)}</div>`;
     w.body.innerHTML = `<table class="ctab"><colgroup>${rk ? `<col style="width:${colW(28, w)}px">` : ""}` +
       `<col data-col="name" style="width:${nameW}px">` +
-      cols.map(c => `<col data-col="${esc(c.id)}" style="width:${c.w}px">`).join("") + `</colgroup><thead><tr>${rk ? "<th>#</th>" : ""}` +
-      `<th class="l" data-k="name">Name${grip("name")}</th>` +
-      cols.map(c => `<th data-k="${c.s.key}" data-tip="${esc(statTip(c.s))}">${headCell(c.s, spec.heads)}${grip(c.id)}</th>`).join("") +
+      cols.map(c => `<col data-col="${esc(c.id)}" style="width:${c.w}px">`).join("") + `</colgroup><thead><tr>${rk ? `<th><div class="ch">#</div></th>` : ""}` +
+      `<th class="l" data-k="name">${head("Name", "name")}</th>` +
+      cols.map(c => `<th data-k="${c.s.key}" data-tip="${esc(statTip(c.s))}">${head(headCell(c.s, spec.heads), c.id)}</th>`).join("") +
       `</tr></thead><tbody></tbody></table><div class="empty"></div>` + foot;
     w.body.querySelectorAll("th[data-k]").forEach(th => th.onclick = e => {
       if (e.target.closest(".cgrip")) return;
