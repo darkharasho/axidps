@@ -4447,6 +4447,45 @@ function shotHtml(r, key, cls) {
     `${cls === "gt" ? icon("alert", 16, "bad") : `<em>Couldn't load this screenshot: ${esc(m.error)}</em>`}</span>`;
   return `<span class="${cls} wait">${cls === "gt" ? icon(r.icon || "plug", 18, "accent") : "<em>Loading the screenshot…</em>"}</span>`;
 }
+// The store page's screenshots, `w.storeShot` the one shown big.
+function galleryHtml(w, r) {
+  const keys = r.media.screenshots, n = keys.length;
+  if (!n) return "";
+  const at = shotIndex(w, n);
+  const arrows = n > 1 ? `<button class="sarrow prev" data-shotstep="-1" data-tip="previous screenshot">${icon("lucide:chevron-left", 20, "text")}</button>` +
+    `<button class="sarrow next" data-shotstep="1" data-tip="next screenshot">${icon("lucide:chevron-right", 20, "text")}</button>` : "";
+  const strip = n > 1 ? `<div class="sstrip">${keys.map((k, i) =>
+    `<span data-shot="${i}"${i === at ? ' class="on"' : ""}>${shotHtml(r, k, "gt")}</span>`).join("")}</div>` : "";
+  keys.forEach(k => mediaAsk(r.id, k));
+  return `<div class="sgallery"><div class="sbig" data-shotview data-tip="see it bigger">${shotHtml(r, keys[at], "shot")}${arrows}</div>${strip}</div>`;
+}
+// The full-size viewer: open while `w.shotView` and a store page with screenshots is showing.
+function renderShotView(w) {
+  const v = w.body.querySelector(".shotview");
+  const r = w.storeOpen && (w.storeRows || []).find(x => x.id === w.storeOpen);
+  const keys = r ? r.media.screenshots : [];
+  if (!keys.length || !/^(store|plugin):/.test(w.nav.page || "")) w.shotView = false;
+  v.classList.toggle("on", !!w.shotView);
+  if (!w.shotView) { v._key = ""; return; }
+  const at = shotIndex(w, keys.length);
+  const m = mediaAsk(r.id, keys[at]);
+  const key = JSON.stringify([r.id, keys[at], m.st, keys.length, at]);
+  if (v._key === key) return;
+  v._key = key;
+  putHtml(v.querySelector(".svimg"), m.st === "ok" && m.data ? `<img src="${esc(m.data)}" alt="">`
+    : `<em>${m.st === "bad" ? "Couldn't load this screenshot: " + esc(m.error) : "Loading the screenshot…"}</em>`);
+  for (const b of v.querySelectorAll(".sarrow")) b.style.display = keys.length > 1 ? "" : "none";
+  v.querySelector(".svn").textContent = `${at + 1} of ${keys.length}`;
+}
+// `w.storeShot` kept inside 0..n-1.
+function shotIndex(w, n) { return Math.min(Math.max(0, w.storeShot || 0), Math.max(0, n - 1)); }
+// Step `d` screenshots on from the one shown, wrapping round at either end.
+function stepShot(w, d) {
+  const r = (w.storeRows || []).find(x => x.id === w.storeOpen);
+  const n = r ? r.media.screenshots.length : 0;
+  if (n) w.storeShot = (shotIndex(w, n) + d + n) % n;
+  renderAll();
+}
 function readmeHtml(r) {
   const key = r.media.readme;
   if (!key) return r.description ? `<p>${esc(r.description)}</p><p class="rnote">This plugin has no README.</p>`
@@ -4471,8 +4510,9 @@ function renderPluginPage(w, r) {
     `<div class="meta">${[who, ...(r.tags || [])].filter(Boolean).map(esc).join(" · ")}</div>` +
     `<div class="sacts" data-p="${esc(r.id)}">${storePagePills(r)}${r.dev ? DEV_PILL : ""}${trustHtml(r, p)}</div></div></div>` +
     (r.note && r.note !== r.reason ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "");
-  // Every screenshot in a row (asked for as the page opens).
-  const shots = r.media.screenshots.length ? `<div class="sshots">${r.media.screenshots.map(k => shotHtml(r, k, "shot")).join("")}</div>` : "";
+  // The screenshots: one big (press it for the viewer), arrows to step through them, and a row of
+  // small ones to pick from. Every screenshot is asked for as the page opens.
+  const shots = galleryHtml(w, r);
   const desc = r.description ? `<p class="sdesc">${esc(r.description)}</p>` : "";
   const readme = r.media.readme ? G.disc(w, "readme:" + r.id, "Read Me", `<div class="readme">${readmeHtml(r)}</div>`) : "";
   // What it can see: basic access, the access the registry reviewed, and the servers it connects to.
@@ -4492,7 +4532,7 @@ function renderPluginPage(w, r) {
     G.row("Trust", trustHtml(r, p) || `<span class="val">—</span>`, {tip: r.trust ? TRUST_TIP[r.trust] || "" : ""}),
     r.repo ? G.row("Repository", `<span class="val">${esc(r.repo)}</span>`, {tip: "github.com/" + r.repo}) : "",
   ]);
-  const pkey = JSON.stringify([r, mediaGen, !!w.disc["readme:" + r.id]]);
+  const pkey = JSON.stringify([r, mediaGen, !!w.disc["readme:" + r.id], w.storeShot || 0]);
   if (w.pageKey === pkey) return;
   w.pageKey = pkey;
   if (!el.querySelector(".pcontent")) el.innerHTML = `<div class="pcontent opane"><div class="spage"></div></div>`;
@@ -4632,6 +4672,7 @@ function hubShow(w, pages) {
   w.tab = tab;
   if (open !== (w.storeOpen || null)) {
     if (open) { w.storeShot = 0; w.pageKey = null; mediaRetry(open); }
+    w.shotView = false;
     w.storeOpen = open;
   }
 }
@@ -4998,6 +5039,12 @@ const hub = defineWindow({
       // with their frames (hpages, never moved, so a frame never reloads), then the rest (plugbot)
       `<div class="plugtop"></div><div class="hpages"></div><div class="plugbot"></div></div></div></section>` +
       `<section data-tab="search" class="ssec"><div class="opane"><div class="optpage fres"></div></div></section>` +
+      // A store screenshot, full size, over the page: arrows step through them, X or a click
+      // outside the picture (or Esc) closes it.
+      `<div class="shotview"><div class="svimg"></div>` +
+      `<button class="sarrow prev" data-svstep="-1" data-tip="previous screenshot">${icon("lucide:chevron-left", 24, "text")}</button>` +
+      `<button class="sarrow next" data-svstep="1" data-tip="next screenshot">${icon("lucide:chevron-right", 24, "text")}</button>` +
+      `<div class="svbar"><span class="svn"></span><button data-svclose data-tip="close (Esc)">${icon("lucide:x", 16, "text")}</button></div></div>` +
       `<div class="ask"><div><h3></h3><p></p><div class="acts"><button data-ask="no">Cancel</button>` +
       `<button data-ask="yes" class="primary"></button></div></div></div>` +
       `</main><div class="htoast">${icon("lucide:check-circle-2", 15, "good")}<span></span></div></div>`;
@@ -5045,6 +5092,13 @@ const hub = defineWindow({
       const d = e.target.closest("[data-gdisc]");
       if (d) { w.disc[d.dataset.gdisc] = !w.disc[d.dataset.gdisc]; renderAll(); }
     });
+    q(".shotview").onclick = e => {
+      const s = e.target.closest("[data-svstep]");
+      if (s) { stepShot(w, Number(s.dataset.svstep)); return; }
+      if (!e.target.closest("[data-svclose]") && e.target.closest(".svimg img")) return;
+      w.shotView = false;
+      renderAll();
+    };
     q(".ask").onclick = e => {
       const b = e.target.closest("[data-ask]");
       if (!b && e.target.closest(".ask > div")) return;
@@ -5066,8 +5120,11 @@ const hub = defineWindow({
         return;
       }
       if (e.target.closest("[data-pback]")) { closePluginPage(w); return; }
+      const step = e.target.closest("[data-shotstep]");
+      if (step) { stepShot(w, Number(step.dataset.shotstep)); return; }
       const shot = e.target.closest("[data-shot]");
       if (shot) { w.storeShot = Number(shot.dataset.shot); renderAll(); return; }
+      if (e.target.closest("[data-shotview]")) { w.shotView = true; renderAll(); return; }
       if (plugActClick(e)) return;
       if (e.target.closest("[data-supdall]")) {
         for (const r of (w.storeRows || []).filter(x => x.store === "update" && !x.busy)) pluginHost.storeAct(r.id, "update");
@@ -5465,6 +5522,7 @@ const hub = defineWindow({
     devn.textContent = w.devCount === 1 ? "1 plugin sideloaded" : w.devCount + " plugins sideloaded";
     devn.dataset.tip = "loaded with your developer pass (developer mode): not store builds";
     devn.style.display = w.devCount ? "" : "none";
+    renderShotView(w);
     const ask = w.body.querySelector(".ask");
     ask.classList.toggle("on", !!w.ask);
     if (w.ask) {
@@ -5980,6 +6038,7 @@ window.axidps = {
     if (ui.intro) { skipIntro(); return; }
     if (ui.text) { endText(true); return; }
     if (hub.ask) { const a = hub.ask; hub.ask = null; renderAll(); if (a.cancel) a.cancel(); return; }
+    if (hub.shotView) { hub.shotView = false; renderAll(); return; }
     // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).
     if (hub.storeOpen && hub.nav && /^store:/.test(hub.nav.page) && !ui.popout && isOpen(hub)) { closePluginPage(hub); return; }
     if (ui.session.hub) setOpen(hub, false);
