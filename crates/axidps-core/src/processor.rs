@@ -51,6 +51,8 @@ pub enum EndReason {
     RegroupTimeout,
     /// No squad activity for `inactive_ms`.
     Inactive,
+    /// WvW: no counted hit (an enemy player; guards and siege when counted) for `enemy_gap_ms`.
+    NoEnemies,
     /// The recording was flushed (shutdown).
     Shutdown,
 }
@@ -65,6 +67,7 @@ impl EndReason {
             EndReason::SquadLeftCombat => "squad_out_of_combat",
             EndReason::RegroupTimeout => "regroup_timeout",
             EndReason::Inactive => "inactive",
+            EndReason::NoEnemies => "no_enemies",
             EndReason::Shutdown => "shutdown",
         }
     }
@@ -175,6 +178,9 @@ struct Active {
     /// id -> (first hit, account GUID once known). One player is counted once by GUID, even
     /// with a new instance id after leaving and re-entering view.
     enemies: BTreeMap<u32, (u64, Option<[u8; 16]>)>,
+    /// The last hit between the squad and something the counting settings count (an enemy
+    /// player always; guards and siege when counted). The start until one comes.
+    last_contact_ms: u64,
 }
 
 pub struct Processor {
@@ -338,6 +344,25 @@ impl Processor {
     /// under it still shows in the live meter; only its log is discarded.
     pub fn set_min_enemies(&mut self, n: usize) {
         self.rules.min_enemies = n;
+    }
+
+    /// How long after the last counted hit (an enemy player; guards and siege when counted) a
+    /// WvW fight ends (0: off).
+    pub fn set_enemy_gap_ms(&mut self, ms: u64) {
+        self.rules.enemy_gap_ms = ms;
+    }
+
+    /// The enemy-gap rule applies: it is on, the map is WvW, and the POV's team is known (no
+    /// hit can be told to be on an enemy player without it).
+    fn enemy_gap_applies(&self) -> bool {
+        self.rules.enemy_gap_ms > 0
+            && self.map_type().is_some_and(counts_as_wvw)
+            && self
+                .registry
+                .pov()
+                .and_then(|p| self.registry.agent(p))
+                .and_then(|a| a.team)
+                .is_some()
     }
 
     /// Whether `id` is an enemy player: a player on a known team other than the POV's.
@@ -739,6 +764,13 @@ impl Processor {
 
     fn check_inactive(&mut self, now_ms: u64) -> Option<FightOutcome> {
         let a = self.active.as_ref()?;
+        // WvW: the enemies stopped. Squad members still in combat, or fighting guards or siege
+        // the counting settings leave out, don't hold the fight open; it ends at the last
+        // counted hit and drops what came after, like a wait in vain.
+        let last = a.last_contact_ms;
+        if self.enemy_gap_applies() && now_ms.saturating_sub(last) > self.rules.enemy_gap_ms {
+            return self.end_waiting(last, EndReason::NoEnemies);
+        }
         // While waiting for the squad to come back, the wait governs (it may be longer than
         // `inactive_ms`).
         if let Some(at) = a.empty_since {
@@ -839,6 +871,7 @@ impl Processor {
             counted: false,
             empty_since: None,
             enemies: BTreeMap::new(),
+            last_contact_ms: time_ms,
         });
         if let Some(ev) = trigger {
             // Cannot end the fight: it only adds to the in-combat set.
@@ -881,6 +914,14 @@ impl Processor {
                 .map(|id| (id, self.registry.agent(id).and_then(|a| a.account_guid))),
             _ => None,
         };
+        // A hit between the squad and something counted: what keeps a WvW fight going.
+        let contact = enemy.is_some()
+            || match *ev {
+                Event::Strike { src, dst, .. } | Event::BuffDamage { src, dst, .. } => {
+                    self.counts_hit(src, dst)
+                }
+                _ => false,
+            };
         // Members who despawned (out of view, logged out) or left the squad while in combat: no
         // exit we count will come for them, so they must not hold the fight open. Kept, the
         // fight could end only by inactivity, which a busy squad never reaches.
@@ -902,6 +943,9 @@ impl Processor {
         };
         let a = self.active.as_mut()?;
         a.counted |= counted;
+        if contact {
+            a.last_contact_ms = time_ms;
+        }
         if let Some((id, guid)) = enemy {
             let e = a.enemies.entry(id).or_insert((time_ms, None));
             e.1 = guid.or(e.1);
@@ -1474,6 +1518,110 @@ mod tests {
             let mut p = wvw_min(5, map_type, 1);
             ended(fight_enemies(&mut p, 1));
         }
+    }
+
+    /// The squad fights enemy 100 from 1 s to 12 s, then stays in combat hitting a guard (an
+    /// NPC, 200) every 2 s up to `until`, the way a 40-man squad keeps someone in combat
+    /// between fights. Returns the first outcome.
+    fn enemies_then_guard(p: &mut Processor, until: u64) -> Option<FightOutcome> {
+        p.push(0, &other(200, AgentKind::Npc, 3));
+        p.push(0, &combat(1, true));
+        let mut out = None;
+        let mut t = 1000;
+        while t <= 12_000 {
+            out = out.or(p.push(t, &strike(1, 100)));
+            t += 1000;
+        }
+        let mut t = 14_000;
+        while t <= until {
+            out = out.or(p.push(t, &strike(1, 200)));
+            t += 2000;
+        }
+        out
+    }
+
+    /// Guards and NPCs not counted (the user's "WvW guards and NPCs" off).
+    fn guards_off(p: &mut Processor) {
+        p.set_counting(Counting {
+            wvw_npcs: false,
+            ..Counting::default()
+        });
+    }
+
+    /// 2026-12-04: arcdps split a squad's evening into 16 fights and axidps into 8, because a
+    /// fight only ended once all 40 squad members left combat, and someone was always still
+    /// fighting a guard. In WvW a fight now ends `enemy_gap_ms` after the last hit to or from
+    /// an enemy player, at that hit, and drops what came after.
+    #[test]
+    fn wvw_fight_ends_when_enemies_stop() {
+        let mut p = wvw_min(0, 9, 1);
+        guards_off(&mut p);
+        p.set_enemy_gap_ms(20_000);
+        let (fight, _) = ended(enemies_then_guard(&mut p, 40_000));
+        assert_eq!(fight.end_ms, 12_000);
+        assert_eq!(fight.end_reason, Some(EndReason::NoEnemies));
+        assert_eq!(fight.end_reason.unwrap().as_str(), "no_enemies");
+        assert!(fight.events.iter().all(|&(t, _)| t <= 12_000));
+        assert!(!p.recording() || p.fight_start_ms() > Some(12_000));
+    }
+
+    /// With guards counted, fighting them is part of the fight and keeps it going.
+    #[test]
+    fn counted_guards_keep_the_fight_going() {
+        let mut p = wvw_min(0, 9, 1);
+        p.set_enemy_gap_ms(20_000);
+        assert!(enemies_then_guard(&mut p, 40_000).is_none());
+        assert_eq!(p.fight_start_ms(), Some(0));
+    }
+
+    /// 0 turns it off: the squad still in combat keeps the fight going, as before.
+    #[test]
+    fn enemy_gap_off_keeps_one_fight() {
+        let mut p = wvw_min(0, 9, 1);
+        guards_off(&mut p);
+        p.set_enemy_gap_ms(0);
+        assert!(enemies_then_guard(&mut p, 40_000).is_none());
+        assert_eq!(p.fight_start_ms(), Some(0));
+    }
+
+    /// Only WvW: in PvE the squad fights NPCs, so they keep a fight going.
+    #[test]
+    fn enemy_gap_is_wvw_only() {
+        let mut p = wvw_min(0, 5, 1);
+        guards_off(&mut p);
+        p.set_enemy_gap_ms(20_000);
+        assert!(enemies_then_guard(&mut p, 40_000).is_none());
+        assert_eq!(p.fight_start_ms(), Some(0));
+    }
+
+    /// With no team known for the POV no hit can be told to be on an enemy player, so the
+    /// rule stays out of it rather than ending every fight.
+    #[test]
+    fn enemy_gap_needs_known_teams() {
+        let mut p = p();
+        guards_off(&mut p);
+        p.set_enemy_gap_ms(20_000);
+        p.push(0, &Event::Map { map_id: 38, map_type: 9, shard: 0, gw2_build: 1 });
+        squad(&mut p, 6);
+        enemy(&mut p, 100);
+        assert!(enemies_then_guard(&mut p, 40_000).is_none());
+        assert_eq!(p.fight_start_ms(), Some(0));
+    }
+
+    /// The next enemy hit, with the squad still in combat, starts the next fight.
+    #[test]
+    fn next_enemy_hit_starts_the_next_fight() {
+        let mut p = wvw_min(0, 9, 1);
+        guards_off(&mut p);
+        p.set_enemy_gap_ms(20_000);
+        ended(enemies_then_guard(&mut p, 34_000));
+        // Guard hits alone open fights that end with no enemy in them (discarded).
+        let _ = p.push(60_000, &strike(1, 200));
+        let _ = p.push(81_000, &strike(1, 200));
+        let _ = p.push(90_000, &strike(1, 100));
+        assert!(p.recording());
+        let start = p.fight_start_ms().unwrap();
+        assert!(start >= 81_000, "{start}");
     }
 
     /// Allies (same team, not squad), NPCs, and enemies hitting each other are not enemies

@@ -4984,6 +4984,9 @@ const hub = defineWindow({
         G.row("Enemies for a log", `<div class="step"><button data-minenemies="-1">&minus;</button><b class="minenemies-n"></b>` +
           `<button data-minenemies="1">+</button></div>`, {anchor: "min-enemies",
           sub: "WvW: a fight with fewer enemy players saves no log. The meter still shows it."}),
+        G.row("End when enemies stop", `<div class="step"><button data-enemygap="-1">&minus;</button><b class="enemygap-n"></b>` +
+          `<button data-enemygap="1">+</button></div>`, {anchor: "enemy-gap",
+          sub: "WvW: a fight ends this long after the squad last fought an enemy player, or anything else counted above, even if someone is still in combat. Off waits for the whole squad to leave combat."}),
       ],"Log uploaders and Elite Insights need to look in the same folder.") +
       `<p class="note logdir-msg"></p>` +
       G.group("Right now", [
@@ -5371,6 +5374,11 @@ const hub = defineWindow({
         const n = axidpsHub.minEnemiesStep(axidpsHub.minEnemies(saved.core), Number(me.dataset.minenemies));
         saved.core = Object.assign({}, saved.core, {min_enemies: n}); save(); renderAll(); return;
       }
+      const eg = e.target.closest("[data-enemygap]");
+      if (eg) {
+        const n = axidpsHub.enemyGapStep(axidpsHub.enemyGap(saved.core), Number(eg.dataset.enemygap));
+        saved.core = Object.assign({}, saved.core, {enemy_gap_s: n}); save(); renderAll(); return;
+      }
       const gk = e.target.closest("[data-gw2new],[data-gw2name],[data-gw2add],[data-gw2del]");
       if (gk) {
         const d = gk.dataset;
@@ -5572,6 +5580,7 @@ const hub = defineWindow({
       o.querySelector(".tog").classList.toggle("on", coreOpt(o.dataset.opt)));
     w.body.querySelector(".regroup-n").textContent = regroupS() + " s";
     w.body.querySelector(".minenemies-n").textContent = axidpsHub.minEnemiesText(axidpsHub.minEnemies(saved.core));
+    w.body.querySelector(".enemygap-n").textContent = axidpsHub.enemyGapText(axidpsHub.enemyGap(saved.core));
     w.body.querySelector(".rows-n").textContent = maxRows();
     w.body.querySelector("[data-compact] .tog").classList.toggle("on", !!saved.compact);
     w.body.querySelector("[data-trailclear] .tog").classList.toggle("on", saved.trailClear !== false);

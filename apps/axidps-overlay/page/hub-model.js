@@ -506,6 +506,7 @@ const axidpsHub = (() => {
     ["Log folder", "combat", "logdir", "logs elite insights evtc uploader"],
     ["Keep a fight going", "combat", "regroup", "regroup wait split log end pause squad leaves combat"],
     ["Enemies for a log", "combat", "min-enemies", "minimum fewest enemy players wvw skirmish small fight save zevtc arcdps"],
+    ["End when enemies stop", "combat", "enemy-gap", "split log end fight wvw enemy players squad still in combat arcdps"],
     ["Clear this fight", "combat", "clear-fight", "reset blank"],
     ["Restart the session", "combat", "clear-session", "reset clear whole session"],
     ["Hotkeys", "hotkeys", "", "keys keybind shortcut"],
@@ -576,6 +577,17 @@ const axidpsHub = (() => {
     Math.max(0, Math.min(MIN_ENEMIES_MAX, d > 0 ? n + (n < 10 ? 1 : 5) : n - (n <= 10 ? 1 : 5)));
   const minEnemiesText = n => n > 0 ? String(n) : "Off";
 
+  // Seconds after the last counted hit a WvW fight ends (saved.core.enemy_gap_s, 0-120, steps of 5;
+  // 0 is off, default 30). Core reads the same key (rules::enemy_gap_ms_from_ui_json).
+  const ENEMY_GAP_MAX = 120, ENEMY_GAP_DEFAULT = 30;
+  function enemyGap(core) {
+    const c = core || {}, v = Number(c.enemy_gap_s);
+    return c.enemy_gap_s === undefined || c.enemy_gap_s === null || typeof c.enemy_gap_s === "string" || !Number.isFinite(v)
+      ? ENEMY_GAP_DEFAULT : Math.max(0, Math.min(ENEMY_GAP_MAX, Math.round(v)));
+  }
+  const enemyGapStep = (n, d) => Math.max(0, Math.min(ENEMY_GAP_MAX, (d > 0 ? Math.floor(n / 5) + 1 : Math.ceil(n / 5) - 1) * 5));
+  const enemyGapText = n => n > 0 ? n + " s" : "Off";
+
   // The entries matching `query`: every word in the label, where it is or its other words (any case).
   // Best first: a label that starts with the query, then one with a word starting with it, then a label
   // holding it, then the rest; ties keep the list's order. At most `limit`.
@@ -597,6 +609,6 @@ const axidpsHub = (() => {
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot,
-    minEnemies, minEnemiesStep, minEnemiesText};
+    minEnemies, minEnemiesStep, minEnemiesText, enemyGap, enemyGapStep, enemyGapText};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;
