@@ -2619,7 +2619,9 @@ function buildCustom(w) {
     // Widths are kept at Normal text (spec.widths, set by dragging a header's right edge).
     const cols = spec.stats.map(s => {
       const id = C.colId(s);
-      return {s, id, w: colW(ws[id] || C.colWidth(s, spec.heads), w)};
+      // An icon header's column is never narrower than its icon, which would cut the icon off.
+      const ic = spec.heads === "icons" && STATS[s.key].kind === "boon";
+      return {s, id, ic, w: colW(Math.max(ws[id] || C.colWidth(s, spec.heads), ic ? C.ICON_COL : 0), w)};
     });
     const rk = rankOn(w);
     const nameW = ws.name ? colW(ws.name, w) : boxW(170, w);
@@ -2627,12 +2629,12 @@ function buildCustom(w) {
     // A header's text and grip go in a positioned box (.ch): Servo never makes a th the grip's
     // containing block (#115).
     const grip = id => `<i class="cgrip" data-col="${esc(id)}" data-tip="drag to resize"></i>`;
-    const head = (html, id) => `<div class="ch">${html}${grip(id)}</div>`;
+    const head = (html, id, ic) => `<div class="ch${ic ? " ic" : ""}">${html}${grip(id)}</div>`;
     w.body.innerHTML = `<table class="ctab"><colgroup>${rk ? `<col style="width:${colW(28, w)}px">` : ""}` +
       `<col data-col="name" style="width:${nameW}px">` +
       cols.map(c => `<col data-col="${esc(c.id)}" style="width:${c.w}px">`).join("") + `</colgroup><thead><tr>${rk ? `<th><div class="ch">#</div></th>` : ""}` +
       `<th class="l" data-k="name">${head("Name", "name")}</th>` +
-      cols.map(c => `<th data-k="${c.s.key}" data-tip="${esc(statTip(c.s))}">${head(headCell(c.s, spec.heads), c.id)}</th>`).join("") +
+      cols.map(c => `<th data-k="${c.s.key}" data-tip="${esc(statTip(c.s))}">${head(headCell(c.s, spec.heads), c.id, c.ic)}</th>`).join("") +
       `</tr></thead><tbody></tbody></table><div class="empty"></div>` + foot;
     w.body.querySelectorAll("th[data-k]").forEach(th => th.onclick = e => {
       if (e.target.closest(".cgrip")) return;
@@ -2671,7 +2673,7 @@ function colDrag(w, g, e) {
   if (!col) return;
   const x0 = e.clientX, w0 = parseFloat(col.style.width) || col.getBoundingClientRect().width;
   const body0 = parseFloat(w.body.style.width) || w.body.getBoundingClientRect().width;
-  const min = colW(axidpsCustom.MIN_COL, w), max = colW(axidpsCustom.MAX_COL, w);
+  const min = colW(g.closest(".ch.ic") ? axidpsCustom.ICON_COL : axidpsCustom.MIN_COL, w), max = colW(axidpsCustom.MAX_COL, w);
   let px = w0;
   g.classList.add("drag");
   const move = ev => {

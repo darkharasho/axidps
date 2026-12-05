@@ -140,7 +140,8 @@ const axidpsCustom = (() => {
   // their value, red at 0% to green at 100% (arcdps's boon table). Off ("plain") by default.
   const PCT_KINDS = ["plain", "scale"];
   // A column's width (px at Normal text) when dragged in the window.
-  const MIN_COL = 16, MAX_COL = 400;
+  // ICON_COL: a boon icon header's narrowest column, its icon (17 px) and 3 px a side.
+  const MIN_COL = 16, MAX_COL = 400, ICON_COL = 24;
   // A boons window with no measure left.
   const BOON_DEFAULT = "boons:up";
   const ID_RE = /^c([1-9]|1[0-6])$/;
@@ -839,7 +840,7 @@ const axidpsCustom = (() => {
   }
 
   return {copyState, dropState, STATS, BASE_KEYS, FIGHT_KEYS, BOON_MEASURE_KEYS, CHART_KEYS, MAX_CUSTOM, MAX_STATS, NAME_MAX, SPANS, LOOKS, SQUAD_BOONS,
-    MIN_COL, MAX_COL, colId, shortName,
+    MIN_COL, MAX_COL, ICON_COL, colId, shortName,
     filterWho, statValue, computeRows, pageRows, normalizeSpec, normalizeAll, normalizeNames, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
     boonRate, formatBoon, boonBar, pctFrac, pctInk, PCT_CONTRAST, headText, headWidth, colWidth};
 })();

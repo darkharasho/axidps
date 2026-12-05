@@ -1084,7 +1084,7 @@ test("custom table column grips sit in a positioned box inside the header cell",
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const build = ui.slice(ui.indexOf("function buildCustom("), ui.indexOf("function headCell("));
-  assert.match(build, /const head = \(html, id\) => `<div class="ch">\$\{html\}\$\{grip\(id\)\}<\/div>`/);
+  assert.match(build, /const head = \(html, id, ic\) => `<div class="ch\$\{ic \? " ic" : ""\}">\$\{html\}\$\{grip\(id\)\}<\/div>`/);
   // Every grip goes through head(): none is written into a th directly.
   assert.strictEqual([...build.matchAll(/\$\{grip\(/g)].length, 1, "grip() used only inside head()");
   assert.match(build, /<th class="l" data-k="name">\$\{head\("Name", "name"\)\}<\/th>/);
@@ -1095,4 +1095,19 @@ test("custom table column grips sit in a positioned box inside the header cell",
     const last = m[1].split(",").map(s => s.trim().split(/\s+/).pop());
     if (last.some(s => /^(th|td)\b/.test(s))) assert.doesNotMatch(m[2], /position:\s*(relative|absolute)/, m[1].trim());
   }
+});
+
+// A boon icon header in a column dragged narrow: its measure (gp, sq) pushed the icon past the
+// cell's edge and cut it in half. The column never goes below the icon, and the measure gives way.
+test("icon header columns stay wide enough for the icon", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.ok(C.ICON_COL >= 17 + 6 && C.ICON_COL > C.MIN_COL);
+  const build = ui.slice(ui.indexOf("function buildCustom("), ui.indexOf("function headCell("));
+  assert.match(build, /Math\.max\(ws\[id\] \|\| C\.colWidth\(s, spec\.heads\), ic \? C\.ICON_COL : 0\)/);
+  const drag = ui.slice(ui.indexOf("function colDrag("), ui.indexOf("const groupName"));
+  assert.match(drag, /g\.closest\("\.ch\.ic"\) \? axidpsCustom\.ICON_COL : axidpsCustom\.MIN_COL/);
+  assert.match(html, /th \.ch\.ic img\.bh \{ flex: none;/);
+  assert.match(html, /th \.ch\.ic img\.bh \+ span \{ flex: 0 1 auto; min-width: 0; overflow: hidden; \}/);
 });

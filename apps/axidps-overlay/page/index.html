@@ -129,6 +129,13 @@
     overflow: hidden; text-overflow: ellipsis; }
   th img.bh { width: calc(17px * var(--ts, 1)); height: calc(17px * var(--ts, 1)); vertical-align: -4px; }
   th img.bh + span { margin-left: 2px; }
+  /* An icon header: the icon keeps its size and the measure after it (gp, sq) gives way first,
+     so a narrow column still shows the whole icon. Follows Column headers' alignment. */
+  table.ctab th .ch.ic { display: flex; align-items: center; justify-content: flex-end; padding: 0 3px; text-overflow: clip; }
+  body.head-left table.ctab th .ch.ic { justify-content: flex-start; }
+  body.head-center table.ctab th .ch.ic { justify-content: center; }
+  th .ch.ic img.bh { flex: none; vertical-align: 0; }
+  th .ch.ic img.bh + span { flex: 0 1 auto; min-width: 0; overflow: hidden; }
   /* 10 px to grab, with a faint divider so the edge can be found; hidden while arranging, where a
      press moves the whole window. */
   .cgrip { position: absolute; top: 0; right: 0; width: 10px; height: 100%; cursor: col-resize; }
