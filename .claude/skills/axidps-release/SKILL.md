@@ -13,8 +13,15 @@ outward-facing (players update, Discord gets the notes), so only start when the 
 ```bash
 git fetch -q origin --tags
 PREV=$(git tag --sort=-v:refname | grep -v -- - | head -1)   # last stable tag
+git tag --sort=-v:refname | head -5                          # newest tags, pre-releases too
 git log --oneline "$PREV"..origin/main
 ```
+
+**Pick the version from the newest tag, not the last stable one.** If release candidates
+(`v1.2.0-rc.N`) sit above the last stable tag, this release continues that line: the next
+`-rc.N`, or the final `v1.2.0` that rolls the candidates in. Never a lower number such as `v1.1.8`:
+players on the test channel already run `1.2.0-rc.N`, which outranks it, so they would never get
+it. Ask the user which one if it isn't clear.
 
 Read each PR (`gh pr view <n>`) for what changed for players and for plugin authors. Make sure
 every PR meant for this release is merged.
