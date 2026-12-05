@@ -1309,12 +1309,35 @@
   .hub .hero-row h2.hbig { font-size: var(--h-fs-hero); }
   .hub .hero-row > .mini[style*="72px"] { border-radius: 18px; }
   .hub .sacts { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
-  .hub .sshots { display: flex; gap: 10px; overflow-x: auto; margin: 16px 0 6px; padding-bottom: 4px; }
-  .hub .sshots .shot { flex: none; width: 250px; aspect-ratio: 16 / 10; height: 156px; border-radius: 10px; overflow: hidden;
-    border: 1px solid var(--h-line); background: var(--h-grp); display: flex; align-items: center; justify-content: center;
-    color: var(--h-faint); font-size: 11.5px; }
-  .hub .sshots .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .hub .sshots .shot em { font-style: normal; padding: 0 12px; text-align: center; }
+  /* Store screenshots: one big with arrows, small ones to pick from, and the full-size viewer */
+  .hub .sgallery { margin: 16px 0 6px; }
+  .hub .sbig { position: relative; max-width: 640px; cursor: zoom-in; }
+  .hub .sbig .shot { display: flex; width: 100%; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden;
+    border: 1px solid var(--h-line); background: var(--h-grp); align-items: center; justify-content: center;
+    color: var(--h-faint); font-size: 11.5px; box-sizing: border-box; }
+  .hub .sbig .shot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .hub .sbig .shot em, .hub .shotview em { font-style: normal; padding: 0 12px; text-align: center; color: var(--h-faint); }
+  .hub .sarrow { position: absolute; top: 50%; margin-top: -18px; width: 36px; height: 36px; padding: 0; border-radius: 18px;
+    justify-content: center; background: var(--h-sheet); border: 1px solid var(--h-line); opacity: .9; cursor: pointer; }
+  .hub .sarrow:hover { opacity: 1; background: var(--h-btn-hi); }
+  .hub .sarrow.prev { left: 10px; }
+  .hub .sarrow.next { right: 10px; }
+  .hub .sstrip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; max-width: 640px; }
+  .hub .sstrip > span { display: block; width: 88px; aspect-ratio: 16 / 10; border-radius: 6px; overflow: hidden; cursor: pointer;
+    border: 2px solid transparent; opacity: .6; box-sizing: border-box; }
+  .hub .sstrip > span:hover { opacity: .9; }
+  .hub .sstrip > span.on { border-color: var(--h-acc); opacity: 1; }
+  .hub .sstrip .gt { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; background: var(--h-grp); }
+  .hub .sstrip .gt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hub .shotview { display: none; position: absolute; inset: 0; z-index: 19; background: rgba(5,7,10,.88);
+    align-items: center; justify-content: center; }
+  .hub .shotview.on { display: flex; }
+  .hub .shotview .svimg { position: absolute; inset: 20px 64px 52px; display: flex; align-items: center; justify-content: center; }
+  .hub .shotview .svimg img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .hub .shotview .sarrow { width: 44px; height: 44px; margin-top: -38px; border-radius: 22px; }
+  .hub .shotview .svbar { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; align-items: center;
+    justify-content: center; gap: 12px; color: var(--h-dim); font-size: 12px; }
+  .hub .shotview .svbar button { width: 28px; height: 28px; padding: 0; border-radius: 14px; justify-content: center; }
   .hub .sdesc { color: var(--h-text); line-height: 1.55; margin: 14px 2px; }
   .hub .access { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .hub .acard { background: var(--h-grp); border: 1px solid var(--h-line); border-radius: 10px; padding: 12px; min-width: 0; }
