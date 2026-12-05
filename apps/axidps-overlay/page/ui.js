@@ -2498,14 +2498,29 @@ function customText(s, v, key, p, view, share) {
   return STATS[s.key].count && s.as === "total" ? int(v) : fmt(v);
 }
 // A bars window's value: every stat, the first and the rest in brackets as arcdps writes them,
-// "278.9k (9,891/s, 20%)". A per second stat says so (no column header to). The first stat's own
-// brackets (Damage (DPS, %)) take the rest in.
+// "278.9k (9,891/s, 20%)". A per second stat says so (no column header to). A pair (Damage (DPS,
+// %)) gives its total and each bracketed number as parts of their own, and a number already on
+// the bar is not shown again: Damage, DPS and Damage (% share) read "245k (483/s, 85%)", not
+// "245k (483/s, 245k (85%))". Parts are told apart by the stat they show, never by their text.
 function barText(stats, r, p, view) {
-  const t = stats.map((s, j) => customText(s, r.values[j], null, p, view, r.shares && r.shares[j]) +
-    (j && s.as === "per_s" && r.values[j] != null ? "/s" : ""));
-  if (t.length < 2) return t[0];
-  const rest = t.slice(1).join(", ");
-  return t[0].endsWith(")") ? `${t[0].slice(0, -1)}, ${rest})` : `${t[0]} (${rest})`;
+  const parts = [], seen = new Set();
+  const add = (id, text) => { if (!seen.has(id)) { seen.add(id); parts.push(text); } };
+  // A rate stat is its base per second (DPS: damage), whichever column brings it.
+  const perS = key => `${STATS[key] && STATS[key].rate ? STATS[key].rate.join("+") : key}:per_s`;
+  stats.forEach((s, j) => {
+    const t = customText(s, r.values[j], null, p, view, r.shares && r.shares[j]);
+    const pr = STATS[s.key] && STATS[s.key].pair;
+    const m = pr && /^(.*?) \((.*)\)$/.exec(t);
+    if (!m) {
+      const rate = j && s.as === "per_s" && r.values[j] != null ? "/s" : "";
+      return add(s.as === "per_s" ? perS(s.key) : `${s.key}:${s.as}`, t + rate);
+    }
+    const total = pr.total.join("+"), extra = m[2].split(", ");
+    add(`${total}:total`, m[1]);
+    if (pr.rate) add(perS(pr.rate), extra[0] === "–" ? extra[0] : extra[0] + "/s");
+    if (pr.share) add(`${total}:share`, extra[extra.length - 1]);
+  });
+  return parts.length < 2 ? parts[0] : `${parts[0]} (${parts.slice(1).join(", ")})`;
 }
 // A boon cell's bar (spec.cells "bars"): as wide as its value, red to green, a shade lighter at
 // its end. A 1 px gap at the right and top and bottom keeps neighbouring full cells apart.

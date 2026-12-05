@@ -760,6 +760,10 @@ pub fn install_game(layout: &Layout, store: &Store, exe_dir: &Path) -> ExitCode 
     // in the game folder can.
     if game.is_some() && !running {
         Starter::new().keep(DllCaps::default().starts_launcher(game.as_deref()));
+    } else {
+        // An update while the game runs (or AxiOM's run right after it, as the game closes): the
+        // units wait for the next start, but the link must not stay on the deleted AppImage.
+        autostart::repoint_link();
     }
     let text = result.message();
     if !text.is_empty() {

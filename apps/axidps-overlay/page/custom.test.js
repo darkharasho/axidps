@@ -1131,12 +1131,18 @@ test("barText: the first stat, the rest in brackets, per second marked", () => {
   const fs = require("fs"), path = require("path");
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
   const src = ui.slice(ui.indexOf("function barText("), ui.indexOf("\n}\n", ui.indexOf("function barText(")) + 2);
-  const texts = {damage: "278.9k", dps: "9,891", share: "20%", pair: "278.9k (9,891, 20%)"};
+  const texts = {damage: "245k", dps: "483", share: "85%", dmg_pct: "245k (85%)", dmg_dps: "245k (483)",
+    dmg_dps_pct: "245k (483, 85%)", healing: "245k"};
   const customText = (s, v) => s.as === "share" ? texts.share : texts[s.key];
   const barText = new Function("customText", "STATS", src + "\nreturn barText;")(customText, C.STATS);
-  const r = {values: [1, 2, 3], shares: [null, null, 20]};
-  assert.strictEqual(barText([{key: "damage", as: "total"}], r), "278.9k");
-  assert.strictEqual(barText([{key: "damage", as: "total"}, {key: "dps", as: "per_s"}, {key: "damage", as: "share"}], r),
-    "278.9k (9,891/s, 20%)");
-  assert.strictEqual(barText([{key: "pair", as: "total"}, {key: "dps", as: "per_s"}], r), "278.9k (9,891, 20%, 9,891/s)");
+  const r = {values: [1, 2, 3], shares: [null, null, 85]};
+  const bar = keys => barText(keys.map(k => typeof k === "string" ? {key: k, as: k === "dps" ? "per_s" : "total"} : k), r);
+  assert.strictEqual(bar(["damage"]), "245k");
+  assert.strictEqual(bar(["damage", "dps", {key: "damage", as: "share"}]), "245k (483/s, 85%)");
+  // BreakN's window: Damage, DPS and Damage (% share) shows the damage once.
+  assert.strictEqual(bar(["damage", "dps", "dmg_pct"]), "245k (483/s, 85%)");
+  // A pair first: its brackets take the rest in, and a DPS column it already has is not repeated.
+  assert.strictEqual(bar(["dmg_dps_pct", "dps"]), "245k (483/s, 85%)");
+  // Equal text from different stats both stay (healing here reads like the damage).
+  assert.strictEqual(bar(["dmg_dps", "healing"]), "245k (483/s, 245k)");
 });
