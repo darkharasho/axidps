@@ -96,7 +96,7 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
 - **Show on screen**: open or close it.
 - **Only in WvW**: the window shows only on WvW maps (the borderlands, Eternal Battlegrounds, Edge of
   the Mists) and in Armistice Bastion, and hides everywhere else. It still shows while you arrange
-  windows.
+  windows. Some plugins' WvW windows start with it on; switch it off to see them everywhere.
 - **Size**: tables, bars and number windows fit their columns (**Auto**), or take a width you set
   (**Fixed**, then − and +, or click the number to type one). **Use for All Tables** gives every
   such window this width, so they line up. The Fights window takes a **Width** the same way, and a

@@ -266,6 +266,7 @@ fn one(p: &Plugin) -> Value {
                 "in": w.shown.as_str(),
                 "popout": w.popout && w.shown == crate::manifest::Shown::Hub,
                 "popup": w.popup && w.shown == crate::manifest::Shown::Overlay,
+                "wvw": w.wvw && w.shown == crate::manifest::Shown::Overlay,
                 "settings": w.settings,
             })).collect::<Vec<_>>(),
             "channels": m.channels,

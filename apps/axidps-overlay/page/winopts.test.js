@@ -71,7 +71,7 @@ test("drag by the title bar is on for a new install only", () => {
 });
 
 test("Only in WvW is kept on restore", () => {
-  assert.deepStrictEqual(W.normalize({a: {wvw: true}, b: {wvw: false}, c: {wvw: 1}}), {a: {wvw: true}});
+  assert.deepStrictEqual(W.normalize({a: {wvw: true}, b: {wvw: false}, c: {wvw: 1}}), {a: {wvw: true}, b: {wvw: false}});
 });
 
 test("inWvw: WvW maps and Armistice Bastion; null when the feed doesn't say", () => {

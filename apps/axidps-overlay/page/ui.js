@@ -363,8 +363,8 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
 // {head, foot, rows} (each true/false; absent: Settings' Compact windows), bar: false (no title
 // bar), clear: true (see-through), share: true (Dmg cells add their % share of the players counted),
-// up: true (rows grow up: the bottom edge stays put, posOf), wvw: true (Only in WvW: hidden on
-// other maps, wvwHidden), h: px (a fixed height: Fights)}}. Only
+// up: true (rows grow up: the bottom edge stays put, posOf), wvw: true/false (Only in WvW: hidden on
+// other maps, wvwHidden; false only against a plugin window's manifest default), h: px (a fixed height: Fights)}}. Only
 // what differs from the defaults is kept. Every option needs an entry in winopts.js too, or restore
 // drops it.
 const winSet = w => (w && saved.win && saved.win[w.key]) || {};
@@ -965,9 +965,14 @@ const mapHidden = () => ui.mapOpen && saved.mapHide !== false && !ui.editing;
 // window hides when all its tables are set so.
 function wvwHidden(w) {
   if (ui.inWvw || ui.editing) return false;
-  if (!w.def.group) return winSet(w).wvw === true;
+  if (!w.def.group) return wvwOn(w);
   const ms = (w.cells || []).filter(x => !x.ghost).map(x => memberWin(x.k)).filter(Boolean);
-  return ms.length > 0 && ms.every(m => winSet(m).wvw === true);
+  return ms.length > 0 && ms.every(wvwOn);
+}
+// Only in WvW: the player's choice, else the plugin manifest's default (def.wvw).
+function wvwOn(w) {
+  const v = winSet(w).wvw;
+  return typeof v === "boolean" ? v : w.def.wvw === true;
 }
 
 // Outside Arrange a window drags by its title bar when Options says so (Drag windows; Details also
@@ -3783,7 +3788,7 @@ function renderWindows(w) {
   const show = `<div class="gsp"></div><div class="gl"><div class="gr${blocked ? " dis" : ""}" data-act="toggle"${blocked ? ` data-tip="${esc(why)}"` : ""}>` +
     `<div class="gla">Show on screen</div><div class="gctl">${G.tog(open)}</div></div>` +
     `<div class="gr" data-ws="wvw" data-anchor="wvw"><div class="gla">Only in WvW<small>Hidden on other maps. Armistice Bastion counts as WvW.</small></div>` +
-    `<div class="gctl">${G.tog(winSet(x).wvw === true)}</div></div></div>`;
+    `<div class="gctl">${G.tog(wvwOn(x))}</div></div></div>`;
   const fight = toggleHtml('data-tog="fight"', "Show fight state", "The footer light and fight time, or the title-bar text. " +
     "A merged window shows it once.", fightOn(x.key));
   const disp = displayParts(x);
@@ -5268,7 +5273,7 @@ const hub = defineWindow({
         else if (k === "foot") setWin(x, {foot: footOn(x) ? false : undefined});
         else if (k === "bar") setWin(x, {bar: winSet(x).bar === false ? undefined : false});
         else if (k === "clear") setWin(x, {clear: winSet(x).clear === true ? undefined : true});
-        else if (k === "wvw") setWin(x, {wvw: winSet(x).wvw === true ? undefined : true});
+        else if (k === "wvw") setWin(x, {wvw: !wvwOn(x) === (x.def.wvw === true) ? undefined : !wvwOn(x)});
         else if (k === "share") setWin(x, {share: shareOn(x) ? undefined : true});
         return;
       }

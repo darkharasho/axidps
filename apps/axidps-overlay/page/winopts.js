@@ -14,7 +14,7 @@ const axidpsWinOpts = (() => {
     clear: v => v === true ? true : undefined, // see-through background (Fights)
     share: v => v === true ? true : undefined, // damage with its % share of the rows counted (tables with Dmg)
     up: v => v === true ? true : undefined, // rows grow up: the window keeps its bottom edge in place
-    wvw: v => v === true ? true : undefined, // Only in WvW: hidden on other maps (inWvw)
+    wvw: v => typeof v === "boolean" ? v : undefined, // Only in WvW (inWvw); false switches off a plugin window's manifest default
     h: v => Number.isFinite(v) ? Math.max(MIN_H, Math.min(MAX_H, Math.round(v))) : undefined, // fixed height, px (Fights)
     footKeys: v => Array.isArray(v) ? v.filter(x => typeof x === "string").slice(0, 6) : undefined,
     compact: v => {
