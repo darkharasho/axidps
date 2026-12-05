@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.2 — December 4, 2026
+
+Logs go back to arcdps's folder, where uploaders look, and store screenshots can be seen full size.
+
+## New
+
+- **Store screenshots.** A plugin's page in the **Plugin Store** shows one screenshot large, with ‹ › arrows to step through the rest and small ones below to pick from. Press the large one to see it full size; Esc or a click outside closes it. (#132)
+
+## Fixed
+
+- **Logs are back in arcdps's folder.** Since v1.2.0 your fight logs (`.zevtc`) went to a new `Guild Wars 2\axidps\logs` folder, so Elite Insights and uploaders watching arcdps's folder didn't see them. They now go to `Guild Wars 2\addons\arcdps\arcdps.cbtlogs` again. Only AxiDPS's own `.axlog` files stay in `axidps\logs`. Logs saved by v1.2.0 and v1.2.1 still show in Past fights. A folder you chose in the hub still gets both. (#131)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.1 — December 4, 2026
 
 Two fixes: AxiDPS starts with the game again after an AxiOM update on Linux, and bars windows stop repeating the damage.
