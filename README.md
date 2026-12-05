@@ -120,9 +120,9 @@ GW2 process (Windows or Proton)               Host
                                               └──────────────────────────────┘
 ```
 
-`axidps-core` writes logs to its own folder, `Documents/Guild Wars 2/axidps/logs` (inside the
-game's Proton prefix on Linux); point log uploaders at it. Logs that older versions saved in
-arcdps's `arcdps.cbtlogs` folder still show among past fights. The ring is multi-producer and lock-free, and each game process
+`axidps-core` writes each log (`.zevtc`) to arcdps's folder, `Documents/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`
+(inside the game's Proton prefix on Linux), where log uploaders already look, and its own `.axlog`
+beside it in `Documents/Guild Wars 2/axidps/logs`. The ring is multi-producer and lock-free, and each game process
 writes its own. The rings and the overlay's files live in a folder only you can use:
 `/dev/shm/axidps-<uid>` on Linux (`Z:\dev\shm\axidps-<uid>` for the DLL under Proton; not
 `$XDG_RUNTIME_DIR`, which Steam's container keeps private) and `%TEMP%\axidps` on Windows. A

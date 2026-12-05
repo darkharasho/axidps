@@ -5538,8 +5538,8 @@ const hub = defineWindow({
     putHtml(w.body.querySelector(".gw2keys"), gw2KeysHtml());
     const logDir = (saved.core || {}).log_dir || "";
     const ld = w.body.querySelector(".logdir-state");
-    ld.textContent = logDir || "Guild Wars 2\\axidps\\logs";
-    ld.dataset.tip = logDir ? "Use Default goes back to Documents\\Guild Wars 2\\axidps\\logs" : "the default: Documents\\Guild Wars 2\\axidps\\logs. Point log uploaders here";
+    ld.textContent = logDir || "Guild Wars 2\\addons\\arcdps\\arcdps.cbtlogs";
+    ld.dataset.tip = logDir ? "Use Default goes back to arcdps's log folder" : "the default: arcdps's log folder, where log uploaders look. AxiDPS's own .axlog files go to Guild Wars 2\\axidps\\logs";
     w.body.querySelector('[data-logdir="default"]').style.display = logDir ? "" : "none";
     const lm = w.body.querySelector(".logdir-msg");
     lm.textContent = ui.logDirMsg || "";

@@ -144,8 +144,8 @@ impl Tray {
     }
 }
 
-/// Where core writes its logs: the folder set in the hub (`core.log_dir` in ui.json), else
-/// `<Documents>/Guild Wars 2/axidps/logs`.
+/// Where core writes its `.zevtc` logs: the folder set in the hub (`core.log_dir` in ui.json),
+/// else arcdps's `<Documents>/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`.
 fn logs_dir() -> Option<PathBuf> {
     let hub = axidps_protocol::paths::config_dir()
         .and_then(|d| std::fs::read_to_string(d.join("ui.json")).ok())
@@ -155,7 +155,7 @@ fn logs_dir() -> Option<PathBuf> {
     if hub.is_some() {
         return hub;
     }
-    dirs::document_dir().map(|d| axidps_protocol::paths::log_dir_in(&d))
+    dirs::document_dir().map(|d| axidps_protocol::paths::legacy_log_dir_in(&d))
 }
 
 /// Opens the logs folder in Explorer, creating it first if it is missing.

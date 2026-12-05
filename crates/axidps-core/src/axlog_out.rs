@@ -29,6 +29,36 @@ pub fn axlog_path(zevtc: &Path) -> PathBuf {
     zevtc.with_file_name(format!("{stem}.axlog"))
 }
 
+/// Where axidps keeps the `.axlog` of the `.zevtc` at `zevtc`: in its own folder
+/// (`Guild Wars 2/axidps/logs`) for one of its logs in arcdps's folder
+/// (`Guild Wars 2/addons/arcdps/arcdps.cbtlogs`), else beside the `.zevtc` ([`axlog_path`]).
+/// Only axidps's names (`_axidps`, `_axidps_<n>`) are moved: an arcdps log has no `.axlog`.
+pub fn axlog_home(zevtc: &Path) -> PathBuf {
+    let beside = axlog_path(zevtc);
+    let ours = zevtc
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.ends_with("_axidps") || s.contains("_axidps_"));
+    match (
+        ours,
+        zevtc.parent().and_then(crate::output::own_log_dir_beside),
+    ) {
+        (true, Some(own)) => own.join(beside.file_name().unwrap_or_default()),
+        _ => beside,
+    }
+}
+
+/// The `.axlog` to read for `zevtc`: [`axlog_home`] when it is there, else the one beside it
+/// (logs saved before the `.axlog` moved to axidps's folder).
+pub fn find_axlog(zevtc: &Path) -> PathBuf {
+    let home = axlog_home(zevtc);
+    if home.exists() {
+        home
+    } else {
+        axlog_path(zevtc)
+    }
+}
+
 /// The `META` of `f`'s `.axlog`; a key whose source is absent is left out. `end_unix_ms` is when
 /// the fight ended.
 pub fn fight_meta(f: &Fight, reg: &Registry, end_unix_ms: u64, fight_name: Option<String>) -> Meta {
