@@ -519,7 +519,8 @@ const axidpsHub = (() => {
     ["arcdps plugins", "addons", "arcdps-plugins", "addon dll"],
     ["Update plugins automatically", "updates", "auto-update", "automatic by themselves plugins"],
     ["Test builds", "updates", "test-builds", "beta prerelease"],
-    ["Developer mode", "updates", "dev-mode", "sideload developer pass"],
+    // Developer tools sits under it, shown only in developer mode: its words land here.
+    ["Developer mode", "updates", "dev-mode", "sideload developer pass tools devtools debugger"],
     ["Install AxiDPS updates", "updates", "check", "automatically check version new update"],
   ].map(([label, page, anchor, kw]) => ({label, where: PAGE_TITLE[page], page, anchor, kw}));
   // The settings each window has on its own page (searchEntries' windows[].sets): label, anchor, words.

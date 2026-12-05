@@ -666,6 +666,8 @@ struct Delegate {
     save: RefCell<Option<String>>,
     /// The page switched developer mode (`{"dev": bool}`).
     dev: Cell<Option<bool>>,
+    /// The page switched the developer-tools server (`{"devtools": bool}`).
+    devtools: Cell<Option<bool>>,
     /// The trail clear radius from the latest save (`trailClear` in the saved settings).
     trail_clear: Cell<Option<f32>>,
     /// The merged texture styling rules of plugins granted `textures` (`{"textures": [...]}`).
@@ -786,6 +788,9 @@ impl WebViewDelegate for Delegate {
         }
         if let Some(d) = v.get("dev").and_then(|x| x.as_bool()) {
             self.dev.set(Some(d));
+        }
+        if let Some(d) = v.get("devtools").and_then(|x| x.as_bool()) {
+            self.devtools.set(Some(d));
         }
         if let Some(m) = v.get("store") {
             self.store.borrow_mut().push(m.clone());
@@ -1036,10 +1041,14 @@ struct App {
     /// console (tools/overlay-fake-dll.py checks that the host drops them).
     forge_test: bool,
     forged: bool,
-    /// `--devtools`, or developer mode: start Servo's developer-tools server on 127.0.0.1:6080.
+    /// `--devtools`, or Developer tools in developer mode: start Servo's developer-tools server
+    /// on 127.0.0.1:6080.
     devtools: bool,
     /// Developer mode (`dev` in ui.json) as read at start; switching it restarts the host.
     dev: bool,
+    /// Developer tools (`devtools` in ui.json, with `dev`) as read at start; switching it
+    /// restarts the host.
+    saved_devtools: bool,
     /// Developer mode: the player plugins that changed (id, manifest changed), from the watcher.
     dev_changes: Option<mpsc::Receiver<(String, bool)>>,
     waker: Waker,
@@ -1953,6 +1962,16 @@ impl App {
             );
             exit_now(0);
         }
+        if let Some(d) = st.delegate.devtools.take()
+            && d != self.saved_devtools
+            && self.dev
+        {
+            println!(
+                "developer tools {}; restarting",
+                if d { "on" } else { "off" }
+            );
+            exit_now(0);
+        }
         if st.delegate.crashed.get() {
             // The supervisor (or systemd) starts a fresh host, with a backoff if it keeps crashing.
             println!("restarting after the page crashed");
@@ -2053,6 +2072,14 @@ fn trail_clear_of(saved: &serde_json::Value) -> f32 {
 /// Developer mode: `dev: true` in the saved ui.json.
 fn saved_dev(ui: &std::path::Path) -> bool {
     saved_ui(ui).and_then(|v| v.get("dev").and_then(|d| d.as_bool())) == Some(true)
+}
+
+/// Developer tools: `devtools: true` in the saved ui.json, and only in developer mode. Off unless
+/// asked for: while the server runs, Servo's debugger keeps every script the page runs, and the
+/// host's calls carry the live and combat feeds, so the overlay grows by gigabytes over a session.
+fn devtools_of(saved: &serde_json::Value) -> bool {
+    let on = |k: &str| saved.get(k).and_then(|d| d.as_bool()) == Some(true);
+    on("dev") && on("devtools")
 }
 
 /// The player's plugin folder: `--user-plugins`, else `plugins` in the config folder; none
@@ -2158,6 +2185,7 @@ fn main() -> anyhow::Result<()> {
     if dev {
         println!("developer mode on");
     }
+    let saved_devtools = saved_ui(&ui).is_some_and(|v| devtools_of(&v));
     let config = axidps_protocol::paths::config_dir();
     let user = user_plugins_dir(user_dir, config.clone());
     if let Some(u) = &user {
@@ -2261,8 +2289,9 @@ fn main() -> anyhow::Result<()> {
         token,
         forge_test: std::env::var_os("AXIDPS_TEST_FORGE").is_some(),
         forged: false,
-        devtools: devtools || dev,
+        devtools: devtools || saved_devtools,
         dev,
+        saved_devtools,
         dev_changes,
         waker,
         shm: RefCell::new(shm),
@@ -2383,6 +2412,16 @@ mod tests {
         assert_eq!(files_job(4, &w, with(), true).err().as_deref(), Some("too big"));
         let ok = ask(json!({"n": 5, "plugin": "a.a", "op": "write", "path": "p", "data": "aGk="}));
         assert!(matches!(files_job(5, &ok, with(), true), Ok(files::Job::Write { data, .. }) if data == b"hi"));
+    }
+
+    #[test]
+    fn devtools_only_when_asked_for_in_developer_mode() {
+        use serde_json::json;
+        assert!(!devtools_of(&json!({"dev": true})));
+        assert!(!devtools_of(&json!({"devtools": true})));
+        assert!(!devtools_of(&json!({"dev": false, "devtools": true})));
+        assert!(!devtools_of(&json!({"dev": true, "devtools": "yes"})));
+        assert!(devtools_of(&json!({"dev": true, "devtools": true})));
     }
 
     #[test]

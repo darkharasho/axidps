@@ -349,10 +349,11 @@ const ui = {
 };
 // Persisted by the host in ~/.config/axidps/ui.json.
 // pos/open/cfg are keyed by window key (w.key: a plugin window's full id `<plugin>/<window>`,
-// else its id); plugins: {<plugin id>: {enabled, granted}}; dev: developer mode (the host reads it at
-// start); pwin: {<plugin window full id>: {bar, clear}}, the host's own options for that window.
+// else its id); plugins: {<plugin id>: {enabled, granted}}; dev: developer mode and devtools: its
+// developer-tools server (the host reads both at start); pwin: {<plugin window full id>: {bar,
+// clear}}, the host's own options for that window.
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
-  tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
+  tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, devtools: false, storeAutoUpdate: true,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", rowBars: {}, width: {}, noFight: {}, names: {},
   // dragFree: on for a new install (testers kept trying to drag by the title bar); restore keeps
   // an existing install's choice, and one saved before it was on by default stays off.
@@ -441,8 +442,19 @@ function saveNow() {
 // Developer mode switches at the host's next start: save it, then tell the host, which restarts.
 function setDev(on) {
   saved.dev = !!on;
+  // Developer tools go off with developer mode, so turning it on again never starts them.
+  if (!saved.dev) saved.devtools = false;
   saveNow();
   send({dev: saved.dev});
+  renderAll();
+}
+// Developer tools (developer mode only) switch at the host's next start, as developer mode does.
+// Off unless asked for: while Servo's developer-tools server runs, it keeps every script the page
+// runs, and the host's calls carry the live and combat feeds, so the overlay grows all session.
+function setDevtools(on) {
+  saved.devtools = !!on;
+  saveNow();
+  send({devtools: saved.devtools});
   renderAll();
 }
 
@@ -5054,6 +5066,8 @@ const hub = defineWindow({
           sub: "Get new versions before everyone else."}),
         G.row("Developer mode", G.tog(false), {attrs: "data-dev", anchor: "dev-mode",
           sub: "Sideload plugins with a developer pass. The overlay restarts to switch it."}),
+        G.row("Developer tools", G.tog(false), {attrs: "data-devtools", anchor: "dev-tools",
+          sub: "Firefox's debugger for your plugins. The overlay uses more memory the longer it runs with this on, so turn it off when you're done. The overlay restarts to switch it."}),
       ]) +
       `<p class="gfoot dev-note">Developer tools: open about:debugging in Firefox, add 127.0.0.1:6080</p></div></div>` +
       // An installed plugin's page: its header, windows and settings (plugtop), its Options pages
@@ -5494,6 +5508,7 @@ const hub = defineWindow({
         return;
       }
       if (e.target.closest("[data-dev]")) { setDev(!saved.dev); return; }
+      if (e.target.closest("[data-devtools]")) { setDevtools(!saved.devtools); return; }
       const o = e.target.closest("[data-opt]");
       if (!o) return;
       saved.core = Object.assign({}, saved.core, {[o.dataset.opt]: !coreOpt(o.dataset.opt)});
@@ -5654,7 +5669,9 @@ const hub = defineWindow({
     w.body.querySelector('[data-gdisc="layout-adv"]').classList.toggle("open", ladv);
     w.body.querySelector('[data-gdisc="layout-adv"] + .advbody').style.display = ladv ? "" : "none";
     w.body.querySelector("[data-dev] .tog").classList.toggle("on", saved.dev === true);
-    w.body.querySelector(".dev-note").style.display = saved.dev === true ? "" : "none";
+    w.body.querySelector("[data-devtools]").style.display = saved.dev === true ? "" : "none";
+    w.body.querySelector("[data-devtools] .tog").classList.toggle("on", saved.devtools === true);
+    w.body.querySelector(".dev-note").style.display = saved.dev === true && saved.devtools === true ? "" : "none";
     w.body.querySelector("[data-autoupdate] .tog").classList.toggle("on", autoUpdate());
     w.body.querySelector("[data-betaupdates] .tog").classList.toggle("on", betaUpdates());
     // Software Update's card: a check when up to date, an arrow when a version is on its way.
@@ -5921,7 +5938,7 @@ window.axidps = {
         textSize: axidpsText.size(s.textSize),
         plugins: s.plugins && typeof s.plugins === "object" && !Array.isArray(s.plugins) ? s.plugins : {},
         pwin: s.pwin && typeof s.pwin === "object" && !Array.isArray(s.pwin) ? s.pwin : {},
-        dev: s.dev === true, storeAutoUpdate: s.storeAutoUpdate !== false,
+        dev: s.dev === true, devtools: s.devtools === true, storeAutoUpdate: s.storeAutoUpdate !== false,
         // Kept so core's combat feed doesn't blink off; plugin-host syncs it as plugins load.
         combat_feed: s.combat_feed === true, position_feed: s.position_feed === true,
         merge: s.merge === true, groups: Array.isArray(s.groups) ? s.groups : [],
