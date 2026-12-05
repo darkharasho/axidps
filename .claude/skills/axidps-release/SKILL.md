@@ -12,8 +12,8 @@ outward-facing (players update, Discord gets the notes), so only start when the 
 
 ```bash
 git fetch -q origin --tags
-PREV=$(git tag --sort=-v:refname | grep -v -- - | head -1)   # last stable tag
-git tag --sort=-v:refname | head -5                          # newest tags, pre-releases too
+PREV=$(git -c versionsort.suffix=-rc tag --sort=-v:refname | grep -v -- - | head -1)   # last stable tag
+git -c versionsort.suffix=-rc tag --sort=-v:refname | head -5   # newest tags, pre-releases too (v1.2.0 above v1.2.0-rc.5)
 git log --oneline "$PREV"..origin/main
 ```
 

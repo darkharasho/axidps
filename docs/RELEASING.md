@@ -49,7 +49,7 @@ After changing the private crates: push `private/`, then run `tools/bump-private
 
 ## Releasing a version
 
-1. Bump the version. Count from the newest tag, pre-releases included (`git tag --sort=-v:refname`):
+1. Bump the version. Count from the newest tag, pre-releases included (`git -c versionsort.suffix=-rc tag --sort=-v:refname`; without the `versionsort.suffix` a release candidate sorts above its release):
    after `v1.2.0-rc.5` comes `-rc.6` or `v1.2.0`, never `v1.1.8`, which launchers on the
    candidate would rank older and never take. If the private crates changed, run
    `tools/bump-private`. Commit and push.
