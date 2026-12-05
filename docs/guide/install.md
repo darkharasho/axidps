@@ -20,7 +20,7 @@ Download the latest release from the
 4. Start Guild Wars 2.
 
 On Windows the launcher has a tray icon (AxiDPS) with **Check for updates**, **Open fight logs
-folder** (`Documents\Guild Wars 2\axidps\logs`, see [Logs](logs.md)), **Open app log** (see
+folder** (`Documents\Guild Wars 2\addons\arcdps\arcdps.cbtlogs`, see [Logs](logs.md)), **Open app log** (see
 [The log](troubleshooting.md#the-log)) and **Quit**. While AxiDPS doesn't work in the running
 game, the menu's first line says so (see [Troubleshooting](troubleshooting.md#axidps-isnt-loaded-in-guild-wars-2)).
 

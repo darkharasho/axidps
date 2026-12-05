@@ -11,7 +11,7 @@ use axidps_evtc::{
 use axlog_format::Meta;
 use axlog_format::squad::SquadRoster;
 
-use crate::axlog_out::{axlog_path, write_axlog_file};
+use crate::axlog_out::{axlog_home, write_axlog_file};
 use crate::fight_facts::FightFacts;
 use crate::log_view::LogView;
 
@@ -118,6 +118,24 @@ pub fn legacy_log_dir_beside(dir: &Path) -> Option<PathBuf> {
     Some(legacy_default_log_dir(gw2.parent()?))
 }
 
+/// axidps's own folder beside arcdps's: for `<docs>/Guild Wars 2/addons/arcdps/arcdps.cbtlogs`
+/// this is `<docs>/Guild Wars 2/axidps/logs` (the reverse of [`legacy_log_dir_beside`]).
+/// `None` for any other folder.
+pub fn own_log_dir_beside(dir: &Path) -> Option<PathBuf> {
+    let cbtlogs = dir.file_name()?;
+    let arcdps = dir.parent()?;
+    let addons = arcdps.parent()?;
+    let gw2 = addons.parent()?;
+    if cbtlogs != "arcdps.cbtlogs"
+        || arcdps.file_name()? != "arcdps"
+        || addons.file_name()? != "addons"
+        || gw2.file_name()? != "Guild Wars 2"
+    {
+        return None;
+    }
+    Some(default_log_dir(gw2.parent()?))
+}
+
 /// [`legacy_log_dir`] under the Proton prefix found from `home` (same guard as [`proton_log_dir`]).
 #[cfg_attr(windows, allow(dead_code))]
 fn proton_legacy_log_dir(home: &Path) -> Option<PathBuf> {
@@ -145,7 +163,10 @@ fn proton_documents(home: &Path) -> Option<PathBuf> {
     Some(docs)
 }
 
-/// Encode `log` and write it as `<end local time>_axidps.zevtc` in `dir`. The suffix matters:
+/// Encode `log` and write it as `<end local time>_axidps.zevtc`. With `dir` axidps's default
+/// folder (`<docs>/Guild Wars 2/axidps/logs`), the `.zevtc` goes to arcdps's folder beside it
+/// (`addons/arcdps/arcdps.cbtlogs`), where uploaders and tools look for logs, and the `.axlog`
+/// stays in `dir`; any other `dir` gets both. The suffix matters:
 /// beside other loggers in the same log folder, which can name the same fight's log by the same time, and when
 /// ours took that name first the other logger could not rename its finished `.tmp.zip` and its log was lost.
 ///
@@ -170,9 +191,15 @@ pub fn write_fight(
 ) -> io::Result<PathBuf> {
     let stem = format!("{}_axidps", log_file_stem(to_local(end_unix_s)));
     let evtc = encode(log);
-    write_log_atomic_with(dir, &stem, &evtc, |zevtc| {
-        let a = axlog_path(zevtc);
-        match write_axlog_file(&a, &evtc, meta, view, squad, facts) {
+    let zevtc_dir = legacy_log_dir_beside(dir).unwrap_or_else(|| dir.to_path_buf());
+    write_log_atomic_with(&zevtc_dir, &stem, &evtc, |zevtc| {
+        let a = axlog_home(zevtc);
+        let wrote = match a.parent() {
+            Some(p) => std::fs::create_dir_all(p),
+            None => Ok(()),
+        }
+        .and_then(|()| write_axlog_file(&a, &evtc, meta, view, squad, facts));
+        match wrote {
             Ok(no_results) => {
                 if let Some(reason) = no_results {
                     // A closed stderr must not panic here: the .zevtc is not in place yet.
@@ -196,6 +223,7 @@ pub fn write_fight(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::axlog_out::axlog_path;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     fn tmp(tag: &str) -> PathBuf {
@@ -284,6 +312,62 @@ mod tests {
         )
         .unwrap();
         assert!(p.exists());
+    }
+
+    #[test]
+    fn default_folder_puts_the_zevtc_in_arcdps_folder_and_the_axlog_in_ours() {
+        let docs = tmp("split").join("Documents");
+        let dir = default_log_dir(&docs);
+        let arc = legacy_default_log_dir(&docs);
+        let to_local = |s: i64| chrono::DateTime::from_timestamp(s, 0).unwrap().naive_utc();
+        let write = || {
+            write_fight(
+                &dir,
+                &empty_log(),
+                1_795_032_361,
+                to_local,
+                no_meta(),
+                None,
+                None,
+                &Default::default(),
+                |_, e| panic!("{e}"),
+            )
+            .unwrap()
+        };
+        let p = write();
+        assert_eq!(p.parent(), Some(arc.as_path()));
+        let name = p.file_name().unwrap().to_str().unwrap().to_owned();
+        assert!(name.ends_with("_axidps.zevtc"), "{name}");
+        let axlog = dir.join(format!("{}.axlog", name.trim_end_matches("_axidps.zevtc")));
+        assert!(axlog.exists());
+        assert!(!axlog_path(&p).exists());
+        assert_eq!(crate::axlog_out::find_axlog(&p), axlog);
+        // Same second again: `_2` in arcdps's folder, its `.axlog` in ours.
+        let p2 = write();
+        assert!(p2.ends_with(format!("{}_2.zevtc", name.trim_end_matches(".zevtc"))));
+        assert!(crate::axlog_out::axlog_home(&p2).starts_with(&dir));
+        assert!(crate::axlog_out::find_axlog(&p2).exists());
+    }
+
+    #[test]
+    fn a_chosen_folder_gets_both_files() {
+        let dir = tmp("chosen");
+        let to_local = |s: i64| chrono::DateTime::from_timestamp(s, 0).unwrap().naive_utc();
+        let p = write_fight(
+            &dir,
+            &empty_log(),
+            1_795_032_361,
+            to_local,
+            no_meta(),
+            None,
+            None,
+            &Default::default(),
+            |_, e| panic!("{e}"),
+        )
+        .unwrap();
+        assert_eq!(p.parent(), Some(dir.as_path()));
+        assert!(axlog_path(&p).exists());
+        assert_eq!(crate::axlog_out::find_axlog(&p), axlog_path(&p));
     }
 
     #[cfg(unix)]
@@ -627,5 +711,21 @@ mod legacy_beside_tests {
         assert_eq!(legacy_log_dir_beside(&dir), Some(legacy_default_log_dir(docs)));
         assert_eq!(legacy_log_dir_beside(Path::new("/custom/logs")), None);
         assert_eq!(legacy_log_dir_beside(&legacy_default_log_dir(docs)), None);
+        assert_eq!(own_log_dir_beside(&legacy_default_log_dir(docs)), Some(dir.clone()));
+        assert_eq!(own_log_dir_beside(&dir), None);
+        assert_eq!(own_log_dir_beside(Path::new("/custom/arcdps.cbtlogs")), None);
+    }
+
+    #[test]
+    fn only_axidps_logs_in_arcdps_folder_look_in_ours() {
+        let docs = Path::new("/d");
+        let arc = legacy_default_log_dir(docs);
+        let own = default_log_dir(docs);
+        let home = crate::axlog_out::axlog_home;
+        assert_eq!(home(&arc.join("1_axidps.zevtc")), own.join("1.axlog"));
+        assert_eq!(home(&arc.join("1_axidps_2.zevtc")), own.join("1_axidps_2.axlog"));
+        // arcdps's own log, and a log anywhere else, keep the `.axlog` beside it.
+        assert_eq!(home(&arc.join("1.zevtc")), arc.join("1.axlog"));
+        assert_eq!(home(Path::new("/c/1_axidps.zevtc")), Path::new("/c/1.axlog"));
     }
 }

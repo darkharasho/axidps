@@ -49,7 +49,8 @@ enum TriggerArg {
 #[derive(Parser)]
 #[command(name = "axidps-core", about = "axidps log capture")]
 struct Args {
-    /// Log folder (default: `Guild Wars 2/axidps/logs` in the Documents folder).
+    /// Log folder (default: `Guild Wars 2/axidps/logs` in the Documents folder, which puts
+    /// each `.zevtc` in arcdps's `addons/arcdps/arcdps.cbtlogs` and the `.axlog` in `axidps/logs`).
     #[arg(long)]
     log_dir: Option<PathBuf>,
     /// Read only this event ring. Default: every game client's ring in the shared folder

@@ -89,7 +89,7 @@ impl LogView {
     /// Read, decode and analyze the log at `path`.
     pub fn open(path: &Path) -> io::Result<LogView> {
         // Each source that fails, for any reason, hands over to the next.
-        let axlog = crate::axlog_out::axlog_path(path);
+        let axlog = crate::axlog_out::find_axlog(path);
         if let Ok(v) = read_axlog_view(&axlog) {
             return Ok(v);
         }
@@ -979,7 +979,7 @@ fn read_axlog_view(path: &Path) -> io::Result<LogView> {
 /// of rows are kept. A `META` without a `fight_name` (the fight had no frozen view) doesn't
 /// answer: the later sources can still work a name out.
 pub fn summary_of(path: &Path) -> io::Result<Summary> {
-    if let Ok(f) = std::fs::File::open(crate::axlog_out::axlog_path(path))
+    if let Ok(f) = std::fs::File::open(crate::axlog_out::find_axlog(path))
         && let Ok(s) = axlog_summary(&mut io::BufReader::new(f))
         && s.name.is_some()
     {
