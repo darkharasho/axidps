@@ -28,6 +28,10 @@ pub struct WvwRules {
     /// On WvW maps, save a log only if the squad fought at least this many enemy players in it
     /// (hit them or was hit by them, pets included); 0 saves it whatever it fought.
     pub min_enemies: usize,
+    /// On WvW maps, a fight ends this long after the squad last hit or was hit by an enemy
+    /// player, at that hit, even while squad members are still in combat with guards or
+    /// siege; 0 leaves it to the squad leaving combat.
+    pub enemy_gap_ms: u64,
 }
 
 impl Default for WvwRules {
@@ -40,6 +44,7 @@ impl Default for WvwRules {
             condi_write: true,
             regroup_ms: 5_000,
             min_enemies: 0,
+            enemy_gap_ms: 30_000,
         }
     }
 }
@@ -59,6 +64,17 @@ pub fn min_enemies_from_ui_json(v: &serde_json::Value) -> usize {
     match v["core"]["min_enemies"].as_f64() {
         Some(n) if n.is_finite() => n.clamp(0.0, 50.0).round() as usize,
         _ => WvwRules::default().min_enemies,
+    }
+}
+
+/// How long after the last enemy-player hit a WvW fight ends, from the overlay's ui.json
+/// (`{"core": {"enemy_gap_s": 30}}`, whole seconds 0-120, 0 off): missing or not a number,
+/// 30 s; clamped. 30 s split a 40-man evening where arcdps did; 20 s also split one fight at
+/// a 22 s lull.
+pub fn enemy_gap_ms_from_ui_json(v: &serde_json::Value) -> u64 {
+    match v["core"]["enemy_gap_s"].as_f64() {
+        Some(s) if s.is_finite() => (s.clamp(0.0, 120.0).round() as u64) * 1000,
+        _ => WvwRules::default().enemy_gap_ms,
     }
 }
 
@@ -91,6 +107,19 @@ mod tests {
         assert_eq!(n(json!(-3)), 0);
         assert_eq!(n(json!("7")), 0);
         assert_eq!(n(json!(2.6)), 3);
+    }
+
+    #[test]
+    fn enemy_gap_ms_from_ui_json_clamps() {
+        use serde_json::json;
+        let ms = |x: serde_json::Value| enemy_gap_ms_from_ui_json(&json!({"core": {"enemy_gap_s": x}}));
+        assert_eq!(enemy_gap_ms_from_ui_json(&json!({})), 30_000, "on by default");
+        assert_eq!(ms(json!(0)), 0);
+        assert_eq!(ms(json!(30)), 30_000);
+        assert_eq!(ms(json!(999)), 120_000);
+        assert_eq!(ms(json!(-3)), 0);
+        assert_eq!(ms(json!("7")), 30_000);
+        assert_eq!(ms(json!(14.6)), 15_000);
     }
 
     /// Logs carry the condition model's estimates for other players by default, as EVTC logs

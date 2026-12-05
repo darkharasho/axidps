@@ -685,6 +685,35 @@ test("minEnemiesStep goes by ones up to 10, fives above, within 0-50", () => {
   assert.strictEqual(H.minEnemiesStep(1, -1), 0);
 });
 
+test("enemyGap reads saved.core.enemy_gap_s as core does: 30 unless a number, clamped 0-120", () => {
+  assert.strictEqual(H.enemyGap(undefined), 30);
+  assert.strictEqual(H.enemyGap({}), 30);
+  assert.strictEqual(H.enemyGap({enemy_gap_s: 0}), 0);
+  assert.strictEqual(H.enemyGap({enemy_gap_s: 45}), 45);
+  assert.strictEqual(H.enemyGap({enemy_gap_s: 999}), 120);
+  assert.strictEqual(H.enemyGap({enemy_gap_s: -3}), 0);
+  assert.strictEqual(H.enemyGap({enemy_gap_s: 14.6}), 15);
+  assert.strictEqual(H.enemyGap({enemy_gap_s: "7"}), 30);
+  assert.strictEqual(H.enemyGapText(0), "Off");
+  assert.strictEqual(H.enemyGapText(30), "30 s");
+});
+
+test("enemyGapStep goes by fives within 0-120 and lands on a five from any value", () => {
+  assert.strictEqual(H.enemyGapStep(30, 1), 35);
+  assert.strictEqual(H.enemyGapStep(30, -1), 25);
+  assert.strictEqual(H.enemyGapStep(5, -1), 0);
+  assert.strictEqual(H.enemyGapStep(0, -1), 0);
+  assert.strictEqual(H.enemyGapStep(0, 1), 5);
+  assert.strictEqual(H.enemyGapStep(120, 1), 120);
+  assert.strictEqual(H.enemyGapStep(17, 1), 20);
+  assert.strictEqual(H.enemyGapStep(17, -1), 15);
+});
+
+test("the enemy gap is in the settings search, on Combat & Logs", () => {
+  const hit = H.searchSettings("split log", H.searchEntries({}));
+  assert.ok(hit.some(e => e.anchor === "enemy-gap" && e.page === "combat"));
+});
+
 test("the enemies minimum is in the settings search, on Combat & Logs", () => {
   const all = H.searchEntries({});
   const hit = H.searchSettings("minimum enemies", all);
