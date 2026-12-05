@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.5 — December 5, 2026
+
+AxiBridge opens AxiDPS fights faster again.
+
+## Fixed
+
+- **AxiBridge re-analysed every AxiDPS fight.** Each `.axlog` AxiDPS saves carries the fight's finished stats so AxiBridge doesn't have to work them out again. Since AxiBridge v3.29.0 it ignored them, because AxiDPS was saving them in an older format. AxiDPS now saves them in the format AxiBridge reads. Stats were always right; fights recorded from this version on just load faster. Older `.zevtc` logs are unchanged and still open everywhere. (#135)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.4 — December 4, 2026
 
 WvW windows can stay out of the way when you're not in WvW.
