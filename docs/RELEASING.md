@@ -49,7 +49,10 @@ After changing the private crates: push `private/`, then run `tools/bump-private
 
 ## Releasing a version
 
-1. Bump the version. If the private crates changed, run `tools/bump-private`. Commit and push.
+1. Bump the version. Count from the newest tag, pre-releases included (`git tag --sort=-v:refname`):
+   after `v1.2.0-rc.5` comes `-rc.6` or `v1.2.0`, never `v1.1.8`, which launchers on the
+   candidate would rank older and never take. If the private crates changed, run
+   `tools/bump-private`. Commit and push.
    Check the docs cover what ships (guide, custom window stats, plugin API and permissions) and
    fix them before tagging; dps.axi.link is built from `docs/`, and after `publish` redeploy it
    (`npm ci` at the root, then `npm run deploy` in `site/`, which builds first). The `axidps-release` skill
