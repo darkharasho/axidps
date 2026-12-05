@@ -85,9 +85,13 @@ sandbox, the Content-Security-Policy and the permissions stay the same. With it 
   since it last loaded. Hover it to see the last 5.
 - **Reload.** Each enabled player plugin's page in the hub gets a Reload button, for changes the
   watcher can't see (on a network share, for example).
-- **Developer tools.** The overlay runs Servo's developer-tools server on `127.0.0.1:6080`
-  (this machine only). In Firefox, open `about:debugging`, add `127.0.0.1:6080` as a network
-  location and connect. You can then inspect your frames, use the console and set breakpoints.
+- **Developer tools.** Turn on Developer tools, under Developer mode, and the overlay runs
+  Servo's developer-tools server on `127.0.0.1:6080` (this machine only). In Firefox, open
+  `about:debugging`, add `127.0.0.1:6080` as a network location and connect. You can then
+  inspect your frames, use the console and set breakpoints. While the server runs, Servo's
+  debugger keeps every script the overlay runs, and the live numbers reach the page as scripts,
+  so the overlay's memory grows the whole session (gigabytes over an evening of WvW). Turn it off
+  when you're done. Switching it restarts the overlay.
 
 ### Developer passes
 

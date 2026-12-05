@@ -389,7 +389,8 @@ axidps.ready(() => {{ console.error("dev boom 1"); console.error("dev boom 2"); 
 
 def dev_check(a, d):
     """Developer mode (`dev: true` in ui.json): a saved plugin file reloads its frame within 1 s,
-    a burst of writes reloads it once, the devtools server runs, frame errors are counted, and
+    a burst of writes reloads it once, the devtools server runs (`devtools: true` too: it is off
+    unless asked for), frame errors are counted, and
     switching developer mode off in the hub makes the host exit (code 0) to be restarted."""
     d = os.path.join(d, "dev")
     real = os.path.join(d, "src", "test.dev")
@@ -412,7 +413,7 @@ def dev_check(a, d):
     shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-dev"
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
-        json.dump({"v": 1, "dev": True, "plugins": {"test.dev": {"enabled": True, "granted": []}},
+        json.dump({"v": 1, "dev": True, "devtools": True, "plugins": {"test.dev": {"enabled": True, "granted": []}},
                    "pos": {"test.dev/card": [700, 100]}}, f)
     demo_live(live, 30)
     page = a.page
@@ -477,7 +478,7 @@ def dev_check(a, d):
         n = log().count("dev: pluginChanged test.dev") - before
         check(n == 1, f"storm: 300 files rewritten in {took:.2f} s give exactly one pluginChanged line ({n})")
 
-        # The devtools server, as with --devtools.
+        # The devtools server, as with --devtools (Developer tools on in the saved state).
         devtools_check(dll.run, logf)
 
         # Settings: Developer mode off -> the page saves dev: false, the host exits 0.

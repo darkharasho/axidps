@@ -714,6 +714,14 @@ test("the enemy gap is in the settings search, on Combat & Logs", () => {
   assert.ok(hit.some(e => e.anchor === "enemy-gap" && e.page === "combat"));
 });
 
+test("developer tools are in the settings search, on Developer mode (their row shows only in it)", () => {
+  for (const q of ["devtools", "developer tools", "debugger"]) {
+    const hit = H.searchSettings(q, H.searchEntries({}));
+    assert.strictEqual(hit[0] && hit[0].anchor, "dev-mode", q);
+    assert.strictEqual(hit[0].page, "updates", q);
+  }
+});
+
 test("the enemies minimum is in the settings search, on Combat & Logs", () => {
   const all = H.searchEntries({});
   const hit = H.searchSettings("minimum enemies", all);
