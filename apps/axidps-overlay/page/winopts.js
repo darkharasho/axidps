@@ -14,6 +14,7 @@ const axidpsWinOpts = (() => {
     clear: v => v === true ? true : undefined, // see-through background (Fights)
     share: v => v === true ? true : undefined, // damage with its % share of the rows counted (tables with Dmg)
     up: v => v === true ? true : undefined, // rows grow up: the window keeps its bottom edge in place
+    wvw: v => v === true ? true : undefined, // Only in WvW: hidden on other maps (inWvw)
     h: v => Number.isFinite(v) ? Math.max(MIN_H, Math.min(MAX_H, Math.round(v))) : undefined, // fixed height, px (Fights)
     footKeys: v => Array.isArray(v) ? v.filter(x => typeof x === "string").slice(0, 6) : undefined,
     compact: v => {
@@ -52,6 +53,17 @@ const axidpsWinOpts = (() => {
   // one (its default spot, held by the bottom edge); one growing down needs none.
   const reanchor = (p, up) => posOk(p) ? (p[2] === "b") !== up : up;
 
-  return {normalize, FIELDS, COMPACT_PARTS, MIN_H, MAX_H, posOk, topLeft, placeFor, reanchor};
+  // Is the game feed's map WvW? Its mode "wvw" (map types 9-15 and 19: the borderlands, Eternal Battlegrounds,
+  // Edge of the Mists) and Armistice Bastion, the WvW lounge (type 18, map 1315). null when the feed
+  // doesn't say (no game feed yet, or an older DLL without the type).
+  const ARMISTICE = 1315;
+  function inWvw(g) {
+    if (!g || typeof g !== "object") return null;
+    if (g.map === ARMISTICE || g.type === 18 || g.mode === "wvw") return true;
+    if (typeof g.type === "number" || typeof g.mode === "string") return false;
+    return null;
+  }
+
+  return {inWvw, normalize, FIELDS, COMPACT_PARTS, MIN_H, MAX_H, posOk, topLeft, placeFor, reanchor};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsWinOpts;

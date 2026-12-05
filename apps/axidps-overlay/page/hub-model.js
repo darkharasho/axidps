@@ -524,6 +524,7 @@ const axidpsHub = (() => {
   ].map(([label, page, anchor, kw]) => ({label, where: PAGE_TITLE[page], page, anchor, kw}));
   // The settings each window has on its own page (searchEntries' windows[].sets): label, anchor, words.
   const WINDOW_SETTINGS = {
+    wvw: ["Only in WvW", "wvw", "world vs world borderlands eternal armistice bastion hide pve map"],
     width: ["Width", "width", "size wider narrower resize fixed"],
     height: ["Height", "height", "size taller shorter resize fixed"],
     grow: ["Rows grow", "grow", "up down upward downward bottom top anchor edge empty rows"],

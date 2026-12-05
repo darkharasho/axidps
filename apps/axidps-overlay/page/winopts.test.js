@@ -69,3 +69,23 @@ test("drag by the title bar is on for a new install only", () => {
   assert.match(src, /win: \{\}, dragFree: true,/, "the fresh-install default");
   assert.match(src, /dragFree: s\.dragFree === true,/, "restore keeps a saved install's choice");
 });
+
+test("Only in WvW is kept on restore", () => {
+  assert.deepStrictEqual(W.normalize({a: {wvw: true}, b: {wvw: false}, c: {wvw: 1}}), {a: {wvw: true}});
+});
+
+test("inWvw: WvW maps and Armistice Bastion; null when the feed doesn't say", () => {
+  assert.strictEqual(W.inWvw({map: 38, type: 9, mode: "wvw"}), true);
+  assert.strictEqual(W.inWvw({map: 1315, type: 18, mode: "pve"}), true, "Armistice Bastion");
+  assert.strictEqual(W.inWvw({map: 1315, type: null, mode: null}), true, "Armistice by map id alone");
+  assert.strictEqual(W.inWvw({map: 18, type: 5, mode: "pve"}), false, "Divinity's Reach");
+  assert.strictEqual(W.inWvw({map: 350, type: 2, mode: "pvp"}), false);
+  assert.strictEqual(W.inWvw({map: 18, type: null, mode: null}), null, "older DLL");
+  assert.strictEqual(W.inWvw(null), null);
+});
+
+test("ui.js hides Only in WvW windows off WvW, but not while arranging", () => {
+  const src = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  assert.match(src, /if \(wvwHidden\(w\)\) continue;/);
+  assert.match(src, /if \(ui\.inWvw \|\| ui\.editing\) return false;/);
+});
