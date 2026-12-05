@@ -3,7 +3,7 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
-Version v1.1.8 — December 4, 2026
+Version v1.2.0 — December 4, 2026
 
 Row bars for every theme, every stat on a bars window, and fight logs in their own folder.
 
