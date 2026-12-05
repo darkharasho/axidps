@@ -129,6 +129,13 @@
     overflow: hidden; text-overflow: ellipsis; }
   th img.bh { width: calc(17px * var(--ts, 1)); height: calc(17px * var(--ts, 1)); vertical-align: -4px; }
   th img.bh + span { margin-left: 2px; }
+  /* An icon header: the icon keeps its size and the measure after it (gp, sq) gives way first,
+     so a narrow column still shows the whole icon. Follows Column headers' alignment. */
+  table.ctab th .ch.ic { display: flex; align-items: center; justify-content: flex-end; padding: 0 3px; text-overflow: clip; }
+  body.head-left table.ctab th .ch.ic { justify-content: flex-start; }
+  body.head-center table.ctab th .ch.ic { justify-content: center; }
+  th .ch.ic img.bh { flex: none; vertical-align: 0; }
+  th .ch.ic img.bh + span { flex: 0 1 auto; min-width: 0; overflow: hidden; }
   /* 10 px to grab, with a faint divider so the edge can be found; hidden while arranging, where a
      press moves the whole window. */
   .cgrip { position: absolute; top: 0; right: 0; width: 10px; height: 100%; cursor: col-resize; }
@@ -418,6 +425,8 @@
   .pvwin.compact .pvr { height: var(--mc-rh, 18px); }
   .pvwin .pvr i { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 3px; background: var(--accent); opacity: .22; }
   .pvwin .pvr span { position: relative; }
+  /* Row bars Line (the windows' rowBar): a 2 px line under the name, as in the game. */
+  .pvwin.rl .pvr i { top: auto; bottom: 1px; height: 2px; border-radius: 0; opacity: 1; }
   .pvwin .pvn { width: 1.3em; color: var(--dim); }
   .pvwin .pvname { flex: 1; }
   .optpage .themes { margin-bottom: 4px; }
@@ -1219,6 +1228,7 @@
     background: linear-gradient(transparent, rgba(10,14,10,.7)); }
   .hub .lookpv .pvwin { position: relative; z-index: 1; width: 290px; }
   .hub .lookpv .pvwin .pvr i { opacity: .28; }
+  .hub .lookpv .pvwin.rl .pvr i { opacity: 1; }
   .hub .themes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
   .hub .th { height: auto; cursor: pointer; text-align: center; font-size: var(--h-fs-sm); color: var(--h-dim); border: 0;
     background: none; display: block; overflow: visible; box-shadow: none; }

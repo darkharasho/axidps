@@ -185,7 +185,7 @@ for every boon. A custom window's page:
 | Each row is | A player, A subgroup (players added up, boon uptime averaged), Both (each subgroup, then its players), One total, A boon |
 | Count | Squad, My subgroup, Just me, and **Only these classes** to filter by profession or spec |
 | Over | This fight, Last 10s, Last 30s, Last 60s, Whole session |
-| Show as | Table, Bars, One number, Chart |
+| Show as | Table, Bars, One number, Chart. Bars shows every column on the bar, the first one and the rest in brackets, as arcdps does: Damage, DPS and Damage `%` read `278.9k (9,891/s, 20%)`. The bar's length follows the first column. |
 | Columns | **+ Add a column** to search the stats; drag the grip to reorder. Each column shows its total, per second (`/s`) or share (`%`). **+ Every boon's uptime** adds them all at once. |
 | Sort by | Any column or Name, Highest first or Lowest first |
 | How many rows | How many players show at once: Auto (**Players per table** on the Windows page) or a number. Scroll the wheel over the window for the rest. |
@@ -228,6 +228,7 @@ change afterwards.
 | Transparency | 20% to 100%, in steps of 10. Further left is more see-through. |
 | Blur behind | Off, Soft, Medium, Strong. Softens the game behind see-through windows. |
 | Corners | Theme, Square, Slight (4 px), Round (8 px), Rounder (14 px). How round the window corners are. Picking a theme brings its own. |
+| Row bars | Full, Line. The bar in each player's class colour: Full fills the row behind the name, Line draws a thin line under it. Each theme keeps its own choice; until you pick, a theme uses its own style (Glass, Terminal and Frost use Line). |
 | Text size | Smallest, Small, Normal, Large, Larger, Largest. Rows and columns grow or shrink with it. |
 | Compact | Tighter rows, padding and title bars. The text keeps its size. A window can still be set its own way on its page. |
 

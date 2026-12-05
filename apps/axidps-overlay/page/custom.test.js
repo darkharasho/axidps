@@ -1084,7 +1084,7 @@ test("custom table column grips sit in a positioned box inside the header cell",
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const build = ui.slice(ui.indexOf("function buildCustom("), ui.indexOf("function headCell("));
-  assert.match(build, /const head = \(html, id\) => `<div class="ch">\$\{html\}\$\{grip\(id\)\}<\/div>`/);
+  assert.match(build, /const head = \(html, id, ic\) => `<div class="ch\$\{ic \? " ic" : ""\}">\$\{html\}\$\{grip\(id\)\}<\/div>`/);
   // Every grip goes through head(): none is written into a th directly.
   assert.strictEqual([...build.matchAll(/\$\{grip\(/g)].length, 1, "grip() used only inside head()");
   assert.match(build, /<th class="l" data-k="name">\$\{head\("Name", "name"\)\}<\/th>/);
@@ -1095,4 +1095,48 @@ test("custom table column grips sit in a positioned box inside the header cell",
     const last = m[1].split(",").map(s => s.trim().split(/\s+/).pop());
     if (last.some(s => /^(th|td)\b/.test(s))) assert.doesNotMatch(m[2], /position:\s*(relative|absolute)/, m[1].trim());
   }
+});
+
+// A boon icon header in a column dragged narrow: its measure (gp, sq) pushed the icon past the
+// cell's edge and cut it in half. The column never goes below the icon, and the measure gives way.
+test("icon header columns stay wide enough for the icon", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.ok(C.ICON_COL >= 17 + 6 && C.ICON_COL > C.MIN_COL);
+  const build = ui.slice(ui.indexOf("function buildCustom("), ui.indexOf("function headCell("));
+  assert.match(build, /Math\.max\(ws\[id\] \|\| C\.colWidth\(s, spec\.heads\), ic \? C\.ICON_COL : 0\)/);
+  const drag = ui.slice(ui.indexOf("function colDrag("), ui.indexOf("const groupName"));
+  assert.match(drag, /g\.closest\("\.ch\.ic"\) \? axidpsCustom\.ICON_COL : axidpsCustom\.MIN_COL/);
+  assert.match(html, /th \.ch\.ic img\.bh \{ flex: none;/);
+  assert.match(html, /th \.ch\.ic img\.bh \+ span \{ flex: 0 1 auto; min-width: 0; overflow: hidden; \}/);
+});
+
+// Row bars (Appearance): every theme can draw the full class-colour bar or the thin line, picked per
+// theme, and the Appearance sample draws the same style as the windows.
+test("row bars follow the Row bars setting, in the windows and the sample alike", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  assert.match(ui, /const rowBar = \(col, frac\) => rowStyle\(\) === "line"/);
+  assert.match(ui, /const rowStyle = \(\) => saved\.rowBars\[theme\.id\] \|\| theme\.s\.rows;/);
+  assert.doesNotMatch(ui.replace(/const rowStyle[^\n]*/, ""), /theme\.s\.rows/, "only rowStyle reads the theme's row style");
+  const sample = ui.slice(ui.indexOf("function lookSample("), ui.indexOf("function lookSample(") + 1200);
+  assert.match(sample, /rowStyle\(\) === "line" \? " rl" : ""/);
+  assert.match(ui, /if \(sg\.dataset\.look === "rowBars"\) saved\.rowBars = \{\.\.\.saved\.rowBars, \[theme\.id\]: b\.dataset\.v\};/);
+  assert.match(ui, /rowBars: \{\}, width: \{\}/);
+});
+
+// A bars window shows every stat on the bar, arcdps style: "278.9k (9,891/s, 20%)".
+test("barText: the first stat, the rest in brackets, per second marked", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const src = ui.slice(ui.indexOf("function barText("), ui.indexOf("\n}\n", ui.indexOf("function barText(")) + 2);
+  const texts = {damage: "278.9k", dps: "9,891", share: "20%", pair: "278.9k (9,891, 20%)"};
+  const customText = (s, v) => s.as === "share" ? texts.share : texts[s.key];
+  const barText = new Function("customText", "STATS", src + "\nreturn barText;")(customText, C.STATS);
+  const r = {values: [1, 2, 3], shares: [null, null, 20]};
+  assert.strictEqual(barText([{key: "damage", as: "total"}], r), "278.9k");
+  assert.strictEqual(barText([{key: "damage", as: "total"}, {key: "dps", as: "per_s"}, {key: "damage", as: "share"}], r),
+    "278.9k (9,891/s, 20%)");
+  assert.strictEqual(barText([{key: "pair", as: "total"}, {key: "dps", as: "per_s"}], r), "278.9k (9,891, 20%, 9,891/s)");
 });

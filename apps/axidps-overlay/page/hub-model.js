@@ -480,6 +480,7 @@ const axidpsHub = (() => {
     ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
     ["Blur behind", "appearance", "blur", "background soften"],
     ["Corners", "appearance", "corners", "round radius square"],
+    ["Row bars", "appearance", "row-bars", "bar line fill class colour color thick thin meter rows"],
     ["Text size", "appearance", "text-size", "font scale bigger smaller"],
     ["Compact", "appearance", "compact", "dense tight padding windows"],
     ["Show window names", "appearance", "names", "title bar"],
