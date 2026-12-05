@@ -1111,3 +1111,32 @@ test("icon header columns stay wide enough for the icon", () => {
   assert.match(html, /th \.ch\.ic img\.bh \{ flex: none;/);
   assert.match(html, /th \.ch\.ic img\.bh \+ span \{ flex: 0 1 auto; min-width: 0; overflow: hidden; \}/);
 });
+
+// Row bars (Appearance): every theme can draw the full class-colour bar or the thin line, picked per
+// theme, and the Appearance sample draws the same style as the windows.
+test("row bars follow the Row bars setting, in the windows and the sample alike", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  assert.match(ui, /const rowBar = \(col, frac\) => rowStyle\(\) === "line"/);
+  assert.match(ui, /const rowStyle = \(\) => saved\.rowBars\[theme\.id\] \|\| theme\.s\.rows;/);
+  assert.doesNotMatch(ui.replace(/const rowStyle[^\n]*/, ""), /theme\.s\.rows/, "only rowStyle reads the theme's row style");
+  const sample = ui.slice(ui.indexOf("function lookSample("), ui.indexOf("function lookSample(") + 1200);
+  assert.match(sample, /rowStyle\(\) === "line" \? " rl" : ""/);
+  assert.match(ui, /if \(sg\.dataset\.look === "rowBars"\) saved\.rowBars = \{\.\.\.saved\.rowBars, \[theme\.id\]: b\.dataset\.v\};/);
+  assert.match(ui, /rowBars: \{\}, width: \{\}/);
+});
+
+// A bars window shows every stat on the bar, arcdps style: "278.9k (9,891/s, 20%)".
+test("barText: the first stat, the rest in brackets, per second marked", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const src = ui.slice(ui.indexOf("function barText("), ui.indexOf("\n}\n", ui.indexOf("function barText(")) + 2);
+  const texts = {damage: "278.9k", dps: "9,891", share: "20%", pair: "278.9k (9,891, 20%)"};
+  const customText = (s, v) => s.as === "share" ? texts.share : texts[s.key];
+  const barText = new Function("customText", "STATS", src + "\nreturn barText;")(customText, C.STATS);
+  const r = {values: [1, 2, 3], shares: [null, null, 20]};
+  assert.strictEqual(barText([{key: "damage", as: "total"}], r), "278.9k");
+  assert.strictEqual(barText([{key: "damage", as: "total"}, {key: "dps", as: "per_s"}, {key: "damage", as: "share"}], r),
+    "278.9k (9,891/s, 20%)");
+  assert.strictEqual(barText([{key: "pair", as: "total"}, {key: "dps", as: "per_s"}], r), "278.9k (9,891, 20%, 9,891/s)");
+});

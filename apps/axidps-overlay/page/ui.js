@@ -150,6 +150,11 @@ function applyText() {
 // The window corner radius (Options > Look > Corners): the theme's unless one is picked.
 const CORNERS = [["theme", "Theme"], [0, "Square"], [4, "Slight"], [8, "Round"], [14, "Rounder"]];
 const cornerR = () => Number.isFinite(saved.corners) ? saved.corners : theme.s.r;
+// The bar behind each player's name (Options > Look > Row bars), picked per theme: saved.rowBars
+// maps a theme id to "fill" or "line". A theme nobody picked for draws its own (Glass, Terminal and
+// Frost draw a thin line under the name).
+const ROW_BARS = [["fill", "Full"], ["line", "Line"]];
+const rowStyle = () => saved.rowBars[theme.id] || theme.s.rows;
 // Pick a theme: it brings its own look (corners too).
 function pickTheme(id) {
   const t = THEMES.find(x => x.id === id) || THEMES[0];
@@ -347,7 +352,7 @@ const ui = {
 // start); pwin: {<plugin window full id>: {bar, clear}}, the host's own options for that window.
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, storeAutoUpdate: true,
-  merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", width: {}, noFight: {}, names: {},
+  merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", rowBars: {}, width: {}, noFight: {}, names: {},
   // dragFree: on for a new install (testers kept trying to drag by the title bar); restore keeps
   // an existing install's choice, and one saved before it was on by default stays off.
   win: {}, dragFree: true, dragDetails: false, mapHide: true, trailClear: true, detailAt: "beside", profiles: [], profile: "",
@@ -1625,7 +1630,7 @@ function colsOf(w) {
 }
 
 // A row's bar behind the name, `frac` percent long in its profession colour (theme rows style).
-const rowBar = (col, frac) => theme.s.rows === "line"
+const rowBar = (col, frac) => rowStyle() === "line"
   ? `linear-gradient(to right, ${col} ${frac}%, transparent ${frac}%) left bottom / 100% 2px no-repeat`
   : `linear-gradient(to right, ${col}38 ${frac}%, transparent ${frac}%)`;
 // A table's name cell: the profession colour bar, the spec icon and the name.
@@ -2492,6 +2497,16 @@ function customText(s, v, key, p, view, share) {
   if (s.as === "share") return v == null ? "–" : fmt(v) + "%";
   return STATS[s.key].count && s.as === "total" ? int(v) : fmt(v);
 }
+// A bars window's value: every stat, the first and the rest in brackets as arcdps writes them,
+// "278.9k (9,891/s, 20%)". A per second stat says so (no column header to). The first stat's own
+// brackets (Damage (DPS, %)) take the rest in.
+function barText(stats, r, p, view) {
+  const t = stats.map((s, j) => customText(s, r.values[j], null, p, view, r.shares && r.shares[j]) +
+    (j && s.as === "per_s" && r.values[j] != null ? "/s" : ""));
+  if (t.length < 2) return t[0];
+  const rest = t.slice(1).join(", ");
+  return t[0].endsWith(")") ? `${t[0].slice(0, -1)}, ${rest})` : `${t[0]} (${rest})`;
+}
 // A boon cell's bar (spec.cells "bars"): as wide as its value, red to green, a shade lighter at
 // its end. A 1 px gap at the right and top and bottom keeps neighbouring full cells apart.
 // The td's attributes for it ("" for plain cells, no number, zero or a stat that is not a boon).
@@ -2643,7 +2658,8 @@ function buildCustom(w) {
     });
     w.body.querySelectorAll(".cgrip").forEach(g => g.onpointerdown = e => colDrag(w, g, e));
   } else if (spec.look === "bars") {
-    w.body.style.width = boxW(250, w) + "px";
+    // Every stat shows on the bar (the first, the rest in brackets): wider for each one after it.
+    w.body.style.width = boxW(250 + 80 * (spec.stats.length - 1), w) + "px";
     w.body.innerHTML = `<div class="cbars"></div><div class="empty"></div>` + foot;
   } else if (spec.look === "number") {
     w.body.style.width = boxW(180, w) + "px";
@@ -2740,7 +2756,7 @@ function renderCustom(w) {
         `${rk ? `<span class="rk">${p.subgroup && spec.rows === "both" ? "" : r.rank || w.offset + i + 1}</span>` : ""}` +
         `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}` +
         `${esc(p.subgroup ? groupName(p, spec.nameMax) : axidpsCustom.shortName(p.name, spec.nameMax))}</span>` +
-        `<span class="v${part(s, p) ? " part" : ""}">${esc(customText(s, r.values[0], null, p, view, r.shares && r.shares[0]))}</span></div>`;
+        `<span class="v${part(s, p) ? " part" : ""}">${esc(barText(spec.stats, r, p, view))}</span></div>`;
     }).join("") + blanks;
   } else {
     w.body.querySelector("tbody").innerHTML = shown.map((r, i) => {
@@ -4018,7 +4034,7 @@ function lookSample() {
   const rows = SAMPLE_ROWS.map(([n, v, f], i) => `<div class="pvr"><i style="width:${f * 100}%;background:${SAMPLE_COLOURS[i]}"></i>` +
     `<span class="pvn">${i + 1}</span><span class="pvname">${n}</span><span>${v.toFixed(2)}M</span></div>`).join("");
   const foot = title ? "" : `<div class="foot hasfst"><span>5 players</span><span class="fst live"><em>1:24</em><i></i></span></div>`;
-  return `<div class="pvwin${saved.compact ? " compact" : ""}">${bar}<div class="pvrows">${rows}</div>${foot}</div>`;
+  return `<div class="pvwin${saved.compact ? " compact" : ""}${rowStyle() === "line" ? " rl" : ""}">${bar}<div class="pvrows">${rows}</div>${foot}</div>`;
 }
 
 // An installed plugin's page, around its Options pages (if it has any): {top, bot}.
@@ -4867,6 +4883,9 @@ const hub = defineWindow({
           {anchor: "blur"}),
         G.row("Corners", `<div class="seg" data-look="corners">${CORNERS.map(([v, label]) =>
           `<button data-v="${v}"${v === "theme" ? "" : ` data-tip="${v}px"`}>${label}</button>`).join("")}</div>`, {anchor: "corners"}),
+        G.row("Row bars", `<div class="seg" data-look="rowBars">${ROW_BARS.map(([v, label]) =>
+          `<button data-v="${v}">${label}</button>`).join("")}</div>`, {anchor: "row-bars",
+          sub: "The bar in each player's class colour: full behind the name, or a thin line under it. Each theme keeps its own."}),
         G.row(`Text size<small class="tslide-n"></small>`, `<div class="aa"><small>A</small>` +
           `<div class="slide tslide" data-tip="drag, or click a spot"><u></u><em></em></div><big>A</big></div>`,
           {anchor: "text-size", labelHtml: true}),
@@ -5206,7 +5225,8 @@ const hub = defineWindow({
     w.body.querySelectorAll(".seg").forEach(sg => sg.onclick = e => {
       const b = e.target.closest("[data-v]");
       if (!b || !sg.dataset.look) return;
-      saved[sg.dataset.look] = /^\d+$/.test(b.dataset.v) ? Number(b.dataset.v) : b.dataset.v;
+      if (sg.dataset.look === "rowBars") saved.rowBars = {...saved.rowBars, [theme.id]: b.dataset.v};
+      else saved[sg.dataset.look] = /^\d+$/.test(b.dataset.v) ? Number(b.dataset.v) : b.dataset.v;
       applyTheme(); save(); renderAll();
     });
     // The text size slider: 5% steps from 80% to 150%.
@@ -5465,6 +5485,8 @@ const hub = defineWindow({
       b.classList.toggle("on", Number(b.dataset.v) === axidpsText.size(saved.titleSize)));
     w.body.querySelectorAll('.seg[data-look="corners"] button').forEach(b =>
       b.classList.toggle("on", b.dataset.v === String(Number.isFinite(saved.corners) ? saved.corners : "theme")));
+    w.body.querySelectorAll('.seg[data-look="rowBars"] button').forEach(b =>
+      b.classList.toggle("on", b.dataset.v === rowStyle()));
     w.body.querySelectorAll('.seg[data-look="titleAlign"] button').forEach(b =>
       b.classList.toggle("on", b.dataset.v === (saved.titleAlign || "left")));
     w.body.querySelectorAll('.seg[data-look="headAlign"] button').forEach(b =>
@@ -5805,6 +5827,8 @@ window.axidps = {
         titleAlign: TITLE_ALIGN.some(([k]) => k === s.titleAlign) ? s.titleAlign : "left",
         headAlign: HEAD_ALIGN.some(([k]) => k === s.headAlign) ? s.headAlign : "right",
         corners: CORNERS.some(([k]) => k === s.corners) ? s.corners : "theme",
+        rowBars: s.rowBars && typeof s.rowBars === "object" && !Array.isArray(s.rowBars)
+          ? Object.fromEntries(Object.entries(s.rowBars).filter(([, v]) => ROW_BARS.some(([k]) => k === v))) : {},
         width: s.width && typeof s.width === "object" && !Array.isArray(s.width) ? s.width : {},
         noFight: s.noFight && typeof s.noFight === "object" && !Array.isArray(s.noFight) ? s.noFight : {},
         names: axidpsCustom.normalizeNames(s.names, k => renamable(wins.find(x => x.key === k))),
@@ -6164,11 +6188,13 @@ if (DEMO.includes("demo")) {
         {id: "c2", name: "Quickness", look: "bars", stats: [{key: "boon:1187:group"}]},
         {id: "c3", name: "Alacrity", rows: "total", look: "number", stats: [{key: "boon:30328:up"}]});
     }
-    // custom=dmgshare: damage with its share of the squad in brackets (arcdps's damage %).
+    // custom=dmgshare: damage with its share of the squad in brackets (arcdps's damage %), and a
+    // bars window showing three stats on each bar.
     if (DEMO.includes("dmgshare")) {
       specs.length = 0;
       specs.push({id: "c1", name: "Damage", stats: [{key: "dmg_dps_pct"}, {key: "dmg_pct"}], sort: {key: "dmg_dps_pct"}},
-        {id: "c2", name: "Damage %", look: "bars", stats: [{key: "dmg_pct"}], limit: 8});
+        {id: "c2", name: "Damage %", look: "bars", stats: [{key: "dmg_pct"}], limit: 8},
+        {id: "c3", name: "Damage bars", look: "bars", stats: [{key: "damage"}, {key: "dps"}, {key: "damage", as: "share"}], limit: 8});
     }
     // custom=boontable: every boon's uptime by subgroup, then its players (icon headers, short
     // names, narrow columns), and the same by subgroup only, its percentages red to green.
