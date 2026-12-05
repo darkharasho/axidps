@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.1 — December 4, 2026
+
+Two fixes: AxiDPS starts with the game again after an AxiOM update on Linux, and bars windows stop repeating the damage.
+
+## Fixed
+
+- **AxiDPS didn't start with the game after an AxiOM update (Linux).** When AxiOM updated AxiDPS, the game kept looking for the old copy AxiOM had just deleted, so AxiDPS (and your custom cursors) didn't start until you opened it from AxiOM once. It now finds the new copy by itself. If AxiDPS didn't start for you after updating to v1.2.0, open it from AxiOM once and this won't happen again. (#129)
+- **Bars windows showed the damage twice.** With Damage, DPS and Damage (% share) as columns, a bar read `245k (483/s, 245k (85%))`. It now reads `245k (483/s, 85%)`: a number already on the bar isn't repeated. (#129)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.0 — December 4, 2026
 
 Row bars for every theme, every stat on a bars window, and fight logs in their own folder.
