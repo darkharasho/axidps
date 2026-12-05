@@ -1,0 +1,35 @@
+name: axi-compat
+
+# axidps writes .axlog files with axilog built in (the git rev in
+# crates/axidps-core/Cargo.toml); AxiBridge reads them with @axiapps/axilog.
+# This fails when the two pins drift apart: when AxiBridge can't open what we
+# write, or would ignore the parse results we store in every .axlog. Runs the
+# shared script from axilog's main branch. Weekly too, because the drift
+# usually comes from an AxiBridge release, not from a change here.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check pins against AxiBridge
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/darkharasho/axilog/main/scripts/axi-compat.mjs -o "$RUNNER_TEMP/axi-compat.mjs"
+          node "$RUNNER_TEMP/axi-compat.mjs" --axidps . --strict
