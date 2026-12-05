@@ -97,11 +97,16 @@ pub fn path_unit(markers: &[PathBuf]) -> String {
 /// The text of [`SERVICE_UNIT`], running `link` (the [`APPIMAGE_LINK`]) while one of `markers`
 /// exists.
 ///
-/// Through `sh`: when the AppImage behind `link` is gone (deleted, or moved by hand), the service
-/// must not fail. A failing start would be retried at once (the marker still exists) until the
-/// start limit fails the path unit for good. So `sh` logs the problem and waits for the game to
-/// close; the next start of the launcher from AxiOM points the link at the AppImage again. With
-/// the AppImage there, `sh` is replaced by it (`exec`), so the launcher is the main process.
+/// Through `sh`: when the AppImage behind `link` is gone, `sh` runs the newest `axidps*.AppImage`
+/// in the folder the link pointed into. That is how an AxiOM update looks from here: AxiOM saves
+/// the new version beside the old one and deletes the old one, without starting AxiDPS, so the
+/// link still names the old file. The launcher it starts points the link at itself again.
+///
+/// With no AppImage there at all (deleted, or moved by hand), the service must not fail. A failing
+/// start would be retried at once (the marker still exists) until the start limit fails the path
+/// unit for good. So `sh` logs the problem and waits for the game to close; the next start of the
+/// launcher from AxiOM points the link at the AppImage again. With an AppImage to run, `sh` is
+/// replaced by it (`exec`), so the launcher is the main process.
 ///
 /// `KillMode=process`: a Linux update starts the new AppImage and exits, and the new one must
 /// outlive it. The launcher's own children die with it anyway (they get a parent-death signal).
@@ -113,7 +118,7 @@ pub fn service_unit(link: &Path, markers: &[PathBuf]) -> String {
         .collect::<Vec<_>>()
         .join(" || ");
     format!(
-        "[Unit]\nDescription=AxiDPS while Guild Wars 2 runs\n\n[Service]\nType=simple\nExecStart=/bin/sh -c '[ -x \"$$0\" ] && exec \"$$0\" {FROM_GAME_FLAG}; echo \"axidps: $$0 is missing; start AxiDPS once from AxiOM\" >&2; while {up}; do sleep 5; done' {}\nKillMode=process\n",
+        "[Unit]\nDescription=AxiDPS while Guild Wars 2 runs\n\n[Service]\nType=simple\nExecStart=/bin/sh -c 'a=\"$$0\"; [ -x \"$$a\" ] || a=$$(ls -t \"$$(dirname \"$$(readlink \"$$0\")\")\"/axidps*.AppImage 2>/dev/null | head -n 1); [ -n \"$$a\" ] && [ -x \"$$a\" ] && exec \"$$a\" {FROM_GAME_FLAG}; echo \"axidps: $$0 is missing; start AxiDPS once from AxiOM\" >&2; while {up}; do sleep 5; done' {}\nKillMode=process\n",
         exec_quote(link)
     )
 }
@@ -755,7 +760,7 @@ mod tests {
                 Path::new("/home/u/.config/axidps/axidps.AppImage"),
                 &[PathBuf::from(MARKER)]
             ),
-            "[Unit]\nDescription=AxiDPS while Guild Wars 2 runs\n\n[Service]\nType=simple\nExecStart=/bin/sh -c '[ -x \"$$0\" ] && exec \"$$0\" --from-game; echo \"axidps: $$0 is missing; start AxiDPS once from AxiOM\" >&2; while [ -e /dev/shm/axidps-game ]; do sleep 5; done' \"/home/u/.config/axidps/axidps.AppImage\"\nKillMode=process\n"
+            "[Unit]\nDescription=AxiDPS while Guild Wars 2 runs\n\n[Service]\nType=simple\nExecStart=/bin/sh -c 'a=\"$$0\"; [ -x \"$$a\" ] || a=$$(ls -t \"$$(dirname \"$$(readlink \"$$0\")\")\"/axidps*.AppImage 2>/dev/null | head -n 1); [ -n \"$$a\" ] && [ -x \"$$a\" ] && exec \"$$a\" --from-game; echo \"axidps: $$0 is missing; start AxiDPS once from AxiOM\" >&2; while [ -e /dev/shm/axidps-game ]; do sleep 5; done' \"/home/u/.config/axidps/axidps.AppImage\"\nKillMode=process\n"
         );
     }
 
@@ -783,12 +788,34 @@ mod tests {
         assert!(out.status.success());
         assert!(String::from_utf8_lossy(&out.stderr).contains("is missing"));
         // A target that is there runs, with the flag.
-        let target = tmp.path().join("app");
-        std::fs::write(&target, "#!/bin/sh\necho \"ran $1\"\n").unwrap();
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let app = |path: &Path, name: &str| {
+            std::fs::write(path, format!("#!/bin/sh\necho \"{name} $1\"\n")).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let target = tmp.path().join("app");
+        app(&target, "ran");
         let out = run(&target);
         assert_eq!(String::from_utf8_lossy(&out.stdout), "ran --from-game\n");
+        // An update replaced the target (AxiOM saves the new AppImage beside the old one and
+        // deletes the old one): the newest AppImage in that folder runs instead.
+        let apps = tmp.path().join("App Images");
+        std::fs::create_dir(&apps).unwrap();
+        let old = apps.join("axidps-1.2.0-rc.5.AppImage");
+        app(&old, "old");
+        let new = apps.join("axidps-1.2.0.AppImage");
+        app(&new, "new");
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(hour_ago)
+            .unwrap();
+        let link = tmp.path().join("updated.AppImage");
+        std::os::unix::fs::symlink(apps.join("axidps-1.1.0.AppImage"), &link).unwrap();
+        let out = run(&link);
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "new --from-game\n");
     }
 
     /// Both markers are watched: the shared folder's, and the one older DLLs keep in `/dev/shm`.
