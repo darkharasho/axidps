@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.4 — December 4, 2026
+
+WvW windows can stay out of the way when you're not in WvW.
+
+## New
+
+- **Only in WvW.** Every window's page in the hub (**Windows**, then the window) has an **Only in WvW** switch under **Show on screen**. Turned on, the window shows only on WvW maps and in Armistice Bastion, and hides everywhere else. It still shows while you arrange windows. For plugin authors: a window with `"wvw": true` in its manifest starts with the switch on. (#134)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.3 — December 4, 2026
 
 Back-to-back WvW fights now get a log each, instead of being saved together in one long log.
