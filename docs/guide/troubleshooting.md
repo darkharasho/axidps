@@ -77,6 +77,13 @@ With no prefix found, the log says:
 It looks again every 10 s. Start the game once through Steam (or your Wine launcher) so the
 prefix's `Documents` folder exists. See [Where logs go](logs.md#where-logs-go).
 
+## Several fights in one log
+
+In WvW a fight ends 30 s after your squad last fought an enemy player (**End when enemies stop**
+on the hub's Combat & Logs page). With **WvW guards and NPCs** on, the default, hitting guards
+between fights counts as fighting and keeps the log going: turn it off, or lower **End when
+enemies stop**. See [Logs](logs.md#when-a-fight-starts-and-ends).
+
 ## No logs at all
 
 - A fight is kept only if it lasted 10 s and at least 5 squad members were in it. Shorter or

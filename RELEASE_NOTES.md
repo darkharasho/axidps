@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.3 — December 4, 2026
+
+Back-to-back WvW fights now get a log each, instead of being saved together in one long log.
+
+## Fixed
+
+- **Several WvW fights saved as one log.** A fight only ended once every squad member had left combat. In a big squad someone nearly always still is, or is hitting a guard, so one evening's 16 fights could end up in 8 logs. A WvW fight now ends 30 s after your squad last hit, or was hit by, an enemy player, and the next enemy starts a new log. No fight was ever lost, just joined to the next. (#133)
+
+## New
+
+- **End when enemies stop.** On the hub's **Combat & Logs** page: how long after the last enemy hit a WvW fight ends (Off, or 5 to 120 s; 30 by default). With **WvW guards and NPCs** on, the default, hitting guards counts as fighting too; turn it off to split fights at the enemy players only. Off keeps the old behaviour. (#133)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.2 — December 4, 2026
 
 Logs go back to arcdps's folder, where uploaders look, and store screenshots can be seen full size.

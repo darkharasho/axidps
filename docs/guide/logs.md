@@ -53,6 +53,12 @@ It ends when:
   0 ends it at once, as arcdps does). The log's end time is when the last one left;
 - 20 s pass with no squad activity (strikes and condition ticks from or on squad members, or
   them entering or leaving combat);
+- on a WvW map, 30 s pass by default with no hit between your squad and an enemy player, or
+  anything else counted on the hub's Combat & Logs page (**End when enemies stop**, Off or 5 to
+  120 s). Squad members still in combat don't hold the fight open, so back-to-back fights get a
+  log each. The log ends at the last such hit, and the next one starts a new fight. With
+  **WvW guards and NPCs** on (the default), hitting guards counts too; turn it off to split
+  fights at the enemy players only;
 - you change maps;
 - axidps stops (for an update, or when the launcher quits): it finishes the fight in progress
   first.
