@@ -5,6 +5,7 @@
 .github/workflows/cache-warm.yml
 .github/workflows/prune-caches.yml
 .github/workflows/wiki.yml
+.github/workflows/axi-compat.yml
 .github/private-ref
 .gitignore
 .gitattributes
