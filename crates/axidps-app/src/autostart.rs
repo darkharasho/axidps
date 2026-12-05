@@ -213,6 +213,32 @@ fn point_link(link: &Path, target: &Path) -> io::Result<()> {
     })
 }
 
+/// Points the link the game-start service runs at this AppImage, if the link is there (the
+/// units are in use). Unlike [`Starter::keep`] it leaves systemd alone, so it is safe while the
+/// game runs: `--install-game` after an update then still moves the link off the AppImage the
+/// update deletes.
+pub fn repoint_link() {
+    #[cfg(unix)]
+    if let (Some(home), Some(exec)) = (config_home(), std::env::var_os("APPIMAGE"))
+        && let Err(e) = repoint_link_in(&home, Path::new(&exec))
+    {
+        eprintln!(
+            "axidps: cannot point the game-start link at {}: {e}",
+            Path::new(&exec).display()
+        );
+    }
+}
+
+/// [`repoint_link`] under `config_home`: only an existing link moves (dangling counts).
+#[cfg(unix)]
+fn repoint_link_in(config_home: &Path, exec: &Path) -> io::Result<()> {
+    let link = link_path(config_home);
+    if std::fs::symlink_metadata(&link).is_err() {
+        return Ok(());
+    }
+    point_link(&link, exec)
+}
+
 /// Writes the entry for `exec` under `config_home`, unless it is already right.
 #[cfg(unix)]
 fn install_in(config_home: &Path, exec: &Path) -> io::Result<()> {
@@ -861,6 +887,20 @@ mod tests {
             exec_quote(Path::new(r#"/home/u/My Apps/a"b\c%d$e.AppImage"#)),
             r#""/home/u/My Apps/a\"b\\c%%d$$e.AppImage""#
         );
+    }
+
+    /// `--install-game` while the game runs: a link left on a deleted AppImage moves to the new
+    /// one; with no link (units never used) none is made.
+    #[test]
+    fn repoint_moves_only_an_existing_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = Path::new("/apps/axidps-1.2.1.AppImage");
+        repoint_link_in(tmp.path(), new).unwrap();
+        assert!(std::fs::symlink_metadata(link(tmp.path())).is_err());
+        std::fs::create_dir_all(tmp.path().join("axidps")).unwrap();
+        std::os::unix::fs::symlink("/apps/axidps-1.2.0.AppImage", link(tmp.path())).unwrap();
+        repoint_link_in(tmp.path(), new).unwrap();
+        assert_eq!(std::fs::read_link(link(tmp.path())).unwrap(), new);
     }
 
     #[test]
