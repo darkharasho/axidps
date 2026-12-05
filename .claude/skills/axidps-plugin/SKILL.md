@@ -116,7 +116,9 @@ Manifest rules that `axidps plugin check` enforces:
   download columns plus`), `open`, `place` (`beside-meter` or `below-meter`), `in`
   (`overlay` or `hub`), `popout`, `popup` (a centred pop-up that clicks pass through, shown with
   `axidps.window.show()`; one per plugin; axidps 1.0.12+; `axidps.window.place(x, y)` moves
-  it to game-screen pixels, e.g. over the game's own UI, axidps 1.0.25+), `settings` (at most 16).
+  it to game-screen pixels, e.g. over the game's own UI, axidps 1.0.25+), `wvw` (`true`: starts
+  set to Only in WvW, hidden off WvW maps and Armistice Bastion; use it for WvW-only windows;
+  axidps 1.2.4+), `settings` (at most 16).
 - A setting is `{key, type, label, default}`, plus `options` for `choice` and `min`/`max`
   (and optional `step`) for `number`. Keys are `a-z 0-9 -`.
 - The manifest is at most 64 KB. The folder may not have a top-level `_sdk` folder (`_logs` and `_files` are served by axidps too).

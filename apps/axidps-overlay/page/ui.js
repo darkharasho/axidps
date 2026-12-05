@@ -323,6 +323,7 @@ const ui = {
   live: null,          // core's live feed
   popShown: {},        // plugin pop-ups their plugin showed (window.show), by window key
   mapOpen: false,      // the world map is open (the game feed): pop-ups stay hidden
+  inWvw: true,         // on a WvW map or Armistice Bastion (the game feed; true until it says): Only in WvW windows show
   combat: false,       // the player is in combat (the game feed): the first-run intro waits
   inWorld: false,      // the player is in the world (the game feed)
   cleared: false,      // Clear fight (hub): blank until the next fight starts
@@ -362,7 +363,8 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
 // {head, foot, rows} (each true/false; absent: Settings' Compact windows), bar: false (no title
 // bar), clear: true (see-through), share: true (Dmg cells add their % share of the players counted),
-// up: true (rows grow up: the bottom edge stays put, posOf), h: px (a fixed height: Fights)}}. Only
+// up: true (rows grow up: the bottom edge stays put, posOf), wvw: true/false (Only in WvW: hidden on
+// other maps, wvwHidden; false only against a plugin window's manifest default), h: px (a fixed height: Fights)}}. Only
 // what differs from the defaults is kept. Every option needs an entry in winopts.js too, or restore
 // drops it.
 const winSet = w => (w && saved.win && saved.win[w.key]) || {};
@@ -912,6 +914,7 @@ function report() {
   for (const w of wins) {
     if (!isOpen(w) || w.inGroup) continue;
     if (mapHides && w !== hub && !w.def.editOnly) continue;
+    if (wvwHidden(w)) continue;
     const r = w.el.getBoundingClientRect();
     if (r.height) w.lastH = w.el.offsetHeight;
     if (w !== hub && !w.def.editOnly && syncAnchor(w)) anchored = true;
@@ -958,6 +961,19 @@ function report() {
 
 // The world map is open and Options hides the windows with it (not while arranging them).
 const mapHidden = () => ui.mapOpen && saved.mapHide !== false && !ui.editing;
+// A window set Only in WvW, off WvW maps (not while arranging, so it can still be placed). A merged
+// window hides when all its tables are set so.
+function wvwHidden(w) {
+  if (ui.inWvw || ui.editing) return false;
+  if (!w.def.group) return wvwOn(w);
+  const ms = (w.cells || []).filter(x => !x.ghost).map(x => memberWin(x.k)).filter(Boolean);
+  return ms.length > 0 && ms.every(wvwOn);
+}
+// Only in WvW: the player's choice, else the plugin manifest's default (def.wvw).
+function wvwOn(w) {
+  const v = winSet(w).wvw;
+  return typeof v === "boolean" ? v : w.def.wvw === true;
+}
 
 // Outside Arrange a window drags by its title bar when Options says so (Drag windows; Details also
 // with Drag Details). The bar's buttons stay clickable: the zone stops where they start.
@@ -3770,7 +3786,9 @@ function renderWindows(w) {
     `<div class="gl gopt">${html}</div>` : "";
   const blocked = !open && !!why;
   const show = `<div class="gsp"></div><div class="gl"><div class="gr${blocked ? " dis" : ""}" data-act="toggle"${blocked ? ` data-tip="${esc(why)}"` : ""}>` +
-    `<div class="gla">Show on screen</div><div class="gctl">${G.tog(open)}</div></div></div>`;
+    `<div class="gla">Show on screen</div><div class="gctl">${G.tog(open)}</div></div>` +
+    `<div class="gr" data-ws="wvw" data-anchor="wvw"><div class="gla">Only in WvW<small>Hidden on other maps. Armistice Bastion counts as WvW.</small></div>` +
+    `<div class="gctl">${G.tog(wvwOn(x))}</div></div></div>`;
   const fight = toggleHtml('data-tog="fight"', "Show fight state", "The footer light and fight time, or the title-bar text. " +
     "A merged window shows it once.", fightOn(x.key));
   const disp = displayParts(x);
@@ -4730,7 +4748,7 @@ function hubFindEntries(w) {
     windows: windowItems().map(i => {
       const x = winById(i.id);
       return {id: i.id, name: i.name, note: i.note,
-        sets: x ? [widthable(x) && "width", heightable(x) && "height", growable(x) && !x.def.plugin && "grow",
+        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && !x.def.plugin && "grow",
           x.def.custom && x.def.spec.look === "table" && hasPcts(x.def.spec) && "pcts"].filter(Boolean) : []};
     }),
     ownKeys: hm.groups[0] ? hm.groups[0].rows : [],
@@ -5255,6 +5273,7 @@ const hub = defineWindow({
         else if (k === "foot") setWin(x, {foot: footOn(x) ? false : undefined});
         else if (k === "bar") setWin(x, {bar: winSet(x).bar === false ? undefined : false});
         else if (k === "clear") setWin(x, {clear: winSet(x).clear === true ? undefined : true});
+        else if (k === "wvw") setWin(x, {wvw: !wvwOn(x) === (x.def.wvw === true) ? undefined : !wvwOn(x)});
         else if (k === "share") setWin(x, {share: shareOn(x) ? undefined : true});
         return;
       }
@@ -5861,6 +5880,8 @@ window.axidps = {
   // What the game is doing (map, mode, combat; no positions), for `game` plugins only.
   game(g) {
     pluginHost.game(g);
+    const wv = axidpsWinOpts.inWvw(g);
+    if (wv !== null && wv !== ui.inWvw) { ui.inWvw = wv; renderAll(); }
     const m = !!(g && g.map_open);
     if (m !== ui.mapOpen) { ui.mapOpen = m; if (m && ui.intro) endIntro({seen: false}); renderAll(); }
     ui.combat = !!(g && g.combat);

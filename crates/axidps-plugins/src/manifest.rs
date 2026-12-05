@@ -53,6 +53,8 @@ pub struct WindowDef {
     pub popout: bool,
     /// A pop-up: centred, bare, clicks pass through it, shown and hidden by the plugin itself.
     pub popup: bool,
+    /// Starts set to Only in WvW: hidden off WvW maps until the player switches it off.
+    pub wvw: bool,
     pub place: Place,
     pub shown: Shown,
     /// The settings the hub shows for this window, checked and with defaults filled in.
@@ -582,6 +584,14 @@ fn parse_window(w: &Value, i: usize, out: &mut Vec<String>) -> Option<WindowDef>
             false
         }
     };
+    let wvw = match o.get("wvw") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => {
+            out.push(format!("{ctx}wvw: must be true or false"));
+            false
+        }
+    };
     let place = match o.get("place") {
         None => Place::BesideMeter,
         Some(Value::String(s)) if s == "beside-meter" => Place::BesideMeter,
@@ -618,6 +628,7 @@ fn parse_window(w: &Value, i: usize, out: &mut Vec<String>) -> Option<WindowDef>
         open,
         popout,
         popup,
+        wvw,
         place,
         shown,
         settings,
@@ -1230,6 +1241,14 @@ mod tests {
         let m = parse(&win_with(r#","popup":true"#), &tmp()).unwrap();
         assert!(m.windows[0].popup);
         assert!(!parse(&win_with(""), &tmp()).unwrap().windows[0].popup);
+    }
+
+    #[test]
+    fn wvw_parses_and_must_be_bool() {
+        assert!(parse(&win_with(r#","wvw":true"#), &tmp()).unwrap().windows[0].wvw);
+        assert!(!parse(&win_with(""), &tmp()).unwrap().windows[0].wvw);
+        let e = parse(&win_with(r#","wvw":"yes""#), &tmp()).unwrap_err();
+        assert!(e.contains("windows[0].wvw: must be true or false"), "{e}");
     }
 
     #[test]

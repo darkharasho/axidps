@@ -1259,6 +1259,8 @@
       }
       ent.w = env.defineWindow({
         id: w.alias, key: w.fullId, title, plugin: true, open: w.win.open === true,
+        // Starts set to Only in WvW (the manifest's `wvw`), until the player switches it.
+        wvw: w.win.wvw === true && w.win.popup !== true,
         blurb: [title, String(w.win.description || "").slice(0, MAX_TEXT), glyph],
         // A pop-up: no title bar, at popupAt (centred, above the game's death-screen buttons)
         // unless it placed itself (window.place), shown by its plugin and passed through by
