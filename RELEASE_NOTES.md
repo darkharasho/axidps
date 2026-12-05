@@ -3,15 +3,27 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
-Unreleased
+Version v1.1.8 — December 4, 2026
 
-## Added
+Row bars for every theme, every stat on a bars window, and fight logs in their own folder.
 
-- **Your squad is saved with each fight.** The `.axlog` beside each log now records who was in the squad, their subgroup and role over time, and ready checks, so AxiBridge can find your commander even when nobody has the commander tag.
+## New
+
+- **Row bars for every theme.** Under **Appearance → Windows**, **Row bars** picks the class-colour bar behind each player: **Full** fills the row behind the name, **Line** draws a thin line under it. Each theme keeps its own choice, so Terminal can have full bars while Glass keeps its line. The Appearance sample shows the style you'll get. (#127)
+- **Bars show every column.** A custom window shown as **Bars** puts all its columns on the bar, as arcdps does: Damage, DPS and Damage % read `278.9k (9,891/s, 20%)`. (#127)
+- **Your squad is saved with each fight.** The `.axlog` beside each log now records who was in the squad, their subgroup and role over time, ready checks, your target and players' stats, along with the fight's results. AxiBridge uses these to find your commander even when nobody has the commander tag, and to show a fight without analysing it again. (#122, #125, #126)
 
 ## Changed
 
-- **Fight logs have their own folder.** AxiDPS now saves fights to `Documents\Guild Wars 2\axidps\logs` instead of arcdps's log folder. Point Elite Insights or your log uploader at the new folder. Fights already saved in arcdps's folder still show in Past fights. A folder you set in Options still wins. If you also run arcdps, it keeps saving its own logs to its own folder.
+- **Fight logs have their own folder.** AxiDPS now saves fights to `Documents\Guild Wars 2\axidps\logs` instead of arcdps's log folder. Point Elite Insights or your log uploader at the new folder. Fights already saved in arcdps's folder still show in Past fights. A folder you set in Options still wins. If you also run arcdps, it keeps saving its own logs to its own folder. (#124)
+
+## Fixed
+
+- **Boon icons cut in half in narrow columns.** Dragging a boon generation column narrow pushed the icon past the cell edge. The icon now always shows whole. (#127)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
 
 Version v1.1.7 — December 3, 2026
 
