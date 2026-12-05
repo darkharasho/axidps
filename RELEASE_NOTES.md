@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.6 — December 5, 2026
+
+The overlay no longer grows by gigabytes over a long session in developer mode.
+
+## Fixed
+
+- **Overlay memory kept growing in developer mode.** Developer mode also started the overlay's developer-tools server, which keeps a copy of every live update the overlay shows. In WvW that added up to about 9 GB an hour. The developer tools are now their own **Developer tools** switch under **Developer mode**, off by default. With it off, the overlay stays around 700 MB. Turn it on only while you're debugging a plugin; memory still grows while it's on. (#136)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.5 — December 5, 2026
 
 AxiBridge opens AxiDPS fights faster again.
