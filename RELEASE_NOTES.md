@@ -3,6 +3,24 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.10 — December 6, 2026
+
+The hub is easier to find your way around, and quicker to undo a slip.
+
+## Changed
+
+- **Plainer wording.** Labels, buttons and page names in the hub are in plain sentence case ("Software update", "Make an editable copy"), help lines are shorter, and **Other addons** lists addons by their names instead of their file names. (#144)
+- **One home for each setting.** **Combat** groups its settings under Fights, WvW fights and Logs. **Software update** puts the two automatic-update switches together under **Automatic updates**, and **Advanced** keeps only test builds and developer settings. A window's columns are one row with a **Reset** button, and the welcome tour is on **Software update**. (#144)
+- **Menus for long choices.** Click keys, **Where Details opens** and where notices show are now a pop-up menu instead of a row of buttons. (#144)
+- **Undo instead of "Are you sure?".** Resetting a window's columns, **Use the defaults** and switching profiles happen at once, with an **Undo** button for a few seconds. Removing things still asks first. (#144)
+- **Enter and Esc.** In a question, Enter picks the main answer (never a Remove or Reset) and Esc cancels. Both close an open menu. (#144)
+- **The hub remembers its page.** It opens where you left it, even after a restart. (#144)
+- **Smaller touches.** Pages slide in as you move between them, the **Appearance** sample stays in sight as you scroll, hotkeys have a **Reset** to their default, the window count only shows near the limit, and the **Plugin store** says when it can't be reached, with **Try again**. (#144)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.9 — December 5, 2026
 
 AxiDPS and the arcdps healing stats addon now share healing with each other.
