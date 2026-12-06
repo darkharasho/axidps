@@ -200,6 +200,9 @@ a table. Healing and Heal in switch between **By skill** and **By player**. Clic
 its casts on the chart. Boons shows each boon's uptime, and what the player generated for
 themself, their subgroup and the squad.
 
+The game logs a few skills under more than one ID with the same name (Guardian spear's
+Daybreaking Slash is one). Details shows them as one row, with every hit and cast counted.
+
 Skill icons come from ArenaNet's API (`api.guildwars2.com`).
 
 ## Your own windows
