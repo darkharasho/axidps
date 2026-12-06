@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axidps_protocol::v2::{AgentKind, Event};
+use axidps_protocol::v2::{AgentKind, AgentState, Event};
 use serde_json::{json, Value};
 
 use crate::live;
@@ -32,6 +32,27 @@ pub struct Around {
     fought: BTreeSet<u32>,
     /// Players who fought and left, by their last agent id, until the next fight.
     departed: BTreeMap<u32, (Row, String)>,
+    /// What each player here did this fight (pets credited to their owner), by agent id.
+    tally: BTreeMap<u32, Tally>,
+    /// Each agent's last life state, so a repeated state isn't counted twice.
+    life: BTreeMap<u32, AgentState>,
+}
+
+/// One player's numbers this fight.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Tally {
+    /// Strike and condition damage dealt to players on other teams.
+    damage: u64,
+    downs: u32,
+    deaths: u32,
+}
+
+impl Tally {
+    fn add(&mut self, o: Tally) {
+        self.damage = self.damage.saturating_add(o.damage);
+        self.downs += o.downs;
+        self.deaths += o.deaths;
+    }
 }
 
 /// One presence row; the field order is the sort order.
@@ -44,6 +65,7 @@ struct Row {
     is_self: bool,
     here: bool,
     fought: bool,
+    tally: Tally,
 }
 
 fn some(s: &'static str) -> Option<&'static str> {
@@ -77,6 +99,8 @@ impl Around {
         self.map = None;
         self.fought.clear();
         self.departed.clear();
+        self.tally.clear();
+        self.life.clear();
         self.generation += 1;
     }
 
@@ -101,6 +125,41 @@ impl Around {
         }
     }
 
+    /// Damage dealt by `src` (or its owner) to a player on another known team.
+    fn count_damage(&mut self, reg: &Registry, src: u32, dst: u32, value: i32) {
+        if value <= 0 {
+            return;
+        }
+        let (Some(s), Some(d)) = (Self::owner(reg, src), Self::owner(reg, dst)) else {
+            return;
+        };
+        let team = |id| reg.agent(id).and_then(|a| a.team);
+        if let (Some(x), Some(y)) = (team(s), team(d))
+            && x != y
+        {
+            let t = self.tally.entry(s).or_default();
+            t.damage = t.damage.saturating_add(u64::from(value.unsigned_abs()));
+            self.generation += 1;
+        }
+    }
+
+    /// A player went down or died (a repeated state is not a new one).
+    fn count_state(&mut self, reg: &Registry, id: u32, state: AgentState, fighting: bool) {
+        if self.life.insert(id, state) == Some(state) || !fighting {
+            return;
+        }
+        if Self::owner(reg, id) != Some(id) {
+            return; // pets, minions, NPCs
+        }
+        let t = self.tally.entry(id).or_default();
+        match state {
+            AgentState::Down => t.downs += 1,
+            AgentState::Dead => t.deaths += 1,
+            AgentState::Up => return,
+        }
+        self.generation += 1;
+    }
+
     fn row_of(reg: &Registry, a: &crate::registry::AgentInfo) -> Row {
         Row {
             team: a.team,
@@ -110,6 +169,7 @@ impl Around {
             is_self: reg.pov() == Some(a.id),
             here: true,
             fought: false,
+            tally: Tally::default(),
         }
     }
 
@@ -122,9 +182,36 @@ impl Around {
             self.fight_start = Some(s);
             self.fought.clear();
             self.departed.clear();
+            self.tally.clear();
             self.generation += 1;
         }
         let reg = p.registry();
+        let fighting = p.fight_start_ms().is_some();
+        if let Step::Push(_, ev) = step
+            && fighting
+        {
+            match *ev {
+                Event::Strike {
+                    src,
+                    dst,
+                    value,
+                    result,
+                    ..
+                } if result <= 7 => self.count_damage(reg, src, dst, value),
+                Event::BuffDamage {
+                    src, dst, value, ..
+                }
+                | Event::RelayBuffDamage {
+                    src, dst, value, ..
+                } => self.count_damage(reg, src, dst, value),
+                _ => {}
+            }
+        }
+        if let Step::Prime(_, Event::State { id, state })
+        | Step::Push(_, Event::State { id, state }) = *step
+        {
+            self.count_state(reg, id, state, fighting);
+        }
         if let Step::Push(_, Event::Strike { src, dst, result, .. }) = *step
             && p.fight_start_ms().is_some()
             && result <= 9
@@ -148,7 +235,9 @@ impl Around {
                             
                             .is_some_and(|(row, _)| row.prof == some(names::spec_name(prof, 0)));
                     if back {
-                        self.departed.remove(&id);
+                        if let Some((row, _)) = self.departed.remove(&id) {
+                            self.tally.insert(id, row.tally);
+                        }
                         self.fought.insert(id);
                     }
                     self.added.insert(id, self.next_seq);
@@ -161,6 +250,8 @@ impl Around {
                         self.added.clear();
                         self.fought.clear();
                         self.departed.clear();
+                        self.tally.clear();
+                        self.life.clear();
                     }
                     self.generation += 1;
                 }
@@ -187,6 +278,8 @@ impl Around {
     /// A fighter leaves: keep its row, unless the same account is still here under another id.
     fn leave(&mut self, reg: &Registry, id: u32) {
         let Some(a) = reg.agent(id) else { return };
+        self.life.remove(&id);
+        let tally = self.tally.remove(&id).unwrap_or_default();
         // Pets, minions, NPCs and clones are never rows.
         if a.kind != AgentKind::Player || !self.fought.remove(&id) {
             return;
@@ -201,11 +294,13 @@ impl Around {
         match sibling {
             Some(b) => {
                 self.fought.insert(b);
+                self.tally.entry(b).or_default().add(tally);
             }
             None => {
                 let mut row = Self::row_of(reg, a);
                 row.here = false;
                 row.fought = true;
+                row.tally = tally;
                 self.departed.insert(id, (row, a.account.clone()));
             }
         }
@@ -242,6 +337,16 @@ impl Around {
                         .departed
                         .values()
                         .any(|(_, acct)| !acct.is_empty() && *acct == a.account);
+                for b in reg.live_agents().filter(|b| same(b)) {
+                    if let Some(t) = self.tally.get(&b.id) {
+                        row.tally.add(*t);
+                    }
+                }
+                for (r, acct) in self.departed.values() {
+                    if !acct.is_empty() && *acct == a.account {
+                        row.tally.add(r.tally);
+                    }
+                }
                 row
             })
             .collect();
@@ -294,6 +399,9 @@ impl Around {
                     "self": r.is_self,
                     "here": r.here,
                     "fought": r.fought,
+                    "damage": r.tally.damage,
+                    "downs": r.tally.downs,
+                    "deaths": r.tally.deaths,
                 })
             })
             .collect();
@@ -508,7 +616,9 @@ mod tests {
         for bad in ["Char ", ":Alpha.", "\"id\"", "\"name\":\"Char", "\"account\"", "\"guid\""] {
             assert!(!s.contains(bad), "{bad} in {s}");
         }
-        let allowed = ["team", "prof", "spec", "squad", "self", "here", "fought"];
+        let allowed = [
+            "team", "prof", "spec", "squad", "self", "here", "fought", "damage", "downs", "deaths",
+        ];
         for r in players(&v) {
             assert!(r.as_object().unwrap().keys().all(|k| allowed.contains(&k.as_str())));
         }
@@ -845,5 +955,118 @@ mod tests {
             .collect();
         assert_eq!(new.len(), 1);
         assert_eq!(new[0]["fought"], false);
+    }
+
+    fn row(v: &Value, team: u32, pick: impl Fn(&Value) -> bool) -> &Value {
+        players(v)
+            .iter()
+            .find(|r| r["team"] == team && pick(r))
+            .unwrap()
+    }
+
+    fn down(id: u32) -> Event {
+        Event::State {
+            id,
+            state: AgentState::Down,
+        }
+    }
+
+    #[test]
+    fn damage_to_other_teams_is_tallied_pets_to_owner() {
+        let (mut p, mut a) = world();
+        start_fight(&mut p, &mut a, 1000);
+        at(&mut p, &mut a, 1100, hit(1, 6, 0));
+        at(&mut p, &mut a, 1150, hit(1, 6, 0));
+        at(&mut p, &mut a, 1200, hit(9, 4, 0)); // 6's minion
+        at(&mut p, &mut a, 1250, hit(1, 4, 0)); // same team: no
+        at(&mut p, &mut a, 1260, hit(1, 8, 0)); // NPC: no
+        let mut blocked = hit(6, 1, 3);
+        if let Event::Strike { value, .. } = &mut blocked {
+            *value = 0;
+        }
+        at(&mut p, &mut a, 1270, blocked); // blocked: no
+        at(
+            &mut p,
+            &mut a,
+            1300,
+            Event::BuffDamage {
+                src: 7,
+                dst: 1,
+                buff: 736,
+                value: 120,
+                barrier: 0,
+                stacks: 1,
+            },
+        );
+        let v = a.value(&p);
+        assert_eq!(row(&v, 2, |r| r["self"] == true)["damage"], 1000);
+        let foes: Vec<u64> = players(&v)
+            .iter()
+            .filter(|r| r["team"] == 5)
+            .map(|r| r["damage"].as_u64().unwrap())
+            .collect();
+        let mut foes = foes;
+        foes.sort_unstable();
+        assert_eq!(foes, vec![120, 500]);
+    }
+
+    #[test]
+    fn downs_and_deaths_count_once_per_change_in_a_fight() {
+        let (mut p, mut a) = world();
+        at(&mut p, &mut a, 500, down(6)); // before the fight: no
+        at(
+            &mut p,
+            &mut a,
+            600,
+            Event::State {
+                id: 6,
+                state: AgentState::Up,
+            },
+        );
+        start_fight(&mut p, &mut a, 1000);
+        at(&mut p, &mut a, 1100, hit(6, 1, 0));
+        at(&mut p, &mut a, 1200, down(6));
+        at(&mut p, &mut a, 1250, down(6)); // repeated: no
+        at(
+            &mut p,
+            &mut a,
+            1300,
+            Event::State {
+                id: 6,
+                state: AgentState::Dead,
+            },
+        );
+        at(&mut p, &mut a, 1400, down(9)); // minion: no
+        let v = a.value(&p);
+        let six = row(&v, 5, |r| r["fought"] == true);
+        assert_eq!(
+            (six["downs"].clone(), six["deaths"].clone()),
+            (json!(1), json!(1))
+        );
+    }
+
+    #[test]
+    fn tally_follows_a_departed_fighter_and_clears_on_next_fight() {
+        let (mut p, mut a) = world();
+        start_fight(&mut p, &mut a, 1000);
+        at(&mut p, &mut a, 1100, hit(6, 1, 0));
+        at(&mut p, &mut a, 1200, Event::AgentRemove { id: 6 });
+        let v = a.value(&p);
+        assert_eq!(row(&v, 5, |r| r["here"] == false)["damage"], 500);
+        at(&mut p, &mut a, 1300, player(6, 5, 1, 62, 0));
+        at(&mut p, &mut a, 1400, hit(6, 1, 0));
+        let v = a.value(&p);
+        assert_eq!(row(&v, 5, |r| r["fought"] == true)["damage"], 1000);
+        run(&mut p, &mut a, Step::Tick(100_000));
+        at(
+            &mut p,
+            &mut a,
+            200_000,
+            Event::Combat {
+                id: 1,
+                in_combat: true,
+            },
+        );
+        assert!(players(&a.value(&p)).iter().all(|r| r["damage"] == 0));
     }
 }
