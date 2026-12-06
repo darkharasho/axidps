@@ -31,16 +31,16 @@ no logs and waits for one (see [Troubleshooting](troubleshooting.md#no-logs-on-l
 
 AxiDPS makes the folders the first time it saves a log.
 
-To find the folder, open the hub, go to **Combat & Logs** and press **Open Folder**. It opens the
+To find the folder, open the hub, go to **Combat & logs** and press **Open folder**. It opens the
 folder the `.zevtc` logs go to in your file manager. **Folder** shows the same path; hover it for
 the whole path. Point log uploaders such as AxiBridge, or Elite Insights, at this folder.
 
 Versions 1.2.0 and 1.2.1 saved both files in `axidps\logs`. Fights saved there still appear in
 Past fights; nothing is moved.
 
-To save logs somewhere else, go to **Combat & Logs** in the hub and press **Choose Folder…** to
-pick one. Or copy the folder's path and press **Paste Folder** (typing doesn't work in the
-overlay). AxiDPS makes the folder if it's missing and switches to it right away, with no restart. **Use Default** goes back to the
+To save logs somewhere else, go to **Combat & logs** in the hub and press **Choose folder…** to
+pick one. Or copy the folder's path and press **Paste folder** (typing doesn't work in the
+overlay). AxiDPS makes the folder if it's missing and switches to it right away, with no restart. **Use default** goes back to the
 folders above. A folder you choose gets both the `.zevtc` and the `.axlog`. Point your log uploader or Elite Insights at the new folder too.
 
 On Windows, the tray icon's **Open fight logs folder** opens the folder the `.zevtc` logs go to.
@@ -56,12 +56,12 @@ still in combat hits or is hit by a strike or a condition tick.
 
 It ends when:
 
-- every squad member who was in combat has left combat and stayed out for 5 s by default (**Keep a fight going** on the hub's Combat & Logs page;
+- every squad member who was in combat has left combat and stayed out for 5 s by default (**Keep a fight going** on the hub's Combat & logs page;
   0 ends it at once, as arcdps does). The log's end time is when the last one left;
 - 20 s pass with no squad activity (strikes and condition ticks from or on squad members, or
   them entering or leaving combat);
 - on a WvW map, 30 s pass by default with no hit between your squad and an enemy player, or
-  anything else counted on the hub's Combat & Logs page (**End when enemies stop**, Off or 5 to
+  anything else counted on the hub's Combat & logs page (**End when enemies stop**, Off or 5 to
   120 s). Squad members still in combat don't hold the fight open, so back-to-back fights get a
   log each. The log ends at the last such hit, and the next one starts a new fight. With
   **WvW guards and NPCs** on (the default), hitting guards counts too; turn it off to split
@@ -81,7 +81,7 @@ for its owner; a blocked or evaded hit counts too), and counts once even if they
 came back. The meter still shows such a fight while it lasts and after it ends; with no log, it
 isn't listed among past fights. Outside WvW the setting does nothing.
 
-The options on the hub's Combat & Logs page (**WvW siege, gates and walls**,
+The options on the hub's Combat & logs page (**WvW siege, gates and walls**,
 **WvW guards and NPCs**) change what the meter shows, not what a saved log holds. They do decide
 whether a WvW fight is saved at all: with one switched off, a fight in which your squad only
 hit (and was only hit by) those targets saves no log. Hitting a gate with gadgets off, or
@@ -116,7 +116,7 @@ later release.
 ## Elite Insights and uploaders
 
 Point Elite Insights, AxiBridge or your log uploader at AxiDPS's log folder
-(`Documents\Guild Wars 2\axidps\logs`, or the one you chose in the hub). **Open Folder** in the
+(`Documents\Guild Wars 2\axidps\logs`, or the one you chose in the hub). **Open folder** in the
 hub shows it. AxiBridge reads the `zevtc` subfolder and finds each fight's `.axlog` beside it in
 `axlog`. A tool that only looks in one folder, not its subfolders, should point at
 `axidps\logs\zevtc`. axidps needs nothing else from them.

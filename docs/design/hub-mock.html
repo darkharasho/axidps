@@ -322,8 +322,8 @@ function toast(msg) {
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200);
 }
 const activeOf = p => p.startsWith("win:") ? "windows" : p.startsWith("store") ? "store" : p;
-const TITLES = {windows: "Windows", appearance: "Appearance", profiles: "Profiles", store: "Plugin Store", hotkeys: "Hotkeys", combat: "Combat & Logs",
-  accounts: "Accounts", addons: "Other Addons", notifications: "Notifications", update: "Software Update"};
+const TITLES = {windows: "Windows", appearance: "Appearance", profiles: "Profiles", store: "Plugin store", hotkeys: "Hotkeys", combat: "Combat & logs",
+  accounts: "Accounts", addons: "Other addons", notifications: "Notifications", update: "Software update"};
 function titleOf(p) {
   if (S.q) return "Search";
   if (p.startsWith("win:")) return W(p.slice(4)).name;
@@ -361,14 +361,14 @@ function side() {
   const ups = PL.filter(p => p.installed && p.update).length;
   const mine = PL.filter(p => p.installed).sort((a, b) => (b.on - a.on));
   return it("windows", "Windows", "layout-dashboard", "#3d6fd9") + it("appearance", "Appearance", "palette", "#9b59d0") + it("profiles", "Profiles", "user-round", "#5b6b84") +
-    it("store", "Plugin Store", "shopping-bag", "#1f8fe0", ups ? `<span class="badge">${ups}</span>` : "") +
+    it("store", "Plugin store", "shopping-bag", "#1f8fe0", ups ? `<span class="badge">${ups}</span>` : "") +
     `<div class="sh">Plugins</div>` +
     mine.map(p => it("plugin:" + p.id, p.name, p.icon, p.on ? p.color : "#3a414d", p.on ? "" : `<span class="sub">Off</span>`, p.on ? "" : "off", p.short)).join("") +
     `<div class="sh">General</div>` +
-    it("hotkeys", "Hotkeys", "keyboard", "#5b6b84") + it("combat", "Combat & Logs", "swords", "#c0392b") +
+    it("hotkeys", "Hotkeys", "keyboard", "#5b6b84") + it("combat", "Combat & logs", "swords", "#c0392b") +
     it("notifications", "Notifications", "bell", "#d9534f") + it("accounts", "Accounts", "key-round", "#c98a12") +
-    it("addons", "Other Addons", "puzzle", "#4a8a5a", S.ctaClash ? `<span class="dot" title="Needs your attention"></span>` : "") +
-    it("update", "Software Update", "refresh-cw", "#5b6b84");
+    it("addons", "Other addons", "puzzle", "#4a8a5a", S.ctaClash ? `<span class="dot" title="Needs your attention"></span>` : "") +
+    it("update", "Software update", "refresh-cw", "#5b6b84");
 }
 
 // ---------------- pages ----------------
@@ -382,8 +382,8 @@ function pWindows() {
   const L = S.layout;
   return `<div class="page">` +
     `<div class="screen">${zone([1, 72, 25, 25], "chat")}${zone([33, 86, 34, 12], "skill bar")}${zone([80, 70, 19, 28], "minimap")}${zone([0.6, 0.8, 11, 4.5], "")}${open.map(rect).join("")}</div>` +
-    `<div class="sbtns"><button class="btn" ${h(() => toast("The hub closes and you drag windows on the game"))}>${icon("move")}Arrange on Screen</button>` +
-    `<button class="btn" ${h(newWindow)}>${icon("plus")}New Window</button><span class="cap">${open.length} of 14 showing</span></div>` +
+    `<div class="sbtns"><button class="btn" ${h(() => toast("The hub closes and you drag windows on the game"))}>${icon("move")}Arrange on screen</button>` +
+    `<button class="btn" ${h(newWindow)}>${icon("plus")}New window</button><span class="cap">${open.length} of 14 showing</span></div>` +
     group("On screen", open.map(wrow)) +
     (hidden.length ? group("Hidden", hidden.map(wrow)) : "") +
     group("Layout", [
@@ -393,12 +393,12 @@ function pWindows() {
       row("Hide with the world map", tog(L.worldmap, () => { L.worldmap = !L.worldmap; render(); }), {anchor: "hide-with-world-map"}),
       row("Where Details opens", popup(["Beside", "Left", "Right", "Where I left it"], L.details, v => { L.details = v; render(); }), {anchor: "where-details-opens"}),
     ]) +
-    group(null, [row("Welcome tour", `<button class="btn" ${h(() => toast("The tour plays when you close the hub"))}>Show Again</button>`, {anchor: "welcome-tour"})]) +
+    group(null, [row("Welcome tour", `<button class="btn" ${h(() => toast("The tour plays when you close the hub"))}>Show again</button>`, {anchor: "welcome-tour"})]) +
     `</div>`;
 }
 
 function newWindow() {
-  S.sheet = {title: "New Window", text: "Start from scratch, or copy one you have.", choices: [["Blank", null], ...WINS.filter(w => w.kind !== "plugin" && winVisible(w)).slice(0, 5).map(w => ["Copy of " + w.name, w])],
+  S.sheet = {title: "New window", text: "Start from scratch, or copy one you have.", choices: [["Blank", null], ...WINS.filter(w => w.kind !== "plugin" && winVisible(w)).slice(0, 5).map(w => ["Copy of " + w.name, w])],
     pick: src => {
       const id = "c" + Date.now(), base = src ? JSON.parse(JSON.stringify(src)) : JSON.parse(JSON.stringify(W("boons")));
       Object.assign(base, {id, kind: "custom", name: src ? src.name + " copy" : "New window", open: true, r: [44, 40, 20, 22]});
@@ -439,7 +439,7 @@ function pWin(id) {
     out += group("Size", [
       row("Width", seg(["Auto", "Fixed"], w.width === "auto" ? "Auto" : "Fixed", v => { w.width = v === "Auto" ? "auto" : w.wv; R(); }) +
         (w.width !== "auto" ? stepper(w.width, d => { w.width = w.wv = Math.max(160, w.width + d * 10); R(); }) : ""), {anchor: "width", sub: "Auto fits the columns."}),
-      w.width !== "auto" ? row("Line up the others", `<button class="btn" ${h(() => { WINS.forEach(x => { if (x.table) x.width = w.width; }); toast("Every table is " + w.width + " px wide"); })}>Use for All Tables</button>`) : "",
+      w.width !== "auto" ? row("Line up the others", `<button class="btn" ${h(() => { WINS.forEach(x => { if (x.table) x.width = w.width; }); toast("Every table is " + w.width + " px wide"); })}>Use for all tables</button>`) : "",
     ]) + group("Display", [
       row("Rank numbers", tog(w.rank, () => { w.rank = !w.rank; R(); }), {anchor: "rank-numbers"}),
       row("Keep empty rows", tog(w.blank, () => { w.blank = !w.blank; R(); }), {sub: "The window keeps its height as players leave."}),
@@ -455,10 +455,10 @@ function pWin(id) {
       row("Rows at once", popup(["Auto", "5", "10", "15", "25"], w.rows, v => { w.rows = v; R(); }), {sub: "Auto follows Players per table."}),
       row("Column widths", `<button class="btn">Reset Widths</button>`, {sub: "Drag a column's edge in the window to resize it."}),
     ]));
-    out += `<div style="margin-top:22px;display:flex;gap:8px"><button class="btn danger" ${h(() => { S.sheet = {title: `Remove “${w.name}”?`, text: "Its columns and settings go with it.", ok: "Remove", danger: true, fn: () => { WINS.splice(WINS.indexOf(w), 1); S.sheet = null; go("windows"); }}; R(); })}>${icon("trash-2")}Remove Window…</button></div>`;
+    out += `<div style="margin-top:22px;display:flex;gap:8px"><button class="btn danger" ${h(() => { S.sheet = {title: `Remove “${w.name}”?`, text: "Its columns and settings go with it.", ok: "Remove", danger: true, fn: () => { WINS.splice(WINS.indexOf(w), 1); S.sheet = null; go("windows"); }}; R(); })}>${icon("trash-2")}Remove window…</button></div>`;
   } else {
     out += group(null, [row("Columns", `<span class="val">${w.cols.join(", ")}</span>`)], "Built-in windows keep their columns. Make a copy to choose your own.") +
-      `<div style="margin-top:12px"><button class="btn" ${h(() => { S.sheet = null; const c = JSON.parse(JSON.stringify(w)); Object.assign(c, {id: "c" + Date.now(), kind: "custom", name: w.name + " copy", open: true, r: [44, 40, 20, 22]}); WINS.splice(5, 0, c); go("win:" + c.id); toast("Made an editable copy"); })}>${icon("copy")}Make an Editable Copy</button></div>`;
+      `<div style="margin-top:12px"><button class="btn" ${h(() => { S.sheet = null; const c = JSON.parse(JSON.stringify(w)); Object.assign(c, {id: "c" + Date.now(), kind: "custom", name: w.name + " copy", open: true, r: [44, 40, 20, 22]}); WINS.splice(5, 0, c); go("win:" + c.id); toast("Made an editable copy"); })}>${icon("copy")}Make an editable copy</button></div>`;
   }
   return out + `</div>`;
 }
@@ -518,7 +518,7 @@ function pPlugin(id) {
   const p = P(id), R = () => render();
   let out = `<div class="page"><div class="phead"><span class="big" style="background:${p.on ? p.color : "#3a414d"}">${icon(p.icon)}</span>` +
     `<div style="flex:1;min-width:0"><h2>${esc(p.name)}</h2><div style="color:var(--text);margin-top:2px">${esc(p.blurb)}</div><div class="meta">${esc(p.author)} · ${esc(p.ver)} · ${trustHtml(p)}</div></div>` +
-    (p.popout && p.on ? `<button class="btn" ${h(() => toast("The hub shrinks to this page at the side, undimmed"))}>${icon("picture-in-picture-2")}Pop Out</button>` : "") +
+    (p.popout && p.on ? `<button class="btn" ${h(() => toast("The hub shrinks to this page at the side, undimmed"))}>${icon("picture-in-picture-2")}Pop out</button>` : "") +
     tog(p.on, () => { p.on = !p.on; R(); toast(p.name + (p.on ? " is on" : " is off")); }) + `</div>` +
     (p.update ? `<div class="upd">${icon("arrow-down-circle")}<div style="flex:1">Version ${esc(p.newVer)} is ready.<small style="display:block;color:var(--dim)">It asks for nothing new.</small></div><button class="btn pri" ${h(() => { p.update = false; p.ver = p.newVer; R(); toast(p.name + " is up to date"); })}>Update</button></div>` : "");
   if (!p.on) {
@@ -537,8 +537,8 @@ function pPlugin(id) {
     .concat(p.deep.map(n => row(`<span class="deep">${esc(n)}</span>`, `<span class="trust t-in">Reviewed access</span>`, {lead: `<span class="mini" style="background:#26344f;color:var(--acc)">${icon(permIc(n))}</span>`, ind: true})))
     .concat(p.hosts.map(n => row(esc(n), `<span class="val">Connects to</span>`, {lead: `<span class="mini" style="background:#2a313d">${icon("globe")}</span>`, ind: true})));
   out += group("What it can see", perms.length ? perms : [row(`<span class="val">Nothing beyond its own window</span>`)], p.deep.length ? "Highlighted access loads only because the plugin registry reviewed it." : "");
-  out += group(null, [!p.bundled ? row("View in Plugin Store", "", {click: () => go("store:" + id)}) : "", row("Version", `<span class="val">${esc(p.ver)}</span>`)]);
-  if (!p.bundled) out += `<div style="margin-top:16px"><button class="btn danger" ${h(() => { S.sheet = {title: `Remove ${p.name}?`, text: "Its windows and settings go with it.", ok: "Remove", danger: true, fn: () => { p.installed = false; p.on = false; WINS.filter(w => w.plugin === id).forEach(w => w.open = false); S.sheet = null; go("store:" + id); toast(p.name + " removed"); }}; R(); })}>${icon("trash-2")}Remove Plugin…</button></div>`;
+  out += group(null, [!p.bundled ? row("View in Plugin store", "", {click: () => go("store:" + id)}) : "", row("Version", `<span class="val">${esc(p.ver)}</span>`)]);
+  if (!p.bundled) out += `<div style="margin-top:16px"><button class="btn danger" ${h(() => { S.sheet = {title: `Remove ${p.name}?`, text: "Its windows and settings go with it.", ok: "Remove", danger: true, fn: () => { p.installed = false; p.on = false; WINS.filter(w => w.plugin === id).forEach(w => w.open = false); S.sheet = null; go("store:" + id); toast(p.name + " removed"); }}; R(); })}>${icon("trash-2")}Remove plugin…</button></div>`;
   else out += `<p class="foot" style="margin-top:12px">Comes with AxiDPS. Turn it off if you don't use it.</p>`;
   return out + `</div>`;
 }
@@ -568,9 +568,9 @@ function pStore() {
     out += group(null, PL.filter(p => p.installed && match(p)).map(p => row(`<b style="font-weight:500">${esc(p.name)}</b>`, getBtn(p), {lead: mini(p.on ? p.color : "#3a414d", p.icon), ind: true, sub: `${esc(p.short)} · ${esc(p.ver)} · ${p.on ? "On" : "Off"}`})));
   } else {
     out += ups.length ? group(null, ups.map(p => row(`<b style="font-weight:500">${esc(p.name)}</b>`, getBtn(p), {lead: mini(p.color, p.icon), ind: true, sub: `${esc(p.ver)} → ${esc(p.newVer)}`})), null) +
-      `<div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn pri" ${h(() => { ups.forEach(p => { p.update = false; p.ver = p.newVer; }); render(); toast("Everything is up to date"); })}>Update All</button></div>`
+      `<div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn pri" ${h(() => { ups.forEach(p => { p.update = false; p.ver = p.newVer; }); render(); toast("Everything is up to date"); })}>Update all</button></div>`
       : `<div class="empty">${icon("check-circle-2")}<div>Everything is up to date.</div></div>`;
-    out += `<p class="foot" style="margin-top:14px">Updates that ask for nothing new install by themselves. Change that in <a style="color:var(--acc);cursor:pointer" ${h(() => go("update"))}>Software Update</a>.</p>`;
+    out += `<p class="foot" style="margin-top:14px">Updates that ask for nothing new install by themselves. Change that in <a style="color:var(--acc);cursor:pointer" ${h(() => go("update"))}>Software update</a>.</p>`;
   }
   return out + `</div>`;
 }
@@ -602,7 +602,7 @@ function pCombat() {
     row("Share healing and condi damage", tog(C.relay, () => { C.relay = !C.relay; R(); }), {anchor: "share-healing", sub: "Squad members running AxiDPS see each other's exact numbers."}),
   ]) + group("Logs", [
     row("Folder", `<span class="val" style="font-family:'Fira Code';font-size:11.5px">~/Documents/axidps/logs</span>`, {anchor: "log-folder"}),
-    row("", `<button class="btn">Paste Folder</button><button class="btn">Use Default</button>`),
+    row("", `<button class="btn">Paste folder</button><button class="btn">Use default</button>`),
   ], "Log uploaders and Elite Insights need to look in the same folder.") +
     group("Right now", [
       row("Clear this fight", `<button class="btn" ${h(() => toast("Windows blank until the next fight"))}>Clear</button>`, {anchor: "clear-fight", sub: "Blanks every window until the next fight starts."}),
@@ -621,14 +621,14 @@ function pNotifications() {
 }
 function pAccounts() {
   const R = () => render();
-  return `<div class="page"><h4 class="gh">GW2 API keys<span class="grow"></span><button ${h(() => { S.keys.push({id: Date.now(), name: "New key", account: "Axi.7731", masked: "D4E5…0C1B", used: false}); R(); toast("Key pasted from the clipboard"); })}>Paste Key</button></h4>` +
+  return `<div class="page"><h4 class="gh">GW2 API keys<span class="grow"></span><button ${h(() => { S.keys.push({id: Date.now(), name: "New key", account: "Axi.7731", masked: "D4E5…0C1B", used: false}); R(); toast("Key pasted from the clipboard"); })}>Paste key</button></h4>` +
     `<div class="group">${S.keys.map(k => row(`<b style="font-weight:500">${esc(k.name)}</b>`, (k.used ? `<span class="trust t-ok">${icon("check")}Plugins use this</span>` : "") + `<button class="nb" title="Remove" ${h(() => { S.keys = S.keys.filter(x => x !== k); R(); })}>${icon("minus-circle")}</button>`,
       {lead: `<span class="mini" style="background:#c98a12">${icon("key-round")}</span>`, ind: true, sub: `${esc(k.account)} · ${esc(k.masked)}`, anchor: "api-keys"})).join("")}</div>` +
     `<p class="foot">Plugins get the key for the account you're playing, never the key itself: just a one-hour key that reads what their page says. A key needs the account permission.</p></div>`;
 }
 function pAddons() {
   const A = S.addons, R = () => render();
-  return `<div class="page">` + (S.ctaClash ? `<div class="banner">${icon("alert-triangle")}<div><p><b>Commander Tag Accessibility</b> is loaded, so AxiDPS isn't restyling icons.</p><button class="btn" ${h(() => { S.ctaClash = false; R(); toast("It turns off at the next game start"); })}>Turn It Off Next Start</button> <button class="btn link" style="margin-left:10px" ${h(() => { S.ctaClash = false; R(); })}>Keep Both</button></div></div>` : "") +
+  return `<div class="page">` + (S.ctaClash ? `<div class="banner">${icon("alert-triangle")}<div><p><b>Commander Tag Accessibility</b> is loaded, so AxiDPS isn't restyling icons.</p><button class="btn" ${h(() => { S.ctaClash = false; R(); toast("It turns off at the next game start"); })}>Turn it off next start</button> <button class="btn link" style="margin-left:10px" ${h(() => { S.ctaClash = false; R(); })}>Keep both</button></div></div>` : "") +
     group("Loaders", [
       row("Nexus", tog(A.nexus, () => { A.nexus = !A.nexus; R(); }), {anchor: "nexus", sub: "Its addons, arcdps among them, load with it."}),
       row("arcdps", tog(A.arcdps, () => { A.arcdps = !A.arcdps; R(); }), {anchor: "arcdps", sub: "Its plugins load with it."}),
@@ -641,7 +641,7 @@ function pProfiles() {
   const R = () => render();
   return `<div class="page">` + group(null, S.profiles.map(p => row(`<b style="font-weight:500">${esc(p.name)}</b>`, p.on ? `<span class="trust t-ok">${icon("check")}In use</span>` : `<button class="btn" ${h(() => { S.profiles.forEach(x => x.on = x === p); R(); toast("Switched to " + p.name); })}>Use</button>`,
     {sub: p.chars.length ? "Switches in for " + p.chars.join(", ") : "Any character", anchor: "profiles"}))) +
-    `<div style="margin-top:12px"><button class="btn" ${h(() => { S.profiles.push({id: Date.now(), name: "Profile " + (S.profiles.length + 1), chars: [], on: false}); R(); })}>${icon("plus")}New Profile from These Windows</button></div>` +
+    `<div style="margin-top:12px"><button class="btn" ${h(() => { S.profiles.push({id: Date.now(), name: "Profile " + (S.profiles.length + 1), chars: [], on: false}); R(); })}>${icon("plus")}New profile from these windows</button></div>` +
     `<p class="foot">A profile keeps which windows show, where, and how they look. Tie one to a character to switch in when you play it.</p></div>`;
 }
 function pUpdate() {
@@ -667,7 +667,7 @@ function index() {
     if (p.on) p.sections.forEach((s, si) => s.fields.forEach((f, i) => f.type !== "action" && add(f.label, p.name, "plugin:" + p.id, `ps-${p.id}-${si}-${i}`)));
     p.keys.forEach(k => add(k.name, "Hotkeys › " + p.name, "hotkeys", "hk-" + slug(p.name + "-" + k.name), "key shortcut bind"));
   });
-  PL.filter(p => !p.installed).forEach(p => add(p.name, "Plugin Store", "store:" + p.id, null, "plugin get install " + p.blurb));
+  PL.filter(p => !p.installed).forEach(p => add(p.name, "Plugin store", "store:" + p.id, null, "plugin get install " + p.blurb));
   S.axiKeys.forEach(k => add(k.name, "Hotkeys", "hotkeys", "hk-" + slug("AxiDPS-" + k.name), "key shortcut bind"));
   [["Profiles", "profiles", "profiles", "layout character"], ["WvW siege, gates and walls", "combat", "count-gadgets", "counted gadgets"], ["WvW guards and NPCs", "combat", "count-npcs", "counted"], ["Share healing and condi damage", "combat", "share-healing", "relay"], ["Log folder", "combat", "log-folder", "logs elite insights"], ["Clear this fight", "combat", "clear-fight", "reset"], ["Restart the session", "combat", "restart-session", "reset"],
     ["GW2 API keys", "accounts", "api-keys", "api token account"], ["arcdps", "addons", "arcdps", "dll"], ["Nexus", "addons", "nexus", "dll loader"], ["Plugin notices", "notifications", "plugin-notices", "toast"], ["Plugin sounds", "notifications", "plugin-sounds", "audio"], ["Volume", "notifications", "volume", "sound"], ["Update plugins automatically", "update", "auto-update", ""], ["Test builds", "update", "test-builds", "beta"], ["Developer mode", "update", "developer-mode", "sideload dev pass"]]

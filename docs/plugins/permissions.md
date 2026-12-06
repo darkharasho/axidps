@@ -67,7 +67,7 @@ A plugin can't reach the internet unless its manifest lists the hosts in `networ
 
 ### Consent
 
-The plugin's page in the hub (and its page in the Plugin Store) lists one line per permission
+The plugin's page in the hub (and its page in the Plugin store) lists one line per permission
 and host. Turning it on, or installing it from the store, allows exactly that list. If a later version asks for more (a new permission or a new host), the
 plugin is switched off until the player turns it on again. A version that asks for the same
 or less keeps running.
@@ -97,7 +97,7 @@ What every plugin window can and can't do, whatever its permissions:
 
 ## Trust
 
-Each plugin gets one trust level, shown beside its name in the hub's Plugin Store and on its page:
+Each plugin gets one trust level, shown beside its name in the hub's Plugin store and on its page:
 
 | Level | Card shows | Deeper permissions it grants |
 | --- | --- | --- |

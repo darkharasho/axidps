@@ -1,7 +1,7 @@
 // The hub demo: the overlay's sidebar hub (apps/axidps-overlay/page/ui.js, its design mockup
 // docs/design/hub-mock.html), drawn in its own colours as in game. A page per area, per window and
 // per installed plugin; back and forward; settings search. The Windows pages drive the demo windows
-// at the top of the page, Appearance re-skins the page, and Software Update plays an update.
+// at the top of the page, Appearance re-skins the page, and Software update plays an update.
 import {ICONS} from "./hub-icons.js";
 
 const root = document.querySelector("[data-hub]");
@@ -69,8 +69,8 @@ const S = {
 };
 
 // ---------------- navigation ----------------
-const TITLES = {windows: "Windows", appearance: "Appearance", profiles: "Profiles", store: "Plugin Store", hotkeys: "Hotkeys",
-  combat: "Combat & Logs", notifications: "Notifications", update: "Software Update"};
+const TITLES = {windows: "Windows", appearance: "Appearance", profiles: "Profiles", store: "Plugin store", hotkeys: "Hotkeys",
+  combat: "Combat & logs", notifications: "Notifications", update: "Software update"};
 const titleOf = p => p.startsWith("win:") ? winTitle(p.slice(4)).textContent : p.startsWith("plugin:") ? P(p.slice(7)).name : TITLES[p];
 const activeOf = p => p.startsWith("win:") ? "windows" : p;
 function go(page, flash) {
@@ -116,13 +116,13 @@ function side() {
   const mine = PL.filter(p => p.have).sort((a, b) => b.on - a.on);
   return it("windows", "Windows", "layout-dashboard", "#3d6fd9") + it("appearance", "Appearance", "palette", "#9b59d0") +
     it("profiles", "Profiles", "user-round", "#5b6b84") +
-    it("store", "Plugin Store", "shopping-bag", "#1f8fe0", {extra: ups ? `<span class="h-badge" aria-label="${ups} update${ups > 1 ? "s" : ""}">${ups}</span>` : ""}) +
+    it("store", "Plugin store", "shopping-bag", "#1f8fe0", {extra: ups ? `<span class="h-badge" aria-label="${ups} update${ups > 1 ? "s" : ""}">${ups}</span>` : ""}) +
     (mine.length ? `<div class="h-sh">Plugins</div>` : "") +
     mine.map(p => it("plugin:" + p.id, p.name, p.ic, p.on ? p.color : "#3a414d",
       {sub: p.short, off: !p.on, extra: p.on ? "" : `<span class="h-soff">Off</span>`})).join("") +
     `<div class="h-sh">General</div>` +
-    it("hotkeys", "Hotkeys", "keyboard", "#5b6b84") + it("combat", "Combat & Logs", "swords", "#c0392b") +
-    it("notifications", "Notifications", "bell", "#d9534f") + it("update", "Software Update", "refresh-cw", "#5b6b84",
+    it("hotkeys", "Hotkeys", "keyboard", "#5b6b84") + it("combat", "Combat & logs", "swords", "#c0392b") +
+    it("notifications", "Notifications", "bell", "#d9534f") + it("update", "Software update", "refresh-cw", "#5b6b84",
       {extra: S.updating?.ready ? `<span class="h-dot" aria-label="ready to install"></span>` : ""});
 }
 
@@ -141,7 +141,7 @@ function index() {
     ["Test builds", "update"]]) add(label, page, TITLES[page], label);
   for (const [name] of S.keys) add(name, "hotkeys", "Hotkeys", name);
   for (const p of PL) {
-    add(p.name, p.have ? "plugin:" + p.id : "store", p.have ? "Plugin" : "Plugin Store", p.have ? undefined : p.name);
+    add(p.name, p.have ? "plugin:" + p.id : "store", p.have ? "Plugin" : "Plugin store", p.have ? undefined : p.name);
     if (p.have) for (const [label] of p.set) add(label, "plugin:" + p.id, p.name, label);
   }
   return out;
@@ -168,7 +168,6 @@ function pWindows() {
     {lead: tile("#3a4a6b", "table-2"), sub: DEMO[id].sub, click: () => go("win:" + id), anchor: winTitle(id).textContent});
   const L = S.set;
   return `<div class="h-screen" style="aspect-ratio:${(stage.width / stage.height).toFixed(3)};width:min(100%, ${Math.round(300 * stage.width / stage.height)}px)">${on.map(rect).join("")}</div>` +
-    `<div class="h-sbtns">${btn(i("move", 14) + "Arrange on Screen", arrange)}<span class="h-cap">${on.length} of ${ids.length} showing</span></div>` +
     (on.length ? group("On screen", on.map(wrow)) : "") + (off.length ? group("Hidden", off.map(wrow)) : "") +
     group("Layout", [
       row("Players per table", `<div class="h-step"><button type="button" aria-label="Fewer" ${h(() => { L.players = Math.max(5, L.players - 1); draw(); })}>−</button>` +
@@ -277,7 +276,7 @@ function pNotifications() {
     set("sounds", "Sounds"), set("onKill", "Tell me when the fight is saved")]);
 }
 
-// Software Update: a new version downloads, passes its checks and waits for the game to close.
+// Software update: a new version downloads, passes its checks and waits for the game to close.
 const wait = ms => new Promise(r => setTimeout(r, reduced ? 0 : ms));
 function pUpdate() {
   const v = S.ver.join("."), next = [S.ver[0], S.ver[1], S.ver[2] + 1].join("."), u = S.updating;

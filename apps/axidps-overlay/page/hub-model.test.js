@@ -259,10 +259,22 @@ test("addonRows: arcdps first, then its plugins, with what the next start change
   const {msg, rows} = H.addonRows(st);
   assert.strictEqual(msg, "");
   assert.deepStrictEqual(rows.map(r => [r.file, r.label, r.want]), [["arcdps", "arcdps", false],
-    ["arcdps_a.dll", "arcdps_a", true], ["arcdps_b.dll", "arcdps_b", true], ["arcdps_c.dll", "arcdps_c", false]]);
+    ["arcdps_a.dll", "A", true], ["arcdps_b.dll", "B", true], ["arcdps_c.dll", "C", false]]);
   assert.deepStrictEqual(rows.map(r => r.note), ["Off from the next game start.", "Doesn't load while arcdps is off.",
     "On from the next game start.", ""]);
   assert.strictEqual(H.addonRows({...st, arcdps: {on: true, want: true}}).rows[0].note, "Its plugins load with it.");
+});
+
+test("addonName: a plugin's plain name, its file name under it", () => {
+  assert.strictEqual(H.addonName("arcdps_healing_stats.dll"), "Healing stats");
+  assert.strictEqual(H.addonName("d3d9_arcdps_sct.dll"), "Scrolling combat text");
+  assert.strictEqual(H.addonName("arcdps_mechanics.dll"), "Mechanics");
+  assert.strictEqual(H.addonName("arcdps_unofficial_extras.dll"), "Unofficial extras");
+  assert.strictEqual(H.addonName("d3d9_arcdps_some_new_thing.dll"), "Some new thing");
+  assert.strictEqual(H.addonName("toolbar.dll"), "Toolbar");
+  assert.strictEqual(H.addonName("arcdps_.dll"), "arcdps_");
+  const {rows} = H.addonRows({can: true, dir: true, plugins: [{file: "arcdps_healing_stats.dll", on: true, want: true}]});
+  assert.deepStrictEqual([rows[0].label, rows[0].fileName], ["Healing stats", "arcdps_healing_stats.dll"]);
 });
 
 test("addonRows: Nexus first, and the arcdps plugins it takes with it", () => {
@@ -270,7 +282,7 @@ test("addonRows: Nexus first, and the arcdps plugins it takes with it", () => {
     plugins: [{file: "arcdps_a.dll", on: true, want: true}, {file: "arcdps_b.dll", on: true, want: false}]};
   const {rows} = H.addonRows(st);
   assert.deepStrictEqual(rows.map(r => [r.file, r.label, r.want]), [["nexus", "Nexus", false],
-    ["arcdps_a.dll", "arcdps_a", true], ["arcdps_b.dll", "arcdps_b", false]]);
+    ["arcdps_a.dll", "A", true], ["arcdps_b.dll", "B", false]]);
   assert.deepStrictEqual(rows.map(r => r.note), ["Off from the next game start.", "Doesn't load while Nexus is off.",
     "Off from the next game start."]);
   const on = H.addonRows({...st, nexus: {on: true, want: true, arcdps: true}}).rows;
@@ -443,6 +455,21 @@ test("hotkeyRows: axidps's keys, then each plugin's, and why they may not work",
   assert.strictEqual(o.msg, "");
   assert.ok(H.hotkeyRows({rows: own}, null, true, false).groups[0].rows.every(r => r.fixed), "an older DLL: fixed");
   assert.strictEqual(H.hotkeyRows({rows: own}, null, true, true).msg, "None of your plugins has hotkeys.");
+});
+
+test("hotkeyRows: a key moved from its default offers Reset (its default, def)", () => {
+  const b = {rows: [
+    {fullId: "axidps:hub", own: true, name: "Open or close the hub", key: "F9", def: "Shift+Alt+M"},
+    {fullId: "axidps:hide", own: true, name: "Hide or show the overlay", key: "Shift+Alt+H", def: "Shift+Alt+H"},
+    {fullId: "a.a/go", plugin: "a.a", pluginName: "Timer", id: "go", name: "Start", key: "", def: "F7"},
+    {fullId: "a.a/x", plugin: "a.a", pluginName: "Timer", id: "x", name: "Mark", key: "F8", def: ""}]};
+  const m = H.hotkeyRows(b, null, true, true);
+  assert.deepStrictEqual(m.groups.flatMap(g => g.rows.map(r => [r.fullId, r.def || "", !!r.reset])),
+    [["axidps:hub", "Shift+Alt+M", true], ["axidps:hide", "Shift+Alt+H", false], ["a.a/go", "F7", true], ["a.a/x", "", false]]);
+  // Waiting for a key: no Reset beside it.
+  assert.strictEqual(H.hotkeyRows(b, "a.a/go", true, true).groups[1].rows[0].reset, false);
+  // An older DLL: its keys are fixed, so nothing to reset.
+  assert.ok(H.hotkeyRows(b, null, true, false).groups[0].rows.every(r => !r.reset));
 });
 
 test("keyLabel and hubKeyNote: Alt before Shift, as the hub has always shown it", () => {
@@ -709,7 +736,7 @@ test("enemyGapStep goes by fives within 0-120 and lands on a five from any value
   assert.strictEqual(H.enemyGapStep(17, -1), 15);
 });
 
-test("the enemy gap is in the settings search, on Combat & Logs", () => {
+test("the enemy gap is in the settings search, on Combat & logs", () => {
   const hit = H.searchSettings("split log", H.searchEntries({}));
   assert.ok(hit.some(e => e.anchor === "enemy-gap" && e.page === "combat"));
 });
@@ -722,7 +749,7 @@ test("developer tools are in the settings search, on Developer mode (their row s
   }
 });
 
-test("the enemies minimum is in the settings search, on Combat & Logs", () => {
+test("the enemies minimum is in the settings search, on Combat & logs", () => {
   const all = H.searchEntries({});
   const hit = H.searchSettings("minimum enemies", all);
   assert.strictEqual(hit[0].anchor, "min-enemies");
@@ -823,4 +850,14 @@ test("shortPath keeps the last folders of a long path", () => {
     "\u2026/addons/arcdps/arcdps.cbtlogs");
   assert.strictEqual(H.shortPath(""), "");
   assert.strictEqual(H.shortPath(null), "");
+});
+
+test("homePage: the sidebar page to open on next time (a window's or plugin's page: its section)", () => {
+  assert.strictEqual(H.homePage("combat"), "combat");
+  assert.strictEqual(H.homePage("updates"), "updates");
+  assert.strictEqual(H.homePage("win:meter"), "windows");
+  assert.strictEqual(H.homePage("plugin:a.b"), "store");
+  assert.strictEqual(H.homePage("store:a.b"), "store");
+  assert.strictEqual(H.homePage("nope"), "windows");
+  assert.strictEqual(H.homePage(undefined), "windows");
 });

@@ -723,15 +723,15 @@ struct Delegate {
     layers: RefCell<LayerQueue>,
     /// The hub's Paste folder for the log folder (`{"logDir": "paste"}`).
     log_dir_paste: Cell<bool>,
-    /// The hub's Choose Folder (`{"logDir": "choose", "from": path}`): where the picker starts.
+    /// The hub's Choose folder (`{"logDir": "choose", "from": path}`): where the picker starts.
     log_dir_choose: RefCell<Option<String>>,
-    /// The hub's Open Folder (`{"logDirOpen": path}`): the log folder to show in the file manager.
+    /// The hub's Open folder (`{"logDirOpen": path}`): the log folder to show in the file manager.
     log_dir_open: RefCell<Option<String>>,
     /// Options > Profiles' Export: a profile code to put on the clipboard (`{"copyText": code}`).
     copy_text: RefCell<Option<String>>,
     /// Options > Profiles' Import (`{"profilePaste": true}`): the clipboard's text goes to the page.
     profile_paste: Cell<bool>,
-    /// Software Update's **Update now** (`{"updateNow": true}`): asks the launcher to install the
+    /// Software update's **Update now** (`{"updateNow": true}`): asks the launcher to install the
     /// waiting update although the game runs.
     update_now: Cell<bool>,
     /// The page's script thread panicked: Servo put its crash page in place of ours, which can't
@@ -1731,7 +1731,7 @@ impl App {
                 };
                 Self::js(st, format!("window.axidps && window.axidps.logDirPasted && window.axidps.logDirPasted({dir}, {why})"));
             }
-            // The hub's Choose Folder: the system's folder picker, off the main thread so the
+            // The hub's Choose folder: the system's folder picker, off the main thread so the
             // overlay keeps drawing. Like Paste, the folder goes to the page; closing it does nothing.
             if let Some(from) = st.delegate.log_dir_choose.take()
                 && self.log_dir_picked.is_none()
@@ -1762,7 +1762,7 @@ impl App {
                     }
                 }
             }
-            // The hub's Open Folder: the log folder in the file manager (made first if missing:
+            // The hub's Open folder: the log folder in the file manager (made first if missing:
             // the folder may not exist before the first log). Only right after a click.
             if let Some(p) = st.delegate.log_dir_open.take()
                 && notify::copy_allowed(self.last_click, Instant::now())

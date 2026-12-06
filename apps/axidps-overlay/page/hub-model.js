@@ -284,18 +284,21 @@ const axidpsHub = (() => {
   // keep: the row has no Clear (the hub's key: it can move, but never to none).
   const OWN_KEYS = [["axidps:hub", "Shift+Alt+M", "Open or close the hub"], ["axidps:hide", "Shift+Alt+H", "Hide or show the overlay"],
     ["axidps:edit", "Shift+Alt+L", "Arrange windows"]];
+  // A key that has a default and isn't on it (and isn't waiting for a new one) can go back to it.
+  const canReset = (r, waiting) => typeof r.def === "string" && !!r.def && r.key !== r.def && r.fullId !== waiting;
   function hotkeyRows(b, waiting, can, ownCan) {
     const all = Array.isArray(b && b.rows) ? b.rows : [];
     const rows = all.filter(r => !r.own);
     const mine = ownCan ? all.filter(r => r.own) : [];
     const groups = [{name: "AxiDPS", rows: mine.length
       ? mine.map(r => ({fullId: r.fullId, name: r.name, key: r.key, waiting: r.fullId === waiting, fixed: false,
-        keep: r.fullId === "axidps:hub"}))
+        keep: r.fullId === "axidps:hub", def: r.def || "", reset: canReset(r, waiting)}))
       : OWN_KEYS.map(([fullId, key, name]) => ({fullId, name, key, fixed: true}))}];
     for (const r of rows) {
       let g = groups.find(x => x.plugin === r.plugin);
       if (!g) groups.push(g = {name: r.pluginName, plugin: r.plugin, rows: []});
-      g.rows.push({fullId: r.fullId, name: r.name, key: r.key, waiting: r.fullId === waiting, fixed: false});
+      g.rows.push({fullId: r.fullId, name: r.name, key: r.key, waiting: r.fullId === waiting, fixed: false,
+        def: r.def || "", reset: canReset(r, waiting)});
     }
     const msg = !rows.length ? "None of your plugins has hotkeys."
       : can ? "" : "The AxiDPS in the game is an older one that can't watch for plugin hotkeys. Restart the game to use them.";
@@ -313,6 +316,20 @@ const axidpsHub = (() => {
   // The arcdps page: the host's state (axidps.addons: {can, dir, arcdps: {on, want} | null,
   // plugins: [{file, on, want}], error}, null until it answers) as rows. on: this session; want:
   // from the next game start. A plugin whose arcdps is switched off doesn't load either.
+  // An arcdps plugin's plain name from its file: a known one's, else its words without the
+  // arcdps_/d3d9_ prefix, sentence case (arcdps_healing_stats.dll -> Healing stats).
+  const ADDON_NAMES = {healing_stats: "Healing stats", sct: "Scrolling combat text", mechanics: "Mechanics",
+    boon_table: "Boon table", unofficial_extras: "Unofficial extras", player_outline: "Player outline",
+    killproof_me: "Killproof.me", buildpad: "Buildpad", squad_ready: "Squad ready", food_reminder: "Food reminder",
+    clears: "Clears", commanders_toolkit: "Commander's toolkit"};
+  function addonName(file) {
+    const base = String(file).replace(/\.dll$/i, "");
+    const core = base.replace(/^(d3d9_|d3d11_|dxgi_)?(arcdps_)?/i, "").toLowerCase();
+    if (!core) return base;
+    if (ADDON_NAMES[core]) return ADDON_NAMES[core];
+    const words = core.replace(/_+/g, " ").trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
   function addonRows(st) {
     if (!st || typeof st !== "object") return {msg: "Looking in the game folder…", rows: []};
     if (!st.dir) return {msg: "AxiDPS doesn't know which folder the game is in.", rows: []};
@@ -329,7 +346,7 @@ const axidpsHub = (() => {
       note: next(nx.on !== false, nx.want !== false) || (nx.arcdps === true ? "Its addons, arcdps among them, load with it." : "Its addons load with it.")});
     if (arc) rows.push({file: "arcdps", label: "arcdps", want: arc.want !== false, can,
       note: next(arc.on !== false, arc.want !== false) || "Its plugins load with it."});
-    for (const p of plugins) rows.push({file: p.file, label: p.file.replace(/\.dll$/i, ""), want: p.want !== false, can,
+    for (const p of plugins) rows.push({file: p.file, label: addonName(p.file), fileName: p.file, want: p.want !== false, can,
       note: next(p.on !== false, p.want !== false) || (p.want === false ? ""
         : arcOff ? "Doesn't load while arcdps is off." : nexusOff ? "Doesn't load while Nexus is off." : "")});
     const msg = typeof st.error === "string" && st.error ? st.error
@@ -372,9 +389,9 @@ const axidpsHub = (() => {
   //
   // Page ids: a top or General page id ("windows", "hotkeys", ...), "win:<window id>",
   // "plugin:<plugin id>" (an installed plugin's page) and "store:<plugin id>" (its store page).
-  const TOP_PAGES = [["windows", "Windows"], ["appearance", "Appearance"], ["profiles", "Profiles"], ["store", "Plugin Store"]];
-  const GENERAL_PAGES = [["hotkeys", "Hotkeys"], ["combat", "Combat & Logs"], ["notifications", "Notifications"],
-    ["accounts", "Accounts"], ["addons", "Other Addons"], ["updates", "Software Update"]];
+  const TOP_PAGES = [["windows", "Windows"], ["appearance", "Appearance"], ["profiles", "Profiles"], ["store", "Plugin store"]];
+  const GENERAL_PAGES = [["hotkeys", "Hotkeys"], ["combat", "Combat & logs"], ["notifications", "Notifications"],
+    ["accounts", "Accounts"], ["addons", "Other addons"], ["updates", "Software update"]];
   const PAGE_TITLE = Object.fromEntries(TOP_PAGES.concat(GENERAL_PAGES));
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -384,6 +401,12 @@ const axidpsHub = (() => {
     const m = /^(win|plugin|store):(.+)$/.exec(s);
     if (m) return {kind: m[1], id: m[2]};
     return own(PAGE_TITLE, s) ? {kind: "page", id: s} : {kind: "none", id: ""};
+  }
+  // The page the hub opens on next time, from the one it was on: a sidebar page as it is; a window's
+  // page its Windows, a plugin's or store page the store (those may not be there yet at the start).
+  function homePage(page) {
+    const k = pageKind(page);
+    return k.kind === "page" ? k.id : k.kind === "win" ? "windows" : k.kind === "none" ? "windows" : "store";
   }
   // The sidebar item a page lights up: a window's page is under Windows, a store page under the store.
   function sidebarFor(page) {
@@ -467,7 +490,7 @@ const axidpsHub = (() => {
   const pageTile = id => ({icon: PAGE_TILE[id][0], colour: PAGE_TILE[id][1]});
 
   // The sidebar: the top pages (the store with its update count), the installed plugins (on ones
-  // first, each with its summary line and Off when off) and the General pages (Other Addons with a dot
+  // first, each with its summary line and Off when off) and the General pages (Other addons with a dot
   // while a clash needs the player). plugins: [{id, title, summary, description, icon, on, dev}].
   function sidebar({plugins, updates, clash} = {}) {
     const top = TOP_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id),
@@ -525,7 +548,7 @@ const axidpsHub = (() => {
     ["Where Details opens", "windows", "details-place", "player breakdown beside"],
     ["Where notices show", "windows", "notice-place", "notifications plugin toast position place corner top bottom minimap skill bar"],
     ["Drag Details by its title bar", "windows", "details-drag", "player breakdown move"],
-    ["Welcome tour", "windows", "tour", "intro show again"],
+    ["Welcome tour", "updates", "tour", "intro show again"],
     ["New window", "windows", "new-window", "custom create add copy"],
     ["Arrange windows", "windows", "arrange", "move edit layout"],
     ["Profiles", "profiles", "profiles", "layout character switch"],
@@ -592,7 +615,7 @@ const axidpsHub = (() => {
       for (const k of arr(p.keys)) if (k && k.name) out.push(key(k, title));
     }
     for (const p of arr(storeOnly)) if (p && p.id != null)
-      out.push({label: String(p.title || p.id), where: "Plugin Store", page: "store:" + p.id, anchor: "",
+      out.push({label: String(p.title || p.id), where: "Plugin store", page: "store:" + p.id, anchor: "",
         kw: ["plugin install get", p.description || ""].concat(arr(p.tags)).join(" ")});
     return out;
   }
@@ -646,8 +669,8 @@ const axidpsHub = (() => {
       .slice(0, Math.max(0, limit)).map(x => x[2]);
   }
 
-  return {TABS, tabFor, addonRows,
-    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
+  return {TABS, tabFor, addonRows, addonName,
+    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, homePage, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,
     minEnemies, minEnemiesStep, minEnemiesText, enemyGap, enemyGapStep, enemyGapText, shortPath};

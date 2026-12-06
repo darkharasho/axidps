@@ -249,7 +249,7 @@ ln -s /path/to/<plugin-folder> ~/.config/axidps/plugins/<name>
 ```
 
 Then in the hub: click the plugin under the sidebar's Plugins and turn it on. Turning on
-Developer mode (Software Update, then Advanced) makes windows reload on save, shows a red error count in the title bar and
+Developer mode (Software update, then Advanced) makes windows reload on save, shows a red error count in the title bar and
 adds a Reload button. The log is `%APPDATA%\axidps\axidps.log` on Windows and
 `~/.config/axidps/axidps.log` on Linux.
 

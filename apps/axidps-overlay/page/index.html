@@ -328,7 +328,7 @@
   .hub .top .nb:disabled { opacity: .3; }
   .hub .top .ptitle { margin-left: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--h-title); font-size: var(--h-fs-bar); font-weight: 600; }
-  /* The toolbar's buttons (Arrange, Centre, All Settings): filled, as the mockup's. */
+  /* The toolbar's buttons (Arrange, Centre, All settings): filled, as the mockup's. */
   .hub .top .tb { height: 28px; padding: 0 10px; border: 0; border-radius: var(--h-r-ctl); display: inline-flex;
     align-items: center; gap: 6px; color: var(--h-text); background: var(--h-grp-hi); font: inherit; }
   .hub .top .tb:hover { background: #2b3240; }
@@ -1095,7 +1095,9 @@
   /* Keycaps: a hotkey's keys; click, then press the new ones */
   .hub .kc { height: auto; display: inline-flex; gap: 3px; align-items: center; padding: 3px; border-radius: var(--h-r-ctl);
     border: 1px solid transparent; background: none; font-weight: 400; }
-  .hub .kc:hover { border-color: var(--h-line-hi); background: none; }
+  .hub .kc:not(.fixed) { border-color: var(--h-line); cursor: pointer; }
+  .hub .kc:hover { border-color: var(--h-acc-line); background: var(--h-acc-soft); }
+  .hub .hkreset { margin-right: 6px; }
   .hub .kc kbd { font: 500 11.5px var(--h-font); background: var(--h-btn); border: 1px solid var(--h-sw-off); border-bottom-width: 2px;
     border-radius: 5px; padding: 1px 7px; color: var(--h-text); }
   .hub .kc.none { color: var(--h-faint); padding: 3px 8px; font-size: var(--h-fs-btn); }
@@ -1117,7 +1119,7 @@
   .hub .vslide em { display: none; }
   .hub .vslide u { top: 1px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff; border: 0;
     box-shadow: 0 1px 4px rgba(0,0,0,.5); }
-  /* Other Addons: another addon stopping one of ours */
+  /* Other addons: another addon stopping one of ours */
   .hub .banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin-bottom: 16px; border-radius: 10px;
     background: rgba(224,175,104,.1); border: 1px solid rgba(224,175,104,.35); color: var(--h-text); }
   .hub .banner > canvas { flex: none; margin-top: 1px; }
@@ -1126,7 +1128,7 @@
   .hub .banner .acts { display: flex; gap: 14px; align-items: center; }
   /* Profiles: the buttons under the list */
   .hub .pfacts { display: flex; gap: 8px; margin-top: 12px; }
-  /* Software Update's card */
+  /* Software update's card */
   .hub .uphero { display: flex; gap: 16px; align-items: center; padding: 18px; margin-bottom: 6px; background: var(--h-grp);
     border: 1px solid var(--h-line); border-radius: var(--h-r-card); }
   .hub .uphero .big { padding: 0; flex: none; width: 56px; height: 56px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
@@ -1139,6 +1141,7 @@
   /* Search: nothing found */
   .hub .empty { text-align: center; color: var(--h-faint); padding: 60px 0; }
   .hub .empty canvas { display: block; margin: 0 auto 8px; }
+  .hub .empty button { margin-top: 12px; }
   /* The confirm sheet, over the page */
   .hub .ask { background: var(--h-scrim); align-items: flex-start; justify-content: center; z-index: 20; }
   .hub .ask > div { margin-top: 70px; width: 360px; max-width: none; box-sizing: border-box; padding: 20px; text-align: center;
@@ -1153,6 +1156,27 @@
     display: flex; gap: 8px; align-items: center; padding: 8px 16px; white-space: nowrap; pointer-events: none;
     background: #2a313d; border: 1px solid var(--h-line-hi); border-radius: 20px; transition: opacity .25s, transform .25s; }
   .hub .htoast.show { opacity: 1; transform: translate(-50%, 0); }
+  .hub .htoast .hundo { height: 24px; margin: -4px -8px -4px 4px; padding: 0 10px; border-radius: 12px; border: 0;
+    background: var(--h-acc-soft); color: var(--h-acc-hi); font-size: var(--h-fs-btn); }
+  .hub .htoast.show .hundo { pointer-events: auto; }
+  .hub .htoast .hundo:hover { background: var(--h-acc-line); }
+  /* Motion: short and quiet. A page slides in (from the left when you go Back), a sheet rises, a
+     menu and an opened Advanced fade in. None of it with reduced motion. */
+  @keyframes hubNavIn { from { opacity: 0; transform: translateX(10px); } }
+  @keyframes hubNavBack { from { opacity: 0; transform: translateX(-10px); } }
+  @keyframes hubFade { from { opacity: 0; } }
+  @keyframes hubRise { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+  @keyframes hubDrop { from { opacity: 0; transform: translateY(-4px); } }
+  .hub main.navin { animation: hubNavIn .18s ease-out; }
+  .hub main.navback { animation: hubNavBack .18s ease-out; }
+  .hub .ask.on { animation: hubFade .15s ease-out; }
+  .hub .ask.on > div { animation: hubRise .2s cubic-bezier(.2, .8, .3, 1); }
+  .hub .gmenu { animation: hubDrop .12s ease-out; }
+  .hub .advbody { animation: hubFade .18s ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    .hub main.navin, .hub main.navback, .hub .ask.on, .hub .ask.on > div, .hub .gmenu, .hub .advbody { animation: none; }
+    .hub .htoast, .hub .tog, .hub .tog i, .hub .lookpv, .hub .lookpv .pvwin { transition: none; }
+  }
 
   /* ---- the Windows page and a window's page, as the design mockup draws them ---- */
   .hub .gpage { max-width: var(--h-page-w); margin: 0 auto; }
@@ -1175,10 +1199,23 @@
   .hub .wrow.hid .gla { color: var(--h-text); }
   .hub .wrow.joined { padding-left: 34px; }
   .hub .wrow.joined::before { left: 68px; }
-  .hub .seg.pop { background: none; border: 0; padding: 0; }
-  .hub .seg.pop button { height: 28px; padding: 0 6px 0 10px; border-radius: var(--h-r-ctl); background: var(--h-btn); color: var(--h-text);
+  /* Windows' settings for all windows: as wide as the window lists above them (not the banner's .lay padding). */
+  .hub .lay.wlay { padding: 10px 0 0; }
+  .hub .seg.pop { position: relative; background: none; border: 0; padding: 0; }
+  .hub .seg.pop > button { height: 28px; padding: 0 6px 0 10px; border-radius: var(--h-r-ctl); background: var(--h-btn); color: var(--h-text);
     font-size: var(--h-fs-btn); gap: 6px; box-shadow: none; }
-  .hub .seg.pop button:hover { background: var(--h-btn-hi); }
+  .hub .seg.pop > button:hover, .hub .seg.pop > button.on { background: var(--h-btn-hi); }
+  /* A pop-up menu (G.pop): the list under its button, over the rows below (its group stops clipping). */
+  .hub .gl.menuopen { overflow: visible; }
+  .hub .gmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 190px; padding: 4px;
+    display: flex; flex-direction: column; background: var(--h-sheet); border: 1px solid var(--h-line-hi);
+    border-radius: var(--h-r-well); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+  .hub .seg.pop .gmenu button, .hub .seg.pop .gmenu button.on { display: flex; align-items: center; gap: 6px; height: var(--h-item-h); padding: 0 12px 0 6px;
+    background: none; border: 0; border-radius: var(--h-r-tile); color: var(--h-text); font-size: var(--h-fs);
+    text-align: left; white-space: nowrap; box-shadow: none; }
+  .hub .seg.pop .gmenu button:hover { background: var(--h-acc-soft); }
+  .hub .gmenu .ck { display: inline-flex; width: 14px; }
+  .hub .gmenu.up { top: auto; bottom: calc(100% + 4px); }
   /* A window's page: its tile and name on top */
   .hub .wdet .ws .head { display: block; padding: 0; border: 0; }
   .hub .hero-row { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
@@ -1205,8 +1242,10 @@
     background: var(--h-well); border: 1px solid var(--h-line); }
   .hub .chip:hover { color: var(--h-text); background: var(--h-well); }
   .hub .chip.on { color: var(--h-title); background: var(--h-seg-on); border-color: var(--h-seg-on); }
+  .hub .chip.pick { display: inline-flex; align-items: center; gap: 4px; padding-left: 6px; }
+  .hub .chip.pick.on { background: var(--h-acc-soft); border-color: var(--h-acc-line); }
   .hub .step .field.num { min-width: 44px; width: 44px; border: 0; background: none; color: var(--h-text); font: 400 var(--h-fs) var(--h-font); }
-  /* The New Window choices: a sheet over the page */
+  /* The New window choices: a sheet over the page */
   .hub .addmenu .scrim { position: absolute; inset: 0; z-index: 20; display: flex; align-items: flex-start; justify-content: center;
     background: var(--h-scrim); }
   .hub .addmenu .sheet { margin-top: 70px; width: 360px; box-sizing: border-box; padding: 20px; text-align: center; background: var(--h-sheet);
@@ -1231,6 +1270,13 @@
     left: 62%; top: -40px; opacity: .55; }
   .hub .lookpv::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px;
     background: linear-gradient(transparent, rgba(10,14,10,.7)); }
+  /* The sample stays in sight while the settings under it scroll, smaller once they do (.small),
+     over a band of the page's colour so rows don't show around it. */
+  .hub .lookpv { position: sticky; top: -22px; z-index: 4; transition: height .2s ease;
+    box-shadow: 0 -22px 0 14px var(--h-bg), 0 12px 16px -8px var(--h-bg); }
+  .hub .lookpv.small { height: 150px; }
+  .hub .lookpv .pvwin { transition: transform .2s ease; }
+  .hub .lookpv.small .pvwin { transform: scale(.72); }
   .hub .lookpv .pvwin { position: relative; z-index: 1; width: 290px; }
   .hub .lookpv .pvwin .pvr i { opacity: .28; }
   .hub .lookpv .pvwin.rl .pvr i { opacity: 1; }
@@ -1278,7 +1324,7 @@
   .hub .plugbot > .gh:first-child { margin-top: 22px; }
   .si.on.off .sl { color: var(--h-on-acc); }
 
-  /* ---- the Plugin Store, as the design mockup draws it ---- */
+  /* ---- the Plugin store, as the design mockup draws it ---- */
   .hub section.psec .pfcol { display: none; }
   .hub .pmain { padding: var(--h-pad); }
   .hub .spage { max-width: var(--h-page-wide); margin: 0 auto; }
