@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.11 — December 6, 2026
+
+Plugins can now show each team's damage, downs and deaths in WvW.
+
+## New
+
+- **Damage, downs and deaths per player for plugins.** The anonymous players list that WvW plugins read now gives each player's damage to other teams, downs and deaths in the current fight, so the **Team Breakdown** plugin can show them per team and per class. Damage only counts what your game client sees: strikes near you, plus condition damage on you or on squadmates who share it. For plugin authors: rows in the `players` feed have new `damage`, `downs` and `deaths` fields, see [fight feeds](https://dps.axi.link/docs/plugins/api/fight-feeds/). (#145)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.10 — December 6, 2026
 
 The hub is easier to find your way around, and quicker to undo a slip.
