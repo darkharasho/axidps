@@ -41,7 +41,8 @@ back in the middle.
 
 A sidebar on the left lists its pages; the page you pick fills the rest. The arrows at the top
 go back and forward through the pages you've opened, as in a browser, and **Arrange** starts
-[moving windows](#moving-windows) from any page.
+[moving windows](#moving-windows) from any page. The hub opens on the page you last had open,
+even after a restart.
 
 The hub keeps its own dark look whatever theme you pick; themes style your windows.
 
@@ -52,7 +53,7 @@ The sidebar has three parts:
 - **Plugins**: each plugin you have, with a short line on what it does. A plugin that is off
   says **Off**. Click one for its page (see [A plugin's page](#a-plugins-page)).
 - **General**: **Hotkeys**, **Combat & logs**, **Notifications**, **Accounts**, **Other
-  Addons** and **Software update**. A dot on Other addons means another addon is stopping one of
+  addons** and **Software update**. A dot on Other addons means another addon is stopping one of
   axidps's own (see [Switching arcdps, Nexus and plugins off](install.md#switching-arcdps-nexus-and-plugins-off)).
 
 ### Searching settings

@@ -4909,6 +4909,8 @@ function hubArrive(w, back) {
   if (pluginHost.binding) pluginHost.bindStart(null);
   const p = w.nav.page;
   demoSync({page: p});
+  const home = axidpsHub.homePage(p);
+  if (saved.hubPage !== home) { saved.hubPage = home; save(); }
   if (p === "store" || p === "windows" || /^(store|plugin):/.test(p)) pluginHost.storeOpen();
   if (p === "accounts") send({gw2api: "state"});
   if (p === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
@@ -5158,7 +5160,8 @@ const hub = defineWindow({
   },
   mount(w) {
     w.tab = "windows";
-    w.nav = axidpsHub.navStart();
+    // Where it was last time (saved.hubPage), as System Settings does.
+    w.nav = axidpsHub.navStart(axidpsHub.homePage(saved.hubPage));
     w.disc = {};
     w.body.innerHTML = `<div class="hub">` +
       // The sidebar: the name (the drag grip) and the pages (sidebarHtml)
@@ -6275,6 +6278,7 @@ window.axidps = {
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
         clashOk: Array.isArray(s.clashOk) ? s.clashOk.filter(k => typeof k === "string") : [],
+        hubPage: axidpsHub.homePage(s.hubPage),
         // The first-run intro: the version of the tour the player last saw (0: none). The old
         // introSeen: true counts as version 1, so the current tour shows once.
         introVersion: Number.isFinite(s.introVersion) ? s.introVersion : s.introSeen === true ? 1 : 0,
@@ -6289,6 +6293,8 @@ window.axidps = {
     // The old fixed tables become custom windows once (saved.custom absent).
     if (saved.custom === undefined && axidpsCustom.migrateTables(saved)) migrated = true;
     saved.custom = axidpsCustom.normalizeAll(saved.custom);
+    // The hub opens where it was last time, unless it's open already or has been used this run.
+    if (hub.nav && !hub.nav.back.length && !isOpen(hub)) hub.nav = axidpsHub.navStart(saved.hubPage);
     syncCustom();
     applyTheme();
     pluginHost.refresh();

@@ -851,3 +851,13 @@ test("shortPath keeps the last folders of a long path", () => {
   assert.strictEqual(H.shortPath(""), "");
   assert.strictEqual(H.shortPath(null), "");
 });
+
+test("homePage: the sidebar page to open on next time (a window's or plugin's page: its section)", () => {
+  assert.strictEqual(H.homePage("combat"), "combat");
+  assert.strictEqual(H.homePage("updates"), "updates");
+  assert.strictEqual(H.homePage("win:meter"), "windows");
+  assert.strictEqual(H.homePage("plugin:a.b"), "store");
+  assert.strictEqual(H.homePage("store:a.b"), "store");
+  assert.strictEqual(H.homePage("nope"), "windows");
+  assert.strictEqual(H.homePage(undefined), "windows");
+});

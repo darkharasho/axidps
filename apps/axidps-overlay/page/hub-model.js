@@ -402,6 +402,12 @@ const axidpsHub = (() => {
     if (m) return {kind: m[1], id: m[2]};
     return own(PAGE_TITLE, s) ? {kind: "page", id: s} : {kind: "none", id: ""};
   }
+  // The page the hub opens on next time, from the one it was on: a sidebar page as it is; a window's
+  // page its Windows, a plugin's or store page the store (those may not be there yet at the start).
+  function homePage(page) {
+    const k = pageKind(page);
+    return k.kind === "page" ? k.id : k.kind === "win" ? "windows" : k.kind === "none" ? "windows" : "store";
+  }
   // The sidebar item a page lights up: a window's page is under Windows, a store page under the store.
   function sidebarFor(page) {
     const k = pageKind(page);
@@ -664,7 +670,7 @@ const axidpsHub = (() => {
   }
 
   return {TABS, tabFor, addonRows, addonName,
-    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
+    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, homePage, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,
     minEnemies, minEnemiesStep, minEnemiesText, enemyGap, enemyGapStep, enemyGapText, shortPath};
