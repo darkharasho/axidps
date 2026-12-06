@@ -176,7 +176,8 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `api` | yes | The plugin API version it's written for: `1`. A number newer than this axidps loads lists the plugin as "needs a newer axidps"; one it no longer loads, as "made for an older axidps". Neither loads. See [API versions](#api-versions). |
 | `permissions` | no | A list from `fight`, `squad`, `game`, `gw2api`, `wvw` (basic) and `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build`, `files` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
 | `network` | no | Host names your plugin may reach over HTTPS on port 443, like `api.example.com`, or `*.example.com` for any subdomain (not the bare domain). No scheme, port or path. Public names only: no IP addresses, no single-label names like `localhost`, no `*.com`, and nothing under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. |
-| `windows` | yes | 1 to 4 windows. |
+| `windows` | yes | 1 to 4 windows. A cursor pack (with `cursors`) may give `[]`. |
+| `cursors` | no | Up to 64 cursor files your plugin brings: paths inside the plugin folder, each a `.cur` or `.png`, like `"cursors/Cutlass Steel.cur"`. The Cursors page lists them under your plugin's name, after the player's own files, and the player picks each one. Needs no permission. `axidps plugin check` reports a listed file that is missing or can't be read. Versions before 1.2.12 ignore it, and refuse a plugin with no windows. See [Cursor packs](#cursor-packs). |
 | `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api/hotkeys-channels-gw2api.md#channels). Shown on the plugin's page in the hub. |
 | `gw2api` | with the `gw2api` permission | The GW2 API permissions your tokens may use: any of `account`, `builds`, `characters`, `guilds`, `inventories`, `progression`, `pvp`, `tradingpost`, `unlocks`, `wallet`, `wvw`. See [The GW2 API](api/hotkeys-channels-gw2api.md#the-gw2-api). |
 | `hotkeys` | no | Up to 8 keys the player can bind for your plugin, each `{"id", "name", "default", "passThrough"}`: `id` is `a-z 0-9 -` (at most 32), `name` says what it does in the hub's Hotkeys page, `default` (optional) is the key it starts on, like `"Ctrl+Shift+K"` or `"F7"`, when no other plugin has that key, and `passThrough` (optional, `true` or `false`) lets the game get the key too. The game sees a bound key only when its hotkey is `passThrough`. Your windows get a [`hotkey` event](api/hotkeys-channels-gw2api.md#hotkeys) when it's pressed. Needs no permission. |
@@ -254,3 +255,27 @@ Copy the plugin folder into the player plugins folder:
 The overlay reads the folder when it starts (in developer mode, also whenever it changes). Then
 open the plugin's page in the hub (it is in the sidebar's Plugins and in the Plugin store) and
 turn it on. Its windows are listed on that page and on the hub's Windows page.
+
+## Cursor packs
+
+A plugin can bring cursor images for the built-in Cursors plugin, so players get them from the
+store and they update and uninstall like any other plugin. List the files in `cursors`:
+
+```json
+{
+  "id": "example.cutlass-cursors", "name": "Cutlass cursors", "version": "1.0.0",
+  "author": "you", "api": 1,
+  "cursors": ["cursors/Cutlass Steel.cur", "cursors/Cutlass Steel Glow.cur"],
+  "windows": []
+}
+```
+
+- Use `.cur` files with an image for each size you care about (32, 48, 64, 96 and 128) and the
+  hotspot on the tip. A `.png` has one image and its hotspot at the top left.
+- While the plugin is on, the Cursors page lists its files under its name. Nothing changes until
+  the player picks one; their choice remembers which plugin it came from, so file names from
+  different packs never clash.
+- If the plugin is turned off or removed, a cursor picked from it shows "file missing" and the
+  game's own cursor comes back.
+- A pack needs no window, but it may have one (a page to try the cursors on, say).
+

@@ -15,6 +15,13 @@ It takes `.cur` files (every image in them, with their hotspot) and `.png` files
 the hotspot at the top left). Click **Open folder** on the Cursors page to open it, and
 **Refresh** after you add files.
 
+## Cursor packs
+
+Plugins from the plugin store can bring cursors too. While such a plugin is on, the file grid
+lists its cursors under the plugin's name, after your own files. Its page in the hub says
+"Adds *N* cursors". Turn the plugin off or remove it and any cursor you picked from it shows
+"file missing", and the game's own cursor comes back.
+
 ## Picking a cursor
 
 The page lists one row per game cursor axidps has seen. If it's empty, it says "Move the mouse

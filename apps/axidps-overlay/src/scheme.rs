@@ -68,6 +68,8 @@ pub struct PluginState {
     /// The enabled plugins with the `world` permission, in scan order (the order layer caps are
     /// shared in).
     world: RwLock<Vec<String>>,
+    /// Bumped on every recompute (`generation`).
+    generation: std::sync::atomic::AtomicU64,
     blocked: Mutex<Blocked>,
 }
 
@@ -109,6 +111,37 @@ impl PluginState {
         let (dir, _) = map.get(id)?;
         let f = serve::resolve(dir, rel.trim_start_matches('/'))?;
         f.is_file().then_some(f)
+    }
+
+    /// Bumped whenever the enabled plugins are worked out again, so a poller can tell when to
+    /// look at them (`cursor_packs`) without doing so every frame.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// The enabled plugins that bring cursor files (manifest `cursors`), sorted by name. A listed
+    /// file that isn't a file inside the plugin's folder is left out.
+    pub fn cursor_packs(&self) -> Vec<axidps_cursors::pack::Pack> {
+        let map = self.map.read().unwrap();
+        let mut packs: Vec<_> = map
+            .iter()
+            .filter(|(_, (_, m))| !m.cursors.is_empty())
+            .map(|(id, (dir, m))| axidps_cursors::pack::Pack {
+                id: id.clone(),
+                name: m.name.clone(),
+                version: m.version.clone(),
+                files: m
+                    .cursors
+                    .iter()
+                    .filter_map(|rel| {
+                        let f = serve::resolve(dir, rel)?;
+                        f.is_file().then(|| (rel.clone(), f))
+                    })
+                    .collect(),
+            })
+            .collect();
+        packs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
+        packs
     }
 
     /// The saved `plugins` object changed (ui.json at start, or a `{"save": ...}` from the page).
@@ -246,6 +279,8 @@ impl PluginState {
         hosts.dedup();
         *self.hosts.write().unwrap() = hosts;
         *self.map.write().unwrap() = map;
+        // After the map, so whoever sees the new generation reads the new map.
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::Release);
     }
 
     fn host_allowed(&self, host: &str) -> bool {
@@ -589,6 +624,39 @@ mod tests {
         assert_eq!(st.world_plugins(), ["p.a"]);
         st.set_saved(json!({"p.a": {"enabled": false}, "p.b": {"enabled": false}}));
         assert!(st.world_plugins().is_empty(), "disabled: gone from the list");
+    }
+
+    #[test]
+    fn cursor_packs_are_the_enabled_plugins_with_cursors() {
+        let t = tempfile::tempdir().unwrap();
+        for (id, name, cursors) in [("p.a", "Zed", r#"["c/x.cur", "gone.png"]"#), ("p.b", "Alpha", r#"["y.png"]"#), ("p.c", "n", "[]")] {
+            let d = t.path().join("bundled").join(id);
+            fs::create_dir_all(d.join("c")).unwrap();
+            fs::write(
+                d.join(axidps_plugins::MANIFEST_FILE),
+                format!(
+                    r#"{{"id":"{id}","name":"{name}","version":"1.0.0","api":1,"cursors":{cursors},
+                    "windows":[{{"id":"w","title":"t","entry":"index.html"}}]}}"#
+                ),
+            )
+            .unwrap();
+            fs::write(d.join("index.html"), "<p>").unwrap();
+            fs::write(d.join("c/x.cur"), "x").unwrap();
+            fs::write(d.join("y.png"), "y").unwrap();
+        }
+        let st = PluginState::default();
+        let g0 = st.generation();
+        st.set(&axidps_plugins::scan::scan(&t.path().join("bundled"), &t.path().join("player")));
+        assert_ne!(st.generation(), g0, "a scan bumps the generation");
+        let packs = st.cursor_packs();
+        assert_eq!(packs.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["p.b", "p.a"], "by name");
+        assert_eq!(packs[1].name, "Zed");
+        assert_eq!(packs[1].files.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>(), ["c/x.cur"], "a missing file is left out");
+        assert!(packs[1].files[0].1.ends_with("c/x.cur"));
+        let g1 = st.generation();
+        st.set_saved(json!({"p.b": {"enabled": false}}));
+        assert_ne!(st.generation(), g1);
+        assert_eq!(st.cursor_packs().iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["p.a"], "off: gone");
     }
 
     #[test]

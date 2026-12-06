@@ -176,6 +176,7 @@ mod tests {
             hotkeys: Vec::new(),
             channels: Vec::new(),
             gw2api: Vec::new(),
+            cursors: Vec::new(),
             windows: vec![WindowDef {
                 id: "w".into(),
                 title: "t".into(),
