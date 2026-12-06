@@ -4600,14 +4600,23 @@ function renderPlugins(w) {
       `${label}${f === "updates" && nUpdates ? ` (${nUpdates})` : ""}</button>`).join("")}</div>` +
     `<button class="nb" data-sact="refresh" data-tip="check the store for new plugins and versions">${icon("lucide:refresh-cw", 15, "dim")}</button>`);
   const msg = w.body.querySelector(".store-msg");
-  const text = !pm.rows.length && filter !== "updates" ? empty : sm.state !== "ok" && sm.cards.length ? sm.message
+  // Can't reach the store at all: Discover says so itself, with Try again and what's installed.
+  const unreachable = filter === "all" && !ready && !sm.cards.length && sm.state !== "loading";
+  const text = unreachable ? "" : !pm.rows.length && filter !== "updates" ? empty : sm.state !== "ok" && sm.cards.length ? sm.message
     : sm.tester ? "Tester: you see hidden plugins and previews." : "";
   msg.textContent = text;
   msg.style.display = text ? "" : "none";
   const bundled = id => pluginHost.list.some(x => x && typeof x === "object" && String(x.id) === id && x.bundled === true);
   const tileOf = r => plugTile(r.id, r.icon, r.installed ? r.toggle === "disable" : true);
   let html = "";
-  if (filter === "all") {
+  if (unreachable) {
+    const mine = every.rows.filter(r => r.installed && !bundled(r.id));
+    html += `<div class="empty">${icon("lucide:globe", 34, "faint")}<div>${esc(sm.message || empty)}</div>` +
+      `<button data-sact="refresh">Try again</button></div>` +
+      (mine.length ? G.group("Installed", mine.map(r => { const tl = tileOf(r), on = r.toggle === "disable";
+        return G.row(`<b>${esc(r.title)}</b>`, "", {labelHtml: true, ind: true, go: true, lead: G.mini(tl.colour, tl.icon),
+          sub: [r.have || r.version, on ? "On" : "Off"].filter(Boolean).join(" · "), attrs: `data-p="${esc(r.id)}"`}); })) : "");
+  } else if (filter === "all") {
     const rows = pm.rows.filter(r => !bundled(r.id));
     // The hero: the newest plugin in the store's list (its order) that you don't have, reviewed ones first.
     const order = sm.cards.map(c => String(c.id)), fresh = rows.filter(r => !r.installed && !r.busy);
@@ -5871,9 +5880,11 @@ const hub = defineWindow({
     putHtml(w.body.querySelector(".profs"), profilesHtml());
     if (w.opt === "addons" && !ui.addonsAsked) { ui.addonsAsked = true; send({addons: "scan"}); }
     const hm = axidpsHub.hotkeyRows(binds, pluginHost.binding, pluginHost.canHotkeys === true, pluginHost.canOwnKeys === true);
+    // A warning goes on top; "None of your plugins has hotkeys." after AxiDPS's own keys.
+    const none = hm.groups.length === 1 && hm.msg === "None of your plugins has hotkeys.";
     const hmsg = w.body.querySelector(".hk-msg");
-    hmsg.textContent = hm.msg;
-    hmsg.style.display = hm.msg ? "" : "none";
+    hmsg.textContent = none ? "" : hm.msg;
+    hmsg.style.display = hm.msg && !none ? "" : "none";
     // Each hotkey as keycaps: click, then press the keys (Esc keeps the old one, Delete clears it).
     const kcap = keycapHtml;
     putHtml(w.body.querySelector(".hks"), hm.groups.map((g, gi) => {
@@ -5882,7 +5893,7 @@ const hub = defineWindow({
       return `<h4 class="gh">${t ? G.mini(t.colour, t.icon, 20) : ""}<span>${esc(g.name)}</span></h4>` +
         `<div class="gl">${g.rows.map(r => G.row(r.name, kcap(r), {anchor: "hk:" + r.fullId})).join("")}</div>` +
         (gi === 0 ? `<p class="gfoot">The hub's key can move but always has one.</p>` : "");
-    }).join(""));
+    }).join("") + (none ? `<p class="gfoot">${esc(hm.msg)}</p>` : ""));
     if (w.opt === "gw2api" && !ui.gw2asked) { ui.gw2asked = true; send({gw2api: "state"}); }
     putHtml(w.body.querySelector(".gw2keys"), gw2KeysHtml());
     const logDir = (saved.core || {}).log_dir || "", at = logDirAt();
