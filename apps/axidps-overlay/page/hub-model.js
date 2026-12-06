@@ -494,6 +494,7 @@ const axidpsHub = (() => {
     ["Join windows that touch", "windows", "join", "merge group"],
     ["Drag windows by their title bar", "windows", "drag-title", "move"],
     ["Hide with the world map", "windows", "worldmap", "map"],
+    ["Click through windows", "windows", "click-through", "clickthrough pass mouse hold alt ctrl shift modifier lock"],
     ["Where Details opens", "windows", "details-place", "player breakdown beside"],
     ["Drag Details by its title bar", "windows", "details-drag", "player breakdown move"],
     ["Welcome tour", "windows", "tour", "intro show again"],

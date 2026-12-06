@@ -15,7 +15,8 @@
 //! 12384 DLL -> host: performance over the last second (see `Perf`): u32 frames per second,
 //!       u32 ping ms, u32 server ticks per second (each 0 while unknown)
 //! 12416 window table of buffer 0, 13504 of buffer 1 (see `Table`): u32 count, u32 edit_seq,
-//!       u32 table flags (`TABLE_HIDE_ZONES`, `TABLE_TEXT_FOCUS`, `TABLE_SNAP_GAP`), u32 snap gap,
+//!       u32 table flags (`TABLE_HIDE_ZONES`, `TABLE_TEXT_FOCUS`, `TABLE_SNAP_GAP`, `TABLE_CLICK_*`),
+//!       u32 snap gap,
 //!       then per window name[16],
 //!       i32 atlas x/y/w/h, i32 sx/sy, i32 drag x/y/w/h, u32 flags, u8 radius, u8 blur, u16 pad
 //! 14592 DLL -> host: the player's pose from MumbleLink (see `Pose`): u32 seq (0 = none yet,
@@ -171,6 +172,9 @@ pub const FLAG_PASS: u32 = 32;
 /// then pulls from the press point as in edit mode: `kind::PULL` on each move, the `FLAG_GRAB`
 /// hand-off, `kind::PULL_END` at the release. Ignored in edit mode and without a held press.
 pub const FLAG_PULL: u32 = 64;
+/// Window flag: takes clicks even while click-through is on and its keys aren't held (the hub,
+/// popped or not). See `clicks_pass`.
+pub const FLAG_CLICK: u32 = 128;
 
 /// `kind::DRAG`'s `button`: the grab point inside the dragged window, each half clamped to 0-65535.
 pub fn pack_grab(gx: i32, gy: i32) -> u32 {
@@ -214,6 +218,20 @@ pub const TABLE_TEXT_FOCUS: u32 = 2;
 /// Table flag: `Table::snap_gap` holds the gap the page wants between snapped windows. Clear in
 /// tables from hosts that predate it (the field was padding), so those keep `DEFAULT_SNAP_GAP`.
 pub const TABLE_SNAP_GAP: u32 = 4;
+/// Table flags: click-through (Windows > Click through windows). With any of these set, windows
+/// let clicks, the wheel and hover through to the game unless every key set is held. Arrange,
+/// modal windows and `FLAG_CLICK` windows always take them. Clear from hosts that predate it.
+pub const TABLE_CLICK_ALT: u32 = 8;
+pub const TABLE_CLICK_CTRL: u32 = 16;
+pub const TABLE_CLICK_SHIFT: u32 = 32;
+pub const TABLE_CLICK_KEYS: u32 = TABLE_CLICK_ALT | TABLE_CLICK_CTRL | TABLE_CLICK_SHIFT;
+
+/// Whether ordinary windows let the mouse through right now. `held` = the modifier keys down, as
+/// `TABLE_CLICK_*` bits; extra keys held don't matter.
+pub fn clicks_pass(table_flags: u32, held: u32) -> bool {
+    let need = table_flags & TABLE_CLICK_KEYS;
+    need != 0 && held & need != need
+}
 /// The gap between windows snapped side by side when the page names none.
 pub const DEFAULT_SNAP_GAP: i32 = 6;
 /// The largest snap gap honoured.
@@ -1054,12 +1072,28 @@ mod tests {
 
     #[test]
     fn window_flags_are_distinct_bits() {
-        let fs = [FLAG_EDIT_INTERACTIVE, FLAG_MODAL, FLAG_GROUP, FLAG_GRAB, FLAG_WORLD, FLAG_PASS, FLAG_PULL];
+        let fs = [FLAG_EDIT_INTERACTIVE, FLAG_MODAL, FLAG_GROUP, FLAG_GRAB, FLAG_WORLD, FLAG_PASS, FLAG_PULL, FLAG_CLICK];
         for (i, a) in fs.iter().enumerate() {
             assert_eq!(a.count_ones(), 1);
             for b in &fs[i + 1..] {
                 assert_eq!(a & b, 0);
             }
+        }
+    }
+
+    #[test]
+    fn click_through_needs_every_key() {
+        let (a, s) = (TABLE_CLICK_ALT, TABLE_CLICK_SHIFT);
+        assert!(!clicks_pass(0, 0), "off: windows take clicks");
+        assert!(!clicks_pass(TABLE_HIDE_ZONES | TABLE_SNAP_GAP, 0), "other flags don't turn it on");
+        assert!(clicks_pass(a, 0));
+        assert!(!clicks_pass(a, a));
+        assert!(!clicks_pass(a, a | s), "extra keys held are fine");
+        assert!(clicks_pass(a | s, a), "a combo needs both");
+        assert!(!clicks_pass(a | s, a | s));
+        let ts = [TABLE_HIDE_ZONES, TABLE_TEXT_FOCUS, TABLE_SNAP_GAP, a, TABLE_CLICK_CTRL, s];
+        for (i, x) in ts.iter().enumerate() {
+            assert!(ts[i + 1..].iter().all(|y| x & y == 0), "table flags are distinct bits");
         }
     }
 
