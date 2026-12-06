@@ -1152,3 +1152,16 @@ test("barText: the first stat, the rest in brackets, per second marked", () => {
   // Equal text from different stats both stay (healing here reads like the damage).
   assert.strictEqual(bar(["dmg_dps", "healing"]), "245k (483/s, 245k)");
 });
+
+test("Click through windows: a Layout choice the table reports, with the hub always clickable", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  assert.match(ui, /const CLICK_KEYS = \[\["", "Off"\], \["alt", "Hold Alt"\]/);
+  assert.match(ui, /clickKeys: "", profiles/, "off by default");
+  assert.match(ui, /click_keys: saved\.clickKeys \|\| ""/, "reported to the host");
+  assert.match(ui, /\(w === hub \|\| w\.def\.modal \? FLAG_CLICK : 0\)/, "the hub and tour keep taking clicks");
+  assert.match(ui, /clickKeys: CLICK_KEYS\.some\(\(\[k\]\) => k === s\.clickKeys\) \? s\.clickKeys : ""/, "restore drops unknown keys");
+  assert.match(ui, /data-look="clickKeys"/);
+  const hub = fs.readFileSync(path.join(__dirname, "hub-model.js"), "utf8");
+  assert.match(hub, /\["Click through windows", "windows", "click-through"/, "findable in search");
+});

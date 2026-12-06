@@ -316,6 +316,15 @@ fn parse_windows(v: &serde_json::Value) -> Option<Table> {
     if on("text_focus") {
         flags |= fmt::TABLE_TEXT_FOCUS;
     }
+    // Click-through: the keys to hold to use the windows, like "alt+shift". Absent or "": off.
+    for k in v.get("click_keys").and_then(|x| x.as_str()).unwrap_or("").split('+') {
+        flags |= match k {
+            "alt" => fmt::TABLE_CLICK_ALT,
+            "ctrl" => fmt::TABLE_CLICK_CTRL,
+            "shift" => fmt::TABLE_CLICK_SHIFT,
+            _ => 0,
+        };
+    }
     // The gap between snapped windows: absent leaves the DLL's default.
     let snap_gap = i(v, "snap_gap").map(|g| g.clamp(0, fmt::MAX_SNAP_GAP) as u32);
     if snap_gap.is_some() {
@@ -2809,6 +2818,16 @@ mod tests {
             flags(serde_json::json!({"windows": [], "text_focus": 1})),
             Some(0)
         );
+        assert_eq!(
+            flags(serde_json::json!({"windows": [], "click_keys": "alt+shift"})),
+            Some(fmt::TABLE_CLICK_ALT | fmt::TABLE_CLICK_SHIFT)
+        );
+        assert_eq!(
+            flags(serde_json::json!({"windows": [], "click_keys": "ctrl"})),
+            Some(fmt::TABLE_CLICK_CTRL)
+        );
+        assert_eq!(flags(serde_json::json!({"windows": [], "click_keys": ""})), Some(0));
+        assert_eq!(flags(serde_json::json!({"windows": [], "click_keys": "meta"})), Some(0));
     }
 
     #[test]

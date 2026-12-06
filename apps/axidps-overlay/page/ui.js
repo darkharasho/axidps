@@ -357,7 +357,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", rowBars: {}, width: {}, noFight: {}, names: {},
   // dragFree: on for a new install (testers kept trying to drag by the title bar); restore keeps
   // an existing install's choice, and one saved before it was on by default stays off.
-  win: {}, dragFree: true, dragDetails: false, mapHide: true, trailClear: true, detailAt: "beside", profiles: [], profile: "",
+  win: {}, dragFree: true, dragDetails: false, mapHide: true, trailClear: true, detailAt: "beside", clickKeys: "", profiles: [], profile: "",
   clashOk: [], introVersion: axidpsIntro.VERSION};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
@@ -944,7 +944,9 @@ function report() {
       r: flat ? 0 : w === hub ? HUB_R : cornerR(),
       blur: flat ? 0 : w.def.modal ? Math.max(2, blurLevel()) : blurLevel(),
       flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)
-        | (w.def.popup ? FLAG_PASS : 0) | (pullAsk && pullAsk.on && pullAsk.g === w ? FLAG_PULL : 0)};
+        | (w.def.popup ? FLAG_PASS : 0) | (pullAsk && pullAsk.on && pullAsk.g === w ? FLAG_PULL : 0)
+        // The hub (popped too) and the tour take clicks even with Click through windows on.
+        | (w === hub || w.def.modal ? FLAG_CLICK : 0)};
     // A merged window with an empty cell (an L shape) goes as its tables, square-cornered, so
     // nothing is drawn in the gap. In Arrange it stays one window: its bar moves it.
     const parts = w.def.group && !ui.editing ? groupPieces(w, r) : null;
@@ -967,7 +969,7 @@ function report() {
   }
   if (anchored) save();
   const msg = JSON.stringify({windows, edit_seq: ui.editSeq, hide_zones: !!saved.hideZones,
-    text_focus: !!ui.text && isOpen(hub), snap_gap: snapGap()});
+    text_focus: !!ui.text && isOpen(hub), snap_gap: snapGap(), click_keys: saved.clickKeys || ""});
   if (msg !== lastReport) { lastReport = msg; toHost(msg); }
 }
 
@@ -1021,7 +1023,7 @@ function groupPieces(g, r) {
 // (FLAG_PULL), so clicks in the tables still work. While a window is dragged in Arrange the DLL
 // reports where (`dragging`), and the window it would join opens a slot for it; dropping there
 // merges (only in Arrange: a table pulled off outside it never joins another).
-const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16, FLAG_PASS = 32, FLAG_PULL = 64;
+const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16, FLAG_PASS = 32, FLAG_PULL = 64, FLAG_CLICK = 128;
 
 // ---- world markers' sprite sheet (plugins with `world`) -------------------------------------
 //
@@ -1925,6 +1927,10 @@ function statOfClick(e, w) {
 // Where Details opens (Options): beside the window it came from (whichever side fits), always on
 // its right or left, or where it was last dragged. Dragged while open, it stays there until closed.
 const DETAIL_AT = [["beside", "Beside"], ["right", "Right"], ["left", "Left"], ["last", "Where I last put it"]];
+// Click through windows (Windows > Layout): the keys held to use a window ("": off). The host
+// turns them into table flags; the DLL lets the mouse through to the game until they're held.
+const CLICK_KEYS = [["", "Off"], ["alt", "Hold Alt"], ["ctrl", "Hold Ctrl"], ["shift", "Hold Shift"],
+  ["alt+shift", "Hold Alt+Shift"], ["ctrl+shift", "Hold Ctrl+Shift"], ["ctrl+alt", "Hold Ctrl+Alt"]];
 function openDetails(account, from, stat) {
   const w = wins.find(v => v.id === "details");
   if (!account) return;
@@ -4950,6 +4956,8 @@ const hub = defineWindow({
         G.row("Join windows that touch", G.tog(false), {attrs: "data-merge", anchor: "join",
           sub: "Drop one table against another to make one window."}),
         G.row("Hide with the world map", G.tog(false), {attrs: "data-maphide", anchor: "worldmap"}),
+        G.row("Click through windows", `<div class="seg pop" data-look="clickKeys"></div>`, {anchor: "click-through",
+          sub: "Clicks go past the windows to the game. Hold the keys to use a window. Arrange and the hub always take clicks."}),
         G.row("Where Details opens", `<div class="seg pop" data-look="detailAt"></div>`, {anchor: "details-place"}),
       ]) +
       `<div class="gdisc" data-gdisc="layout-adv">${icon("lucide:chevron-right", 15, "dim")}<span>Advanced</span></div>` +
@@ -5672,6 +5680,9 @@ const hub = defineWindow({
     w.body.querySelector("[data-dragdetails] .tog").classList.toggle("on", !!(saved.dragDetails || saved.dragFree));
     w.body.querySelector("[data-maphide] .tog").classList.toggle("on", saved.mapHide !== false);
     // Where Details opens: one button that steps through the choices.
+    const ck = Math.max(0, CLICK_KEYS.findIndex(([v]) => v === (saved.clickKeys || "")));
+    putHtml(w.body.querySelector('.seg.pop[data-look="clickKeys"]'), `<button data-v="${esc(CLICK_KEYS[(ck + 1) % CLICK_KEYS.length][0])}" ` +
+      `data-tip="${esc(CLICK_KEYS.map(([, l]) => l).join(" · "))}">${esc(CLICK_KEYS[ck][1])}${icon("lucide:chevrons-up-down", 13, "dim")}</button>`);
     const da = saved.detailAt || "beside", di = Math.max(0, DETAIL_AT.findIndex(([v]) => v === da));
     putHtml(w.body.querySelector('.seg.pop[data-look="detailAt"]'), `<button data-v="${esc(DETAIL_AT[(di + 1) % DETAIL_AT.length][0])}" ` +
       `data-tip="${esc(DETAIL_AT.map(([, l]) => l).join(" · "))}">${esc(DETAIL_AT[di][1])}${icon("lucide:chevrons-up-down", 13, "dim")}</button>`);
@@ -5965,6 +5976,7 @@ window.axidps = {
         win: normalizeWin(s.win), dragFree: s.dragFree === true, dragDetails: s.dragDetails === true,
         mapHide: s.mapHide !== false, trailClear: s.trailClear !== false,
         detailAt: DETAIL_AT.some(([k]) => k === s.detailAt) ? s.detailAt : "beside",
+        clickKeys: CLICK_KEYS.some(([k]) => k === s.clickKeys) ? s.clickKeys : "",
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
         clashOk: Array.isArray(s.clashOk) ? s.clashOk.filter(k => typeof k === "string") : [],
