@@ -336,7 +336,8 @@ key itself, only a limited key that lasts an hour and can read just what their p
 
 ## Other addons
 
-Switches for the loaders (Nexus, arcdps) and arcdps plugins. When another addon stops one of
+Switches for the loaders (Nexus, arcdps) and arcdps plugins. Each plugin shows by its plain name
+(Healing stats), with its file name (`arcdps_healing_stats.dll`) under it. When another addon stops one of
 axidps's own (a dot on Other addons in the sidebar), a note at the top says which and offers to
 turn it off at the next game start. See
 [Switching arcdps, Nexus and plugins off](install.md#switching-arcdps-nexus-and-plugins-off).

@@ -259,10 +259,22 @@ test("addonRows: arcdps first, then its plugins, with what the next start change
   const {msg, rows} = H.addonRows(st);
   assert.strictEqual(msg, "");
   assert.deepStrictEqual(rows.map(r => [r.file, r.label, r.want]), [["arcdps", "arcdps", false],
-    ["arcdps_a.dll", "arcdps_a", true], ["arcdps_b.dll", "arcdps_b", true], ["arcdps_c.dll", "arcdps_c", false]]);
+    ["arcdps_a.dll", "A", true], ["arcdps_b.dll", "B", true], ["arcdps_c.dll", "C", false]]);
   assert.deepStrictEqual(rows.map(r => r.note), ["Off from the next game start.", "Doesn't load while arcdps is off.",
     "On from the next game start.", ""]);
   assert.strictEqual(H.addonRows({...st, arcdps: {on: true, want: true}}).rows[0].note, "Its plugins load with it.");
+});
+
+test("addonName: a plugin's plain name, its file name under it", () => {
+  assert.strictEqual(H.addonName("arcdps_healing_stats.dll"), "Healing stats");
+  assert.strictEqual(H.addonName("d3d9_arcdps_sct.dll"), "Scrolling combat text");
+  assert.strictEqual(H.addonName("arcdps_mechanics.dll"), "Mechanics");
+  assert.strictEqual(H.addonName("arcdps_unofficial_extras.dll"), "Unofficial extras");
+  assert.strictEqual(H.addonName("d3d9_arcdps_some_new_thing.dll"), "Some new thing");
+  assert.strictEqual(H.addonName("toolbar.dll"), "Toolbar");
+  assert.strictEqual(H.addonName("arcdps_.dll"), "arcdps_");
+  const {rows} = H.addonRows({can: true, dir: true, plugins: [{file: "arcdps_healing_stats.dll", on: true, want: true}]});
+  assert.deepStrictEqual([rows[0].label, rows[0].fileName], ["Healing stats", "arcdps_healing_stats.dll"]);
 });
 
 test("addonRows: Nexus first, and the arcdps plugins it takes with it", () => {
@@ -270,7 +282,7 @@ test("addonRows: Nexus first, and the arcdps plugins it takes with it", () => {
     plugins: [{file: "arcdps_a.dll", on: true, want: true}, {file: "arcdps_b.dll", on: true, want: false}]};
   const {rows} = H.addonRows(st);
   assert.deepStrictEqual(rows.map(r => [r.file, r.label, r.want]), [["nexus", "Nexus", false],
-    ["arcdps_a.dll", "arcdps_a", true], ["arcdps_b.dll", "arcdps_b", false]]);
+    ["arcdps_a.dll", "A", true], ["arcdps_b.dll", "B", false]]);
   assert.deepStrictEqual(rows.map(r => r.note), ["Off from the next game start.", "Doesn't load while Nexus is off.",
     "Off from the next game start."]);
   const on = H.addonRows({...st, nexus: {on: true, want: true, arcdps: true}}).rows;

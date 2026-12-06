@@ -313,6 +313,20 @@ const axidpsHub = (() => {
   // The arcdps page: the host's state (axidps.addons: {can, dir, arcdps: {on, want} | null,
   // plugins: [{file, on, want}], error}, null until it answers) as rows. on: this session; want:
   // from the next game start. A plugin whose arcdps is switched off doesn't load either.
+  // An arcdps plugin's plain name from its file: a known one's, else its words without the
+  // arcdps_/d3d9_ prefix, sentence case (arcdps_healing_stats.dll -> Healing stats).
+  const ADDON_NAMES = {healing_stats: "Healing stats", sct: "Scrolling combat text", mechanics: "Mechanics",
+    boon_table: "Boon table", unofficial_extras: "Unofficial extras", player_outline: "Player outline",
+    killproof_me: "Killproof.me", buildpad: "Buildpad", squad_ready: "Squad ready", food_reminder: "Food reminder",
+    clears: "Clears", commanders_toolkit: "Commander's toolkit"};
+  function addonName(file) {
+    const base = String(file).replace(/\.dll$/i, "");
+    const core = base.replace(/^(d3d9_|d3d11_|dxgi_)?(arcdps_)?/i, "").toLowerCase();
+    if (!core) return base;
+    if (ADDON_NAMES[core]) return ADDON_NAMES[core];
+    const words = core.replace(/_+/g, " ").trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
   function addonRows(st) {
     if (!st || typeof st !== "object") return {msg: "Looking in the game folder…", rows: []};
     if (!st.dir) return {msg: "AxiDPS doesn't know which folder the game is in.", rows: []};
@@ -329,7 +343,7 @@ const axidpsHub = (() => {
       note: next(nx.on !== false, nx.want !== false) || (nx.arcdps === true ? "Its addons, arcdps among them, load with it." : "Its addons load with it.")});
     if (arc) rows.push({file: "arcdps", label: "arcdps", want: arc.want !== false, can,
       note: next(arc.on !== false, arc.want !== false) || "Its plugins load with it."});
-    for (const p of plugins) rows.push({file: p.file, label: p.file.replace(/\.dll$/i, ""), want: p.want !== false, can,
+    for (const p of plugins) rows.push({file: p.file, label: addonName(p.file), fileName: p.file, want: p.want !== false, can,
       note: next(p.on !== false, p.want !== false) || (p.want === false ? ""
         : arcOff ? "Doesn't load while arcdps is off." : nexusOff ? "Doesn't load while Nexus is off." : "")});
     const msg = typeof st.error === "string" && st.error ? st.error
@@ -646,7 +660,7 @@ const axidpsHub = (() => {
       .slice(0, Math.max(0, limit)).map(x => x[2]);
   }
 
-  return {TABS, tabFor, addonRows,
+  return {TABS, tabFor, addonRows, addonName,
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,

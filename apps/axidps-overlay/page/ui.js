@@ -3716,7 +3716,7 @@ function profilesHtml() {
       (on ? G.ok("In use") : `<button data-pfuse="${esc(p.id)}">Use</button>`),
       {labelHtml: true, sub: p.chars.length ? "Switches in for " + p.chars.join(", ") : "Any character"});
   });
-  return `<div class="gl">${rows.length ? rows.join("") : G.row("No profiles yet", "", {sub: "Every change to your windows is just your layout."})}</div>` +
+  return `<div class="gl">${rows.length ? rows.join("") : G.row("No profiles yet", "", {sub: "Save these windows as a profile to switch between layouts."})}</div>` +
     `<div class="pfacts"><button data-pfnew${list.length >= PF.MAX ? ` disabled data-tip="You can have ${PF.MAX} profiles."` : ""}>` +
     `${icon("lucide:plus", 15, "text")}New profile from these windows</button>` +
     `<button data-pfimp data-tip="add a profile from a code someone sent you (copy it first)">Import</button></div>` +
@@ -3753,7 +3753,7 @@ const GROW = [["down", "Down"], ["up", "Up"]];
 function growHtml(x) {
   if (!growable(x) || x.def.plugin) return "";
   return G.row("Rows grow", G.seg(GROW, winSet(x).up === true ? "up" : "down", "data-grow"),
-    {sub: "Up keeps the window's bottom edge in place. A joined window grows up when all its tables do.", anchor: "grow"});
+    {sub: "Up keeps the bottom edge in place as rows come and go.", anchor: "grow"});
 }
 // A window page's Size box: width, height and which way it grows.
 const sizeHtml = x => widthHtml(x) + heightHtml(x) + growHtml(x);
@@ -3835,7 +3835,7 @@ function displayParts(x) {
   if (hasFoot && footOn(x) && rowsWin(x) && !(x.def.custom && x.def.spec.rows === "boons")) {
     const pick = footNow(x);
     out.adv += `<div class="opt chips"><div>Which totals<small>${pick ? "Pick up to 4." : "Its usual totals until you pick."}</small></div><div class="chipset">` +
-      footChoices(x).map(k => chip(`data-fk="${esc(k)}"`, k === FOOT_PLAYERS ? "Players" : STATS[k].label, !!pick && pick.includes(k))).join("") +
+      footChoices(x).map(k => chip(`data-fk="${esc(k)}"`, k === FOOT_PLAYERS ? "Players" : STATS[k].name || STATS[k].label, !!pick && pick.includes(k))).join("") +
       (pick ? chip('data-fk=""', "Usual", false, "back to its usual totals", false) : "") + `</div></div>`;
   }
   const c = compactOf(x), own = !!winSet(x).compact;
@@ -5147,7 +5147,7 @@ const hub = defineWindow({
           sub: "Drop one table against another to make one window."}),
         G.row("Hide with the world map", G.tog(false), {attrs: "data-maphide", anchor: "worldmap"}),
         G.row("Click through windows", `<div class="seg pop" data-look="clickKeys"></div>`, {anchor: "click-through",
-          sub: "Clicks go past the windows to the game. Hold the keys to use a window. Arrange and the hub always take clicks."}),
+          sub: "Clicks go past the windows to the game. Hold the keys to use one."}),
         G.row("Where Details opens", `<div class="seg pop" data-look="detailAt"></div>`, {anchor: "details-place"}),
       ]) +
       `<div class="gdisc" data-gdisc="layout-adv">${icon("lucide:chevron-right", 15, "dim")}<span>Advanced</span></div>` +
@@ -5182,7 +5182,7 @@ const hub = defineWindow({
           `<button data-v="${v}"${v === "theme" ? "" : ` data-tip="${v}px"`}>${label}</button>`).join("")}</div>`, {anchor: "corners"}),
         G.row("Row bars", `<div class="seg" data-look="rowBars">${ROW_BARS.map(([v, label]) =>
           `<button data-v="${v}">${label}</button>`).join("")}</div>`, {anchor: "row-bars",
-          sub: "The bar in each player's class colour: full behind the name, a thin line under it, or across the whole row. Each theme keeps its own."}),
+          sub: "The class-colour bar: behind the name, a line under it, or the whole row. Each theme keeps its own."}),
         G.row(`Text size<small class="tslide-n"></small>`, `<div class="aa"><small>A</small>` +
           `<div class="slide tslide" data-tip="drag, or click a spot"><u></u><em></em></div><big>A</big></div>`,
           {anchor: "text-size", labelHtml: true}),
@@ -5240,7 +5240,7 @@ const hub = defineWindow({
         G.row("Clear this fight", `<button data-act="clear">Clear</button>`, {anchor: "clear-fight",
           sub: "Blanks every window until the next fight starts."}),
         G.row("Restart the session", `<button data-act="clearsession">Restart</button>`, {anchor: "clear-session",
-          sub: "Starts Whole session windows over."}),
+          sub: "Session totals start again from zero."}),
       ]) + `</div>` +
       // Hotkeys
       `<div class="opage" data-op="hotkeys"><p class="note hk-msg"></p><div class="hks"></div>` +
@@ -5287,7 +5287,7 @@ const hub = defineWindow({
         G.row("Developer mode", G.tog(false), {attrs: "data-dev", anchor: "dev-mode",
           sub: "Sideload plugins with a developer pass. The overlay restarts to switch it."}),
         G.row("Developer tools", G.tog(false), {attrs: "data-devtools", anchor: "dev-tools",
-          sub: "Firefox's debugger for your plugins. The overlay uses more memory the longer it runs with this on, so turn it off when you're done. The overlay restarts to switch it."}),
+          sub: "Firefox's debugger for your plugins. It uses more memory over time, so turn it off when you're done. The overlay restarts to switch it."}),
       ]) +
       `<p class="gfoot dev-note">Developer tools: open about:debugging in Firefox, add 127.0.0.1:6080</p></div></div>` +
       // An installed plugin's page: its header, windows and settings (plugtop), its Options pages
@@ -5414,7 +5414,7 @@ const hub = defineWindow({
       save(); renderAll();
     };
     q('[data-act="clear"]').onclick = () => { clearFight(); hubToast("Windows blank until the next fight"); };
-    q('[data-act="clearsession"]').onclick = () => { spanHistory.clearSession(); renderAll(); hubToast("Whole session windows start over"); };
+    q('[data-act="clearsession"]').onclick = () => { spanHistory.clearSession(); renderAll(); hubToast("Session totals start again from zero"); };
     q('[data-act="addtable"]').onclick = () => { w.addMenu = !w.addMenu; w.def.render(w); };
     // Reordering a custom window's columns: press a grip and the row lifts and follows the pointer
     // (up and down, inside the list); the others slide aside and a dashed slot shows where it will
@@ -5887,7 +5887,7 @@ const hub = defineWindow({
     // Loaders (Nexus, arcdps), then arcdps's plugins.
     const loaders = ad.rows.filter(r => r.file === "nexus" || r.file === "arcdps"), plugs = ad.rows.filter(r => !loaders.includes(r));
     const arow = r => G.row(r.label, G.tog(r.want), {attrs: `data-addon="${esc(r.file)}" data-want="${r.want ? 1 : 0}"`,
-      dis: !r.can, sub: r.note, anchor: loaders.includes(r) ? r.file : r === plugs[0] ? "arcdps-plugins" : ""});
+      dis: !r.can, sub: [r.fileName, r.note].filter(Boolean).join(" · "), anchor: loaders.includes(r) ? r.file : r === plugs[0] ? "arcdps-plugins" : ""});
     const afoot = "Changes take effect at the next game start.";
     putHtml(w.body.querySelector(".addons"), (loaders.length ? G.group("Loaders", loaders.map(arow), plugs.length ? "" : afoot) : "") +
       (plugs.length ? G.group("arcdps plugins", plugs.map(arow), afoot) : ""));
