@@ -5885,7 +5885,7 @@ const hub = defineWindow({
     w.body.querySelector("[data-autoupdate] .tog").classList.toggle("on", autoUpdate());
     w.body.querySelector("[data-betaupdates] .tog").classList.toggle("on", betaUpdates());
     // Software Update's card: a check when up to date, an arrow when a version is on its way.
-    const ut = updateText(ui.update), coming = !!ui.update && /^(available|waiting_for_game|applying|managed_by_axiom)$/.test(ui.update.state);
+    const ut = updateText(ui.update), coming = updateComing(ui.update);
     putHtml(w.body.querySelector(".upbig"), icon("lucide:" + (coming ? "arrow-down-circle" : "check"), 28, "#ffffff", 1.9));
     w.body.querySelector(".upmeta").textContent = [ut || "Checks when the game starts", ui.live ? "" : "Core not connected"].filter(Boolean).join(" · ");
     const note = updateNote(ui.update, autoUpdate());

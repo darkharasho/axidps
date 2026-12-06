@@ -302,7 +302,7 @@ async function release() {
     const c = {t, ok: false}; u.checks.push(c); redraw(); await wait(420); c.ok = true; redraw();
   }
   u.checks.push({t: "Waiting for the game to close"});
-  u.line = `Version ${next} installs when you close the game`; u.ready = true; redraw();
+  u.line = `Version ${next} is ready: restart the game to install it`; u.ready = true; redraw();
   draw();
 }
 async function closeGame() {
