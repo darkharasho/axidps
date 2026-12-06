@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axidps_protocol::v2::{AgentKind, AgentState, Event};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::live;
 use crate::names;
@@ -212,12 +212,7 @@ impl Around {
         {
             self.count_state(reg, id, state, fighting);
         }
-        if let Step::Push(
-            _,
-            Event::Strike {
-                src, dst, result, ..
-            },
-        ) = *step
+        if let Step::Push(_, Event::Strike { src, dst, result, .. }) = *step
             && p.fight_start_ms().is_some()
             && result <= 9
         {
@@ -237,6 +232,7 @@ impl Around {
                         && self
                             .departed
                             .get(&id)
+                            
                             .is_some_and(|(row, _)| row.prof == some(names::spec_name(prof, 0)));
                     if back {
                         if let Some((row, _)) = self.departed.remove(&id) {
@@ -370,7 +366,10 @@ impl Around {
         let truncated = rows.len() > MAX_ROWS;
         rows.truncate(MAX_ROWS);
 
-        let you = reg.pov().and_then(|id| reg.agent(id)).and_then(|a| a.team);
+        let you = reg
+            .pov()
+            .and_then(|id| reg.agent(id))
+            .and_then(|a| a.team);
         let mut ids: Vec<u32> = rows.iter().filter_map(|r| r.team).chain(you).collect();
         ids.sort_unstable();
         ids.dedup();
@@ -538,10 +537,7 @@ mod tests {
         let foe = rows.iter().find(|r| r["team"] == 5).unwrap();
         assert_eq!(foe["spec"], "Firebrand");
         assert_eq!(foe["prof"], "Guardian");
-        assert!(
-            rows.iter()
-                .all(|r| r["here"] == true && r["fought"] == false)
-        );
+        assert!(rows.iter().all(|r| r["here"] == true && r["fought"] == false));
         assert_eq!(v["you"], json!({"team": 2}));
     }
 
@@ -600,14 +596,7 @@ mod tests {
     #[test]
     fn team_without_colour_is_named_by_id() {
         let (mut p, mut a) = world();
-        let t = |v: &Value| {
-            v["teams"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|t| t["team"] == 5)
-                .cloned()
-        };
+        let t = |v: &Value| v["teams"].as_array().unwrap().iter().find(|t| t["team"] == 5).cloned();
         assert_eq!(
             t(&a.value(&p)).unwrap(),
             json!({"team": 5, "colour": null, "name": "Team 5"})
@@ -624,26 +613,14 @@ mod tests {
         let (p, a) = world();
         let v = a.value(&p);
         let s = serde_json::to_string(&v).unwrap();
-        for bad in [
-            "Char ",
-            ":Alpha.",
-            "\"id\"",
-            "\"name\":\"Char",
-            "\"account\"",
-            "\"guid\"",
-        ] {
+        for bad in ["Char ", ":Alpha.", "\"id\"", "\"name\":\"Char", "\"account\"", "\"guid\""] {
             assert!(!s.contains(bad), "{bad} in {s}");
         }
         let allowed = [
             "team", "prof", "spec", "squad", "self", "here", "fought", "damage", "downs", "deaths",
         ];
         for r in players(&v) {
-            assert!(
-                r.as_object()
-                    .unwrap()
-                    .keys()
-                    .all(|k| allowed.contains(&k.as_str()))
-            );
+            assert!(r.as_object().unwrap().keys().all(|k| allowed.contains(&k.as_str())));
         }
     }
 
@@ -700,15 +677,7 @@ mod tests {
     }
 
     fn start_fight(p: &mut Processor, a: &mut Around, t: u64) {
-        at(
-            p,
-            a,
-            t,
-            Event::Combat {
-                id: 1,
-                in_combat: true,
-            },
-        );
+        at(p, a, t, Event::Combat { id: 1, in_combat: true });
         assert!(p.fight_start_ms().is_some());
     }
 
@@ -822,15 +791,7 @@ mod tests {
         run(&mut p, &mut a, Step::Tick(100_000));
         assert_eq!(a.value(&p)["fight"]["active"], false);
         assert_eq!(gone(&a.value(&p)), 1);
-        at(
-            &mut p,
-            &mut a,
-            200_000,
-            Event::Combat {
-                id: 1,
-                in_combat: true,
-            },
-        );
+        at(&mut p, &mut a, 200_000, Event::Combat { id: 1, in_combat: true });
         assert_eq!(gone(&a.value(&p)), 0);
     }
 
@@ -870,15 +831,7 @@ mod tests {
         let v = a.value(&p);
         assert_eq!(v["fight"]["active"], false);
         assert!(me_fought(&v));
-        at(
-            &mut p,
-            &mut a,
-            200_000,
-            Event::Combat {
-                id: 1,
-                in_combat: true,
-            },
-        );
+        at(&mut p, &mut a, 200_000, Event::Combat { id: 1, in_combat: true });
         assert!(!me_fought(&a.value(&p)));
         at(&mut p, &mut a, 200_100, hit(1, 6, 0));
         assert!(me_fought(&a.value(&p)));
@@ -920,10 +873,7 @@ mod tests {
 
     fn only_here_dragonhunter(v: &Value) {
         assert!(players(v).iter().all(|r| r["here"] == true));
-        let dh: Vec<_> = players(v)
-            .iter()
-            .filter(|r| r["spec"] == "Dragonhunter")
-            .collect();
+        let dh: Vec<_> = players(v).iter().filter(|r| r["spec"] == "Dragonhunter").collect();
         assert_eq!(dh.len(), 1);
         assert_eq!(dh[0]["fought"], true);
     }
