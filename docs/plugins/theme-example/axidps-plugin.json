@@ -1,0 +1,10 @@
+{
+  "id": "example.ash-themes",
+  "name": "Ash themes",
+  "version": "1.0.0",
+  "author": "darkharasho",
+  "description": "A sample theme pack: one dark theme with blood-red row bars.",
+  "api": 2,
+  "windows": [],
+  "themes": ["themes/ash.json"]
+}

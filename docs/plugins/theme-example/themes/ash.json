@@ -1,0 +1,43 @@
+{
+  "format": 1,
+  "id": "ash",
+  "label": "Ash",
+  "colours": {
+    "bg": "#14110f",
+    "bar": "#14110f",
+    "raise": "#1d1916",
+    "raise-hi": "#27211d",
+    "btn": "#2a2420",
+    "btn-hi": "#382f29",
+    "line": "#2c2622",
+    "line-hi": "#403730",
+    "text": "#e6dfd8",
+    "title": "#f3ede6",
+    "dim": "#a39a91",
+    "faint": "#7d746b",
+    "accent": "#e0502a",
+    "accent-hi": "#ff7a52",
+    "accent-line": "#6a2a18",
+    "accent-soft": "rgba(224,80,42,.14)",
+    "good": "#9fc47a",
+    "bad": "#ff6b5e",
+    "tip": "#0c0a09"
+  },
+  "font": "IBM Plex Sans",
+  "size": 12,
+  "corners": 6,
+  "controlCorners": 4,
+  "border": 1,
+  "rowHeight": 21,
+  "titleHeight": 32,
+  "titleBar": "flat",
+  "rows": "fill",
+  "bars": "blood",
+  "effects": {
+    "titleSeam": ["#e0502a", "#4a2214"]
+  },
+  "look": {
+    "opacity": 0.96,
+    "blur": 0
+  }
+}

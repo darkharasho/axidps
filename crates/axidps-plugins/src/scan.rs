@@ -238,6 +238,23 @@ fn read_fonts(dir: &Path, m: &Manifest) -> Result<Vec<Font>, String> {
     Ok(out)
 }
 
+/// One theme file of a pack, read (at most `MAX_THEME_BYTES` + 1 bytes) and checked against the
+/// pack's own font families. Problems come back one per line, each `themes: "<path>": <problem>`.
+fn check_theme_file(
+    dir: &Path,
+    t: &str,
+    families: &[String],
+) -> Result<crate::theme::Checked, Vec<String>> {
+    let line = |p: &str| format!("themes: \"{t}\": {p}");
+    let path = crate::serve::resolve(dir, t)
+        .ok_or_else(|| vec![format!("themes: \"{t}\" is not a file in the plugin")])?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path)
+        .and_then(|h| h.take(MAX_THEME_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|e| vec![line(&e.to_string())])?;
+    check_theme(&bytes, families).map_err(|p| p.iter().map(|p| line(p)).collect())
+}
+
 /// A pack's checked themes (fonts are checked first, so a theme can name them). The error is the
 /// plugin's `error`.
 fn load_content(dir: &Path, m: &Manifest) -> Result<Vec<Value>, String> {
@@ -247,18 +264,42 @@ fn load_content(dir: &Path, m: &Manifest) -> Result<Vec<Value>, String> {
     let families: Vec<String> = read_fonts(dir, m)?.into_iter().map(|f| f.family).collect();
     let mut out = Vec::new();
     for t in &m.themes {
-        let path = crate::serve::resolve(dir, t)
-            .ok_or_else(|| format!("themes: \"{t}\" is not a file in the plugin"))?;
-        let mut bytes = Vec::new();
-        std::fs::File::open(&path)
-            .and_then(|h| h.take(MAX_THEME_BYTES as u64 + 1).read_to_end(&mut bytes))
-            .map_err(|e| format!("themes: \"{t}\": {e}"))?;
-        match check_theme(&bytes, &families) {
+        match check_theme_file(dir, t, &families) {
             Ok(c) => out.push(c.theme),
-            Err(p) => return Err(format!("themes: \"{t}\": {}", p.join("; "))),
+            Err(lines) => {
+                let prefix = format!("themes: \"{t}\": ");
+                let joined: Vec<&str> = lines
+                    .iter()
+                    .map(|l| l.strip_prefix(&prefix).unwrap_or(l))
+                    .collect();
+                return Err(format!("{prefix}{}", joined.join("; ")));
+            }
         }
     }
     Ok(out)
+}
+
+/// What `plugin check` says about a pack's fonts and themes: one line per problem, and the
+/// warnings (`themes: "<path>": <warning>`). The same checks the scan makes.
+pub fn check_content(dir: &Path, m: &Manifest) -> (Vec<String>, Vec<String>) {
+    let (mut problems, mut warnings) = (Vec::new(), Vec::new());
+    if m.themes.is_empty() && m.fonts.is_empty() {
+        return (problems, warnings);
+    }
+    let families: Vec<String> = match read_fonts(dir, m) {
+        Ok(f) => f.into_iter().map(|f| f.family).collect(),
+        Err(e) => {
+            problems.push(e);
+            m.fonts.iter().map(|f| font_family(f)).collect()
+        }
+    };
+    for t in &m.themes {
+        match check_theme_file(dir, t, &families) {
+            Ok(c) => warnings.extend(c.warnings.iter().map(|w| format!("themes: \"{t}\": {w}"))),
+            Err(lines) => problems.extend(lines),
+        }
+    }
+    (problems, warnings)
 }
 
 /// The fonts of every plugin in `plugins` that loads (`loadable`), as the `{plugin, family, data}`

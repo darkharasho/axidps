@@ -86,16 +86,26 @@ pub fn run(action: Action) -> ExitCode {
 }
 
 /// Prints `ok: <id> <version>` (returning 0) or one `problem: <line>` per problem (returning 1):
-/// the manifest's, each window entry that isn't a file in the folder, and each listed cursor file
-/// that is missing or doesn't decode.
+/// the manifest's, each window entry that isn't a file in the folder, each listed cursor file
+/// that is missing or doesn't decode, and each theme or font that fails. `warning: <line>`s come
+/// first and don't change the result.
 pub fn check(folder: &Path, out: &mut impl Write) -> u8 {
+    let mut warnings = Vec::new();
     let result = match read_manifest(&folder.join(MANIFEST_FILE)) {
         Ok(bytes) => {
             let mut missing = missing_entries(&bytes, folder);
             missing.extend(bad_cursors(&bytes, folder));
             match problems(&bytes, folder) {
-                Ok(m) if missing.is_empty() => Ok(m),
-                Ok(_) => Err(missing),
+                Ok(m) => {
+                    let (bad, warn) = bad_content(&m, folder);
+                    missing.extend(bad);
+                    warnings = warn;
+                    if missing.is_empty() {
+                        Ok(m)
+                    } else {
+                        Err(missing)
+                    }
+                }
                 Err(mut list) => {
                     // Entries the manifest check already called invalid aren't looked up.
                     let extra: Vec<String> = missing
@@ -115,6 +125,9 @@ pub fn check(folder: &Path, out: &mut impl Write) -> u8 {
             folder.display()
         )]),
     };
+    for w in warnings {
+        let _ = writeln!(out, "warning: {w}");
+    }
     match result {
         Ok(m) => {
             let _ = writeln!(out, "ok: {} {}", m.id, m.version);
@@ -127,6 +140,13 @@ pub fn check(folder: &Path, out: &mut impl Write) -> u8 {
             1
         }
     }
+}
+
+/// `themes: "<path>": <problem>` and `fonts: "<path>": <problem>` lines for a theme pack's
+/// files, and the warnings (unknown keys, clamped numbers). The scan's own checks, so the
+/// game refuses exactly what this reports.
+fn bad_content(m: &axidps_plugins::manifest::Manifest, folder: &Path) -> (Vec<String>, Vec<String>) {
+    axidps_plugins::scan::check_content(folder, m)
 }
 
 /// `windows[i].entry: "x.html" not found` for each window entry (a string) that doesn't resolve
@@ -362,6 +382,73 @@ mod tests {
         let mut out = Vec::new();
         let code = check(dir, &mut out);
         (code, String::from_utf8(out).unwrap())
+    }
+
+    fn theme_pack(theme: &str) -> tempfile::TempDir {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(
+            t.path().join(MANIFEST_FILE),
+            r#"{"id":"t.pack","name":"n","version":"1.0.0","api":2,"windows":[],"themes":["t.json"]}"#,
+        )
+        .unwrap();
+        std::fs::write(t.path().join("t.json"), theme).unwrap();
+        t
+    }
+
+    /// The sample pack's theme, edited by `f`.
+    fn sample_theme(f: impl FnOnce(&mut serde_json::Value)) -> String {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/plugins/theme-example");
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join("themes/ash.json")).unwrap()).unwrap();
+        f(&mut v);
+        v.to_string()
+    }
+
+    #[test]
+    fn check_sample_theme_pack_passes() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/plugins/theme-example");
+        assert_eq!(run_check(&dir), (0, "ok: example.ash-themes 1.0.0\n".to_owned()));
+    }
+
+    #[test]
+    fn check_reports_bad_theme_line() {
+        let t = theme_pack(&sample_theme(|v| {
+            v["colours"].as_object_mut().unwrap().remove("tip");
+        }));
+        let (code, out) = run_check(t.path());
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            out.lines().any(|l| l.starts_with("problem: themes: \"t.json\": ")
+                && l.contains("missing \"tip\"")),
+            "{out}"
+        );
+        assert!(!out.contains("ok:"), "{out}");
+    }
+
+    #[test]
+    fn check_warns_unknown_key_exit_0() {
+        let t = theme_pack(&sample_theme(|v| v["sparkle"] = true.into()));
+        let (code, out) = run_check(t.path());
+        assert_eq!(code, 0, "{out}");
+        assert!(
+            out.contains("warning: themes: \"t.json\": sparkle: not a theme key"),
+            "{out}"
+        );
+        assert!(out.contains("ok: t.pack 1.0.0"), "{out}");
+    }
+
+    #[test]
+    fn check_reports_bad_font_line() {
+        let t = theme_pack(&sample_theme(|_| {}));
+        std::fs::write(
+            t.path().join(MANIFEST_FILE),
+            r#"{"id":"t.pack","name":"n","version":"1.0.0","api":2,"windows":[],"themes":["t.json"],"fonts":["f.ttf"]}"#,
+        )
+        .unwrap();
+        std::fs::write(t.path().join("f.ttf"), "not a font").unwrap();
+        let (code, out) = run_check(t.path());
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("problem: fonts: \"f.ttf\""), "{out}");
     }
 
     #[test]
