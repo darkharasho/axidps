@@ -219,6 +219,21 @@ pub fn hit_index(windows: impl IntoIterator<Item = (Rect, u32)>, x: i32, y: i32)
     top
 }
 
+/// The window under (x, y) that gets hover, as its index: the one `hit_index` gives, else the
+/// topmost `FLAG_PASS` pop-up there. A pop-up shows hover (tooltips) while clicks and the wheel
+/// pass through it to the game.
+pub fn hover_index(windows: impl IntoIterator<Item = (Rect, u32)> + Clone, x: i32, y: i32) -> Option<usize> {
+    hit_index(windows.clone(), x, y).or_else(|| {
+        let mut top = None;
+        for (i, (r, f)) in windows.into_iter().enumerate() {
+            if f & FLAG_PASS != 0 && r.contains(x, y) {
+                top = Some(i);
+            }
+        }
+        top
+    })
+}
+
 /// Table flag: don't draw the game's UI areas in edit mode (the Layout window's switch). Clear
 /// in tables from hosts that predate it, so those show them.
 pub const TABLE_HIDE_ZONES: u32 = 1;
@@ -1068,6 +1083,18 @@ mod tests {
         assert_eq!(hit_index(ws, 60, 10), Some(0));
         assert_eq!(hit_index(ws, 120, 10), None, "nothing under the pop-up");
         assert_eq!(hit_index([(r(0), 0), (r(50), 0)], 60, 10), Some(1), "topmost wins");
+    }
+
+    #[test]
+    fn hover_falls_back_to_a_pop_up() {
+        let r = |x| Rect::new(x, 0, 100, 100);
+        // Bottom to top: a window, a pop-up over part of it, a second pop-up on top.
+        let ws = [(r(0), 0), (r(50), FLAG_PASS), (r(120), FLAG_PASS)];
+        assert_eq!(hover_index(ws, 60, 10), Some(0), "the window that takes clicks keeps hover");
+        assert_eq!(hover_index(ws, 110, 10), Some(1), "nothing else here: the pop-up shows hover");
+        assert_eq!(hover_index(ws, 130, 10), Some(2), "topmost pop-up wins");
+        assert_eq!(hover_index(ws, 300, 10), None);
+        assert_eq!(hit_index(ws, 110, 10), None, "clicks still pass through the pop-up");
     }
 
     #[test]
