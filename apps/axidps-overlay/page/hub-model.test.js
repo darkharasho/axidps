@@ -796,3 +796,21 @@ test("settings search finds a custom table's Percentages option (colour red to g
       [["Percentages", "Windows · Boon table", "win:c1", "pcts"]], q);
   }
 });
+
+test("noticeSpot: each choice sits clear of its game UI area and on the screen", () => {
+  const sc = [2560, 1440], size = [340, 60];
+  const zones = [{id: "minimap", x: 2200, y: 1064, w: 360, h: 376}, {id: "skills", x: 880, y: 1265, w: 800, h: 175},
+    {id: "target", x: 1000, y: 0, w: 560, h: 120}, {id: "tracker", x: 2240, y: 0, w: 320, h: 560}];
+  assert.deepStrictEqual(H.noticeSpot("top", zones, sc, size), [1110, 132]);
+  assert.deepStrictEqual(H.noticeSpot("topRight", zones, sc, size), [1888, 12]);
+  assert.deepStrictEqual(H.noticeSpot("bottom", zones, sc, size), [1110, 1193]);
+  assert.deepStrictEqual(H.noticeSpot("bottomRight", zones, sc, size), [2208, 992]);
+  // Unknown choices are the default; with no zones known each still has a sensible spot.
+  assert.deepStrictEqual(H.noticeSpot("nope", zones, sc, size), [1110, 132]);
+  assert.deepStrictEqual(H.noticeSpot("top", [], sc, size), [1110, 96]);
+  assert.deepStrictEqual(H.noticeSpot("topRight", [], sc, size), [2208, 12]);
+  assert.deepStrictEqual(H.noticeSpot("bottomRight", null, sc, size), [2208, 1368]);
+  // A tall stack stays on a small screen.
+  assert.deepStrictEqual(H.noticeSpot("bottom", [], [800, 300], [340, 400]), [230, 0]);
+  assert.deepStrictEqual(H.NOTICE_AT[0][0], "top");
+});
