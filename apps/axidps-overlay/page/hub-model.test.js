@@ -814,3 +814,13 @@ test("noticeSpot: each choice sits clear of its game UI area and on the screen",
   assert.deepStrictEqual(H.noticeSpot("bottom", [], [800, 300], [340, 400]), [230, 0]);
   assert.deepStrictEqual(H.NOTICE_AT[0][0], "top");
 });
+
+test("shortPath keeps the last folders of a long path", () => {
+  assert.strictEqual(H.shortPath("D:\\Logs"), "D:\\Logs");
+  assert.strictEqual(H.shortPath("C:\\Users\\me\\Documents\\Guild Wars 2\\addons\\arcdps\\arcdps.cbtlogs"),
+    "\u2026\\addons\\arcdps\\arcdps.cbtlogs");
+  assert.strictEqual(H.shortPath("/home/me/.local/share/Steam/steamapps/compatdata/1284210/pfx/drive_c/users/steamuser/Documents/Guild Wars 2/addons/arcdps/arcdps.cbtlogs"),
+    "\u2026/addons/arcdps/arcdps.cbtlogs");
+  assert.strictEqual(H.shortPath(""), "");
+  assert.strictEqual(H.shortPath(null), "");
+});

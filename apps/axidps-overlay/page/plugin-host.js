@@ -1688,10 +1688,10 @@
     // A feed as four messages' payloads: `fight` is the feed without `around`, `squad` and
     // `logs` (what a `fight` plugin may see), `players` is the `around` object, `squad` the
     // `squad` one and `logs` the saved logs without their paths on disk. Each is null when
-    // there is none.
+    // there is none. `log_dir` (the log folder's path on disk) is the hub's alone.
     split(feed) {
       if (!feed || typeof feed !== "object") return {fight: null, players: null, squad: null, logs: null, positions: null, wvw: null};
-      const {around, squad, logs, positions, wvw, ...fight} = feed;
+      const {around, squad, logs, positions, wvw, log_dir, ...fight} = feed;
       const list = Array.isArray(logs) ? logs.filter(l => l && typeof l === "object")
         .map(({path, ...l}) => l) : null;
       return {fight, players: around === undefined ? null : around, squad: squad === undefined ? null : squad,

@@ -110,7 +110,9 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
 - **Display**: **Rank numbers**, **Keep empty rows** (the window keeps its height as players
   leave), **Footer totals**, and on the Meter **Damage % share**: each damage cell adds its share
   of the damage of everyone the window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup
-  only, it's the share of your subgroup. Off by default.
+  only, it's the share of your subgroup. Off by default. Tables also have **Columns** with
+  **Reset…**, which puts their columns back in their usual order and widths (after asking); see
+  [Moving and resizing columns](#columns).
 - **Columns** (built-in tables): the columns it shows. Some can add an extra one. The other
   columns of a built-in window can't be changed; click **Make an Editable Copy** for a window of
   your own with the same columns.
@@ -161,11 +163,30 @@ table's title bar out of the joined window.
 In the table windows:
 
 - Click a column header to sort by it; click again to reverse.
+- Columns move and resize while you arrange windows; see below.
 - Scroll the mouse wheel over a table to see more players. **Players per table** on the Windows
   page sets how many rows show at once.
 - Hover a column header for what it counts, and a name for the player's account.
 - A dimmed number is incomplete: condition damage estimated for a player whose exact ticks
   nobody shares, or healing the game didn't report to you (see [Healing](healing.md)).
+
+<a id="columns"></a>
+### Moving and resizing columns
+
+Every table, built in or your own, can have its columns in any order and at any width. This only
+happens while you arrange windows (**Arrange**, or the move hotkey), so nothing moves by accident
+in a fight:
+
+- Each table's header row stays lit while the rest of the window is dimmed.
+- Drag a header left or right to move its column. The others make room as you go. **#** and
+  **Name** move too, so **#** can sit after the name.
+- Drag the line at a header's right edge to make the column narrower or wider. Press that line
+  twice to give the column its usual width back.
+- A click on a header still sorts. Dragging anywhere else on the window still moves the window.
+- In joined windows, each table's header works the same way.
+
+Each window keeps its own order and widths. **Reset…** under **Columns** on the window's page puts
+them back.
 
 ### Details
 
@@ -198,7 +219,6 @@ for every boon. A custom window's page:
 | Boon cells | Plain numbers, or **Bars**: each boon cell sits on a bar as long as its uptime (or its stacks out of 25, for Might and Stability), from red to green, as in arcdps's boon table. Shown when a column is a boon. |
 | Percentages | Plain, or **Red to green**: each percentage is coloured by its value, red at 0% through orange and yellow to green at 100%, as in arcdps's boon table. Covers boon uptime and generation (a generation over 100% stays green) and columns shown as a share (`%`). Might and Stability count stacks, so they stay plain. With **Boon cells** on Bars, boon cells keep their bars and the colour goes on the other percentages. The colours come from your theme, so they read on every theme. Off by default; shown when a column is a percentage. |
 | Name length | Full names, or cut to 1 to 12 letters. |
-| Column widths | Drag the divider at the right edge of a column's header to make it narrower or wider (not while arranging windows: there a drag moves the window). **Reset widths** goes back to the usual sizes. |
 
 Some of these are under **Advanced** at the bottom of the page. Every stat you can pick, and
 why it is allowed, is listed in [Custom window stats](../custom-windows-stats.md). Healing
@@ -280,7 +300,7 @@ shared by all profiles. The **Profiles** page lists them.
 | WvW siege, gates and walls | Damage to gadgets in WvW and Armistice Bastion shows in the meter. Off: a fight with only gadgets in it saves no log. On by default. |
 | WvW guards and NPCs | Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log. On by default. |
 | Share healing and condi damage | See [Healing and sharing](healing.md). On by default. |
-| Folder | Where logs are saved: **Paste Folder** or **Use Default**. See [Logs](logs.md). |
+| Folder | Where logs are saved. **Open Folder** shows it in your file manager; **Choose Folder…**, **Paste Folder** or **Use Default** change it. See [Logs](logs.md). |
 | Keep a fight going | 0 to 30 s (default 5). After the squad leaves combat, a fight waits this long for it to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
 | Enemies for a log | Off, or 1 to 50 (default off). On a WvW map, a fight in which your squad fought fewer enemy players than this saves no log; the meter still shows it. See [Logs](logs.md#when-a-fight-starts-and-ends). |
 | End when enemies stop | Off, or 5 to 120 s (default 30). On a WvW map, a fight ends this long after your squad last hit, or was hit by, an enemy player, or anything else counted above, even while squad members are still in combat. Turn **WvW guards and NPCs** off and fighting guards between fights doesn't hold a fight open. Off waits for the whole squad to leave combat. See [Logs](logs.md#when-a-fight-starts-and-ends). |

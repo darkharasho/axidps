@@ -6,6 +6,9 @@ const axidpsWinOpts = (() => {
   const COMPACT_PARTS = ["head", "foot", "rows"];
   // A fixed height's bounds (the Fights window's Height), px.
   const MIN_H = 60, MAX_H = 1200;
+  // A column's id ("name", "rank", "damage", "boon:might|share"), how many a window keeps, and a
+  // dragged width's bounds (px at Normal text; custom.js has the same).
+  const COL_RE = /^[\w:|.-]{1,40}$/, MAX_COLS = 40, MIN_COL = 16, MAX_COL = 400;
   const FIELDS = {
     rank: v => v === false ? false : undefined, // no rank numbers
     foot: v => v === false ? false : undefined, // no footer
@@ -17,6 +20,20 @@ const axidpsWinOpts = (() => {
     wvw: v => typeof v === "boolean" ? v : undefined, // Only in WvW (inWvw); false switches off a plugin window's manifest default
     h: v => Number.isFinite(v) ? Math.max(MIN_H, Math.min(MAX_H, Math.round(v))) : undefined, // fixed height, px (Fights)
     footKeys: v => Array.isArray(v) ? v.filter(x => typeof x === "string").slice(0, 6) : undefined,
+    // A table's columns as dragged in Arrange: their order ("rank", "name" and the stat columns'
+    // ids) and widths (px at Normal text, built-in tables; a custom table keeps its in its spec).
+    order: v => {
+      if (!Array.isArray(v)) return undefined;
+      const o = [...new Set(v.filter(x => typeof x === "string" && COL_RE.test(x)))].slice(0, MAX_COLS);
+      return o.length ? o : undefined;
+    },
+    widths: v => {
+      if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+      const o = {};
+      for (const [k, n] of Object.entries(v).slice(0, MAX_COLS))
+        if (COL_RE.test(k) && Number.isFinite(n)) o[k] = Math.max(MIN_COL, Math.min(MAX_COL, Math.round(n)));
+      return Object.keys(o).length ? o : undefined;
+    },
     compact: v => {
       if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
       const c = {};
@@ -39,6 +56,53 @@ const axidpsWinOpts = (() => {
       if (Object.keys(e).length) out[k] = e;
     }
     return out;
+  }
+
+  // A table's columns in the order it shows them. stats: its stat columns' ids in their own order;
+  // order: the order saved by dragging (winopts order), or none; rank: whether it shows "#".
+  // keepStats: the stats keep their own order (a custom window, whose stats the drag reorders in
+  // its spec), so only "#" and Name move. Else the stats follow the saved order, and one that's new
+  // since (switched on later) goes after the column before it in its own order. "#" and Name go
+  // after the column they followed when saved; first when that was nothing or is gone.
+  function colOrder(stats, order, rank, keepStats) {
+    const fixed = rank ? ["rank", "name"] : ["name"];
+    if (!Array.isArray(order) || !order.length) return fixed.concat(stats);
+    let out;
+    if (keepStats) out = stats.slice();
+    else {
+      const have = new Set(stats);
+      out = [...new Set(order.filter(id => have.has(id)))];
+      stats.forEach((id, i) => {
+        if (out.includes(id)) return;
+        let j = i - 1;
+        while (j >= 0 && !out.includes(stats[j])) j--;
+        out.splice(j < 0 ? 0 : out.indexOf(stats[j]) + 1, 0, id);
+      });
+    }
+    // "#" and Name, in the order they were saved, each after its saved predecessor.
+    const placed = order.filter(id => fixed.includes(id));
+    for (const f of fixed) if (!placed.includes(f)) placed.splice(f === "rank" ? 0 : placed.length, 0, f);
+    for (const f of placed) {
+      const at = order.indexOf(f);
+      let prev = null;
+      for (let j = at - 1; j >= 0; j--) if (out.includes(order[j])) { prev = order[j]; break; }
+      // Not saved (# switched on since): "#" first, Name after "#".
+      if (at < 0) prev = f === "name" && out.includes("rank") ? "rank" : null;
+      out.splice(prev === null ? 0 : out.indexOf(prev) + 1, 0, f);
+    }
+    return out;
+  }
+  // `cols` with `id` moved to index `to` (in the list without it).
+  function moveCol(cols, id, to) {
+    const out = cols.filter(c => c !== id);
+    out.splice(Math.max(0, Math.min(out.length, to)), 0, id);
+    return out;
+  }
+  // The index `id` would move to with the pointer at x: past the middle of a neighbour, it swaps.
+  // mids: each column's middle x, in the order shown.
+  function colTarget(cols, mids, id, x) {
+    const others = cols.map((c, i) => [c, mids[i]]).filter(([c]) => c !== id);
+    return others.filter(([, m]) => x > m).length;
   }
 
   // A window's saved place (saved.pos[key]): [x, y], its top left; or [x, y, "b"], y its bottom
@@ -64,6 +128,7 @@ const axidpsWinOpts = (() => {
     return null;
   }
 
-  return {inWvw, normalize, FIELDS, COMPACT_PARTS, MIN_H, MAX_H, posOk, topLeft, placeFor, reanchor};
+  return {inWvw, normalize, FIELDS, COMPACT_PARTS, MIN_H, MAX_H, posOk, topLeft, placeFor, reanchor,
+    colOrder, moveCol, colTarget, MIN_COL, MAX_COL};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsWinOpts;

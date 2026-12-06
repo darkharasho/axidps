@@ -89,3 +89,41 @@ test("ui.js hides Only in WvW windows off WvW, but not while arranging", () => {
   assert.match(src, /if \(wvwHidden\(w\)\) continue;/);
   assert.match(src, /if \(ui\.inWvw \|\| ui\.editing\) return false;/);
 });
+
+test("colOrder: default, saved order, new stats and # / Name placement", () => {
+  const {colOrder} = W;
+  assert.deepEqual(colOrder(["dps", "dmg"], null, true), ["rank", "name", "dps", "dmg"]);
+  assert.deepEqual(colOrder(["dps", "dmg"], null, false), ["name", "dps", "dmg"]);
+  // George's ask: # after Name.
+  assert.deepEqual(colOrder(["dps", "dmg"], ["name", "rank", "dps", "dmg"], true), ["name", "rank", "dps", "dmg"]);
+  // Stats follow the saved order.
+  assert.deepEqual(colOrder(["dps", "dmg"], ["rank", "name", "dmg", "dps"], true), ["rank", "name", "dmg", "dps"]);
+  // A stat switched on since goes after the one before it by default.
+  assert.deepEqual(colOrder(["dps", "cleave", "dmg"], ["rank", "name", "dmg", "dps"], true), ["rank", "name", "dmg", "dps", "cleave"]);
+  // A gone stat drops out; Name after it falls back to its saved predecessor still there.
+  assert.deepEqual(colOrder(["dmg"], ["rank", "dps", "name", "dmg"], true), ["rank", "name", "dmg"]);
+  // Name last.
+  assert.deepEqual(colOrder(["dps", "dmg"], ["rank", "dps", "dmg", "name"], true), ["rank", "dps", "dmg", "name"]);
+  // # switched off, then on again: first.
+  assert.deepEqual(colOrder(["dps"], ["dps", "name"], true), ["rank", "dps", "name"]);
+  assert.deepEqual(colOrder(["dps"], ["dps", "name", "rank"], false), ["dps", "name"]);
+  // keepStats: the stats keep their own order, # and Name still move.
+  assert.deepEqual(colOrder(["a", "b"], ["rank", "b", "name", "a"], true, true), ["rank", "a", "b", "name"]);
+  assert.deepEqual(colOrder(["a", "b"], ["a", "name", "b", "rank"], true, true), ["a", "name", "b", "rank"]);
+});
+
+test("moveCol and colTarget", () => {
+  const {moveCol, colTarget} = W;
+  assert.deepEqual(moveCol(["rank", "name", "dps"], "rank", 1), ["name", "rank", "dps"]);
+  assert.deepEqual(moveCol(["rank", "name", "dps"], "dps", 0), ["dps", "rank", "name"]);
+  // Pointer past the middle of Name (50): # goes after it.
+  assert.equal(colTarget(["rank", "name", "dps"], [10, 50, 120], "rank", 60), 1);
+  assert.equal(colTarget(["rank", "name", "dps"], [10, 50, 120], "rank", 40), 0);
+  assert.equal(colTarget(["rank", "name", "dps"], [10, 50, 120], "rank", 200), 2);
+});
+
+test("order and widths are kept on restore, cleaned", () => {
+  const n = W.normalize({meter: {order: ["name", "rank", "name", 5, "bad id!"], widths: {name: 900, dps: 3, "x y": 50, cleave: "a"}}});
+  assert.deepEqual(n.meter.order, ["name", "rank"]);
+  assert.deepEqual(n.meter.widths, {name: 400, dps: 16});
+});

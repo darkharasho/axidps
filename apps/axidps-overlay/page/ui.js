@@ -338,6 +338,7 @@ const ui = {
   session: {},         // open state of windows that always start closed (the hub, Details)
   detailFrom: "",      // the window whose player click opened Details (it sits beside it)
   update: null,        // the launcher's self-update status (host, from update-status.json)
+  logDirCore: "",      // the folder core saves .zevtc logs to, from the live feed ("" until it says)
   zones: [],           // the game's own UI (host, from MumbleLink): [{id, label, x, y, w, h}]
   notice: "",          // the hub's Windows tab note (a window that could not open)
   clash: {on: 0, off: 0, can: false}, // addons stopping ours, and those turning off (host)
@@ -933,12 +934,18 @@ function report() {
     const [sx, sy] = posOf(w);
     // Bare windows, and plugin windows set transparent, get no rounded blurred backdrop.
     const flat = (w.def.bare && !w.def.modal) || w.clear === true;
+    // In Arrange a table's header row is live (FLAG_LIVE, its rect as the drag zone): its columns
+    // move and resize there, and the rest of the window still moves it.
+    const head = ui.editing && !w.def.group && colTable(w) ? w.body.querySelector("thead") : null;
+    const hr = head && head.getBoundingClientRect();
+    const live = hr && hr.height ? [Math.floor(hr.left - r.left), Math.floor(hr.top - r.top), Math.ceil(hr.width), Math.ceil(hr.height)] : null;
     // No drag zone: windows are locked in place and move only in edit mode (Arrange).
     const entry = {name: w.id, ax: Math.floor(r.left), ay: Math.floor(r.top),
       w: Math.ceil(r.width), h: Math.ceil(r.height), sx: Math.round(sx), sy: Math.round(sy),
       // A merged window drags by its bar; a press elsewhere pulls a table off. A torn-off table
       // takes the drag over from its grab point until the DLL reports it (FLAG_GRAB).
       drag: w.grab ? [w.grab[0], w.grab[1], 0, 0]
+        : live ? live
         : w.def.group && ui.editing ? [0, 0, Math.ceil(r.width), w.bar.offsetHeight]
         : w === hub ? hubGrip(r) : freeDrag(w) ? barGrip(w, r) : [0, 0, 0, 0],
       r: flat ? 0 : w === hub ? HUB_R : cornerR(),
@@ -946,7 +953,7 @@ function report() {
       flags: (w.def.ed ? 1 : 0) | (modalNow(w) ? 2 : 0) | (w.def.group ? FLAG_GROUP : 0) | (w.grab ? FLAG_GRAB : 0)
         | (w.def.popup ? FLAG_PASS : 0) | (pullAsk && pullAsk.on && pullAsk.g === w ? FLAG_PULL : 0)
         // The hub (popped too) and the tour take clicks even with Click through windows on.
-        | (w === hub || w.def.modal ? FLAG_CLICK : 0)};
+        | (w === hub || w.def.modal ? FLAG_CLICK : 0) | (live && !w.grab ? FLAG_LIVE : 0)};
     // A merged window with an empty cell (an L shape) goes as its tables, square-cornered, so
     // nothing is drawn in the gap. In Arrange it stays one window: its bar moves it.
     const parts = w.def.group && !ui.editing ? groupPieces(w, r) : null;
@@ -1023,7 +1030,7 @@ function groupPieces(g, r) {
 // (FLAG_PULL), so clicks in the tables still work. While a window is dragged in Arrange the DLL
 // reports where (`dragging`), and the window it would join opens a slot for it; dropping there
 // merges (only in Arrange: a table pulled off outside it never joins another).
-const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16, FLAG_PASS = 32, FLAG_PULL = 64, FLAG_CLICK = 128;
+const FLAG_GROUP = 4, FLAG_GRAB = 8, FLAG_WORLD = 16, FLAG_PASS = 32, FLAG_PULL = 64, FLAG_CLICK = 128, FLAG_LIVE = 256;
 
 // ---- world markers' sprite sheet (plugins with `world`) -------------------------------------
 //
@@ -1415,8 +1422,18 @@ function onPull(name, x, y) {
   } else if (!g && pc && mpull) g = mpull.g, off = mpull.off;
   if (!g || !g.def.group || !(ui.editing || XM.freePull(ui.editing, saved.dragFree))) return;
   x += off[0]; y += off[1];
+  if (mpull && mpull.col) { mpull.col.move(mpull.a.left + x); return; }
   if (!mpull) {
     const a = g.el.getBoundingClientRect();
+    // In Arrange, a press on a table's header moves or resizes its column instead of pulling it.
+    if (ui.editing) {
+      const m = g.cells.map(c => !c.ghost && memberWin(c.k)).filter(Boolean).find(v => colTable(v) && headAt(v, a.left + x, a.top + y));
+      if (m) {
+        const h = headAt(m, a.left + x, a.top + y);
+        mpull = {g, off, a, m: null, col: colPress(m, h.id, h.grip, a.left + x), sortW: m, sortK: h.grip ? null : h.th.dataset.k, x0: x};
+        return;
+      }
+    }
     const m = g.cells.map(c => !c.ghost && memberWin(c.k)).filter(Boolean).find(m => {
       const r = m.el.getBoundingClientRect();
       return x >= r.left - a.left && x < r.right - a.left && y >= r.top - a.top && y < r.bottom - a.top;
@@ -1462,6 +1479,12 @@ function onPull(name, x, y) {
 function onPullEnd() {
   const p = mpull;
   mpull = null;
+  if (p && p.col) {
+    p.col.end();
+    // No drag: a click on the header, which sorts.
+    if (p.sortK && !p.sortW.colMoved) sortCol(p.sortW, p.sortK);
+    return;
+  }
   if (pullAsk) { pullAsk = null; scheduleReport(); }
   if (p) refit();
   for (const w of wins) if (w.grab) { w.grab = null; scheduleReport(); }
@@ -1675,8 +1698,173 @@ function nameCell(p, frac) {
     `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}${esc(p.name)}</td>`;
 }
 
-// What a table's layout depends on: its columns, compact mode and the text size.
-const tableKey = w => colsOf(w).join() + "/" + sizeKey(w) + (shareOn(w) ? "/share" : "");
+// ---- table columns: their order and widths, dragged in Arrange ----
+//
+// In Arrange a table's header row stays live (FLAG_LIVE: the DLL hands the page presses there,
+// and the rest of the window still moves it): drag a header to move its column, drag its right
+// edge to resize it, press that edge twice to give the column back its own width. A click still
+// sorts. Outside Arrange the headers only sort, so nothing moves by accident. A merged window's
+// tables get the same through its pull (onPull). The order is kept per window (winopts order),
+// the widths too (a custom window's in its spec, as before).
+const colTable = w => !!(w && (w.def.table || (w.def.custom && w.def.spec && w.def.spec.look === "table")));
+// Its stat columns' ids in their own order.
+const statIds = w => w.def.custom ? w.def.spec.stats.map(axidpsCustom.colId) : colsOf(w);
+// Its columns in the order shown (while a header is dragged, where it would land).
+const colsShown = w => w.colPreview || axidpsWinOpts.colOrder(statIds(w), winSet(w).order, rankOn(w), !!w.def.custom);
+const colsKey = w => colsShown(w).join() + "/" + JSON.stringify(winSet(w).widths || {}) + "/" + (w.colDragging || "");
+const customKey = w => JSON.stringify(w.def.spec) + "/" + sizeKey(w) + "/" + colsKey(w);
+// A row's cells (by column id) in the window's column order.
+const layRow = (order, cells) => order.map(id => cells[id] || "").join("");
+// A header's text and grip go in a positioned box (.ch): Servo never makes a th the grip's
+// containing block (#115). "#" keeps its width, so it has no grip.
+function colHead(w, html, id, ic) {
+  const grip = id === "rank" ? "" : `<i class="cgrip" data-col="${esc(id)}" data-tip="drag to resize, press twice for its own width"></i>`;
+  return `<div class="ch${ic ? " ic" : ""}${w.colDragging === id ? " cdrag" : ""}">${html}${grip}</div>`;
+}
+// A click on a header: sort by it (again: the other way). Names A-Z first, numbers highest first.
+function sortCol(w, key) {
+  if (!key || w.colMoved) return;
+  if (w.def.custom) {
+    const cur = w.def.spec.sort;
+    updateSpec(w.id, {sort: cur.key === key ? {key, asc: !cur.asc} : {key, asc: key === "name"}});
+    return;
+  }
+  const c = w.cfg;
+  if (c.sortKey === key) c.sortAsc = !c.sortAsc; else { c.sortKey = key; c.sortAsc = key === "name"; }
+  save(); w.def.render(w);
+}
+const redraw = w => { if (w.def.render) w.def.render(w); };
+// The header cell under client point (x, y), and whether it's on its grip: {th, id, grip} or null.
+function headAt(w, x, y) {
+  for (const th of w.body.querySelectorAll("thead th[data-col]")) {
+    const r = th.getBoundingClientRect();
+    if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) continue;
+    const g = th.querySelector(".cgrip");
+    return {th, id: th.dataset.col, grip: !!g && x >= r.right - 10};
+  }
+  return null;
+}
+// A press on a header in Arrange: a move or a resize, fed client x (pointer events, or a merged
+// window's pull). Returns {move(x), end()}.
+function colPress(w, id, grip, x0) {
+  return grip ? colResize(w, id, x0) : colMove(w, id, x0);
+}
+function colMove(w, id, x0) {
+  const start = colsShown(w).slice();
+  let moved = false;
+  return {
+    move(x) {
+      if (!moved && Math.abs(x - x0) < 4) return;
+      if (!moved) { moved = true; w.colDragging = id; redraw(w); }
+      const cur = colsShown(w), ths = [...w.body.querySelectorAll("thead th[data-col]")];
+      const mids = cur.map(c => {
+        const th = ths.find(t => t.dataset.col === c), r = th && th.getBoundingClientRect();
+        return r ? (r.left + r.right) / 2 : 0;
+      });
+      const next = axidpsWinOpts.moveCol(cur, id, axidpsWinOpts.colTarget(cur, mids, id, x));
+      if (next.join() !== cur.join()) { w.colPreview = next; redraw(w); }
+    },
+    end() {
+      const fin = w.colPreview;
+      w.colPreview = null; w.colDragging = null;
+      // The click that follows a drag doesn't sort.
+      if (moved) { w.colMoved = true; setTimeout(() => { w.colMoved = false; }, 0); }
+      if (moved && fin && fin.join() !== start.join()) setOrder(w, fin);
+      else if (moved) redraw(w);
+    },
+  };
+}
+// The window's column order from now on: a custom window's stats take it too (its editor lists
+// them so); kept only where it differs from the usual (# and Name first).
+function setOrder(w, order) {
+  if (w.def.custom) {
+    const ids = order.filter(id => id !== "rank" && id !== "name");
+    const stats = w.def.spec.stats.slice().sort((a, b) => ids.indexOf(axidpsCustom.colId(a)) - ids.indexOf(axidpsCustom.colId(b)));
+    if (stats.some((s, i) => s !== w.def.spec.stats[i])) updateSpec(w.id, {stats});
+  }
+  const usual = axidpsWinOpts.colOrder(statIds(w), null, rankOn(w));
+  setWin(w, {order: order.join() === usual.join() ? undefined : order});
+}
+// Dragging a header's right edge: the column follows the pointer, the window's width too; on
+// release its width (at Normal text) is kept. Two presses without a drag: its own width again.
+let lastGrip = null;
+function colResize(w, id, x0) {
+  const col = [...w.body.querySelectorAll("col[data-col]")].find(c => c.dataset.col === id);
+  const th = [...w.body.querySelectorAll("thead th[data-col]")].find(t => t.dataset.col === id);
+  if (!col) return {move() {}, end() {}};
+  const w0 = parseFloat(col.style.width) || col.getBoundingClientRect().width;
+  const body0 = parseFloat(w.body.style.width) || w.body.getBoundingClientRect().width;
+  const ic = !!(th && th.querySelector(".ch.ic"));
+  const min = colW(ic ? axidpsCustom.ICON_COL : axidpsCustom.MIN_COL, w), max = colW(axidpsCustom.MAX_COL, w);
+  const g = th && th.querySelector(".cgrip");
+  if (g) g.classList.add("drag");
+  let px = w0;
+  return {
+    move(x) {
+      px = Math.max(min, Math.min(max, Math.round(w0 + x - x0)));
+      col.style.width = px + "px";
+      w.body.style.width = (body0 + px - w0) + "px";
+    },
+    end() {
+      if (g) g.classList.remove("drag");
+      w.colMoved = true; setTimeout(() => { w.colMoved = false; }, 0);
+      const now = Date.now();
+      if (px === w0) {
+        const twice = lastGrip && lastGrip.w === w && lastGrip.id === id && now - lastGrip.t < 450;
+        lastGrip = twice ? null : {w, id, t: now};
+        if (twice) setWidth(w, id, undefined);
+        return;
+      }
+      lastGrip = null;
+      setWidth(w, id, colUnits(px, w));
+    },
+  };
+}
+// A column's width (px at Normal text), or undefined: its own again.
+function setWidth(w, id, units) {
+  if (w.def.custom) {
+    const ws = Object.assign({}, w.def.spec.widths);
+    if (units === undefined) delete ws[id]; else ws[id] = units;
+    updateSpec(w.id, {widths: ws});
+    return;
+  }
+  const ws = Object.assign({}, winSet(w).widths);
+  if (units === undefined) delete ws[id]; else ws[id] = units;
+  setWin(w, {widths: Object.keys(ws).length ? ws : undefined});
+}
+// Its columns back as they come: the usual order and widths.
+function resetCols(w) {
+  if (w.def.custom && w.def.spec.widths && Object.keys(w.def.spec.widths).length) updateSpec(w.id, {widths: {}});
+  setWin(w, {order: undefined, widths: undefined});
+}
+const colsChanged = w => !!(winSet(w).order || winSet(w).widths || (w.def.custom && w.def.spec.widths && Object.keys(w.def.spec.widths).length));
+// A table's header presses (a window on its own; a merged one's come by its pull): only in Arrange.
+function wireHeads(w) {
+  const thead = w.body.querySelector("thead");
+  if (!thead) return;
+  thead.onpointerdown = e => {
+    if (e.button || !ui.editing || w.inGroup) return;
+    const h = headAt(w, e.clientX, e.clientY);
+    if (!h) return;
+    const op = colPress(w, h.id, h.grip, e.clientX);
+    // The header is the column's, not the window's: the press never moves the window.
+    e.stopPropagation();
+    if (h.grip) e.preventDefault();
+    const move = ev => op.move(ev.clientX);
+    const end = () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", end);
+      document.removeEventListener("pointercancel", end);
+      op.end();
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", end);
+    document.addEventListener("pointercancel", end);
+  };
+}
+// What a table's layout depends on: its columns (their order and widths), compact mode, the text
+// size and Arrange (its header's grips).
+const tableKey = w => colsOf(w).join() + "/" + sizeKey(w) + (shareOn(w) ? "/share" : "") + "/" + colsKey(w);
 // def: {cols: default column keys, nameW: name column width, sum(ps): footer, rows(ps): which
 // players it lists (default all), note(): an extra line under the footer ({who, state, warn,
 // tip} or null: none)}; the rank and
@@ -1685,15 +1873,21 @@ const tableKey = w => colsOf(w).join() + "/" + sizeKey(w) + (shareOn(w) ? "/shar
 function tableWindow(def) {
   const build = w => {
     // The text size (Settings) widens or narrows every column with its text; compact trims padding.
-    const share = shareOn(w);
-    const cols = colsOf(w).map(c => Object.assign({k: c}, STATS[c], {w: colW(STATS[c].w + (share && c === "damage" ? SHARE_W : 0), w)}));
+    // Widths dragged in Arrange (winopts widths, at Normal text) over each column's own.
+    const share = shareOn(w), ws = winSet(w).widths || {};
+    const cols = colsOf(w).map(c => Object.assign({k: c}, STATS[c],
+      {w: colW(ws[c] || STATS[c].w + (share && c === "damage" ? SHARE_W : 0), w)}));
     w.colKey = tableKey(w);
-    const rk = rankOn(w);
-    w.body.style.width = (boxW(def.nameW, w) + (rk ? colW(28, w) : 0) + cols.reduce((n, c) => n + c.w, 0)) + "px";
-    w.body.innerHTML = `<table><colgroup>${rk ? `<col style="width:${colW(28, w)}px">` : ""}<col>` +
-      cols.map(c => `<col style="width:${c.w}px">`).join("") + `</colgroup><thead><tr>${rk ? `<th><div class="ch">#</div></th>` : ""}` +
-      `<th class="l" data-k="name">Name</th>` +
-      cols.map(c => `<th data-k="${c.k}" data-tip="${esc(c.tip)}">${esc(c.label)}</th>`).join("") +
+    const px = {rank: colW(28, w), name: ws.name ? colW(ws.name, w) : boxW(def.nameW, w)};
+    for (const c of cols) px[c.k] = c.w;
+    const order = colsShown(w);
+    w.body.style.width = order.reduce((n, id) => n + (px[id] || 0), 0) + "px";
+    const heads = {rank: `<th data-col="rank">${colHead(w, "#", "rank")}</th>`,
+      name: `<th class="l" data-k="name" data-col="name">${colHead(w, "Name", "name")}</th>`};
+    for (const c of cols) heads[c.k] = `<th data-k="${c.k}" data-col="${c.k}" data-tip="${esc(c.tip)}">${colHead(w, esc(c.label), c.k)}</th>`;
+    w.body.innerHTML = `<table class="ctab"><colgroup>` +
+      order.map(id => `<col data-col="${esc(id)}" style="width:${px[id] || 0}px">`).join("") + `</colgroup><thead><tr>` +
+      order.map(id => heads[id] || "").join("") +
       `</tr></thead><tbody></tbody></table><div class="empty"></div>` +
       `<div class="foot"><span class="sum"></span><span class="scroll"></span>` +
       (def.note ? `<span class="shr"><i></i><em></em></span>` : "") + `</div>`;
@@ -1702,11 +1896,10 @@ function tableWindow(def) {
       const tr = e.target.closest("tr[data-acct]");
       if (tr && !ui.editing) openDetails(tr.dataset.acct, w, statOfClick(e, w));
     };
-    w.body.querySelectorAll("th[data-k]").forEach(th => th.onclick = () => {
-      const c = w.cfg, key = th.dataset.k;
-      if (c.sortKey === key) c.sortAsc = !c.sortAsc; else { c.sortKey = key; c.sortAsc = key === "name"; }
-      save(); w.def.render(w);
+    w.body.querySelectorAll("th[data-k]").forEach(th => th.onclick = e => {
+      if (!e.target.closest(".cgrip")) sortCol(w, th.dataset.k);
     });
+    wireHeads(w);
   };
   return defineWindow(Object.assign({}, def, {
     table: true,
@@ -1729,16 +1922,16 @@ function tableWindow(def) {
       w.offset = Math.max(0, Math.min(w.offset, ps.length - rows));
       const top = Math.max(1, ...ps.map(p => p[k] || 0).filter(v => typeof v === "number"));
       const shown = ps.slice(w.offset, w.offset + rows);
-      const rk = rankOn(w);
+      const rk = rankOn(w), order = colsShown(w);
       // Damage % share: of everyone the window lists (My subgroup only: the subgroup).
       const dmgSum = shareOn(w) ? sumOf(ps, "damage") : 0;
       const cellText = (key, p) => key === "damage" && dmgSum > 0
         ? `${statText(key, p.damage)} (${fmt(Math.max(0, p.damage || 0) / dmgSum * 100)}%)` : statText(key, p[key]);
       w.body.querySelector("tbody").innerHTML = shown.map((p, i) => {
         const frac = (typeof p[k] === "number" ? Math.max(0, p[k]) / top * 100 : 0).toFixed(1);
-        return `<tr class="p${p.me ? " me" : ""}" data-acct="${esc(p.account)}"${rowAttr(PROF[p.prof] || PROF[0], frac)}>${rk ? `<td>${w.offset + i + 1}</td>` : ""}${nameCell(p, frac)}` +
-          cols.map(cc => `<td data-k="${cc.k}"${partial(STATS[cc.k], p) ? ' class="part"' : ""}>${cellText(cc.k, p)}</td>`)
-            .join("") + `</tr>`;
+        const cells = {rank: `<td>${w.offset + i + 1}</td>`, name: nameCell(p, frac)};
+        for (const cc of cols) cells[cc.k] = `<td data-k="${cc.k}"${partial(STATS[cc.k], p) ? ' class="part"' : ""}>${cellText(cc.k, p)}</td>`;
+        return `<tr class="p${p.me ? " me" : ""}" data-acct="${esc(p.account)}"${rowAttr(PROF[p.prof] || PROF[0], frac)}>${layRow(order, cells)}</tr>`;
       }).join("") + blankRows(w, shown.length, rows, cols.length + (rk ? 2 : 1));
       const empty = w.body.querySelector(".empty");
       empty.style.display = shown.length || fullOn(w) ? "none" : "block";
@@ -2680,7 +2873,7 @@ function buildCustom(w) {
     const r = e.target.closest("[data-acct]");
     if (r && r.dataset.acct && !ui.editing) openDetails(r.dataset.acct, w, statOfClick(e, w));
   };
-  w.layout = JSON.stringify(spec) + "/" + sizeKey(w);
+  w.layout = customKey(w);
   w.drawn = "";
   const foot = `<div class="foot"><span class="sum"></span><span class="scroll"></span></div>`;
   if (spec.look === "table") {
@@ -2692,25 +2885,23 @@ function buildCustom(w) {
       const ic = spec.heads === "icons" && STATS[s.key].kind === "boon";
       return {s, id, ic, w: colW(Math.max(ws[id] || C.colWidth(s, spec.heads), ic ? C.ICON_COL : 0), w)};
     });
-    const rk = rankOn(w);
-    const nameW = ws.name ? colW(ws.name, w) : boxW(170, w);
-    w.body.style.width = (nameW + (rk ? colW(28, w) : 0) + cols.reduce((n, c) => n + c.w, 0)) + "px";
-    // A header's text and grip go in a positioned box (.ch): Servo never makes a th the grip's
-    // containing block (#115).
-    const grip = id => `<i class="cgrip" data-col="${esc(id)}" data-tip="drag to resize"></i>`;
-    const head = (html, id, ic) => `<div class="ch${ic ? " ic" : ""}">${html}${grip(id)}</div>`;
-    w.body.innerHTML = `<table class="ctab"><colgroup>${rk ? `<col style="width:${colW(28, w)}px">` : ""}` +
-      `<col data-col="name" style="width:${nameW}px">` +
-      cols.map(c => `<col data-col="${esc(c.id)}" style="width:${c.w}px">`).join("") + `</colgroup><thead><tr>${rk ? `<th><div class="ch">#</div></th>` : ""}` +
-      `<th class="l" data-k="name">${head("Name", "name")}</th>` +
-      cols.map(c => `<th data-k="${c.s.key}" data-tip="${esc(statTip(c.s))}">${head(headCell(c.s, spec.heads), c.id, c.ic)}</th>`).join("") +
+    const px = {rank: colW(28, w), name: ws.name ? colW(ws.name, w) : boxW(170, w)};
+    const heads = {rank: `<th data-col="rank">${colHead(w, "#", "rank")}</th>`,
+      name: `<th class="l" data-k="name" data-col="name">${colHead(w, "Name", "name")}</th>`};
+    for (const c of cols) {
+      px[c.id] = c.w;
+      heads[c.id] = `<th data-k="${c.s.key}" data-col="${esc(c.id)}" data-tip="${esc(statTip(c.s))}">${colHead(w, headCell(c.s, spec.heads), c.id, c.ic)}</th>`;
+    }
+    const order = colsShown(w);
+    w.body.style.width = order.reduce((n, id) => n + (px[id] || 0), 0) + "px";
+    w.body.innerHTML = `<table class="ctab"><colgroup>` +
+      order.map(id => `<col data-col="${esc(id)}" style="width:${px[id] || 0}px">`).join("") + `</colgroup><thead><tr>` +
+      order.map(id => heads[id] || "").join("") +
       `</tr></thead><tbody></tbody></table><div class="empty"></div>` + foot;
     w.body.querySelectorAll("th[data-k]").forEach(th => th.onclick = e => {
-      if (e.target.closest(".cgrip")) return;
-      const cur = w.def.spec.sort, key = th.dataset.k;
-      updateSpec(w.id, {sort: cur.key === key ? {key, asc: !cur.asc} : {key, asc: key === "name"}});
+      if (!e.target.closest(".cgrip")) sortCol(w, th.dataset.k);
     });
-    w.body.querySelectorAll(".cgrip").forEach(g => g.onpointerdown = e => colDrag(w, g, e));
+    wireHeads(w);
   } else if (spec.look === "bars") {
     // Every stat shows on the bar (the first, the rest in brackets): wider for each one after it.
     w.body.style.width = boxW(250 + 80 * (spec.stats.length - 1), w) + "px";
@@ -2732,38 +2923,6 @@ function headCell(s, heads) {
   if (!u) return esc(statHead(s));
   return `<img class="bh" src="${esc(u)}" alt="">${st.suffix ? `<span>${esc(st.suffix)}</span>` : ""}`;
 }
-// Dragging a header's right edge: the column follows the pointer, and on release its width (at
-// Normal text) is kept in the spec. The window's width follows too.
-function colDrag(w, g, e) {
-  if (e.button) return;
-  e.preventDefault();
-  e.stopPropagation();
-  const id = g.dataset.col;
-  const col = [...w.body.querySelectorAll("col[data-col]")].find(c => c.dataset.col === id);
-  if (!col) return;
-  const x0 = e.clientX, w0 = parseFloat(col.style.width) || col.getBoundingClientRect().width;
-  const body0 = parseFloat(w.body.style.width) || w.body.getBoundingClientRect().width;
-  const min = colW(g.closest(".ch.ic") ? axidpsCustom.ICON_COL : axidpsCustom.MIN_COL, w), max = colW(axidpsCustom.MAX_COL, w);
-  let px = w0;
-  g.classList.add("drag");
-  const move = ev => {
-    px = Math.max(min, Math.min(max, Math.round(w0 + ev.clientX - x0)));
-    col.style.width = px + "px";
-    w.body.style.width = (body0 + px - w0) + "px";
-  };
-  const end = () => {
-    document.removeEventListener("pointermove", move);
-    document.removeEventListener("pointerup", end);
-    document.removeEventListener("pointercancel", end);
-    g.classList.remove("drag");
-    if (px === w0) return;
-    const spec = w.def.spec;
-    updateSpec(w.id, {widths: Object.assign({}, spec.widths, {[id]: colUnits(px, w)})});
-  };
-  document.addEventListener("pointermove", move);
-  document.addEventListener("pointerup", end);
-  document.addEventListener("pointercancel", end);
-}
 // A subgroup row's name: "Group 3", or "G3" when names are cut short.
 const groupName = (p, max) => !p.group ? (max && max < 8 ? "–" : p.name) : max && max < 7 ? `G${p.group}` : p.name;
 const SPAN_TEXT = {fight: "this fight", session: "this session"};
@@ -2771,7 +2930,7 @@ const spanText = sp => SPAN_TEXT[sp] || `last ${sp.slice(5)} s`;
 
 function renderCustom(w) {
   const spec = w.def.spec;
-  if (w.layout !== JSON.stringify(spec) + "/" + sizeKey(w)) buildCustom(w);
+  if (w.layout !== customKey(w)) buildCustom(w);
   const rk = rankOn(w);
   fightState(w);
   if (spec.look === "chart") return drawChart(w, spec);
@@ -2813,26 +2972,31 @@ function renderCustom(w) {
         `<span class="v${part(s, p) ? " part" : ""}">${esc(barText(spec.stats, r, p, view))}</span></div>`;
     }).join("") + blanks;
   } else {
+    const order = colsShown(w), ids = spec.stats.map(axidpsCustom.colId);
+    // A row's cells by column id, laid out in the window's column order.
+    const row = (rank, name, stat) => {
+      const cells = {rank: `<td>${rank}</td>`, name};
+      spec.stats.forEach((s, j) => { cells[ids[j]] = stat(s, j); });
+      return layRow(order, cells);
+    };
     w.body.querySelector("tbody").innerHTML = shown.map((r, i) => {
       const p = r.p;
       // A boons window's rows are boons: the boon's icon and name, one cell per measure.
       if (spec.rows === "boons") {
         const u = skillIcon(p.boon);
-        return `<tr class="p">${rk ? `<td>${w.offset + i + 1}</td>` : ""}<td class="l name">` +
-          `${u ? `<img src="${esc(u)}" alt="">` : ""}${esc(axidpsCustom.shortName(p.name, spec.nameMax))}</td>` +
-          spec.stats.map((s, j) => `<td${boonCellAttrs(spec, r.keys[j], r.values[j]) || pctAttrs(spec, r.keys[j], "total", r.values[j])}>` +
-            `${esc(customText(s, r.values[j], r.keys[j]))}</td>`).join("") + `</tr>`;
+        return `<tr class="p">` + row(w.offset + i + 1, `<td class="l name">` +
+          `${u ? `<img src="${esc(u)}" alt="">` : ""}${esc(axidpsCustom.shortName(p.name, spec.nameMax))}</td>`,
+          (s, j) => `<td${boonCellAttrs(spec, r.keys[j], r.values[j]) || pctAttrs(spec, r.keys[j], "total", r.values[j])}>` +
+            `${esc(customText(s, r.values[j], r.keys[j]))}</td>`) + `</tr>`;
       }
       // A subgroup's row (rows "groups" or "both"): no player to open, no rank.
       if (p.subgroup) {
-        return `<tr class="p grp">${rk ? `<td>${spec.rows === "groups" ? r.rank : ""}</td>` : ""}<td class="l name" data-tip="${esc(p.name)}">${esc(groupName(p, spec.nameMax))}</td>` +
-          spec.stats.map((s, j) => cell(s, j, r, p)).join("") +
-          `</tr>`;
+        return `<tr class="p grp">` + row(spec.rows === "groups" ? r.rank : "",
+          `<td class="l name" data-tip="${esc(p.name)}">${esc(groupName(p, spec.nameMax))}</td>`, (s, j) => cell(s, j, r, p)) + `</tr>`;
       }
       const shortP = spec.nameMax ? Object.assign({}, p, {name: axidpsCustom.shortName(p.name, spec.nameMax)}) : p;
-      return `<tr class="p${p.me ? " me" : ""}${spec.rows === "both" ? " in" : ""}" data-acct="${esc(p.account)}"${rowAttr(PROF[p.prof] || PROF[0], frac(r))}>${rk ? `<td>${r.rank || w.offset + i + 1}</td>` : ""}${nameCell(shortP, frac(r))}` +
-        spec.stats.map((s, j) => cell(s, j, r, p)).join("") +
-        `</tr>`;
+      return `<tr class="p${p.me ? " me" : ""}${spec.rows === "both" ? " in" : ""}" data-acct="${esc(p.account)}"${rowAttr(PROF[p.prof] || PROF[0], frac(r))}>` +
+        row(r.rank || w.offset + i + 1, nameCell(shortP, frac(r)), (s, j) => cell(s, j, r, p)) + `</tr>`;
     }).join("") + blankRows(w, shown.length, page, spec.stats.length + (rk ? 2 : 1));
     w.body.querySelectorAll("th[data-k]").forEach(th => th.classList.toggle("sort", th.dataset.k === spec.sort.key));
   }
@@ -3312,6 +3476,11 @@ const CORE_OPTS = [
   ["wvw_npcs", "WvW guards and NPCs", "Also the golems in Armistice Bastion.", true],
   ["relay", "Share healing and condi damage", "Squad members running AxiDPS see each other's exact numbers.", true],
 ];
+// The log folder to show and open: the hub's own choice at once, else where core says it saves.
+function logDirAt() {
+  return ((saved.core || {}).log_dir || "").trim() || ui.logDirCore || "";
+}
+
 // Seconds a fight waits for the squad to come back (saved.core.regroup_s, 0-30, default 5).
 function regroupS() {
   const v = Number((saved.core || {}).regroup_s);
@@ -3464,16 +3633,12 @@ function customSettings(spec, full, filterOpen, note, addOpen) {
   const table = spec.look === "table", named = spec.look !== "number" && spec.look !== "chart" && spec.rows !== "total";
   const hasBoon = spec.stats.some(s => STATS[s.key].kind === "boon");
   const boonCells = spec.stats.some(s => STATS[s.key].kind === "boon" || STATS[s.key].kind === "boons");
-  const sized = Object.keys(spec.widths || {}).length > 0;
   const look = (table && hasBoon ? crow("Boon headers", seg("heads", spec.heads)) : "") +
     (table && boonCells ? crow("Boon cells", seg("cells", spec.cells)) : "") +
     (table && hasPcts(spec) ? crow("Percentages", seg("pcts", spec.pcts), "pcts") : "") +
     (named ? crow("Name length", `<div class="step"><button data-cact="names-" aria-label="Shorter">&minus;</button>` +
       `<b>${spec.nameMax ? `${spec.nameMax} letters` : "Full"}</b><button data-cact="names+" aria-label="Longer"` +
-      `${spec.nameMax ? "" : " disabled"}>+</button></div>`) : "") +
-    (table ? crow("Column widths", sized
-      ? `<button data-cact="widths0">Reset widths</button>`
-      : `<p class="note">Drag the right edge of a column's header in the window to resize it.</p>`) : "");
+      `${spec.nameMax ? "" : " disabled"}>+</button></div>`) : "");
   // The name is in the page's head (renderWindows).
   const left = 
     crow("Each row is", seg("rows", spec.rows)) +
@@ -3650,6 +3815,12 @@ function displayParts(x) {
   if (rowsWin(x) && !(x.def.custom && x.def.spec.rows === "total")) {
     out.main += toggleHtml('data-ws="rank"', "Rank numbers", "", rankOn(x)) +
       toggleHtml('data-ws="full"', "Keep empty rows", "The window keeps its height as players leave.", fullOn(x));
+  }
+  // Columns are arranged in the window itself (Arrange); here they only go back as they came.
+  if (colTable(x)) {
+    const ch = colsChanged(x);
+    out.main += `<div class="opt" data-anchor="columns"><div>Columns<small>In Arrange, drag a header to move its column, or its edge to resize it.</small></div>` +
+      `<button data-ws="resetcols"${ch ? "" : " disabled"} data-tip="${ch ? "the usual order and widths" : "as they come"}">Reset…</button></div>`;
   }
   const hasFoot = rowsWin(x) || ["timeline"].includes(x.id) || (x.def.custom && x.def.spec.look === "chart");
   if (hasFoot) out.main += toggleHtml('data-ws="foot"', "Footer totals", "", footOn(x));
@@ -3946,7 +4117,6 @@ function builderAct(hw, b) {
     // Names: Full, then from 12 letters down to 1; + past the longest name is Full again.
     case "names-": return updateSpec(id, {nameMax: spec.nameMax ? Math.max(1, spec.nameMax - 1) : 12});
     case "names+": return updateSpec(id, {nameMax: !spec.nameMax || spec.nameMax >= 12 ? null : spec.nameMax + 1});
-    case "widths0": return updateSpec(id, {widths: {}});
     case "rm":
       if (stats.length < 2 || i < 0) return;
       stats.splice(i, 1);
@@ -4781,7 +4951,7 @@ function hubFindEntries(w) {
       const x = winById(i.id);
       return {id: i.id, name: i.name, note: i.note,
         sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && !x.def.plugin && "grow",
-          x.def.custom && x.def.spec.look === "table" && hasPcts(x.def.spec) && "pcts"].filter(Boolean) : []};
+          x.def.custom && x.def.spec.look === "table" && hasPcts(x.def.spec) && "pcts", colTable(x) && "columns"].filter(Boolean) : []};
     }),
     ownKeys: hm.groups[0] ? hm.groups[0].rows : [],
     plugins,
@@ -5032,7 +5202,9 @@ const hub = defineWindow({
       G.group("What gets counted", CORE_OPTS.map(([k, label, detail]) => G.row(label, G.tog(false), {attrs: `data-opt="${k}"`, anchor: k, sub: detail}))) +
       G.group("Logs", [
         G.row("Folder", `<span class="val mono logdir-state"></span>`, {anchor: "logdir"}),
-        G.row("", `<button data-logdir="paste" data-tip="paste a folder's path you copied">Paste Folder</button>` +
+        G.row("", `<button data-logdir="open" data-tip="show the log folder in your file manager">Open Folder</button>` +
+          `<button data-logdir="choose" data-tip="pick a folder for logs">Choose Folder\u2026</button>` +
+          `<button data-logdir="paste" data-tip="paste a folder's path you copied">Paste Folder</button>` +
           `<button data-logdir="default">Use Default</button>`),
         G.row("Keep a fight going", `<div class="step"><button data-regroup="-1">&minus;</button><b class="regroup-n"></b>` +
           `<button data-regroup="1">+</button></div>`, {anchor: "regroup",
@@ -5315,6 +5487,8 @@ const hub = defineWindow({
         else if (k === "clear") setWin(x, {clear: winSet(x).clear === true ? undefined : true});
         else if (k === "wvw") setWin(x, {wvw: !wvwOn(x) === (x.def.wvw === true) ? undefined : !wvwOn(x)});
         else if (k === "share") setWin(x, {share: shareOn(x) ? undefined : true});
+        else if (k === "resetcols" && colsChanged(x))
+          hubConfirm(`Put “${x.def.title}” columns back in their usual order and widths?`, "Reset", () => resetCols(x));
         return;
       }
       const fk = t.closest("[data-fk]");
@@ -5419,7 +5593,10 @@ const hub = defineWindow({
       const ld = e.target.closest("[data-logdir]");
       if (ld) {
         ui.logDirMsg = "";
+        const at = logDirAt();
         if (ld.dataset.logdir === "paste") send({logDir: "paste"});
+        else if (ld.dataset.logdir === "choose") send({logDir: "choose", from: at});
+        else if (ld.dataset.logdir === "open") { if (at) send({logDirOpen: at}); }
         else { saved.core = Object.assign({}, saved.core, {log_dir: ""}); save(); }
         renderAll(); return;
       }
@@ -5663,10 +5840,11 @@ const hub = defineWindow({
     }).join(""));
     if (w.opt === "gw2api" && !ui.gw2asked) { ui.gw2asked = true; send({gw2api: "state"}); }
     putHtml(w.body.querySelector(".gw2keys"), gw2KeysHtml());
-    const logDir = (saved.core || {}).log_dir || "";
+    const logDir = (saved.core || {}).log_dir || "", at = logDirAt();
     const ld = w.body.querySelector(".logdir-state");
-    ld.textContent = logDir || "Guild Wars 2\\addons\\arcdps\\arcdps.cbtlogs";
-    ld.dataset.tip = logDir ? "Use Default goes back to arcdps's log folder" : "the default: arcdps's log folder, where log uploaders look. AxiDPS's own .axlog files go to Guild Wars 2\\axidps\\logs";
+    ld.textContent = at ? axidpsHub.shortPath(at) : "Guild Wars 2\\axidps\\logs";
+    ld.dataset.tip = (at ? at + "\n" : "") + (logDir ? "Use Default goes back to Guild Wars 2\\axidps\\logs" : "the default. Logs go in its zevtc folder and AxiDPS's own .axlog files in its axlog folder. Point AxiBridge or your log uploader here");
+    w.body.querySelector('[data-logdir="open"]').style.display = at ? "" : "none";
     w.body.querySelector('[data-logdir="default"]').style.display = logDir ? "" : "none";
     const lm = w.body.querySelector(".logdir-msg");
     lm.textContent = ui.logDirMsg || "";
@@ -5940,6 +6118,8 @@ window.axidps = {
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
   update(feed) {
+    // Where core saves the .zevtc logs right now (the Logs page shows it and Open Folder opens it).
+    if (feed && typeof feed.log_dir === "string") ui.logDirCore = feed.log_dir;
     // The last fight stays up until a new one has numbers of its own (hold.js).
     const d = hold.view(feed);
     // A past fight (the fight picker) is shown in every window but is not part of the history.

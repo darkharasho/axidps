@@ -1,19 +1,22 @@
 # Logs
 
 axidps writes every fight it keeps as an EVTC log (`.zevtc`), the format arcdps writes, in
-arcdps's log folder. Elite Insights and log uploaders already look there, so you don't set
-anything up.
+AxiDPS's own log folder. Point Elite Insights, AxiBridge or your log uploader at that folder.
 
 Each log also gets an `.axlog`: AxiDPS's own record of the fight (the meter's exact numbers and
-stored results), used to open past fights quickly. It goes in AxiDPS's own folder, so tools that
-watch arcdps's folder only see the `.zevtc`.
+stored results), used to open past fights quickly. The two go in separate subfolders, so tools
+that only read `.zevtc` files never see the `.axlog`s.
 
 ## Where logs go
 
 | File | Folder (inside `Documents\Guild Wars 2`) |
 | --- | --- |
-| `.zevtc` (the log) | `addons\arcdps\arcdps.cbtlogs` |
-| `.axlog` (AxiDPS's record) | `axidps\logs` |
+| `.zevtc` (the log) | `axidps\logs\zevtc` |
+| `.axlog` (AxiDPS's record) | `axidps\logs\axlog` |
+
+AxiDPS 1.2.2 to 1.2.4 saved the `.zevtc` in arcdps's folder (`addons\arcdps\arcdps.cbtlogs`), and
+older versions saved both straight into `axidps\logs`. Those logs stay where they are and still
+show among past fights.
 
 Where `Documents` is:
 
@@ -28,12 +31,16 @@ no logs and waits for one (see [Troubleshooting](troubleshooting.md#no-logs-on-l
 
 AxiDPS makes the folders the first time it saves a log.
 
+To find the folder, open the hub, go to **Combat & Logs** and press **Open Folder**. It opens the
+folder the `.zevtc` logs go to in your file manager. **Folder** shows the same path; hover it for
+the whole path. Point log uploaders such as AxiBridge, or Elite Insights, at this folder.
+
 Versions 1.2.0 and 1.2.1 saved both files in `axidps\logs`. Fights saved there still appear in
 Past fights; nothing is moved.
 
-To save logs somewhere else, copy the folder's path, then in the hub go to **Combat & Logs** and
-press **Paste Folder** (typing doesn't work in the overlay). AxiDPS makes the folder if
-it's missing and switches to it right away, with no restart. **Use Default** goes back to the
+To save logs somewhere else, go to **Combat & Logs** in the hub and press **Choose Folder…** to
+pick one. Or copy the folder's path and press **Paste Folder** (typing doesn't work in the
+overlay). AxiDPS makes the folder if it's missing and switches to it right away, with no restart. **Use Default** goes back to the
 folders above. A folder you choose gets both the `.zevtc` and the `.axlog`. Point your log uploader or Elite Insights at the new folder too.
 
 On Windows, the tray icon's **Open fight logs folder** opens the folder the `.zevtc` logs go to.
@@ -108,13 +115,14 @@ later release.
 
 ## Elite Insights and uploaders
 
-Elite Insights and log uploaders that watch arcdps's folder (`arcdps.cbtlogs`) pick up axidps's
-logs with no setup. If you chose another folder in the hub, point them at that one. axidps needs
-nothing else from them.
+Point Elite Insights, AxiBridge or your log uploader at AxiDPS's log folder
+(`Documents\Guild Wars 2\axidps\logs`, or the one you chose in the hub). **Open Folder** in the
+hub shows it. AxiBridge reads the `zevtc` subfolder and finds each fight's `.axlog` beside it in
+`axlog`. A tool that only looks in one folder, not its subfolders, should point at
+`axidps\logs\zevtc`. axidps needs nothing else from them.
 
-If you also run arcdps, both write a log of each fight to `arcdps.cbtlogs`. axidps's name ends in
-`_axidps`, so the two never take each other's name, but an uploader that watches the folder
-uploads both.
+If you also run arcdps, it keeps writing its own logs to `arcdps.cbtlogs`; axidps's go to its own
+folder, so an uploader pointed at one folder never uploads the same fight twice.
 
 ## Multiboxing
 
@@ -130,7 +138,7 @@ These are for development and testing; the launcher doesn't use them. `axidps-co
 
 | Option | What it does |
 | --- | --- |
-| `--log-dir <folder>` | Write logs (`.zevtc` and `.axlog`) here. Given `Documents/Guild Wars 2/axidps/logs` (what the launcher passes), the `.zevtc` goes to `addons/arcdps/arcdps.cbtlogs` beside it. |
+| `--log-dir <folder>` | Write logs (`.zevtc` and `.axlog`) here. Given `Documents/Guild Wars 2/axidps/logs` (what the launcher passes), the `.zevtc` goes to its `zevtc` subfolder and the `.axlog` to `axlog`. |
 | `--trigger squad\|any` | `squad` (the default): only squad members start a fight. `any`: every agent counts as a squad member. |
 | `--min-squad <n>` | Keep a log only if at least this many squad members were seen (default 5). |
 | `--min-duration-s <n>` | Keep a log only if it lasted at least this long (default 10). |
