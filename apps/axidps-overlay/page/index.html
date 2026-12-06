@@ -1175,10 +1175,23 @@
   .hub .wrow.hid .gla { color: var(--h-text); }
   .hub .wrow.joined { padding-left: 34px; }
   .hub .wrow.joined::before { left: 68px; }
-  .hub .seg.pop { background: none; border: 0; padding: 0; }
-  .hub .seg.pop button { height: 28px; padding: 0 6px 0 10px; border-radius: var(--h-r-ctl); background: var(--h-btn); color: var(--h-text);
+  /* Windows' settings for all windows: as wide as the window lists above them (not the banner's .lay padding). */
+  .hub .lay.wlay { padding: 10px 0 0; }
+  .hub .seg.pop { position: relative; background: none; border: 0; padding: 0; }
+  .hub .seg.pop > button { height: 28px; padding: 0 6px 0 10px; border-radius: var(--h-r-ctl); background: var(--h-btn); color: var(--h-text);
     font-size: var(--h-fs-btn); gap: 6px; box-shadow: none; }
-  .hub .seg.pop button:hover { background: var(--h-btn-hi); }
+  .hub .seg.pop > button:hover, .hub .seg.pop > button.on { background: var(--h-btn-hi); }
+  /* A pop-up menu (G.pop): the list under its button, over the rows below (its group stops clipping). */
+  .hub .gl.menuopen { overflow: visible; }
+  .hub .gmenu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 190px; padding: 4px;
+    display: flex; flex-direction: column; background: var(--h-sheet); border: 1px solid var(--h-line-hi);
+    border-radius: var(--h-r-well); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+  .hub .seg.pop .gmenu button, .hub .seg.pop .gmenu button.on { display: flex; align-items: center; gap: 6px; height: var(--h-item-h); padding: 0 12px 0 6px;
+    background: none; border: 0; border-radius: var(--h-r-tile); color: var(--h-text); font-size: var(--h-fs);
+    text-align: left; white-space: nowrap; box-shadow: none; }
+  .hub .seg.pop .gmenu button:hover { background: var(--h-acc-soft); }
+  .hub .gmenu .ck { display: inline-flex; width: 14px; }
+  .hub .gmenu.up { top: auto; bottom: calc(100% + 4px); }
   /* A window's page: its tile and name on top */
   .hub .wdet .ws .head { display: block; padding: 0; border: 0; }
   .hub .hero-row { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
@@ -1205,6 +1218,8 @@
     background: var(--h-well); border: 1px solid var(--h-line); }
   .hub .chip:hover { color: var(--h-text); background: var(--h-well); }
   .hub .chip.on { color: var(--h-title); background: var(--h-seg-on); border-color: var(--h-seg-on); }
+  .hub .chip.pick { display: inline-flex; align-items: center; gap: 4px; padding-left: 6px; }
+  .hub .chip.pick.on { background: var(--h-acc-soft); border-color: var(--h-acc-line); }
   .hub .step .field.num { min-width: 44px; width: 44px; border: 0; background: none; color: var(--h-text); font: 400 var(--h-fs) var(--h-font); }
   /* The New window choices: a sheet over the page */
   .hub .addmenu .scrim { position: absolute; inset: 0; z-index: 20; display: flex; align-items: flex-start; justify-content: center;

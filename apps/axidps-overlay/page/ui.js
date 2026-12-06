@@ -3806,7 +3806,9 @@ function footChoices(w) {
 }
 // The footer parts a window shows now (its pick, else its own text's: players and its stats).
 const footNow = w => winSet(w).footKeys || null;
-const chip = (attrs, label, on, tip) => `<button class="chip${on ? " on" : ""}" ${attrs}${tip ? ` data-tip="${esc(tip)}"` : ""}>${esc(label)}</button>`;
+// A pick in a set (Which totals): a check when it's picked. check: false for an action chip (Usual).
+const chip = (attrs, label, on, tip, check = true) => `<button class="chip${on ? " on" : ""}${check ? " pick" : ""}" ${attrs}` +
+  `${tip ? ` data-tip="${esc(tip)}"` : ""}>${check ? icon(on ? "lucide:check" : "lucide:plus", 12, on ? "accent" : "faint") : ""}${esc(label)}</button>`;
 // The selected window's display settings: rank numbers, empty rows, footer totals and the damage
 // share (main), then which totals and compact parts (adv, under Advanced).
 function displayParts(x) {
@@ -3834,13 +3836,15 @@ function displayParts(x) {
     const pick = footNow(x);
     out.adv += `<div class="opt chips"><div>Which totals<small>${pick ? "Pick up to 4." : "Its usual totals until you pick."}</small></div><div class="chipset">` +
       footChoices(x).map(k => chip(`data-fk="${esc(k)}"`, k === FOOT_PLAYERS ? "Players" : STATS[k].label, !!pick && pick.includes(k))).join("") +
-      (pick ? chip('data-fk=""', "Usual", false, "back to its usual totals") : "") + `</div></div>`;
+      (pick ? chip('data-fk=""', "Usual", false, "back to its usual totals", false) : "") + `</div></div>`;
   }
   const c = compactOf(x), own = !!winSet(x).compact;
   const parts = COMPACT_PARTS.filter(([k]) => k === "head" || (k === "foot" ? hasFoot : !x.def.plugin));
-  out.adv += `<div class="opt chips"><div>Compact<small>${own ? "Set for this window." : "As Compact on Appearance."}</small></div><div class="chipset">` +
-    parts.map(([k, label]) => chip(`data-cp="${k}"`, label, c[k])).join("") +
-    (own ? chip('data-cp=""', "Like appearance", false, "follow Compact on Appearance again") : "") + `</div></div>`;
+  // Compact, part by part: toggles, as Compact on Appearance until one is changed here.
+  out.adv += parts.map(([k, label], i) => toggleHtml(`data-cp="${k}"`, "Compact " + label.toLowerCase(),
+    i === 0 && !own ? "Follows Compact on Appearance until you change it here." : "", c[k])).join("") +
+    (own ? `<div class="opt"><div>Compact<small>Set for this window.</small></div>` +
+      `<button data-cp="" data-tip="follow Compact on Appearance again">Like appearance</button></div>` : "");
   return out;
 }
 const displayHtml = x => { const d = displayParts(x); return d.main + d.adv; };
@@ -5037,6 +5041,16 @@ const G = {
   // opts: [[value, label]]; the button for `v` is lit. attrs go on the box, data-v on each button.
   seg: (opts, v, attrs) => `<div class="seg"${attrs ? " " + attrs : ""}>${opts.map(([o, l]) =>
     `<button data-v="${esc(o)}"${String(o) === String(v) ? ' class="on"' : ""}>${esc(l)}</button>`).join("")}</div>`,
+  // A pop-up menu for a choice with more options than a segmented control holds: a button with the
+  // choice now; open (w.popOpen === id), the list under it with a check by the current one. Its box
+  // is a .seg.pop[data-look], so picking goes through the segmented controls' handler.
+  pop: (w, id, opts, v) => {
+    const cur = opts.find(([o]) => String(o) === String(v)) || opts[0];
+    const open = w.popOpen === id;
+    return `<button class="popbtn${open ? " on" : ""}" data-popopen="${esc(id)}">${esc(cur[1])}${icon("lucide:chevrons-up-down", 13, "dim")}</button>` +
+      (open ? `<div class="gmenu">${opts.map(([o, l]) => `<button data-v="${esc(String(o))}"${String(o) === String(cur[0]) ? ' class="on"' : ""}>` +
+        `<span class="ck">${String(o) === String(cur[0]) ? icon("lucide:check", 13, "accent") : ""}</span>${esc(l)}</button>`).join("")}</div>` : "");
+  },
   // A value between − and + buttons (data-d: the step each way).
   step: (value, d, attrs) => `<div class="step gstep"${attrs ? " " + attrs : ""}><button data-d="${-d}">&minus;</button>` +
     `<b>${esc(String(value))}</b><button data-d="${d}">+</button></div>`,
@@ -5123,7 +5137,7 @@ const hub = defineWindow({
       `<span class="grow"></span><small class="wcount"></small></div><div class="addmenu"></div>` +
       `<div class="wlists"></div>` +
       // Layout (once Options > Windows): how windows sit and snap, and Details
-      `<div class="lay">` +
+      `<div class="lay wlay">` +
       G.group("Layout", [
         G.row("Players per table", `<div class="step"><button data-rows="-1">&minus;</button><b class="rows-n"></b>` +
           `<button data-rows="1">+</button></div>`, {sub: "Scroll a table for the rest.", anchor: "players"}),
@@ -5233,9 +5247,9 @@ const hub = defineWindow({
       `<p class="gfoot hkfoot">Click a shortcut, then press the keys. Esc keeps the old one, Delete clears it. A key belongs to ` +
       `one action at a time. Plugin keys don't fire while you type in chat.</p></div>` +
       // Accounts
-      `<div class="opage" data-op="gw2api"><h4 class="gh"><span>GW2 API keys</span>` +
-      `<button class="link" data-gw2add>Paste key</button></h4>` +
+      `<div class="opage" data-op="gw2api"><h4 class="gh"><span>GW2 API keys</span></h4>` +
       `<p class="note gw2-msg"></p><div class="gw2keys" data-anchor="gw2api"></div>` +
+      `<div class="wacts"><button data-gw2add>${icon("lucide:key-round", 15, "text")}Paste key</button></div>` +
       `<p class="gfoot">Plugins get the key for the account you're playing, never the key itself: just a one-hour key that ` +
       `reads what their page says. A key needs the account permission.</p></div>` +
       // Other addons: another addon stopping one of ours (axidpsHub.clashNotes), then the switches
@@ -5308,6 +5322,10 @@ const hub = defineWindow({
         : ui.text.id === GK_NEW ? e.target.closest("[data-gw2new]")
         : ui.text.id.startsWith(GK_TEXT) && e.target.closest(`[data-gw2name="${ui.text.id.slice(GK_TEXT.length)}"]`));
       if (ui.text && !search && !wdf && !(card && card.dataset.c === ui.text.id)) endText(true);
+    }, true);
+    // An open pop-up menu (G.pop) closes on a click anywhere else.
+    w.body.addEventListener("mousedown", e => {
+      if (w.popOpen && !(e.target.closest && e.target.closest(".seg.pop"))) { w.popOpen = null; renderAll(); }
     }, true);
     // The sidebar, and any button that names a page (data-page), go there; back and forward skip
     // pages that have gone since. A disclosure (G.disc) opens and closes.
@@ -5538,8 +5556,11 @@ const hub = defineWindow({
     };
     q(".themes").onclick = e => { const t = e.target.closest("[data-theme]"); if (t) pickTheme(t.dataset.theme); };
     w.body.querySelectorAll(".seg").forEach(sg => sg.onclick = e => {
+      const po = e.target.closest("[data-popopen]");
+      if (po) { w.popOpen = w.popOpen === po.dataset.popopen ? null : po.dataset.popopen; renderAll(); return; }
       const b = e.target.closest("[data-v]");
       if (!b || !sg.dataset.look) return;
+      w.popOpen = null;
       if (sg.dataset.look === "rowBars") saved.rowBars = {...saved.rowBars, [theme.id]: b.dataset.v};
       else saved[sg.dataset.look] = /^\d+$/.test(b.dataset.v) ? Number(b.dataset.v) : b.dataset.v;
       applyTheme(); save(); renderAll();
@@ -5872,16 +5893,17 @@ const hub = defineWindow({
       (plugs.length ? G.group("arcdps plugins", plugs.map(arow), afoot) : ""));
     w.body.querySelector("[data-dragdetails] .tog").classList.toggle("on", !!(saved.dragDetails || saved.dragFree));
     w.body.querySelector("[data-maphide] .tog").classList.toggle("on", saved.mapHide !== false);
-    // Where Details opens: one button that steps through the choices.
-    const ck = Math.max(0, CLICK_KEYS.findIndex(([v]) => v === (saved.clickKeys || "")));
-    putHtml(w.body.querySelector('.seg.pop[data-look="clickKeys"]'), `<button data-v="${esc(CLICK_KEYS[(ck + 1) % CLICK_KEYS.length][0])}" ` +
-      `data-tip="${esc(CLICK_KEYS.map(([, l]) => l).join(" · "))}">${esc(CLICK_KEYS[ck][1])}${icon("lucide:chevrons-up-down", 13, "dim")}</button>`);
-    const da = saved.detailAt || "beside", di = Math.max(0, DETAIL_AT.findIndex(([v]) => v === da));
-    putHtml(w.body.querySelector('.seg.pop[data-look="detailAt"]'), `<button data-v="${esc(DETAIL_AT[(di + 1) % DETAIL_AT.length][0])}" ` +
-      `data-tip="${esc(DETAIL_AT.map(([, l]) => l).join(" · "))}">${esc(DETAIL_AT[di][1])}${icon("lucide:chevrons-up-down", 13, "dim")}</button>`);
-    const NA = axidpsHub.NOTICE_AT, ni = Math.max(0, NA.findIndex(([v]) => v === saved.noticeAt));
-    putHtml(w.body.querySelector('.seg.pop[data-look="noticeAt"]'), `<button data-v="${esc(NA[(ni + 1) % NA.length][0])}" ` +
-      `data-tip="${esc(NA.map(([, l]) => l).join(" · "))}">${esc(NA[ni][1])}${icon("lucide:chevrons-up-down", 13, "dim")}</button>`);
+    // Click through, Where Details opens, Where notices show: pop-up menus (G.pop).
+    putHtml(w.body.querySelector('.seg.pop[data-look="clickKeys"]'), G.pop(w, "clickKeys", CLICK_KEYS, saved.clickKeys || ""));
+    putHtml(w.body.querySelector('.seg.pop[data-look="detailAt"]'), G.pop(w, "detailAt", DETAIL_AT, saved.detailAt || "beside"));
+    putHtml(w.body.querySelector('.seg.pop[data-look="noticeAt"]'), G.pop(w, "noticeAt", axidpsHub.NOTICE_AT,
+      axidpsHub.NOTICE_AT.some(([v]) => v === saved.noticeAt) ? saved.noticeAt : axidpsHub.NOTICE_AT[0][0]));
+    w.body.querySelectorAll(".gl").forEach(g => g.classList.toggle("menuopen", !!g.querySelector(".gmenu")));
+    // A menu that would run past the bottom of its page opens upward.
+    w.body.querySelectorAll(".gmenu").forEach(m => {
+      const pane = m.closest(".opane"), r = m.getBoundingClientRect(), b = m.parentElement.getBoundingClientRect();
+      if (pane && r.bottom > pane.getBoundingClientRect().bottom && b.top - r.height - 4 > pane.getBoundingClientRect().top) m.classList.add("up");
+    });
     const ladv = !!w.disc["layout-adv"];
     w.body.querySelector('[data-gdisc="layout-adv"]').classList.toggle("open", ladv);
     w.body.querySelector('[data-gdisc="layout-adv"] + .advbody').style.display = ladv ? "" : "none";

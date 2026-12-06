@@ -85,7 +85,7 @@ Lower down, the settings for all windows:
 | Join windows that touch | See [Moving windows](#moving-windows). Off by default. |
 | Hide with the world map | Windows go while the world map is open. The hub stays. |
 | Click through windows | **Off** by default. Pick keys to hold (**Alt**, **Ctrl**, **Shift**, or two together) and clicks, the scroll wheel and hovering go past the windows to the game, as if they weren't there. Hold the keys to use a window. Arrange, the hub and the welcome tour always take clicks. |
-| Where Details opens | Click to step through: **Beside** the window you clicked (on whichever side has room), always to its **Right** or **Left**, or **Where I last put it**. |
+| Where Details opens | Pick from the menu: **Beside** the window you clicked (on whichever side has room), always to its **Right** or **Left**, or **Where I last put it**. |
 | Drag windows by their title bar (Advanced) | Move a window any time, not just while arranging. Needs window names shown. On for a new install; an install from before keeps its setting. |
 | Drag Details by its title bar (Advanced) | The [Details](#details) breakdown stays where you drop it. |
 | Where notices show (Notifications) | Where plugins' notices appear: **Under the target** (the default), **Top right**, **Above the skill bar** or **Above the minimap**. A bell on the screen in miniature marks the spot. |
@@ -110,15 +110,16 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
 - **Display**: **Rank numbers**, **Keep empty rows** (the window keeps its height as players
   leave), **Footer totals**, and on the Meter **Damage % share**: each damage cell adds its share
   of the damage of everyone the window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup
-  only, it's the share of your subgroup. Off by default. Tables also have **Columns** with
-  **Reset…**, which puts their columns back in their usual order and widths (after asking); see
-  [Moving and resizing columns](#columns).
-- **Columns** (built-in tables): the columns it shows. Some can add an extra one. The other
-  columns of a built-in window can't be changed; click **Make an editable copy** for a window of
-  your own with the same columns.
+  only, it's the share of your subgroup. Off by default. Tables also have **Columns**: a built-in
+  table lists the columns it shows by name, and once you've moved or resized one, **Reset…** puts
+  them back in their usual order and widths (after asking); see
+  [Moving and resizing columns](#columns). Some built-in tables can add an extra column. Which
+  columns a built-in window shows can't be changed; click **Make an editable copy** for a window
+  of your own with the same columns.
 - **Advanced**: **Show fight state** (the footer light and fight time, or the title bar text; see
-  [Fight state](#titles)), which totals the footer shows, and which parts
-  are compact.
+  [Fight state](#titles)), **Which totals** the footer shows (a check marks each one picked, up
+  to 4), and **Compact title bar**, **Compact footer** and **Compact rows**, which follow
+  Compact on Appearance until you change one here.
 - A plugin's window has **Title bar** and **See-through background**, and a link to the plugin's
   page for what the plugin itself does.
 
