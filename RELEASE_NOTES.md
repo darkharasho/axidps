@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.8 — December 5, 2026
+
+AxiDPS now tells you when an update is waiting for a game restart.
+
+## Changed
+
+- **Updates say when to restart the game.** A downloaded update now reads "Version *x* is ready: restart the game to install it" in **Software Update**. After **Update now**, the game keeps running the older in-game part until you restart it, so the card shows **Restart the game to finish updating** instead of "Up to date". (#142)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.7 — December 5, 2026
 
 Arrange your tables your way, let clicks through to the game, and find your logs in one place.
