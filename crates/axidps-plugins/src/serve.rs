@@ -177,6 +177,8 @@ mod tests {
             channels: Vec::new(),
             gw2api: Vec::new(),
             cursors: Vec::new(),
+            themes: Vec::new(),
+            fonts: Vec::new(),
             windows: vec![WindowDef {
                 id: "w".into(),
                 title: "t".into(),
