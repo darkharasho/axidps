@@ -112,8 +112,8 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   leave), **Footer totals**, and on the Meter **Damage % share**: each damage cell adds its share
   of the damage of everyone the window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup
   only, it's the share of your subgroup. Off by default. Tables also have **Columns**: a built-in
-  table lists the columns it shows by name, and once you've moved or resized one, **Reset…** puts
-  them back in their usual order and widths (after asking); see
+  table lists the columns it shows by name, and once you've moved or resized one, **Reset** puts
+  them back in their usual order and widths at once, with **Undo** in the note that follows; see
   [Moving and resizing columns](#columns). Some built-in tables can add an extra column. Which
   columns a built-in window shows can't be changed; click **Make an editable copy** for a window
   of your own with the same columns.
@@ -187,8 +187,8 @@ in a fight:
 - A click on a header still sorts. Dragging anywhere else on the window still moves the window.
 - In joined windows, each table's header works the same way.
 
-Each window keeps its own order and widths. **Reset…** under **Columns** on the window's page puts
-them back.
+Each window keeps its own order and widths. **Reset** under **Columns** on the window's page puts
+them back (**Undo** brings your order back).
 
 ### Details
 
@@ -286,7 +286,7 @@ shared by all profiles. The **Profiles** page lists them.
 
 - **New profile from these windows** saves the windows as they are now. Click a profile's name
   to rename it. You can have up to 12.
-- **Use** switches to a profile; the one in use says **In use**.
+- **Use** switches to a profile; the one in use says **In use**. **Undo** in the note that follows switches back.
 - The person button ties the character you're playing to the profile: it switches in when you log
   in on it.
 - The copy button copies a code for the profile to the clipboard. Send it to someone; it carries

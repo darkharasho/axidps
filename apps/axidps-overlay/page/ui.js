@@ -3267,14 +3267,20 @@ function hubConfirm(text, ok, yes, no, noLabel, cancel) {
     cancel: typeof cancel === "function" ? cancel : null};
   renderAll();
 }
-// A short note at the bottom of the hub that goes by itself ("Switched to Raids").
-function hubToast(msg) {
+// A short note at the bottom of the hub that goes by itself ("Switched to Raids"). With `undo`
+// it has an Undo button and stays longer; Undo runs it once and the note goes.
+function hubToast(msg, undo) {
   const t = hub.body && hub.body.querySelector(".htoast");
   if (!t) return;
   t.querySelector("span").textContent = String(msg);
+  const u = t.querySelector(".hundo");
+  hubToast.undo = typeof undo === "function" ? undo : null;
+  u.style.display = hubToast.undo ? "" : "none";
   t.classList.add("show");
   clearTimeout(hubToast.t);
-  hubToast.t = setTimeout(() => { t.classList.remove("show"); scheduleReport(); }, 2200);
+  const hide = () => { t.classList.remove("show"); hubToast.undo = null; scheduleReport(); };
+  u.onclick = () => { const f = hubToast.undo; hide(); if (f) f(); };
+  hubToast.t = setTimeout(hide, hubToast.undo ? 5000 : 2200);
   scheduleReport();
 }
 const nameField = spec => {
@@ -3847,7 +3853,7 @@ function displayParts(x) {
     const names = x.def.table ? colsOf(x).filter(k => STATS[k] && !extra.includes(k)).map(k => STATS[k].name || STATS[k].label) : [];
     const how = "Drag a header in Arrange to move a column, or its edge to resize it.";
     out.main += `<div class="opt" data-anchor="columns"><div>Columns<small>${esc(names.length ? names.join(", ") + ". " + how : how)}</small></div>` +
-      (ch ? `<button data-ws="resetcols" data-tip="the usual order and widths">Reset…</button>` : "") + `</div>`;
+      (ch ? `<button data-ws="resetcols" data-tip="the usual order and widths">Reset</button>` : "") + `</div>`;
   }
   const hasFoot = rowsWin(x) || ["timeline"].includes(x.id) || (x.def.custom && x.def.spec.look === "chart");
   if (hasFoot) out.main += toggleHtml('data-ws="foot"', "Footer totals", "", footOn(x));
@@ -4080,9 +4086,13 @@ function builderAct(hw, b) {
   if (act === "copy") { addCustom(t); return; }
   if (act === "name" && renamable(t)) return startText(t.id);
   if (act === "defaults" && t.def.table) {
-    const c = t.cfg;
+    const c = t.cfg, was = {cols: c.cols, groupOnly: c.groupOnly};
     delete c.cols; delete c.groupOnly;
     t.offset = 0; save(); renderAll();
+    hubToast("Back to its default stats", () => {
+      for (const [k, v] of Object.entries(was)) if (v !== undefined) t.cfg[k] = v;
+      save(); renderAll();
+    });
     return;
   }
   if (!t.def.custom) return;
@@ -5339,7 +5349,8 @@ const hub = defineWindow({
       `<div class="svbar"><span class="svn"></span><button data-svclose data-tip="close (Esc)">${icon("lucide:x", 16, "text")}</button></div></div>` +
       `<div class="ask"><div><h3></h3><p></p><div class="acts"><button data-ask="no">Cancel</button>` +
       `<button data-ask="yes" class="primary"></button></div></div></div>` +
-      `</main><div class="htoast">${icon("lucide:check-circle-2", 15, "good")}<span></span></div></div>`;
+      `</main><div class="htoast">${icon("lucide:check-circle-2", 15, "good")}<span></span>` +
+      `<button class="hundo" style="display:none">Undo</button></div></div>`;
     const q = sel => w.body.querySelector(sel);
     scrollBarEvents(w.body);
     // The AxiDPS logo at the top of the sidebar, as the axidps button draws it (lit).
@@ -5556,8 +5567,16 @@ const hub = defineWindow({
         else if (k === "clear") setWin(x, {clear: winSet(x).clear === true ? undefined : true});
         else if (k === "wvw") setWin(x, {wvw: !wvwOn(x) === (x.def.wvw === true) ? undefined : !wvwOn(x)});
         else if (k === "share") setWin(x, {share: shareOn(x) ? undefined : true});
-        else if (k === "resetcols" && colsChanged(x))
-          hubConfirm(`Put “${x.def.title}” columns back in their usual order and widths?`, "Reset", () => resetCols(x));
+        else if (k === "resetcols" && colsChanged(x)) {
+          // At once, with Undo (the order and widths it had).
+          const was = {order: winSet(x).order, widths: winSet(x).widths};
+          const sw = x.def.custom && x.def.spec.widths ? Object.assign({}, x.def.spec.widths) : null;
+          resetCols(x);
+          hubToast("Columns are back in their usual order", () => {
+            if (sw && Object.keys(sw).length) updateSpec(x.id, {widths: sw});
+            setWin(x, was);
+          });
+        }
         return;
       }
       const fk = t.closest("[data-fk]");
@@ -5773,9 +5792,11 @@ const hub = defineWindow({
         const d = pf.dataset;
         if (d.pfname) return startText(PF_TEXT + d.pfname);
         if (d.pfuse) {
+          const before = saved.profile;
           switchProfile(d.pfuse);
           const pf = (saved.profiles || []).find(x => x.id === d.pfuse);
-          if (pf && saved.profile === pf.id) hubToast("Switched to " + pf.name);
+          const back = (saved.profiles || []).find(x => x.id === before);
+          if (pf && saved.profile === pf.id) hubToast("Switched to " + pf.name, back ? () => switchProfile(back.id) : null);
           return;
         }
         if (d.pfexp) return exportProfile(d.pfexp);

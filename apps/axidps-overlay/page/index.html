@@ -1156,6 +1156,10 @@
     display: flex; gap: 8px; align-items: center; padding: 8px 16px; white-space: nowrap; pointer-events: none;
     background: #2a313d; border: 1px solid var(--h-line-hi); border-radius: 20px; transition: opacity .25s, transform .25s; }
   .hub .htoast.show { opacity: 1; transform: translate(-50%, 0); }
+  .hub .htoast .hundo { height: 24px; margin: -4px -8px -4px 4px; padding: 0 10px; border-radius: 12px; border: 0;
+    background: var(--h-acc-soft); color: var(--h-acc-hi); font-size: var(--h-fs-btn); }
+  .hub .htoast.show .hundo { pointer-events: auto; }
+  .hub .htoast .hundo:hover { background: var(--h-acc-line); }
   /* Motion: short and quiet. A page slides in (from the left when you go Back), a sheet rises, a
      menu and an opened Advanced fade in. None of it with reduced motion. */
   @keyframes hubNavIn { from { opacity: 0; transform: translateX(10px); } }
