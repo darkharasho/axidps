@@ -2,7 +2,9 @@
 //! client thread that owns the socket.
 
 pub mod client;
+pub mod evtc_rpc;
 pub mod link;
+pub mod rpc_client;
 pub mod sharing;
 pub mod wire;
 

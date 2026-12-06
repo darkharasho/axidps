@@ -3474,7 +3474,7 @@ const BUILD = window.AXIDPS_BUILD || "dev";
 const CORE_OPTS = [
   ["wvw_gadgets", "WvW siege, gates and walls", "Off: a fight with only these in it saves no log.", true],
   ["wvw_npcs", "WvW guards and NPCs", "Also the golems in Armistice Bastion.", true],
-  ["relay", "Share healing and condi damage", "Squad members running AxiDPS see each other's exact numbers.", true],
+  ["relay", "Share healing and condi damage", "Squad members running AxiDPS see each other's exact numbers. You also see healing from arcdps healing stats users.", true],
 ];
 // The log folder to show and open: the hub's own choice at once, else where core says it saves.
 function logDirAt() {

@@ -43,10 +43,12 @@ pub struct Sharing {
     room: Option<String>,
     /// Account -> when its last batch arrived.
     heard: BTreeMap<String, Instant>,
+    /// Account -> when its last event arrived from the arcdps healing stats server.
+    addon: BTreeMap<String, Instant>,
     /// The room's other members as the relay last told them (`None`: it did not).
     members: Option<Vec<String>>,
-    /// The peers as last ticked: (account, fresh), by account.
-    shown: Vec<(String, bool)>,
+    /// The peers as last ticked: (account, fresh, via healing stats), by account.
+    shown: Vec<(String, bool, bool)>,
     generation: u64,
 }
 
@@ -65,6 +67,7 @@ impl Sharing {
         }
         self.room = room.map(str::to_owned);
         self.heard.clear();
+        self.addon.clear();
         if !self.shown.is_empty() {
             self.shown.clear();
             self.generation += 1;
@@ -86,20 +89,40 @@ impl Sharing {
         }
     }
 
+    /// An event from `account` arrived over the arcdps healing stats server at `now`. It shows
+    /// with the peers (unless it is on the relay too), marked as the addon's.
+    pub fn heard_addon(&mut self, account: &str, now: Instant) {
+        if let Some(t) = self.addon.get_mut(account) {
+            *t = now;
+        } else {
+            self.addon.insert(account.to_owned(), now);
+        }
+    }
+
     /// Time moved on to `now`: peers go stale, and long-silent ones are forgotten. Member
     /// changes show from here too.
     pub fn tick(&mut self, now: Instant) {
         self.heard
             .retain(|_, t| now.saturating_duration_since(*t) < FORGET);
-        let fresh = |a: &str| {
-            self.heard
-                .get(a)
+        self.addon
+            .retain(|_, t| now.saturating_duration_since(*t) < FORGET);
+        let recent = |m: &BTreeMap<String, Instant>, a: &str| {
+            m.get(a)
                 .is_some_and(|t| now.saturating_duration_since(*t) < FRESH)
         };
-        let mut shown: Vec<(String, bool)> = match &self.members {
-            Some(m) => m.iter().map(|a| (a.clone(), fresh(a))).collect(),
-            None => self.heard.keys().map(|a| (a.clone(), fresh(a))).collect(),
+        let mut shown: Vec<(String, bool, bool)> = match &self.members {
+            Some(m) => m.iter().map(|a| (a.clone(), recent(&self.heard, a), false)).collect(),
+            None => self
+                .heard
+                .keys()
+                .map(|a| (a.clone(), recent(&self.heard, a), false))
+                .collect(),
         };
+        for a in self.addon.keys() {
+            if !shown.iter().any(|s| s.0 == *a) {
+                shown.push((a.clone(), recent(&self.addon, a), true));
+            }
+        }
         shown.sort();
         shown.dedup();
         if shown != self.shown {
@@ -114,12 +137,19 @@ impl Sharing {
     }
 
     /// `{"state": "off"|"idle"|"reconnecting"|"connected", "peers": [{"account", "fresh"}]}`,
-    /// peers by account, as of the last tick.
+    /// peers by account, as of the last tick. A peer heard over the arcdps healing stats server
+    /// has `"addon": true`.
     pub fn value(&self) -> Value {
         let peers: Vec<Value> = self
             .shown
             .iter()
-            .map(|(a, fresh)| json!({"account": a, "fresh": fresh}))
+            .map(|(a, fresh, addon)| {
+                let mut p = json!({"account": a, "fresh": fresh});
+                if *addon {
+                    p["addon"] = json!(true);
+                }
+                p
+            })
             .collect();
         json!({"state": self.link.as_str(), "peers": peers})
     }
@@ -201,6 +231,27 @@ mod tests {
             s.value()["peers"],
             json!([{"account": ":a.1", "fresh": true}, {"account": ":z.9", "fresh": true}])
         );
+    }
+
+    #[test]
+    fn healing_stats_peers_show_marked() {
+        let t0 = Instant::now();
+        let mut s = Sharing::default();
+        s.set_link(Link::Connected);
+        s.set_members(Some(vec![":a.1".into()]));
+        s.heard_addon(":h.5", t0);
+        // On the relay too: it shows once, as the relay's.
+        s.heard_addon(":a.1", t0);
+        s.tick(t0);
+        assert_eq!(
+            s.value()["peers"],
+            json!([{"account": ":a.1", "fresh": false}, {"account": ":h.5", "fresh": true, "addon": true}])
+        );
+        s.tick(t0 + FRESH);
+        assert_eq!(s.value()["peers"][1]["fresh"], json!(false));
+        s.set_room(Some("r2"));
+        s.tick(t0 + FRESH);
+        assert_eq!(s.value()["peers"], json!([{"account": ":a.1", "fresh": false}]));
     }
 
     #[test]

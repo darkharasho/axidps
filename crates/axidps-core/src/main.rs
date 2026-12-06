@@ -23,7 +23,8 @@ use axidps_core::processor::{FightOutcome, Processor};
 use axidps_core::relay::client::{Cmd, Relay};
 use axidps_core::relay::sharing::{Link, Sharing};
 use axidps_core::relay::wire::{WireCombat, room_id};
-use axidps_core::relay::{DEFAULT_RELAY_URL, link};
+use axidps_core::relay::rpc_client::{HealingStats, SelfId};
+use axidps_core::relay::{DEFAULT_RELAY_URL, evtc_rpc, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
 use axidps_core::rules::{self, Trigger, WvwRules};
 use axidps_core::saved_logs::{Saved, SavedLogs};
@@ -92,6 +93,13 @@ struct Args {
     /// Do not connect to the heal relay.
     #[arg(long)]
     no_relay: bool,
+    /// The arcdps healing stats server (`https://host`), read alongside the relay so squadmates
+    /// running that addon count too. Follows the relay's setting.
+    #[arg(long, default_value = evtc_rpc::DEFAULT_URL)]
+    healing_stats_url: String,
+    /// Do not connect to the arcdps healing stats server.
+    #[arg(long)]
+    no_healing_stats: bool,
     /// Finish the fight in progress and exit once this file exists, as on Ctrl-C. The launcher
     /// uses it on Windows, where a console signal can't reach a process without a console.
     #[arg(long)]
@@ -250,6 +258,13 @@ struct RelayLink {
     /// Who is sharing, for the live feed's `relay`, and the generation last put there.
     sharing: Sharing,
     sharing_fed: Option<u64>,
+    /// The arcdps healing stats server, who we last said we are there, and its peers' clocks.
+    addon: Option<HealingStats>,
+    addon_as: Option<SelfId>,
+    addon_clocks: link::PeerClocks,
+    /// Accounts heard on the relay in this room: their events from the healing stats server
+    /// are copies, and the relay's are used.
+    relay_seen: std::collections::BTreeSet<String>,
 }
 
 impl RelayLink {
@@ -266,6 +281,35 @@ impl RelayLink {
             positions: link::Positions::default(),
             sharing: Sharing::default(),
             sharing_fed: None,
+            addon: None,
+            addon_as: None,
+            addon_clocks: link::PeerClocks::default(),
+            relay_seen: Default::default(),
+        }
+    }
+
+    /// Who to be on the healing stats server: with sharing on, in a squad or party, as the POV
+    /// (account and instance id) once both are known.
+    fn want_addon(&mut self, reg: &axidps_core::registry::Registry) {
+        let Some(hs) = &self.addon else {
+            return;
+        };
+        let want = (self.enabled && self.room.is_some())
+            .then(|| {
+                let id = u16::try_from(reg.pov()?).ok()?;
+                Some(SelfId {
+                    account: self.account.clone()?,
+                    id,
+                })
+            })
+            .flatten();
+        if want != self.addon_as {
+            match &want {
+                Some(w) => err(format_args!("healing stats: as instance {}", w.id)),
+                None => err(format_args!("healing stats: not wanted")),
+            }
+            hs.set(want.clone());
+            self.addon_as = want;
         }
     }
 
@@ -278,6 +322,7 @@ impl RelayLink {
             None => err(format_args!("relay: no room")),
         }
         self.room = room;
+        self.relay_seen.clear();
         self.sharing.set_room(self.room.as_deref());
         if self.enabled {
             self.relay.send(Cmd::Room(self.room.clone()));
@@ -610,6 +655,7 @@ impl App {
             link.active = rec;
             link.relay.send(Cmd::Active(rec));
         }
+        link.want_addon(reg);
     }
 
     /// Push the heals and condition ticks peers relayed since the last call, at the local times
@@ -623,8 +669,12 @@ impl App {
         for b in &batches {
             if link.account.as_deref() != Some(b.from.as_str()) {
                 link.sharing.heard(&b.from, arrived);
+                if !link.relay_seen.contains(&b.from) {
+                    link.relay_seen.insert(b.from.clone());
+                }
             }
         }
+        let forwarded = link.addon.as_ref().map(HealingStats::try_recv).unwrap_or_default();
         // No live event yet to place them by: they are dropped.
         let Some(clock) = link.clock else {
             return;
@@ -654,6 +704,29 @@ impl App {
             evs.sort_by_key(|(t, _)| *t);
             for (t, ev) in evs {
                 let floor = self.relay.as_ref().map_or(0, |l| l.last_time);
+                self.step(Step::Push(t.max(floor).min(now.max(floor)), ev));
+            }
+        }
+        // Then what arcdps healing stats users sent, in the order it came (each sender's
+        // events are in its own time order).
+        let arrived_unix = now_unix_ms();
+        for f in forwarded {
+            let Some(link) = self.relay.as_mut() else {
+                return;
+            };
+            let reg = self.processor.registry();
+            let Some((_, account)) = link::rpc_sender(reg, f.sender) else {
+                continue;
+            };
+            // A peer on both: the relay's copy counts.
+            if link.relay_seen.contains(account) {
+                continue;
+            }
+            let account = account.to_owned();
+            link.sharing.heard_addon(&account, arrived);
+            let unix = link.addon_clocks.unix_ms(&account, f.ev.time, arrived_unix);
+            let floor = link.last_time;
+            if let Some((t, ev)) = link::incoming_rpc(reg, &f, unix, clock, floor) {
                 self.step(Step::Push(t.max(floor).min(now.max(floor)), ev));
             }
         }
@@ -1091,10 +1164,11 @@ fn main() -> ExitCode {
     // ui.json `core.relay` setting can turn it off).
     if app.live.is_some() && !args.no_relay {
         let read_first = app.live.as_ref().is_some_and(|l| l.settings.is_some());
-        app.relay = Some(RelayLink::new(
-            Relay::start(args.relay_url.clone()),
-            !read_first,
-        ));
+        let mut link = RelayLink::new(Relay::start(args.relay_url.clone()), !read_first);
+        if !args.no_healing_stats {
+            link.addon = Some(HealingStats::start(args.healing_stats_url.clone()));
+        }
+        app.relay = Some(link);
     }
     if let Some(dir) = &args.record {
         match open_recording(dir) {

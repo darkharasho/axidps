@@ -22,6 +22,12 @@ test("connected: you and everyone online, who is sending marked", () => {
   assert.strictEqual(l.tip, "You (relay connected)\nChar B (:b.2) · sharing now\n:z.9 · sharing now\nChar C (:c.3) · online");
 });
 
+test("arcdps healing stats users are marked", () => {
+  const l = sharingLine({ state: "connected", peers: [peer(":b.2", false), { account: ":c.3", fresh: true, addon: true }, { account: ":z.9", fresh: false, addon: true }] }, players);
+  assert.strictEqual(l.who, "Sharing +3");
+  assert.strictEqual(l.tip, "You (relay connected)\nChar C (:c.3) · arcdps healing stats · sharing now\nChar B (:b.2) · online\n:z.9 · arcdps healing stats · shared recently");
+});
+
 test("connected alone", () => {
   const l = sharingLine({ state: "connected", peers: [] }, players);
   assert.strictEqual(l.who, "Sharing");

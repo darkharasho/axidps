@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use axidps_protocol::v2::{AgentKind, AgentState, Event, MotionKind};
 
+use super::evtc_rpc::{self, Forwarded, Meaning};
 use super::wire::{Endpoint, WireCombat, WireCondi, WireHeal, agent_by_id, agent_of, endpoint_of, resolve};
 use crate::registry::Registry;
 
@@ -323,6 +324,101 @@ pub fn incoming_combat(
     ))
 }
 
+/// A healing stats peer's clock is its `timeGetTime()`, not wall time. Each reporter's offset to
+/// our wall clock is the smallest `arrival - time` seen (the least delayed event), so its events
+/// keep their exact spacing. A jump of more than [`CLOCK_RESET_MS`] (its machine restarted) starts
+/// over.
+#[derive(Debug, Default)]
+pub struct PeerClocks {
+    offset: BTreeMap<String, i128>,
+}
+
+const CLOCK_RESET_MS: i128 = 10 * 60 * 1000;
+
+impl PeerClocks {
+    /// Our wall time (unix ms) for `account`'s event at its `time`, which arrived at `arrived`.
+    pub fn unix_ms(&mut self, account: &str, time: u64, arrived: u64) -> u64 {
+        let seen = i128::from(arrived) - i128::from(time);
+        let off = match self.offset.get_mut(account) {
+            Some(o) => {
+                if seen < *o || seen - *o > CLOCK_RESET_MS {
+                    *o = seen;
+                }
+                *o
+            }
+            None => {
+                self.offset.insert(account.to_owned(), seen);
+                seen
+            }
+        };
+        u64::try_from((i128::from(time) + off).max(0)).unwrap_or(u64::MAX)
+    }
+}
+
+/// The account of the healing stats peer whose instance id is `sender`, if it is a live player
+/// here other than the POV: the server forwards only from peers on our map instance.
+pub fn rpc_sender(reg: &Registry, sender: u16) -> Option<(u32, &str)> {
+    let id = u32::from(sender);
+    if id == 0 || !reg.is_live(id) || reg.pov() == Some(id) {
+        return None;
+    }
+    let acc = reg.agent(id).map(|a| a.account.as_str()).filter(|a| !a.is_empty())?;
+    Some((id, acc))
+}
+
+/// The local event for an event a healing stats peer forwarded, like [`incoming`]: its heals
+/// and barrier where it (or its minion) is the source or the target, and its own combat
+/// changes. `unix_ms` is our wall time for it (see [`PeerClocks`]). Endpoints are instance ids,
+/// which the server only forwards between players on one map instance; one that is not live
+/// here drops the heal.
+pub fn incoming_rpc(
+    reg: &Registry,
+    f: &Forwarded,
+    unix_ms: u64,
+    clock: (u64, u64),
+    floor: u64,
+) -> Option<(u64, Event)> {
+    let (sender, _) = rpc_sender(reg, f.sender)?;
+    let t = local_time(unix_ms, clock, floor);
+    match evtc_rpc::meaning(f)? {
+        Meaning::Combat { in_combat, .. } => Some((t, Event::RelayCombat { sender, in_combat })),
+        Meaning::Heal {
+            src,
+            src_master,
+            dst,
+            skill,
+            amount,
+            barrier,
+            buff,
+            downed,
+            ..
+        } => {
+            let (src, dst) = (u32::from(src), u32::from(dst));
+            if !reg.is_live(src) || !reg.is_live(dst) {
+                return None;
+            }
+            let own = |id: u32| id == sender || reg.agent(id).and_then(|a| a.master) == Some(sender);
+            if !own(src) && !own(dst) && u32::from(src_master) != sender {
+                return None;
+            }
+            let value = i32::try_from(amount).ok().filter(|&v| v > 0)?;
+            Some((
+                t,
+                Event::RelayHeal {
+                    sender,
+                    src,
+                    dst,
+                    skill,
+                    value,
+                    barrier: if barrier { amount } else { 0 },
+                    buff,
+                    downed,
+                },
+            ))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,6 +450,98 @@ mod tests {
             buff: true,
             downed: false,
         }
+    }
+
+    fn rpc(sender: u16, ev: evtc_rpc::CbtEvent) -> Forwarded {
+        Forwarded { sender, ev }
+    }
+
+    fn rpc_heal(src: u16, dst: u16) -> evtc_rpc::CbtEvent {
+        evtc_rpc::CbtEvent {
+            time: 500,
+            value: 300,
+            skillid: 9,
+            src_instid: src,
+            dst_instid: dst,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn healing_stats_heals_map_to_relay_heals() {
+        let r = reg();
+        // :b.2 (id 2) heals the POV.
+        let got = incoming_rpc(&r, &rpc(2, rpc_heal(2, 1)), 1_000_100, (10_000, 1_000_000), 0);
+        assert_eq!(
+            got,
+            Some((
+                10_100,
+                Event::RelayHeal {
+                    sender: 2,
+                    src: 2,
+                    dst: 1,
+                    skill: 9,
+                    value: 300,
+                    barrier: 0,
+                    buff: false,
+                    downed: false,
+                }
+            ))
+        );
+        // Barrier over time it received.
+        let barrier = evtc_rpc::CbtEvent {
+            value: 0,
+            buff: 1,
+            buff_dmg: 80,
+            is_shields: 1,
+            ..rpc_heal(1, 2)
+        };
+        let (_, ev) = incoming_rpc(&r, &rpc(2, barrier), 1_000_000, (10_000, 1_000_000), 0).unwrap();
+        assert!(
+            matches!(ev, Event::RelayHeal { src: 1, dst: 2, value: 80, barrier: 80, buff: true, .. }),
+            "{ev:?}"
+        );
+        // From the POV's own id, an unknown sender, or an unknown target: nothing.
+        assert_eq!(incoming_rpc(&r, &rpc(1, rpc_heal(1, 2)), 0, (0, 0), 0), None);
+        assert_eq!(incoming_rpc(&r, &rpc(7, rpc_heal(7, 1)), 0, (0, 0), 0), None);
+        assert_eq!(incoming_rpc(&r, &rpc(2, rpc_heal(2, 99)), 0, (0, 0), 0), None);
+        // Damage is not shared as a heal.
+        let hit = evtc_rpc::CbtEvent { value: -300, ..rpc_heal(2, 1) };
+        assert_eq!(incoming_rpc(&r, &rpc(2, hit), 0, (0, 0), 0), None);
+    }
+
+    #[test]
+    fn healing_stats_heal_must_involve_the_sender() {
+        let mut r = reg();
+        r.apply(0, &add(3, 1));
+        for e in name_events(3, NameField::Account, ":c.3") {
+            r.apply(0, &e);
+        }
+        // :b.2 reports a heal between :c.3 and the POV: not its own.
+        assert_eq!(incoming_rpc(&r, &rpc(2, rpc_heal(3, 1)), 0, (0, 0), 0), None);
+        assert!(incoming_rpc(&r, &rpc(3, rpc_heal(3, 1)), 0, (0, 0), 0).is_some());
+    }
+
+    #[test]
+    fn healing_stats_combat_changes() {
+        let r = reg();
+        let enter = evtc_rpc::CbtEvent { is_statechange: 1, src_instid: 2, ..Default::default() };
+        let got = incoming_rpc(&r, &rpc(2, enter), 1_000_000, (10_000, 1_000_000), 0);
+        assert_eq!(got, Some((10_000, Event::RelayCombat { sender: 2, in_combat: true })));
+    }
+
+    #[test]
+    fn peer_clocks_keep_spacing_and_follow_restarts() {
+        let mut c = PeerClocks::default();
+        // First event 50 ms late, the second only 10: the offset settles on the smaller.
+        assert_eq!(c.unix_ms(":b.2", 1_000, 1_000_050), 1_000_050);
+        assert_eq!(c.unix_ms(":b.2", 2_000, 1_001_010), 1_001_010);
+        // A late arrival keeps its own time on the sender's clock.
+        assert_eq!(c.unix_ms(":b.2", 3_000, 1_002_900), 1_002_010);
+        // Each sender has its own clock.
+        assert_eq!(c.unix_ms(":c.3", 5, 1_000_000), 1_000_000);
+        // The sender restarted an hour later (its clock starts near 0 again): start over.
+        assert_eq!(c.unix_ms(":b.2", 100, 4_600_000), 4_600_000);
     }
 
     #[test]
