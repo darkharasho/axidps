@@ -22,7 +22,8 @@ the hub's **Software update** page and click **Show again** next to Welcome tour
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> | Open or close the hub. If the overlay is hidden, it shows it first. |
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> | Hide or show the whole overlay. axidps remembers this the next time you play. |
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Start or stop moving windows (see [Moving windows](#moving-windows)). |
-| <kbd>Esc</kbd> | Close the hub, or stop moving windows. |
+| <kbd>Esc</kbd> | Close the hub, or stop moving windows. In the hub it first closes an open menu or a question. |
+| <kbd>Enter</kbd> | In a question from the hub, press its main button (never **Remove** or **Reset**: click those). |
 
 These are the keys axidps starts with. If another addon uses one, change it on the hub's
 **Hotkeys** page (see [Hotkeys](#hotkeys)).

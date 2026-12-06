@@ -976,7 +976,8 @@ function report() {
   }
   if (anchored) save();
   const msg = JSON.stringify({windows, edit_seq: ui.editSeq, hide_zones: !!saved.hideZones,
-    text_focus: !!ui.text && isOpen(hub), snap_gap: snapGap(), click_keys: saved.clickKeys || ""});
+    // A sheet or an open menu takes Enter and Esc too (hubKey), so the DLL hands them over.
+    text_focus: (!!ui.text || !!hub.ask || !!hub.popOpen) && isOpen(hub), snap_gap: snapGap(), click_keys: saved.clickKeys || ""});
   if (msg !== lastReport) { lastReport = msg; toHost(msg); }
 }
 
@@ -3210,6 +3211,26 @@ function endText(commit) {
   }
   if (commit && t.value !== t.orig) updateSpec(t.id, {name: t.value}); // empty: the default name
   else renderAll();
+}
+// A sheet's main button that loses something: drawn as danger, and Enter doesn't press it.
+const DESTRUCTIVE = /^(remove|uninstall|replace|delete|reset)\b/i;
+// Enter and Esc for the hub's sheet (Enter: its main button, unless it loses something; Esc: Cancel) and an open pop-up
+// menu (either closes it). True when the key was the hub's.
+function hubKey(k) {
+  if (hub.ask) {
+    if (k !== "Enter" && k !== "Escape") return true;
+    if (k === "Enter" && DESTRUCTIVE.test(hub.ask.ok)) return true;
+    const a = hub.ask;
+    hub.ask = null;
+    renderAll();
+    if (k === "Enter") a.yes(); else if (a.cancel) a.cancel();
+    return true;
+  }
+  if (hub.popOpen) {
+    if (k === "Enter" || k === "Escape") { hub.popOpen = null; renderAll(); }
+    return true;
+  }
+  return false;
 }
 function textKey(k) {
   if (!ui.text) return;
@@ -5835,7 +5856,7 @@ const hub = defineWindow({
       ask.querySelector("p").style.display = m ? "" : "none";
       const yes = ask.querySelector('[data-ask="yes"]');
       yes.textContent = w.ask.ok;
-      yes.className = /^(remove|uninstall|replace|delete)\b/i.test(w.ask.ok) ? "danger" : "primary";
+      yes.className = DESTRUCTIVE.test(w.ask.ok) ? "danger" : "primary";
       ask.querySelector('[data-ask="no"]').textContent = w.ask.noLabel;
     }
     w.body.querySelectorAll(".th").forEach(t => t.classList.toggle("on", t.dataset.theme === theme.id));
@@ -6359,6 +6380,7 @@ window.axidps = {
   dismiss() {
     if (ui.intro) { skipIntro(); return; }
     if (ui.text) { endText(true); return; }
+    if (hub.popOpen) { hub.popOpen = null; renderAll(); return; }
     if (hub.ask) { const a = hub.ask; hub.ask = null; renderAll(); if (a.cancel) a.cancel(); return; }
     if (hub.shotView) { hub.shotView = false; renderAll(); return; }
     // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).
@@ -6368,6 +6390,7 @@ window.axidps = {
   // A key for the focused name field (DLL, while the page reports text_focus).
   key(k) {
     if (ui.text && ui.text.plugin) { pluginHost.key(k); return; }
+    if (!ui.text && hubKey(k)) return;
     textKey(k);
   },
   // A plugin hotkey was pressed (DLL), the key pressed while the hub waited for one (null: Esc),
