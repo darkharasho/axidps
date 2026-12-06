@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use axidps_protocol::v2::{AgentKind, AgentState, Event, MotionKind};
 
+use super::evtc_rpc::{self, Forwarded, Meaning};
 use super::wire::{Endpoint, WireCombat, WireCondi, WireHeal, agent_by_id, agent_of, endpoint_of, resolve};
 use crate::registry::Registry;
 
@@ -323,6 +324,250 @@ pub fn incoming_combat(
     ))
 }
 
+/// A healing stats peer's clock is its `timeGetTime()`, not wall time. Each reporter's offset to
+/// our wall clock is the smallest `arrival - time` seen (the least delayed event), so its events
+/// keep their exact spacing. A jump of more than [`CLOCK_RESET_MS`] (its machine restarted) starts
+/// over.
+#[derive(Debug, Default)]
+pub struct PeerClocks {
+    offset: BTreeMap<String, i128>,
+}
+
+const CLOCK_RESET_MS: i128 = 10 * 60 * 1000;
+
+impl PeerClocks {
+    /// Our wall time (unix ms) for `account`'s event at its `time`, which arrived at `arrived`.
+    pub fn unix_ms(&mut self, account: &str, time: u64, arrived: u64) -> u64 {
+        let seen = i128::from(arrived) - i128::from(time);
+        let off = match self.offset.get_mut(account) {
+            Some(o) => {
+                if seen < *o || seen - *o > CLOCK_RESET_MS {
+                    *o = seen;
+                }
+                *o
+            }
+            None => {
+                self.offset.insert(account.to_owned(), seen);
+                seen
+            }
+        };
+        u64::try_from((i128::from(time) + off).max(0)).unwrap_or(u64::MAX)
+    }
+}
+
+/// The account of the healing stats peer whose instance id is `sender`, if it is a live player
+/// here other than the POV: the server forwards only from peers on our map instance.
+pub fn rpc_sender(reg: &Registry, sender: u16) -> Option<(u32, &str)> {
+    let id = u32::from(sender);
+    if id == 0 || !reg.is_live(id) || reg.pov() == Some(id) {
+        return None;
+    }
+    let acc = reg.agent(id).map(|a| a.account.as_str()).filter(|a| !a.is_empty())?;
+    Some((id, acc))
+}
+
+/// The local event for an event a healing stats peer forwarded, like [`incoming`]: its heals
+/// and barrier where it (or its minion) is the source or the target, and its own combat
+/// changes. `unix_ms` is our wall time for it (see [`PeerClocks`]). Endpoints are instance ids,
+/// which the server only forwards between players on one map instance; one that is not live
+/// here drops the heal.
+pub fn incoming_rpc(
+    reg: &Registry,
+    f: &Forwarded,
+    unix_ms: u64,
+    clock: (u64, u64),
+    floor: u64,
+) -> Option<(u64, Event)> {
+    let (sender, _) = rpc_sender(reg, f.sender)?;
+    let t = local_time(unix_ms, clock, floor);
+    match evtc_rpc::meaning(f)? {
+        Meaning::Combat { in_combat, .. } => Some((t, Event::RelayCombat { sender, in_combat })),
+        Meaning::Heal {
+            src,
+            src_master,
+            dst,
+            skill,
+            amount,
+            barrier,
+            buff,
+            downed,
+            ..
+        } => {
+            let (src, dst) = (u32::from(src), u32::from(dst));
+            if !reg.is_live(src) || !reg.is_live(dst) {
+                return None;
+            }
+            let own = |id: u32| id == sender || reg.agent(id).and_then(|a| a.master) == Some(sender);
+            if !own(src) && !own(dst) && u32::from(src_master) != sender {
+                return None;
+            }
+            let value = i32::try_from(amount).ok().filter(|&v| v > 0)?;
+            Some((
+                t,
+                Event::RelayHeal {
+                    sender,
+                    src,
+                    dst,
+                    skill,
+                    value,
+                    barrier: if barrier { amount } else { 0 },
+                    buff,
+                    downed,
+                },
+            ))
+        }
+    }
+}
+
+/// The squad members to list as peers on the healing stats server, by account: live players in
+/// the squad or party other than the POV, whose instance id fits, and who are not in `skip`
+/// (axidps users heard on the relay, who get our heals there).
+pub fn addon_peers(
+    reg: &Registry,
+    skip: &std::collections::BTreeSet<String>,
+) -> BTreeMap<String, u16> {
+    reg.live_agents()
+        .filter(|a| {
+            a.kind == AgentKind::Player
+                && reg.pov() != Some(a.id)
+                && !a.account.is_empty()
+                && reg.is_squad(a.id)
+                && !skip.contains(&a.account)
+        })
+        .filter_map(|a| Some((a.account.clone(), u16::try_from(a.id).ok()?)))
+        .collect()
+}
+
+/// At most one damage event per this many ms goes to addon users: they only need the time of
+/// the last one (their default fight end).
+const ADDON_DAMAGE_EVERY_MS: u64 = 1_000;
+
+/// Our own events as the addon would send them (a holdover until the gw2-squad-share spec is
+/// agreed): heals and barrier where the POV or its minion is the source, its combat enter and
+/// exit, and a damage event now and then. Times are the game's (ms), one clock throughout, as
+/// the addon's `timeGetTime` is.
+#[derive(Debug, Default)]
+pub struct AddonOut {
+    /// When the POV (or its minion) last dealt or took damage.
+    last_damage: u64,
+    damage_sent: Option<u64>,
+}
+
+impl AddonOut {
+    /// The events to send for local event `ev` at game time `t`.
+    pub fn events(&mut self, reg: &Registry, t: u64, ev: &Event) -> Vec<evtc_rpc::CbtEvent> {
+        use evtc_rpc::CbtEvent;
+        let Some(pov) = reg.pov().and_then(|p| u16::try_from(p).ok()) else {
+            return Vec::new();
+        };
+        let id16 = |id: u32| u16::try_from(id).ok();
+        let base = CbtEvent {
+            time: t,
+            from_axidps: true,
+            ..Default::default()
+        };
+        match *ev {
+            Event::Combat { id, in_combat } if id == u32::from(pov) => {
+                if in_combat {
+                    self.last_damage = 0;
+                    self.damage_sent = None;
+                    self.enter(reg, t).into_iter().collect()
+                } else {
+                    vec![CbtEvent {
+                        src_instid: pov,
+                        is_statechange: evtc_rpc::CBTS_EXITCOMBAT,
+                        last_damage: self.last_damage,
+                        ..base
+                    }]
+                }
+            }
+            Event::Heal {
+                src,
+                dst,
+                skill,
+                value,
+                barrier,
+                buff,
+            } if povs(reg, src) => {
+                let (Some(src16), Some(dst16)) = (id16(src), id16(dst)) else {
+                    return Vec::new();
+                };
+                let Ok(value) = u32::try_from(value) else {
+                    return Vec::new();
+                };
+                let barrier = barrier.min(value);
+                let downed = reg.agent(dst).and_then(|a| a.state) == Some(AgentState::Down);
+                let heal = CbtEvent {
+                    src_instid: src16,
+                    dst_instid: dst16,
+                    src_master_instid: if src == u32::from(pov) { 0 } else { pov },
+                    skillid: skill,
+                    buff: u8::from(buff),
+                    is_offcycle: u8::from(downed),
+                    ..base
+                };
+                // The addon keeps healing and barrier apart: one event for each part.
+                [(value - barrier, 0u8), (barrier, 1)]
+                    .into_iter()
+                    .filter(|&(amount, _)| amount > 0)
+                    .filter_map(|(amount, shields)| {
+                        let amount = i32::try_from(amount).ok()?;
+                        Some(CbtEvent {
+                            value: if buff { 0 } else { amount },
+                            buff_dmg: if buff { amount } else { 0 },
+                            is_shields: shields,
+                            ..heal
+                        })
+                    })
+                    .collect()
+            }
+            Event::Strike { src, dst, value, .. } | Event::BuffDamage { src, dst, value, .. }
+                if value > 0 && fighting(reg, src, dst) =>
+            {
+                self.last_damage = t;
+                if self
+                    .damage_sent
+                    .is_some_and(|s| t < s.saturating_add(ADDON_DAMAGE_EVERY_MS))
+                {
+                    return Vec::new();
+                }
+                self.damage_sent = Some(t);
+                // Damage in the local stream is negative; only its time matters to the addon.
+                vec![CbtEvent {
+                    src_instid: id16(src).unwrap_or(0),
+                    dst_instid: id16(dst).unwrap_or(0),
+                    value: -1,
+                    iff: evtc_rpc::IFF_FOE,
+                    ..base
+                }]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A combat enter for the POV at `t`. Also sent again mid-fight when an addon user starts
+    /// listening, so our heals count for them (the addon ignores an enter while in combat).
+    pub fn enter(&self, reg: &Registry, t: u64) -> Option<evtc_rpc::CbtEvent> {
+        let pov = reg.pov()?;
+        let a = reg.agent(pov)?;
+        Some(evtc_rpc::CbtEvent {
+            time: t,
+            src_instid: u16::try_from(pov).ok()?,
+            dst_agent: u64::from(a.subgroup.unwrap_or(0)),
+            is_statechange: evtc_rpc::CBTS_ENTERCOMBAT,
+            from_axidps: true,
+            ..Default::default()
+        })
+    }
+}
+
+/// Damage between the POV's side (it or its minion) and someone outside the squad.
+fn fighting(reg: &Registry, src: u32, dst: u32) -> bool {
+    let ours = |id: u32| povs(reg, id);
+    let other = |id: u32| !ours(id) && !reg.is_squad(id);
+    (ours(src) && other(dst)) || (ours(dst) && other(src))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,6 +599,209 @@ mod tests {
             buff: true,
             downed: false,
         }
+    }
+
+    fn rpc(sender: u16, ev: evtc_rpc::CbtEvent) -> Forwarded {
+        Forwarded { sender, ev }
+    }
+
+    fn rpc_heal(src: u16, dst: u16) -> evtc_rpc::CbtEvent {
+        evtc_rpc::CbtEvent {
+            time: 500,
+            value: 300,
+            skillid: 9,
+            src_instid: src,
+            dst_instid: dst,
+            ..Default::default()
+        }
+    }
+
+    /// [`reg`] plus a foe NPC (id 50) and the POV's minion (id 60), POV in subgroup 1.
+    fn fight_reg() -> Registry {
+        let mut r = reg();
+        let npc = |id| Event::AgentAdd {
+            id,
+            kind: AgentKind::Npc,
+            prof: 0,
+            elite: 0,
+            species: 9,
+            team: 2,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        };
+        r.apply(0, &npc(50));
+        r.apply(0, &npc(60));
+        r.apply(0, &Event::AgentMaster { id: 60, master: 1 });
+        r
+    }
+
+    fn heal(src: u32, dst: u32, value: i32, barrier: u32, buff: bool) -> Event {
+        Event::Heal {
+            src,
+            dst,
+            skill: 9,
+            value,
+            barrier,
+            buff,
+        }
+    }
+
+    #[test]
+    fn addon_out_heals_like_the_addon() {
+        let r = fight_reg();
+        let mut out = AddonOut::default();
+        // A direct heal from the POV: one event, marked as ours.
+        let got = out.events(&r, 1_000, &heal(1, 2, 300, 0, false));
+        assert_eq!(got.len(), 1);
+        let e = got[0];
+        assert_eq!((e.time, e.src_instid, e.dst_instid, e.src_master_instid), (1_000, 1, 2, 0));
+        assert_eq!((e.value, e.buff_dmg, e.buff, e.is_shields, e.skillid), (300, 0, 0, 0, 9));
+        assert!(e.from_axidps);
+        // Heal and barrier over time from the minion: two events, the master named.
+        let got = out.events(&r, 1_100, &heal(60, 2, 500, 200, true));
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].buff_dmg, got[0].value, got[0].buff, got[0].is_shields), (300, 0, 1, 0));
+        assert_eq!((got[1].buff_dmg, got[1].is_shields), (200, 1));
+        assert!(got.iter().all(|e| e.src_master_instid == 1));
+        // The addon reads them back as heals from the POV's side.
+        for e in &got {
+            let f = Forwarded { sender: 1, ev: *e };
+            assert!(matches!(evtc_rpc::meaning(&f), Some(Meaning::Heal { buff: true, .. })));
+        }
+        // Barrier only: one event.
+        assert_eq!(out.events(&r, 1_200, &heal(1, 2, 80, 80, false)).len(), 1);
+        // Heals we received are not ours to send.
+        assert!(out.events(&r, 1_300, &heal(2, 1, 300, 0, false)).is_empty());
+    }
+
+    #[test]
+    fn addon_out_heal_on_a_downed_target() {
+        let mut r = fight_reg();
+        r.apply(0, &Event::State { id: 2, state: AgentState::Down });
+        let got = AddonOut::default().events(&r, 1_000, &heal(1, 2, 300, 0, true));
+        assert_eq!(got[0].is_offcycle, 1);
+    }
+
+    #[test]
+    fn addon_out_combat_and_damage() {
+        let r = fight_reg();
+        let mut out = AddonOut::default();
+        let enter = out.events(&r, 1_000, &Event::Combat { id: 1, in_combat: true });
+        assert_eq!(enter.len(), 1);
+        assert_eq!(
+            (enter[0].is_statechange, enter[0].src_instid, enter[0].dst_agent),
+            (evtc_rpc::CBTS_ENTERCOMBAT, 1, 1)
+        );
+        // Someone else's combat change is not ours.
+        assert!(out.events(&r, 1_000, &Event::Combat { id: 2, in_combat: true }).is_empty());
+        let strike = |src, dst| Event::Strike { src, dst, skill: 5, value: 900, overstack: 0, result: 0 };
+        // Damage: at most one event a second, negative, toward a foe.
+        let d = out.events(&r, 2_000, &strike(1, 50));
+        assert_eq!(d.len(), 1);
+        assert_eq!((d[0].value, d[0].iff, d[0].src_instid, d[0].dst_instid), (-1, evtc_rpc::IFF_FOE, 1, 50));
+        assert!(out.events(&r, 2_500, &strike(60, 50)).is_empty());
+        // Taking damage counts too; a squadmate hitting a foe does not.
+        assert_eq!(out.events(&r, 3_100, &strike(50, 1)).len(), 1);
+        assert!(out.events(&r, 3_900, &strike(2, 50)).is_empty());
+        // The exit carries the last damage time, the throttled one included.
+        assert!(out.events(&r, 3_950, &strike(1, 50)).is_empty());
+        let exit = out.events(&r, 5_000, &Event::Combat { id: 1, in_combat: false });
+        assert_eq!(
+            (exit[0].is_statechange, exit[0].time, exit[0].last_damage),
+            (evtc_rpc::CBTS_EXITCOMBAT, 5_000, 3_950)
+        );
+    }
+
+    #[test]
+    fn addon_peers_are_squadmates_not_on_the_relay() {
+        let mut r = fight_reg();
+        r.apply(0, &add(3, 2));
+        for e in name_events(3, NameField::Account, ":c.3") {
+            r.apply(0, &e);
+        }
+        let none = Default::default();
+        let got = addon_peers(&r, &none);
+        assert_eq!(got, BTreeMap::from([(":b.2".to_string(), 2), (":c.3".to_string(), 3)]));
+        let relay = [":c.3".to_string()].into();
+        assert_eq!(addon_peers(&r, &relay), BTreeMap::from([(":b.2".to_string(), 2)]));
+    }
+
+    #[test]
+    fn healing_stats_heals_map_to_relay_heals() {
+        let r = reg();
+        // :b.2 (id 2) heals the POV.
+        let got = incoming_rpc(&r, &rpc(2, rpc_heal(2, 1)), 1_000_100, (10_000, 1_000_000), 0);
+        assert_eq!(
+            got,
+            Some((
+                10_100,
+                Event::RelayHeal {
+                    sender: 2,
+                    src: 2,
+                    dst: 1,
+                    skill: 9,
+                    value: 300,
+                    barrier: 0,
+                    buff: false,
+                    downed: false,
+                }
+            ))
+        );
+        // Barrier over time it received.
+        let barrier = evtc_rpc::CbtEvent {
+            value: 0,
+            buff: 1,
+            buff_dmg: 80,
+            is_shields: 1,
+            ..rpc_heal(1, 2)
+        };
+        let (_, ev) = incoming_rpc(&r, &rpc(2, barrier), 1_000_000, (10_000, 1_000_000), 0).unwrap();
+        assert!(
+            matches!(ev, Event::RelayHeal { src: 1, dst: 2, value: 80, barrier: 80, buff: true, .. }),
+            "{ev:?}"
+        );
+        // From the POV's own id, an unknown sender, or an unknown target: nothing.
+        assert_eq!(incoming_rpc(&r, &rpc(1, rpc_heal(1, 2)), 0, (0, 0), 0), None);
+        assert_eq!(incoming_rpc(&r, &rpc(7, rpc_heal(7, 1)), 0, (0, 0), 0), None);
+        assert_eq!(incoming_rpc(&r, &rpc(2, rpc_heal(2, 99)), 0, (0, 0), 0), None);
+        // Damage is not shared as a heal.
+        let hit = evtc_rpc::CbtEvent { value: -300, ..rpc_heal(2, 1) };
+        assert_eq!(incoming_rpc(&r, &rpc(2, hit), 0, (0, 0), 0), None);
+    }
+
+    #[test]
+    fn healing_stats_heal_must_involve_the_sender() {
+        let mut r = reg();
+        r.apply(0, &add(3, 1));
+        for e in name_events(3, NameField::Account, ":c.3") {
+            r.apply(0, &e);
+        }
+        // :b.2 reports a heal between :c.3 and the POV: not its own.
+        assert_eq!(incoming_rpc(&r, &rpc(2, rpc_heal(3, 1)), 0, (0, 0), 0), None);
+        assert!(incoming_rpc(&r, &rpc(3, rpc_heal(3, 1)), 0, (0, 0), 0).is_some());
+    }
+
+    #[test]
+    fn healing_stats_combat_changes() {
+        let r = reg();
+        let enter = evtc_rpc::CbtEvent { is_statechange: 1, src_instid: 2, ..Default::default() };
+        let got = incoming_rpc(&r, &rpc(2, enter), 1_000_000, (10_000, 1_000_000), 0);
+        assert_eq!(got, Some((10_000, Event::RelayCombat { sender: 2, in_combat: true })));
+    }
+
+    #[test]
+    fn peer_clocks_keep_spacing_and_follow_restarts() {
+        let mut c = PeerClocks::default();
+        // First event 50 ms late, the second only 10: the offset settles on the smaller.
+        assert_eq!(c.unix_ms(":b.2", 1_000, 1_000_050), 1_000_050);
+        assert_eq!(c.unix_ms(":b.2", 2_000, 1_001_010), 1_001_010);
+        // A late arrival keeps its own time on the sender's clock.
+        assert_eq!(c.unix_ms(":b.2", 3_000, 1_002_900), 1_002_010);
+        // Each sender has its own clock.
+        assert_eq!(c.unix_ms(":c.3", 5, 1_000_000), 1_000_000);
+        // The sender restarted an hour later (its clock starts near 0 again): start over.
+        assert_eq!(c.unix_ms(":b.2", 100, 4_600_000), 4_600_000);
     }
 
     #[test]

@@ -22,6 +22,13 @@ sha2 = "0.10"
 tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 # tungstenite enables rustls without a crypto provider; ring builds on every target.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
+# The healing stats server speaks gRPC (HTTP/2): its own thread runs a small tokio runtime.
+tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-util"] }
+h2 = "0.4"
+http = "1"
+bytes = "1"
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
+webpki-roots = "1"
 
 [target.'cfg(windows)'.dependencies]
 dirs = "6"

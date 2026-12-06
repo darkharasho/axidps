@@ -531,7 +531,7 @@ const axidpsHub = (() => {
     ["Profiles", "profiles", "profiles", "layout character switch"],
     ["WvW siege, gates and walls", "combat", "wvw_gadgets", "count gadgets"],
     ["WvW guards and NPCs", "combat", "wvw_npcs", "count npc golems"],
-    ["Share healing and condi damage", "combat", "relay", "squad heals condition"],
+    ["Share healing and condi damage", "combat", "relay", "squad heals condition arcdps healing stats addon"],
     ["Log folder", "combat", "logdir", "logs elite insights evtc uploader open choose paste where axibridge"],
     ["Keep a fight going", "combat", "regroup", "regroup wait split log end pause squad leaves combat"],
     ["Enemies for a log", "combat", "min-enemies", "minimum fewest enemy players wvw skirmish small fight save zevtc arcdps"],

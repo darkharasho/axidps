@@ -1,5 +1,6 @@
 // The Healing window's sharing mark in its footer: a short label and a light, with who in the
-// group runs axidps (connected to the relay, in or out of a fight) and who is sending data right
+// group runs axidps (connected to the relay, in or out of a fight), or shares through the arcdps
+// healing stats addon (`addon`: heard from in the last 10 minutes), and who is sending data right
 // now in its tooltip. `relay` is the live feed's `relay` ({state, peers: [{account, fresh}]}, null
 // without a relay); `players` the feed's rows, for names. Returns null (no mark) or {who, light,
 // tip}: plain text, the caller escapes it. light: "connected" | "reconnecting" | "idle" | "off".
@@ -19,11 +20,12 @@ function sharingLine(relay, players) {
   // Current first, then squad members by name before accounts not in the rows.
   const peers = (relay.peers || []).map(p => {
     const name = names.get(p.account);
-    return {label: name ? `${name} (${p.account})` : p.account, key: name || p.account, known: !!name, fresh: !!p.fresh};
+    return {label: name ? `${name} (${p.account})` : p.account, key: name || p.account, known: !!name, fresh: !!p.fresh, addon: !!p.addon};
   }).sort((a, b) => (b.fresh - a.fresh) || (b.known - a.known) || a.key.localeCompare(b.key));
   const who = "Sharing" + (peers.length ? ` +${peers.length}` : "");
   const lines = [`You (${state}${more})`].concat(peers.length
-    ? peers.map(p => p.label + (p.fresh ? " · sharing now" : " · online"))
+    ? peers.map(p => p.label + (p.addon ? " · arcdps healing stats" : "") +
+        (p.fresh ? " · sharing now" : p.addon ? " · shared recently" : " · online"))
     : ["No squadmates running axidps yet"]);
   return {who, light: SHARE_STATE[relay.state] ? relay.state : "idle", tip: lines.join("\n")};
 }
