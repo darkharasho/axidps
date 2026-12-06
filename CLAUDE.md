@@ -15,3 +15,23 @@ What to take from Apple:
 - **Consistency.** The same kind of choice always uses the same kind of control. Reuse existing hub components before making new ones.
 - **Forgiving.** Destructive actions (Remove, Reset) are clearly marked and confirmed, and navigation can always go Back.
 - **Plain wording.** Short, sentence-case labels, and no jargon where a plain word works.
+
+## Feedback bar: good for everyone, or good for one player?
+
+Every request comes from one person, but each setting we add is one more for everyone to read past. Before building a request, decide which of these it is:
+
+1. **Good for everyone.** Most players would want it or never notice it, e.g. a bug fix, a clearer label, or a better default. Build it into core with no setting, or change the default.
+2. **Good for a group.** One kind of player wants it (commanders, healers, WvW roamers, raiders), and it fits an option or list we already have. Add it as one more choice in that existing control, not as a new toggle. Put it under Advanced if few will look for it. Example: a whole-row bar becomes a third choice in Row bars next to Full and Line.
+3. **Good for one player.** It's a personal workflow, a one-off layout, or a stat only one build cares about. Don't add it to core. Point the player at a plugin (the plugin API, or a skill like `axidps-plugin`), or say no kindly.
+
+Signs a request belongs in core:
+- More than one player has asked for it, or it closes a gap with arcdps (axidps may do more than arcdps, never less).
+- It works in every window that has the same kind of thing. A column setting applies to every table, not just the one the player was looking at.
+- It needs no new kind of control and no new page.
+
+Signs it doesn't:
+- It needs a new toggle that only makes sense with the player's own setup.
+- It does the same job as an existing setting in a slightly different way.
+- It can already be built as a plugin with today's permissions.
+
+When unsure, pick the smaller step: extend an existing choice rather than add a setting, and add a setting rather than a new page. This is our own yardstick, not something to quote to players. When replying, never mention "the feedback bar" or these groups. Just answer plainly: "that's coming", "that one works better as a plugin", or "probably not, here's why".
