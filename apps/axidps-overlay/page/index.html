@@ -1156,6 +1156,23 @@
     display: flex; gap: 8px; align-items: center; padding: 8px 16px; white-space: nowrap; pointer-events: none;
     background: #2a313d; border: 1px solid var(--h-line-hi); border-radius: 20px; transition: opacity .25s, transform .25s; }
   .hub .htoast.show { opacity: 1; transform: translate(-50%, 0); }
+  /* Motion: short and quiet. A page slides in (from the left when you go Back), a sheet rises, a
+     menu and an opened Advanced fade in. None of it with reduced motion. */
+  @keyframes hubNavIn { from { opacity: 0; transform: translateX(10px); } }
+  @keyframes hubNavBack { from { opacity: 0; transform: translateX(-10px); } }
+  @keyframes hubFade { from { opacity: 0; } }
+  @keyframes hubRise { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+  @keyframes hubDrop { from { opacity: 0; transform: translateY(-4px); } }
+  .hub main.navin { animation: hubNavIn .18s ease-out; }
+  .hub main.navback { animation: hubNavBack .18s ease-out; }
+  .hub .ask.on { animation: hubFade .15s ease-out; }
+  .hub .ask.on > div { animation: hubRise .2s cubic-bezier(.2, .8, .3, 1); }
+  .hub .gmenu { animation: hubDrop .12s ease-out; }
+  .hub .advbody { animation: hubFade .18s ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    .hub main.navin, .hub main.navback, .hub .ask.on, .hub .ask.on > div, .hub .gmenu, .hub .advbody { animation: none; }
+    .hub .htoast, .hub .tog, .hub .tog i, .hub .lookpv, .hub .lookpv .pvwin { transition: none; }
+  }
 
   /* ---- the Windows page and a window's page, as the design mockup draws them ---- */
   .hub .gpage { max-width: var(--h-page-w); margin: 0 auto; }

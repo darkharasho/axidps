@@ -4873,7 +4873,8 @@ function hubGo(w, page) {
   w.nav = axidpsHub.navGo(w.nav, page);
   hubArrive(w);
 }
-function hubArrive(w) {
+// back: it came by Back, so the page slides in from the other side.
+function hubArrive(w, back) {
   if (pluginHost.binding) pluginHost.bindStart(null);
   const p = w.nav.page;
   demoSync({page: p});
@@ -4883,6 +4884,9 @@ function hubArrive(w) {
   renderAll(); scheduleReport();
   const pane = w.body.querySelector("section.on .opane");
   if (pane) pane.scrollTop = 0;
+  // A short slide and fade as the page comes in (index.html's hubNavIn / hubNavBack).
+  const m = w.body.querySelector(".hcol > main");
+  if (m) { m.classList.remove("navin", "navback"); void m.offsetWidth; m.classList.add(back ? "navback" : "navin"); }
 }
 // Is `page` still there (a window or plugin can go while it is in the history)?
 const hubCtx = w => ({windows: windowItems().map(i => i.id),
@@ -5364,7 +5368,7 @@ const hub = defineWindow({
       if (nb) {
         const ok = p => hubPageOk(w, p);
         w.nav = nb.dataset.nav === "back" ? axidpsHub.navBack(w.nav, ok) : axidpsHub.navForward(w.nav, ok);
-        hubArrive(w);
+        hubArrive(w, nb.dataset.nav === "back");
         return;
       }
       const d = e.target.closest("[data-gdisc]");
