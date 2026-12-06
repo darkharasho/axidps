@@ -3861,7 +3861,10 @@ function accentOf(id) {
 }
 // A hotkey as keycaps: click, then press the keys (Esc keeps the old one, Delete clears it).
 // r: a hub-model hotkeyRows row.
-const keycapHtml = r => r.fixed ? `<span class="kc fixed">${G.keys(r.key)}</span>`
+// r.reset: it isn't on its default, so a Reset puts it back.
+const keycapHtml = r => (r.reset ? `<button class="quiet hkreset" data-hkreset="${esc(r.fullId)}" data-def="${esc(r.def)}" ` +
+    `data-tip="back to ${esc(axidpsHub.keyLabel(r.def))}">Reset</button>` : "") + keycapOnly(r);
+const keycapOnly = r => r.fixed ? `<span class="kc fixed">${G.keys(r.key)}</span>`
   : r.waiting ? `<button class="kc rec" data-hkset="${esc(r.fullId)}" data-tip="Esc keeps the old one">Type a shortcut…</button>`
   : r.key ? `<button class="kc" data-hkset="${esc(r.fullId)}" data-tip="click to change">${G.keys(r.key)}</button>`
   : `<button class="kc none" data-hkset="${esc(r.fullId)}">Add shortcut</button>`;
@@ -5307,6 +5310,13 @@ const hub = defineWindow({
     scrollBarEvents(w.body);
     // The AxiDPS logo at the top of the sidebar, as the axidps button draws it (lit).
     paintLauncher(q(".hside .brand canvas"), true, false);
+    // Appearance's sample gets smaller once the page scrolls (it stays in sight: sticky).
+    q('section[data-tab="options"] .opane').addEventListener("scroll", e => {
+      const pv = q(".lookpv");
+      // Apart, so shrinking (which moves the scroll) can't flip it straight back.
+      if (pv && e.target.scrollTop > 60) pv.classList.add("small");
+      else if (pv && e.target.scrollTop < 8) pv.classList.remove("small");
+    });
     // Thumbnails are asked for as their rows scroll into view.
     q(".pmain").addEventListener("scroll", () => askThumbs(w));
     // A click anywhere in the hub but the focused name field ends the typing (keeps it) first.
@@ -5654,6 +5664,13 @@ const hub = defineWindow({
         if (k) hubConfirm(`Remove the key ${k.name}? Plugins that use it lose access until you add it again.`, "Remove", () => {
           ui.gw2busy = true; renderAll(); send(axidpsHub.gw2Ask("remove", k.id));
         });
+        return;
+      }
+      const hr = e.target.closest("[data-hkreset]");
+      if (hr) {
+        const hubKey = (pluginHost.bindings().rows.find(r => r.fullId === "axidps:hub") || {}).key;
+        if (hr.dataset.hkreset !== "axidps:hub" && hubKey === hr.dataset.def) hubToast(`${axidpsHub.keyLabel(hr.dataset.def)} opens the hub now. Change that first.`);
+        else pluginHost.bind(hr.dataset.hkreset, hr.dataset.def);
         return;
       }
       const hk = e.target.closest("[data-hkset], [data-hkclear]");

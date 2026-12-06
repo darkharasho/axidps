@@ -1095,7 +1095,9 @@
   /* Keycaps: a hotkey's keys; click, then press the new ones */
   .hub .kc { height: auto; display: inline-flex; gap: 3px; align-items: center; padding: 3px; border-radius: var(--h-r-ctl);
     border: 1px solid transparent; background: none; font-weight: 400; }
-  .hub .kc:hover { border-color: var(--h-line-hi); background: none; }
+  .hub .kc:not(.fixed) { border-color: var(--h-line); cursor: pointer; }
+  .hub .kc:hover { border-color: var(--h-acc-line); background: var(--h-acc-soft); }
+  .hub .hkreset { margin-right: 6px; }
   .hub .kc kbd { font: 500 11.5px var(--h-font); background: var(--h-btn); border: 1px solid var(--h-sw-off); border-bottom-width: 2px;
     border-radius: 5px; padding: 1px 7px; color: var(--h-text); }
   .hub .kc.none { color: var(--h-faint); padding: 3px 8px; font-size: var(--h-fs-btn); }
@@ -1246,6 +1248,13 @@
     left: 62%; top: -40px; opacity: .55; }
   .hub .lookpv::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px;
     background: linear-gradient(transparent, rgba(10,14,10,.7)); }
+  /* The sample stays in sight while the settings under it scroll, smaller once they do (.small),
+     over a band of the page's colour so rows don't show around it. */
+  .hub .lookpv { position: sticky; top: -22px; z-index: 4; transition: height .2s ease;
+    box-shadow: 0 -22px 0 14px var(--h-bg), 0 12px 16px -8px var(--h-bg); }
+  .hub .lookpv.small { height: 150px; }
+  .hub .lookpv .pvwin { transition: transform .2s ease; }
+  .hub .lookpv.small .pvwin { transform: scale(.72); }
   .hub .lookpv .pvwin { position: relative; z-index: 1; width: 290px; }
   .hub .lookpv .pvwin .pvr i { opacity: .28; }
   .hub .lookpv .pvwin.rl .pvr i { opacity: 1; }

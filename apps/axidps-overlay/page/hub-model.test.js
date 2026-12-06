@@ -457,6 +457,21 @@ test("hotkeyRows: axidps's keys, then each plugin's, and why they may not work",
   assert.strictEqual(H.hotkeyRows({rows: own}, null, true, true).msg, "None of your plugins has hotkeys.");
 });
 
+test("hotkeyRows: a key moved from its default offers Reset (its default, def)", () => {
+  const b = {rows: [
+    {fullId: "axidps:hub", own: true, name: "Open or close the hub", key: "F9", def: "Shift+Alt+M"},
+    {fullId: "axidps:hide", own: true, name: "Hide or show the overlay", key: "Shift+Alt+H", def: "Shift+Alt+H"},
+    {fullId: "a.a/go", plugin: "a.a", pluginName: "Timer", id: "go", name: "Start", key: "", def: "F7"},
+    {fullId: "a.a/x", plugin: "a.a", pluginName: "Timer", id: "x", name: "Mark", key: "F8", def: ""}]};
+  const m = H.hotkeyRows(b, null, true, true);
+  assert.deepStrictEqual(m.groups.flatMap(g => g.rows.map(r => [r.fullId, r.def || "", !!r.reset])),
+    [["axidps:hub", "Shift+Alt+M", true], ["axidps:hide", "Shift+Alt+H", false], ["a.a/go", "F7", true], ["a.a/x", "", false]]);
+  // Waiting for a key: no Reset beside it.
+  assert.strictEqual(H.hotkeyRows(b, "a.a/go", true, true).groups[1].rows[0].reset, false);
+  // An older DLL: its keys are fixed, so nothing to reset.
+  assert.ok(H.hotkeyRows(b, null, true, false).groups[0].rows.every(r => !r.reset));
+});
+
 test("keyLabel and hubKeyNote: Alt before Shift, as the hub has always shown it", () => {
   assert.strictEqual(H.keyLabel("Shift+Alt+M"), "Alt+Shift+M");
   assert.strictEqual(H.keyLabel("Ctrl+Shift+Alt+K"), "Ctrl+Alt+Shift+K");

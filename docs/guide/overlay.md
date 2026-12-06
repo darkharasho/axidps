@@ -313,7 +313,7 @@ shared by all profiles. The **Profiles** page lists them.
 The **Hotkeys** page lists axidps's own keys and the hotkeys plugins offer. Click a shortcut,
 then press the keys; <kbd>Esc</kbd> keeps the old one and <kbd>Delete</kbd> clears it. A key
 belongs to one hotkey at a time, so giving it to one takes it off another (a note at the bottom
-says which). The hub's key can move but can't be cleared. A bound key reaches
+says which). A key that isn't on its default has **Reset** beside it. The hub's key can move but can't be cleared. A bound key reaches
 the game only when the plugin made its hotkey pass-through (like F for interact). Plugin
 hotkeys, and axidps keys without <kbd>Ctrl</kbd> or <kbd>Alt</kbd>, don't fire while you type in
 chat. A plugin's own page lists its hotkeys too.

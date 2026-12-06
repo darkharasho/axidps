@@ -284,18 +284,21 @@ const axidpsHub = (() => {
   // keep: the row has no Clear (the hub's key: it can move, but never to none).
   const OWN_KEYS = [["axidps:hub", "Shift+Alt+M", "Open or close the hub"], ["axidps:hide", "Shift+Alt+H", "Hide or show the overlay"],
     ["axidps:edit", "Shift+Alt+L", "Arrange windows"]];
+  // A key that has a default and isn't on it (and isn't waiting for a new one) can go back to it.
+  const canReset = (r, waiting) => typeof r.def === "string" && !!r.def && r.key !== r.def && r.fullId !== waiting;
   function hotkeyRows(b, waiting, can, ownCan) {
     const all = Array.isArray(b && b.rows) ? b.rows : [];
     const rows = all.filter(r => !r.own);
     const mine = ownCan ? all.filter(r => r.own) : [];
     const groups = [{name: "AxiDPS", rows: mine.length
       ? mine.map(r => ({fullId: r.fullId, name: r.name, key: r.key, waiting: r.fullId === waiting, fixed: false,
-        keep: r.fullId === "axidps:hub"}))
+        keep: r.fullId === "axidps:hub", def: r.def || "", reset: canReset(r, waiting)}))
       : OWN_KEYS.map(([fullId, key, name]) => ({fullId, name, key, fixed: true}))}];
     for (const r of rows) {
       let g = groups.find(x => x.plugin === r.plugin);
       if (!g) groups.push(g = {name: r.pluginName, plugin: r.plugin, rows: []});
-      g.rows.push({fullId: r.fullId, name: r.name, key: r.key, waiting: r.fullId === waiting, fixed: false});
+      g.rows.push({fullId: r.fullId, name: r.name, key: r.key, waiting: r.fullId === waiting, fixed: false,
+        def: r.def || "", reset: canReset(r, waiting)});
     }
     const msg = !rows.length ? "None of your plugins has hotkeys."
       : can ? "" : "The AxiDPS in the game is an older one that can't watch for plugin hotkeys. Restart the game to use them.";
