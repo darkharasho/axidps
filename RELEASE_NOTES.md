@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.9 — December 5, 2026
+
+AxiDPS and the arcdps healing stats addon now share healing with each other.
+
+## New
+
+- **Healing with arcdps healing stats users.** With **Share healing and condi damage** on (the default), AxiDPS now also connects to the arcdps healing stats addon's server. Squadmates running that addon show up in your healing tables, and your healing and barrier show up in theirs. Squadmates who run AxiDPS still share exact numbers with each other, and nobody is counted twice. This uses the addon's current format for now, until a shared format is agreed. The [healing guide](https://dps.axi.link/docs/guide/healing/) lists exactly what is sent. (#143)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.8 — December 5, 2026
 
 AxiDPS now tells you when an update is waiting for a game restart.
