@@ -472,6 +472,7 @@ function syncProfile() {
 function switchProfile(id) {
   const p = (saved.profiles || []).find(x => x.id === id);
   if (!p || p.id === saved.profile) return;
+  dropUndo(); // an Undo from the last profile would write into this one
   syncProfile(); // the one being left keeps its last changes
   PF.apply(saved, p);
   saved.profile = p.id;
@@ -595,6 +596,7 @@ function packAtlas() {
   }
 }
 function removeWindow(w) {
+  dropUndo();
   w.el.remove();
   delete ui.popShown[w.key];
   const i = wins.indexOf(w);
@@ -690,7 +692,10 @@ function setOpen(w, on, how = "player") {
   refit();
   // The hub's plugin buttons (Update, Remove) need the store's view of each plugin.
   if (on && w.id === "hub") pluginHost.storeOpen();
-  if (w === hub && !on) ui.popout = null;
+  // Closed, the hub drops an open menu: it would keep taking the player's keys. Opened, it asks
+  // again for what its page shows (as arriving there does).
+  if (w === hub && !on) { ui.popout = null; hub.popOpen = null; }
+  if (w === hub && on && !isOpen(w) && w.nav) hubPageAsk(w.nav.page);
   if (w.def.session) ui.session[w.id] = on;
   else { saved.open[w.key] = on; save(); }
   // Closed (by hand too): a plugin window opened beside another lets go of it first.
@@ -3269,6 +3274,12 @@ function hubConfirm(text, ok, yes, no, noLabel, cancel) {
 }
 // A short note at the bottom of the hub that goes by itself ("Switched to Raids"). With `undo`
 // it has an Undo button and stays longer; Undo runs it once and the note goes.
+// Let go of a toast's Undo (the toast itself stays) when what it would put back is gone.
+function dropUndo() {
+  hubToast.undo = null;
+  const u = hub && hub.body && hub.body.querySelector(".htoast .hundo");
+  if (u) u.style.display = "none";
+}
 function hubToast(msg, undo) {
   const t = hub.body && hub.body.querySelector(".htoast");
   if (!t) return;
@@ -4632,7 +4643,7 @@ function renderPlugins(w) {
     `<button class="nb" data-sact="refresh" data-tip="check the store for new plugins and versions">${icon("lucide:refresh-cw", 15, "dim")}</button>`);
   const msg = w.body.querySelector(".store-msg");
   // Can't reach the store at all: Discover says so itself, with Try again and what's installed.
-  const unreachable = filter === "all" && !ready && !sm.cards.length && sm.state !== "loading";
+  const unreachable = filter === "all" && !query && pluginHost.store && !ready && !sm.cards.length && sm.state !== "loading";
   const text = unreachable ? "" : !pm.rows.length && filter !== "updates" ? empty : sm.state !== "ok" && sm.cards.length ? sm.message
     : sm.tester ? "Tester: you see hidden plugins and previews." : "";
   msg.textContent = text;
@@ -4904,6 +4915,11 @@ function hubGo(w, page) {
   w.nav = axidpsHub.navGo(w.nav, page);
   hubArrive(w);
 }
+// What a page asks the host for each time it is shown: Accounts their state, Other addons a fresh scan.
+function hubPageAsk(p) {
+  if (p === "accounts") { ui.gw2asked = true; send({gw2api: "state"}); }
+  if (p === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
+}
 // back: it came by Back, so the page slides in from the other side.
 function hubArrive(w, back) {
   if (pluginHost.binding) pluginHost.bindStart(null);
@@ -4912,8 +4928,8 @@ function hubArrive(w, back) {
   const home = axidpsHub.homePage(p);
   if (saved.hubPage !== home) { saved.hubPage = home; save(); }
   if (p === "store" || p === "windows" || /^(store|plugin):/.test(p)) pluginHost.storeOpen();
-  if (p === "accounts") send({gw2api: "state"});
-  if (p === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
+  hubPageAsk(p);
+  w.popOpen = null;
   renderAll(); scheduleReport();
   const pane = w.body.querySelector("section.on .opane");
   if (pane) pane.scrollTop = 0;
@@ -5361,8 +5377,10 @@ const hub = defineWindow({
     // Appearance's sample gets smaller once the page scrolls (it stays in sight: sticky).
     q('section[data-tab="options"] .opane').addEventListener("scroll", e => {
       const pv = q(".lookpv");
-      // Apart, so shrinking (which moves the scroll) can't flip it straight back.
-      if (pv && e.target.scrollTop > 60) pv.classList.add("small");
+      // Apart, so shrinking (which moves the scroll) can't flip it straight back. A page with too
+      // little to scroll keeps it full size: shrinking would leave it nothing to scroll, and flicker.
+      const el = e.target, room = el.scrollHeight - el.clientHeight - (pv && pv.classList.contains("small") ? 0 : 80);
+      if (pv && el.scrollTop > 60 && room > 60) pv.classList.add("small");
       else if (pv && e.target.scrollTop < 8) pv.classList.remove("small");
     });
     // Thumbnails are asked for as their rows scroll into view.
