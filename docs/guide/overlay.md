@@ -231,7 +231,7 @@ change afterwards.
 | Transparency | 20% to 100%, in steps of 10. Further left is more see-through. |
 | Blur behind | Off, Soft, Medium, Strong. Softens the game behind see-through windows. |
 | Corners | Theme, Square, Slight (4 px), Round (8 px), Rounder (14 px). How round the window corners are. Picking a theme brings its own. |
-| Row bars | Full, Line. The bar in each player's class colour: Full fills the row behind the name, Line draws a thin line under it. Each theme keeps its own choice; until you pick, a theme uses its own style (Glass, Terminal and Frost use Line). |
+| Row bars | Full, Line, Whole row. The bar in each player's class colour: Full fills the space behind the name, Line draws a thin line under it, Whole row runs behind the entire row, numbers included. Each theme keeps its own choice; until you pick, a theme uses its own style (Glass, Terminal and Frost use Line). |
 | Text size | Smallest, Small, Normal, Large, Larger, Largest. Rows and columns grow or shrink with it. |
 | Compact | Tighter rows, padding and title bars. The text keeps its size. A window can still be set its own way on its page. |
 
