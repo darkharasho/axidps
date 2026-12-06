@@ -760,6 +760,13 @@ impl Core {
                 (Some(o), Some(i)) if newer(&o.version, i) => Some(o.version.clone()),
                 _ => None,
             };
+            let contents = shown.and_then(|s| s.contents.as_ref()).map(|c| {
+                json!({"windows": c.windows, "cursors": c.cursors, "fonts": c.fonts, "themes": c.themes})
+            });
+            // No code: the pack has no windows and asks for nothing.
+            let no_code = shown.is_some_and(|s| {
+                s.permissions.is_empty() && s.contents.as_ref().is_some_and(|c| c.windows == 0)
+            });
             let mut v = json!({
                 "id": id, "name": raw.name, "author": raw.author, "description": raw.description,
                 "icon": raw.icon, "repo": raw.repo, "media": media_json(raw), "tags": raw.tags,
@@ -770,6 +777,7 @@ impl Core {
                 "network": shown.map(|s| s.network.clone()).unwrap_or_default(),
                 "installed": installed, "handInstalled": hand, "update": update, "busy": false,
                 "hidden": raw.hidden, "preview": shown.is_some_and(|s| s.preview),
+                "contents": contents, "noCode": no_code,
             });
             let error = self.errors.get(id).cloned().or_else(|| {
                 if l.versions.is_empty() { Some(unsupported_reason(raw).to_owned()) } else { None }
@@ -796,6 +804,9 @@ fn media_items(l: &Listing) -> Vec<(String, Media, bool)> {
     for (i, s) in l.screenshots.iter().enumerate() {
         v.push((format!("shot{i}"), s.clone(), false));
     }
+    for (i, c) in l.cursor_media.iter().enumerate() {
+        v.push((format!("cursor{i}"), c.clone(), false));
+    }
     if let Some(r) = &l.readme {
         v.push(("readme".to_owned(), r.media.clone(), true));
         for (i, (_, m)) in r.images.iter().enumerate() {
@@ -816,6 +827,7 @@ fn media_json(l: &Listing) -> Value {
     json!({
         "thumbnail": l.thumbnail.as_ref().map(|_| "thumb"),
         "screenshots": (0..l.screenshots.len()).map(|i| format!("shot{i}")).collect::<Vec<_>>(),
+        "cursors": (0..l.cursor_media.len()).map(|i| format!("cursor{i}")).collect::<Vec<_>>(),
         "readme": l.readme.as_ref().map(|_| "readme"),
         "readmeImages": images,
     })
@@ -1753,7 +1765,7 @@ mod tests {
         assert_eq!(c["tags"], json!(["dps"]));
         assert_eq!(c["media"], json!({
             "thumbnail": "thumb", "screenshots": ["shot0", "shot1"], "readme": "readme",
-            "readmeImages": {"docs/a.gif": "img0"},
+            "readmeImages": {"docs/a.gif": "img0"}, "cursors": [],
         }));
         // Nothing is fetched until the page asks.
         assert_eq!(t.net.hits(&format!("{RAW}thumb.png")), 0);
@@ -1762,7 +1774,71 @@ mod tests {
         t.serve(vec![t.publish("1.0.0", &[])], json!({}));
         let c = card(&page(&ask(&mut s, json!("refresh")))).clone();
         assert_eq!(c["tags"], json!([]));
-        assert_eq!(c["media"], json!({"thumbnail": null, "screenshots": [], "readme": null, "readmeImages": {}}));
+        assert_eq!(c["media"], json!({"thumbnail": null, "screenshots": [], "cursors": [], "readme": null, "readmeImages": {}}));
+    }
+
+    #[test]
+    fn page_json_carries_contents_and_no_code() {
+        let t = t();
+        let theme: Value = serde_json::from_str::<Vec<Value>>(include_str!(
+            "../../../crates/axidps-plugins/tests/theme-fixtures.json"
+        ))
+        .unwrap()
+        .into_iter()
+        .find(|f| f["ok"] == true && f["packFonts"] == json!([]))
+        .unwrap()["theme"]
+            .clone();
+        let mut v = t.publish_as("1.0.0", &[], &[]);
+        v["contents"] = json!({"windows": 0, "cursors": 1, "fonts": 0, "themes": [theme.clone()]});
+        t.serve(vec![v], json!({}));
+        let mut s = t.store();
+        let c = card(&page(&ask(&mut s, json!("refresh")))).clone();
+        assert_eq!(c["contents"]["windows"], 0);
+        assert_eq!(c["contents"]["cursors"], 1);
+        assert_eq!(c["contents"]["fonts"], 0);
+        assert_eq!(c["contents"]["themes"].as_array().unwrap().len(), 1);
+        assert_eq!(c["contents"]["themes"][0]["id"], theme["id"]);
+        assert_eq!(c["noCode"], true);
+
+        // Windows, or a permission, and it is code.
+        let mut v = t.publish_as("1.0.0", &[], &[]);
+        v["contents"] = json!({"windows": 1, "cursors": 0, "fonts": 0, "themes": []});
+        t.serve(vec![v], json!({}));
+        assert_eq!(card(&page(&ask(&mut s, json!("refresh"))))["noCode"], false);
+        let mut v = t.publish_as("1.0.0", &["fight"], &[]);
+        v["contents"] = json!({"windows": 0, "cursors": 0, "fonts": 0, "themes": []});
+        t.serve(vec![v], json!({}));
+        assert_eq!(card(&page(&ask(&mut s, json!("refresh"))))["noCode"], false);
+    }
+
+    #[test]
+    fn page_json_no_contents_still_listed() {
+        let t = t();
+        t.serve(vec![t.publish_as("1.0.0", &[], &[])], json!({}));
+        let mut s = t.store();
+        let c = card(&page(&ask(&mut s, json!("refresh")))).clone();
+        assert_eq!(c["contents"], Value::Null);
+        assert_eq!(c["noCode"], false);
+        // Garbage contents is the same as none.
+        let mut v = t.publish_as("1.0.0", &[], &[]);
+        v["contents"] = json!("lots");
+        t.serve(vec![v], json!({}));
+        let c = card(&page(&ask(&mut s, json!("refresh")))).clone();
+        assert_eq!(c["contents"], Value::Null);
+        assert_eq!(c["noCode"], false);
+    }
+
+    #[test]
+    fn cursor_media_answers() {
+        let t = t();
+        let v = t.publish("1.0.0", &[]);
+        let fields = json!({"repo": "someone/card", "cursor_media": [media(&t, "c0.png", b"cur0")]});
+        t.serve_with(vec![v], fields, json!({}));
+        let mut s = t.store();
+        let p = page(&ask(&mut s, json!("refresh")));
+        assert_eq!(card(&p)["media"]["cursors"], json!(["cursor0"]));
+        let r = ask_media(&mut s, "cursor0");
+        assert_eq!(r["data"], format!("data:image/png;base64,{}", STANDARD.encode(b"cur0")));
     }
 
     #[test]

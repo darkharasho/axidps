@@ -27,8 +27,21 @@ pub struct Version {
     pub permissions: Vec<String>,
     pub network: Vec<String>,
     pub api: u32,
+    /// What this version brings, when the registry says (older indexes don't).
+    pub contents: Option<Contents>,
     /// For testers only (the listing's `preview_versions`).
     pub preview: bool,
+}
+
+/// What a version contains, so the store can show it before install.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Contents {
+    pub windows: u32,
+    pub cursors: u32,
+    pub fonts: u32,
+    /// The pack's themes, each re-checked with [`crate::theme::check_theme`] and normalized;
+    /// ones that fail are dropped.
+    pub themes: Vec<Value>,
 }
 
 impl Signed {
@@ -61,6 +74,9 @@ pub struct Listing {
     pub thumbnail: Option<Media>,
     /// At most [`MAX_SCREENSHOTS`].
     pub screenshots: Vec<Media>,
+    /// Thumbnails of the pack's cursors (the index's `cursor_media`), at most
+    /// [`MAX_CURSOR_MEDIA`].
+    pub cursor_media: Vec<Media>,
     /// The plugin repo's README.md at the newest version's tag, with its images.
     pub readme: Option<Readme>,
     pub versions: Vec<Version>,
@@ -73,6 +89,7 @@ pub const MAX_IMAGE: u64 = 2 * 1024 * 1024;
 /// A README is at most this many bytes.
 pub const MAX_README: u64 = 256 * 1024;
 pub const MAX_SCREENSHOTS: usize = 6;
+pub const MAX_CURSOR_MEDIA: usize = 6;
 pub const MAX_README_IMAGES: usize = 12;
 /// Media is served from here only, under the listing's own repo.
 pub const MEDIA_HOST: &str = "https://raw.githubusercontent.com/";
@@ -290,6 +307,23 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
         }
         Some(_) => bad("screenshots", "not a list".into()),
     }
+    let mut cursor_media = Vec::new();
+    match o.get("cursor_media") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(a)) => {
+            for (i, m) in a.iter().enumerate() {
+                if i >= MAX_CURSOR_MEDIA {
+                    bad(&format!("cursor image {i}"), format!("more than {MAX_CURSOR_MEDIA}"));
+                    continue;
+                }
+                match media(m, &repo, MAX_IMAGE, true) {
+                    Ok(m) => cursor_media.push(m),
+                    Err(e) => bad(&format!("cursor image {i}"), e),
+                }
+            }
+        }
+        Some(_) => bad("cursor_media", "not a list".into()),
+    }
     let readme = match o.get("readme") {
         None | Some(Value::Null) => None,
         Some(r) => match media(r, &repo, MAX_README, false) {
@@ -328,6 +362,7 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
         tags,
         thumbnail,
         screenshots,
+        cursor_media,
         readme,
         id,
         versions: versions.into_iter().map(|(_, v)| v).collect(),
@@ -364,9 +399,40 @@ fn version(v: &Value, preview: bool) -> Result<(semver::Version, Version), Strin
         permissions: list_of(o, "permissions")?,
         network: list_of(o, "network")?,
         api,
+        contents: contents(o.get("contents")),
         preview,
     };
     Ok((sv, ver))
+}
+
+/// A version's `contents`. Anything missing or malformed gives `None`, never a lost listing.
+/// Each theme is re-checked (its own non-bundled fonts count as the pack's, since the
+/// registry already verified the font files) and kept normalized; failures are dropped.
+fn contents(v: Option<&Value>) -> Option<Contents> {
+    let o = v?.as_object()?;
+    let count = |f: &str| match o.get(f) {
+        None | Some(Value::Null) => Some(0),
+        Some(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
+    };
+    let themes = match o.get("themes") {
+        None | Some(Value::Null) => &[][..],
+        Some(Value::Array(a)) => a,
+        Some(_) => return None,
+    };
+    let themes = themes
+        .iter()
+        .filter_map(|t| {
+            let font = |k: &str| t.get(k).and_then(Value::as_str).map(str::to_owned);
+            let pack_fonts: Vec<String> = [font("font"), font("titleFont")]
+                .into_iter()
+                .flatten()
+                .filter(|f| !crate::theme::BUNDLED_FONTS.contains(&f.as_str()))
+                .collect();
+            let bytes = serde_json::to_vec(t).ok()?;
+            crate::theme::check_theme(&bytes, &pack_fonts).ok().map(|c| c.theme)
+        })
+        .collect();
+    Some(Contents { windows: count("windows")?, cursors: count("cursors")?, fonts: count("fonts")?, themes })
 }
 
 /// One `{"url", "sha256", "size"}` under `repo`, at most `cap` bytes; `image` when it must be
@@ -623,6 +689,58 @@ pub(crate) mod tests {
         }
     }
 
+    fn good_theme() -> Value {
+        let all: Vec<Value> = serde_json::from_str(include_str!("../tests/theme-fixtures.json")).unwrap();
+        let f = all.iter().find(|f| f["ok"] == true && f["packFonts"] == json!([])).unwrap();
+        f["theme"].clone()
+    }
+
+    fn parsed(version: Value) -> Version {
+        let v = json!({"plugins": [{"id": "someone.card", "versions": [version]}]});
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let idx = parse(&bytes, &sign_index(&bytes), &keys()).unwrap();
+        idx.plugins[0].versions[0].clone()
+    }
+
+    #[test]
+    fn parses_contents() {
+        let mut bad = good_theme();
+        bad["colours"]["bg"] = json!("url(x)");
+        let mut own_font = good_theme();
+        own_font["id"] = json!("grenze");
+        own_font["font"] = json!("Grenze-Bold");
+        let mut v = ver("1.0.0", 'b');
+        v["contents"] = json!({"windows": 0, "cursors": 2, "fonts": 1, "themes": [good_theme(), bad, own_font]});
+        let c = parsed(v).contents.unwrap();
+        assert_eq!((c.windows, c.cursors, c.fonts), (0, 2, 1));
+        let ids: Vec<&str> = c.themes.iter().map(|t| t["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(), 2, "the bad theme is dropped: {ids:?}");
+        assert!(ids.contains(&"grenze"), "a theme's own font counts as the pack's");
+    }
+
+    #[test]
+    fn old_index_without_contents_is_none() {
+        assert_eq!(parsed(ver("1.0.0", 'b')).contents, None);
+        for junk in [json!("x"), json!(5), json!([1]), json!({"windows": "a"}), json!({"themes": 3})] {
+            let mut v = ver("1.0.0", 'b');
+            v["contents"] = junk;
+            assert_eq!(parsed(v).contents, None);
+        }
+    }
+
+    #[test]
+    fn cursor_media_capped() {
+        let a: Vec<Value> = (0..8)
+            .map(|i| json!({"url": format!("https://raw.githubusercontent.com/someone/card/v1/c{i}.png"),
+                            "sha256": h('e'), "size": 3}))
+            .collect();
+        let v = json!({"plugins": [{"id": "someone.card", "repo": "someone/card",
+                                    "cursor_media": a, "versions": [ver("1.0.0", 'b')]}]});
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let idx = parse(&bytes, &sign_index(&bytes), &keys()).unwrap();
+        assert_eq!(idx.plugins[0].cursor_media.len(), MAX_CURSOR_MEDIA);
+    }
+
     #[test]
     fn media_urls_stay_in_the_repo() {
         let repo = "someone/card";
@@ -658,6 +776,7 @@ pub(crate) mod tests {
             permissions: perms.iter().map(|p| p.to_string()).collect(),
             network: vec![],
             api: 1,
+            contents: None,
             preview: false,
         }
     }
@@ -673,6 +792,7 @@ pub(crate) mod tests {
             tags: vec![],
             thumbnail: None,
             screenshots: vec![],
+            cursor_media: vec![],
             readme: None,
             versions: vec![version_of("1.0.0", &["textures"]), version_of("1.1.0", &["textures"]),
                            version_of("1.2.0", &["textures", "world"])],
