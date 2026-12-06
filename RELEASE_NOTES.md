@@ -1,3 +1,8 @@
+# Release Notes
+
+Each stable release needs a section here: the release workflow uses it as the release notes and
+posts it to Discord. Pre-releases may have one; without it they get a placeholder.
+
 Version v1.2.7 — December 5, 2026
 
 Arrange your tables your way, let clicks through to the game, and find your logs in one place.
@@ -17,11 +22,6 @@ Arrange your tables your way, let clicks through to the game, and find your logs
 ## Get it
 
 AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
-
-# Release Notes
-
-Each stable release needs a section here: the release workflow uses it as the release notes and
-posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
 Version v1.2.6 — December 5, 2026
 
