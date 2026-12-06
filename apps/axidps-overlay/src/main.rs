@@ -261,6 +261,20 @@ fn log_dir_of(text: Option<&str>) -> Result<std::path::PathBuf, &'static str> {
     Ok(p)
 }
 
+/// Shows `dir` in the file manager (Explorer, or whatever `xdg-open` picks); false when it
+/// couldn't be started.
+fn open_folder(dir: &std::path::Path) -> bool {
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" });
+    cmd.arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // Reaped on a thread, so it doesn't stay a zombie for the host's life.
+    cmd.spawn()
+        .map(|mut c| {
+            let _ = std::thread::Builder::new().name("open-folder".into()).spawn(move || c.wait());
+        })
+        .is_ok()
+}
+
 fn own_keys_of(v: &serde_json::Value) -> fmt::OwnKeys {
     let k = |f: &str| {
         v.get(f)
@@ -709,6 +723,10 @@ struct Delegate {
     layers: RefCell<LayerQueue>,
     /// The hub's Paste folder for the log folder (`{"logDir": "paste"}`).
     log_dir_paste: Cell<bool>,
+    /// The hub's Choose Folder (`{"logDir": "choose", "from": path}`): where the picker starts.
+    log_dir_choose: RefCell<Option<String>>,
+    /// The hub's Open Folder (`{"logDirOpen": path}`): the log folder to show in the file manager.
+    log_dir_open: RefCell<Option<String>>,
     /// Options > Profiles' Export: a profile code to put on the clipboard (`{"copyText": code}`).
     copy_text: RefCell<Option<String>>,
     /// Options > Profiles' Import (`{"profilePaste": true}`): the clipboard's text goes to the page.
@@ -841,8 +859,16 @@ impl WebViewDelegate for Delegate {
                 q.push((id.to_string(), name.to_string(), volume));
             }
         }
-        if v.get("logDir").and_then(|x| x.as_str()) == Some("paste") {
-            self.log_dir_paste.set(true);
+        match v.get("logDir").and_then(|x| x.as_str()) {
+            Some("paste") => self.log_dir_paste.set(true),
+            Some("choose") => {
+                let from = v.get("from").and_then(|x| x.as_str()).unwrap_or_default();
+                *self.log_dir_choose.borrow_mut() = Some(from.to_string());
+            }
+            _ => {}
+        }
+        if let Some(p) = v.get("logDirOpen").and_then(|x| x.as_str()) {
+            *self.log_dir_open.borrow_mut() = Some(p.to_string());
         }
         if let Some(t) = v.get("copyText").and_then(|x| x.as_str()) {
             *self.copy_text.borrow_mut() = Some(t.chars().take(notify::MAX_CODE).collect());
@@ -1108,6 +1134,8 @@ struct App {
     own_keys: Option<fmt::OwnKeys>,
     /// The last mouse press on the overlay: a plugin's copy to the clipboard must follow one.
     last_click: Option<Instant>,
+    /// The hub's folder picker while it is open: its answer (`None`: closed without a folder).
+    log_dir_picked: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
     /// The player's GW2 API key and plugins' subtokens (started with the first ask).
     gw2: Option<gw2api::Gw2Api>,
     /// The account the player is logged into, from the live feed (`:Name.1234`); the last seen.
@@ -1702,6 +1730,47 @@ impl App {
                     Err(e) => ("null".to_string(), serde_json::to_string(e).unwrap_or_default()),
                 };
                 Self::js(st, format!("window.axidps && window.axidps.logDirPasted && window.axidps.logDirPasted({dir}, {why})"));
+            }
+            // The hub's Choose Folder: the system's folder picker, off the main thread so the
+            // overlay keeps drawing. Like Paste, the folder goes to the page; closing it does nothing.
+            if let Some(from) = st.delegate.log_dir_choose.take()
+                && self.log_dir_picked.is_none()
+                && notify::copy_allowed(self.last_click, Instant::now())
+            {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let from = PathBuf::from(from.trim());
+                let spawned = std::thread::Builder::new().name("log-folder".into()).spawn(move || {
+                    let mut d = rfd::FileDialog::new().set_title("Folder for logs");
+                    if from.is_absolute() && from.is_dir() {
+                        d = d.set_directory(&from);
+                    }
+                    let _ = tx.send(d.pick_folder());
+                });
+                if spawned.is_ok() {
+                    self.log_dir_picked = Some(rx);
+                }
+            }
+            if let Some(got) = self.log_dir_picked.as_ref().map(|rx| rx.try_recv()) {
+                use std::sync::mpsc::TryRecvError;
+                match got {
+                    Err(TryRecvError::Empty) => {}
+                    Err(TryRecvError::Disconnected) | Ok(None) => self.log_dir_picked = None,
+                    Ok(Some(p)) => {
+                        self.log_dir_picked = None;
+                        let dir = serde_json::to_string(&p.to_string_lossy()).unwrap_or_default();
+                        Self::js(st, format!("window.axidps && window.axidps.logDirPasted && window.axidps.logDirPasted({dir}, null)"));
+                    }
+                }
+            }
+            // The hub's Open Folder: the log folder in the file manager (made first if missing:
+            // the folder may not exist before the first log). Only right after a click.
+            if let Some(p) = st.delegate.log_dir_open.take()
+                && notify::copy_allowed(self.last_click, Instant::now())
+            {
+                let p = PathBuf::from(p.trim());
+                if p.is_absolute() && std::fs::create_dir_all(&p).is_ok() && !open_folder(&p) {
+                    println!("open folder: cannot open {}", p.display());
+                }
             }
             // Options > Profiles: Export copies a profile code; Import hands the page the clipboard.
             if let Some(text) = st.delegate.copy_text.take() {
@@ -2349,6 +2418,7 @@ fn main() -> anyhow::Result<()> {
         hotkeys: fmt::Hotkeys::default(),
         own_keys: None,
         last_click: None,
+        log_dir_picked: None,
         gw2: None,
         me_account: None,
         files,
