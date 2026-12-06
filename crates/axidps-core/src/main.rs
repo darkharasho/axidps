@@ -50,7 +50,7 @@ enum TriggerArg {
 #[command(name = "axidps-core", about = "axidps log capture")]
 struct Args {
     /// Log folder (default: `Guild Wars 2/axidps/logs` in the Documents folder, which puts
-    /// each `.zevtc` in arcdps's `addons/arcdps/arcdps.cbtlogs` and the `.axlog` in `axidps/logs`).
+    /// each `.zevtc` in its `zevtc` subfolder and the `.axlog` in `axlog`).
     #[arg(long)]
     log_dir: Option<PathBuf>,
     /// Read only this event ring. Default: every game client's ring in the shared folder
@@ -751,9 +751,6 @@ impl App {
             }
         }
         l.past.poll(l.stats.state() == live::LiveState::Fight);
-        // Where the `.zevtc` logs go (arcdps's folder beside the default one), for the hub.
-        let zevtc_dir = axidps_core::output::legacy_log_dir_beside(&self.dir)
-            .unwrap_or_else(|| self.dir.clone());
         let wrote = live::write_feed(
             &mut l.writer,
             &mut l.stats,
@@ -763,7 +760,8 @@ impl App {
                 logs: &self.saved,
                 positions: &l.positions,
                 wvw: &l.wvw,
-                log_dir: Some(&zevtc_dir),
+                // The log folder (its `zevtc` and `axlog` subfolders in the default layout), for the hub.
+                log_dir: Some(&self.dir),
             },
             Some(&mut l.past),
             &self.processor,
@@ -1145,11 +1143,13 @@ fn finish(writer: Rc<RefCell<LogWriter>>) -> ExitCode {
     }
 }
 
-/// The folders past fights are listed from: the log folder in use, then the arcdps folder
-/// beside it (the prefix the game runs in), then the default arcdps folder older versions
-/// saved to, so fights saved there still show. The scan skips a folder it already read.
+/// The folders past fights are listed from: where the `.zevtc` logs go now (the `zevtc`
+/// subfolder of the default folder), the log folder itself (older versions saved there), then
+/// the arcdps folder beside it (the prefix the game runs in), then the default arcdps folder
+/// older versions saved to, so fights saved there still show. The scan skips a folder it
+/// already read.
 fn scan_dirs(dir: &Path) -> Vec<PathBuf> {
-    let mut dirs = vec![dir.to_path_buf()];
+    let mut dirs = vec![axidps_core::output::zevtc_dir_of(dir), dir.to_path_buf()];
     dirs.extend(axidps_core::output::legacy_log_dir_beside(dir));
     dirs.extend(axidps_core::output::legacy_log_dir());
     dirs

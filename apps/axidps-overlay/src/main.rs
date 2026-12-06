@@ -1763,7 +1763,7 @@ impl App {
                 }
             }
             // The hub's Open Folder: the log folder in the file manager (made first if missing:
-            // arcdps's folder may not exist before the first log). Only right after a click.
+            // the folder may not exist before the first log). Only right after a click.
             if let Some(p) = st.delegate.log_dir_open.take()
                 && notify::copy_allowed(self.last_click, Instant::now())
             {
