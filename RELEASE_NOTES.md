@@ -3,6 +3,20 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.14 — December 6, 2026
+
+Two new themes: Obsidian and Break.
+
+## New
+
+- **Obsidian theme.** Dark volcanic glass with a glowing lava edge along the bottom of each window. Bars are glassy, in each player's class colour. Pick it in the hub under Appearance → Theme. (#151)
+- **Break theme.** Black metal: pure black windows, a carved serif title over a red-hot line, blood-red bars and bleached class icons. Your own row burns brighter. Pick it in the hub under Appearance → Theme. (#151)
+- **For plugin authors:** the Cinzel font is now bundled with the SDK fonts. (#151)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.13 — December 6, 2026
 
 Details shows one row per skill.
