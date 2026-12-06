@@ -168,7 +168,6 @@ function pWindows() {
     {lead: tile("#3a4a6b", "table-2"), sub: DEMO[id].sub, click: () => go("win:" + id), anchor: winTitle(id).textContent});
   const L = S.set;
   return `<div class="h-screen" style="aspect-ratio:${(stage.width / stage.height).toFixed(3)};width:min(100%, ${Math.round(300 * stage.width / stage.height)}px)">${on.map(rect).join("")}</div>` +
-    `<div class="h-sbtns">${btn(i("move", 14) + "Arrange on screen", arrange)}<span class="h-cap">${on.length} of ${ids.length} showing</span></div>` +
     (on.length ? group("On screen", on.map(wrow)) : "") + (off.length ? group("Hidden", off.map(wrow)) : "") +
     group("Layout", [
       row("Players per table", `<div class="h-step"><button type="button" aria-label="Fewer" ${h(() => { L.players = Math.max(5, L.players - 1); draw(); })}>−</button>` +

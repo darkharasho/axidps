@@ -525,7 +525,7 @@ const axidpsHub = (() => {
     ["Where Details opens", "windows", "details-place", "player breakdown beside"],
     ["Where notices show", "windows", "notice-place", "notifications plugin toast position place corner top bottom minimap skill bar"],
     ["Drag Details by its title bar", "windows", "details-drag", "player breakdown move"],
-    ["Welcome tour", "windows", "tour", "intro show again"],
+    ["Welcome tour", "updates", "tour", "intro show again"],
     ["New window", "windows", "new-window", "custom create add copy"],
     ["Arrange windows", "windows", "arrange", "move edit layout"],
     ["Profiles", "profiles", "profiles", "layout character switch"],

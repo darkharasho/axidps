@@ -152,7 +152,7 @@ An update installs only if it passes its checks:
 A file that fails is deleted, and the hub shows "Download failed its check; will retry".
 
 To stop automatic updates, turn off **Install AxiDPS updates** in the hub (Software update,
-under **Advanced**). The hub then only says a new version is available.
+under **Automatic updates**). The hub then only says a new version is available.
 
 What the hub's Software update page shows:
 

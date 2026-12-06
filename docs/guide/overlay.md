@@ -13,7 +13,7 @@ The tour waits until you're out of combat, with the hub and the world map closed
 or a click skips it, and so does opening the hub or a window. If you open the world map or start
 moving windows while it plays, or open a window in its first moments, it stops and plays again
 later. If you used axidps before this tour came out, you see it once too. To see it again, open
-the hub's **Windows** page and click **Show again** next to Welcome tour.
+the hub's **Software update** page and click **Show again** next to Welcome tour.
 
 ## Keys and the axidps button
 
@@ -67,12 +67,13 @@ the search and brings the page back.
 
 The **Windows** page shows your screen in miniature, with the game's own UI (chat, skill bar,
 minimap and the rest) and every window that's on it; click one to open its page. Under it are
-**Arrange on screen**, **New window** and the windows in two lists, **On screen** and **Hidden**,
+**New window** and the windows in two lists, **On screen** and **Hidden**,
 each with what it is (Built in, Your window, or its plugin). A row's switch shows or hides the
 window; click the row for that window's page.
 
 The game shows at most 16 windows at once. Two are kept for the hub and for moving windows, so
-every other window, built-in or plugin, shares 14. Past that, the hub says "axidps can show 14
+every other window, built-in or plugin, shares 14. Near the limit the Windows page says how
+many more can show; past it, the hub says "axidps can show 14
 windows at once. Hide one first."
 
 Lower down, the settings for all windows:
@@ -88,7 +89,6 @@ Lower down, the settings for all windows:
 | Drag windows by their title bar (Advanced) | Move a window any time, not just while arranging. Needs window names shown. On for a new install; an install from before keeps its setting. |
 | Drag Details by its title bar (Advanced) | The [Details](#details) breakdown stays where you drop it. |
 | Where notices show (Notifications) | Where plugins' notices appear: **Under the target** (the default), **Top right**, **Above the skill bar** or **Above the minimap**. A bell on the screen in miniature marks the spot. |
-| Welcome tour | **Show again** plays the intro from your first start. |
 
 ### A window's page
 
@@ -124,7 +124,7 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
 
 ## Moving windows
 
-Click **Arrange** at the top of the hub, or **Arrange on screen** on the Windows page, or press
+Click **Arrange** at the top of the hub, or press
 <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>. The game dims and a **Moving windows** banner
 shows at the top. Drag any window to move it. Windows snap to the screen's edges and centre lines
 and to each other. Click **Done** or press <kbd>Esc</kbd> when you're finished; if you started
@@ -300,10 +300,10 @@ shared by all profiles. The **Profiles** page lists them.
 | WvW siege, gates and walls | Damage to gadgets in WvW and Armistice Bastion shows in the meter. Off: a fight with only gadgets in it saves no log. On by default. |
 | WvW guards and NPCs | Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log. On by default. |
 | Share healing and condi damage | See [Healing and sharing](healing.md). On by default. |
-| Folder | Where logs are saved. **Open folder** shows it in your file manager; **Choose folder…**, **Paste folder** or **Use default** change it. See [Logs](logs.md). |
-| Keep a fight going | 0 to 30 s (default 5). After the squad leaves combat, a fight waits this long for it to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
-| Enemies for a log | Off, or 1 to 50 (default off). On a WvW map, a fight in which your squad fought fewer enemy players than this saves no log; the meter still shows it. See [Logs](logs.md#when-a-fight-starts-and-ends). |
-| End when enemies stop | Off, or 5 to 120 s (default 30). On a WvW map, a fight ends this long after your squad last hit, or was hit by, an enemy player, or anything else counted above, even while squad members are still in combat. Turn **WvW guards and NPCs** off and fighting guards between fights doesn't hold a fight open. Off waits for the whole squad to leave combat. See [Logs](logs.md#when-a-fight-starts-and-ends). |
+| Keep a fight going (Fights) | 0 to 30 s (default 5). After the squad leaves combat, a fight waits this long for it to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
+| Enemies for a log (WvW fights) | Off, or 1 to 50 (default off). On a WvW map, a fight in which your squad fought fewer enemy players than this saves no log; the meter still shows it. See [Logs](logs.md#when-a-fight-starts-and-ends). |
+| End when enemies stop (WvW fights) | Off, or 5 to 120 s (default 30). On a WvW map, a fight ends this long after your squad last hit, or was hit by, an enemy player, or anything else counted above, even while squad members are still in combat. Turn **WvW guards and NPCs** off and fighting guards between fights doesn't hold a fight open. Off waits for the whole squad to leave combat. See [Logs](logs.md#when-a-fight-starts-and-ends). |
+| Folder (Logs) | Where logs are saved. **Open folder** shows it in your file manager; **Choose folder…**, **Paste folder** or **Use default** change it. See [Logs](logs.md). |
 | Clear this fight | Blanks every window until the next fight starts. |
 | Restart the session | Starts the "Whole session" span of every custom window over. |
 
@@ -350,8 +350,9 @@ See [Update now](install.md#update-now).
 
 | Setting | What it does |
 | --- | --- |
+| Install AxiDPS updates | New versions install when you close the game. On by default. See [Updates](install.md#updates). |
 | Update plugins automatically | Updates store plugins when the new version asks for nothing new. Anything else waits for you to press **Update**. On by default. |
-| Install AxiDPS updates (Advanced) | New versions install when you close the game. On by default. See [Updates](install.md#updates). |
+| Welcome tour | **Show again** plays the intro from your first start. |
 | Test builds (Advanced) | Also update to pre-release versions before everyone else. They can have more bugs. |
 | Developer mode (Advanced) | For plugin authors. See [Developer mode](../plugins/README.md#developer-mode). |
 

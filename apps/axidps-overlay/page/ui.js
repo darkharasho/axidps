@@ -3816,11 +3816,15 @@ function displayParts(x) {
     out.main += toggleHtml('data-ws="rank"', "Rank numbers", "", rankOn(x)) +
       toggleHtml('data-ws="full"', "Keep empty rows", "The window keeps its height as players leave.", fullOn(x));
   }
-  // Columns are arranged in the window itself (Arrange); here they only go back as they came.
+  // Columns are arranged in the window itself (Arrange); here they only go back as they came. A
+  // built-in table also lists its columns by their full names (it has no Columns group of its own).
   if (colTable(x)) {
     const ch = colsChanged(x);
-    out.main += `<div class="opt" data-anchor="columns"><div>Columns<small>In Arrange, drag a header to move its column, or its edge to resize it.</small></div>` +
-      `<button data-ws="resetcols"${ch ? "" : " disabled"} data-tip="${ch ? "the usual order and widths" : "as they come"}">Reset…</button></div>`;
+    const extra = x.def.table && !Array.isArray(x.cfg.cols) ? (x.def.extra || []) : [];
+    const names = x.def.table ? colsOf(x).filter(k => STATS[k] && !extra.includes(k)).map(k => STATS[k].name || STATS[k].label) : [];
+    const how = "Drag a header in Arrange to move a column, or its edge to resize it.";
+    out.main += `<div class="opt" data-anchor="columns"><div>Columns<small>${esc(names.length ? names.join(", ") + ". " + how : how)}</small></div>` +
+      (ch ? `<button data-ws="resetcols" data-tip="the usual order and widths">Reset…</button>` : "") + `</div>`;
   }
   const hasFoot = rowsWin(x) || ["timeline"].includes(x.id) || (x.def.custom && x.def.spec.look === "chart");
   if (hasFoot) out.main += toggleHtml('data-ws="foot"', "Footer totals", "", footOn(x));
@@ -3935,7 +3939,8 @@ function renderWindows(w) {
 
   if (!x) {
     put(q(".wmini"), miniScreen(items));
-    q(".wcount").textContent = `${openCount} of ${CAP} showing`;
+    // Only near the limit: how many more can show.
+    q(".wcount").textContent = openCount >= CAP - 2 ? (openCount >= CAP ? `${CAP} windows can show at once.` : `${CAP - openCount} more can show.`) : "";
     const add = q('[data-act="addtable"]');
     add.disabled = full;
     add.dataset.tip = full ? `You can have ${C.MAX_CUSTOM} of your own windows. Remove one first.` : ADD_TIP;
@@ -4012,11 +4017,10 @@ function renderWindows(w) {
     body += box("Size", sizeHtml(x)) + box("Display", disp.main);
     if (x.def.table) {
       const extra = Array.isArray(x.cfg.cols) ? [] : (x.def.extra || []).filter(k => STATS[k]);
-      body += `<div class="gsp"></div><div class="gl gopt">` +
-        G.row("Columns", `<span class="val">${esc(colsOf(x).filter(k => STATS[k] && !extra.includes(k)).map(k => STATS[k].label).join(", "))}</span>`) +
-        extra.map(k => toggleHtml(`data-extra="${k}"`, STATS[k].name, `Adds a ${STATS[k].label} column: ${STATS[k].tip}.`,
-          colsOf(x).includes(k))).join("") + `</div>` +
-        `<p class="gfoot">Built-in windows keep their columns. Make a copy to choose your own.</p>` + copyBtn +
+      body += (extra.length ? `<div class="gsp"></div><div class="gl gopt">` +
+        extra.map(k => toggleHtml(`data-extra="${k}"`, STATS[k].name, `Adds a ${STATS[k].name.toLowerCase()} column: ${STATS[k].tip}.`,
+          colsOf(x).includes(k))).join("") + `</div>` : "") +
+        `<p class="gfoot">To choose which stats a built-in window shows, make an editable copy.</p>` + copyBtn +
         (builtinChanged(x) ? `<div class="wacts"><button data-cact="defaults" data-tip="its default stats, for the whole squad">Use the defaults</button></div>` : "");
     } else if (x.id === "fights") {
       const o = winSet(x);
@@ -5115,9 +5119,7 @@ const hub = defineWindow({
       // Windows: the screen in miniature, the windows (On screen, Hidden) and Layout; or one window's page
       `<section data-tab="windows" class="wsec"><div class="wov opane"><div class="gpage">` +
       `<div class="wmini"></div>` +
-      `<div class="wbtns"><button data-act="layout" data-tip="move windows (Esc or Done to finish)">` +
-      `${icon("lucide:move", 15, "text")}Arrange on screen</button>` +
-      `<button data-act="addtable" data-tip="${ADD_TIP}">${icon("lucide:plus", 15, "text")}New window</button>` +
+      `<div class="wbtns"><button data-act="addtable" data-tip="${ADD_TIP}">${icon("lucide:plus", 15, "text")}New window</button>` +
       `<span class="grow"></span><small class="wcount"></small></div><div class="addmenu"></div>` +
       `<div class="wlists"></div>` +
       // Layout (once Options > Windows): how windows sit and snap, and Details
@@ -5146,7 +5148,6 @@ const hub = defineWindow({
         G.row("Where notices show", `<div class="seg pop" data-look="noticeAt"></div>`, {anchor: "notice-place",
           sub: "Plugins' short notes. The bell on the screen above marks the spot."}),
       ]) +
-      G.group("", [G.row("Welcome tour", `<button data-act="intro">Show again</button>`, {anchor: "tour"})]) +
       `</div></div></div>` +
       `<div class="wdet opane"><div class="gpage ws"><div class="head"></div><div class="grid"></div></div></div></section>` +
       // Plugins: a filter column (left), and the search, Refresh and one list of plugins (right)
@@ -5200,22 +5201,26 @@ const hub = defineWindow({
       // Combat & logs
       `<div class="opage" data-op="counted">` +
       G.group("What gets counted", CORE_OPTS.map(([k, label, detail]) => G.row(label, G.tog(false), {attrs: `data-opt="${k}"`, anchor: k, sub: detail}))) +
+      G.group("Fights", [
+        G.row("Keep a fight going", `<div class="step"><button data-regroup="-1">&minus;</button><b class="regroup-n"></b>` +
+          `<button data-regroup="1">+</button></div>`, {anchor: "regroup",
+          sub: "After the squad leaves combat, so a short pause doesn't split the fight."}),
+      ]) +
+      G.group("WvW fights", [
+        G.row("Enemies for a log", `<div class="step"><button data-minenemies="-1">&minus;</button><b class="minenemies-n"></b>` +
+          `<button data-minenemies="1">+</button></div>`, {anchor: "min-enemies",
+          sub: "A fight with fewer enemy players saves no log. The meter still shows it."}),
+        G.row("End when enemies stop", `<div class="step"><button data-enemygap="-1">&minus;</button><b class="enemygap-n"></b>` +
+          `<button data-enemygap="1">+</button></div>`, {anchor: "enemy-gap",
+          sub: "The fight ends this long after the squad last fought an enemy. Off waits for the whole squad to leave combat."}),
+      ]) +
       G.group("Logs", [
         G.row("Folder", `<span class="val mono logdir-state"></span>`, {anchor: "logdir"}),
         G.row("", `<button data-logdir="open" data-tip="show the log folder in your file manager">Open folder</button>` +
           `<button data-logdir="choose" data-tip="pick a folder for logs">Choose folder\u2026</button>` +
           `<button data-logdir="paste" data-tip="paste a folder's path you copied">Paste folder</button>` +
           `<button data-logdir="default">Use default</button>`),
-        G.row("Keep a fight going", `<div class="step"><button data-regroup="-1">&minus;</button><b class="regroup-n"></b>` +
-          `<button data-regroup="1">+</button></div>`, {anchor: "regroup",
-          sub: "After the squad leaves combat, so a short pause doesn't split the log. 0 ends it at once, as arcdps does."}),
-        G.row("Enemies for a log", `<div class="step"><button data-minenemies="-1">&minus;</button><b class="minenemies-n"></b>` +
-          `<button data-minenemies="1">+</button></div>`, {anchor: "min-enemies",
-          sub: "WvW: a fight with fewer enemy players saves no log. The meter still shows it."}),
-        G.row("End when enemies stop", `<div class="step"><button data-enemygap="-1">&minus;</button><b class="enemygap-n"></b>` +
-          `<button data-enemygap="1">+</button></div>`, {anchor: "enemy-gap",
-          sub: "WvW: a fight ends this long after the squad last fought an enemy player, or anything else counted above, even if someone is still in combat. Off waits for the whole squad to leave combat."}),
-      ],"Log uploaders and Elite Insights need to look in the same folder.") +
+      ], "Log uploaders and Elite Insights need to look in the same folder.") +
       `<p class="note logdir-msg"></p>` +
       G.group("Right now", [
         G.row("Clear this fight", `<button data-act="clear">Clear</button>`, {anchor: "clear-fight",
@@ -5253,13 +5258,16 @@ const hub = defineWindow({
       `<div class="grow"><h2>AxiDPS ${esc(BUILD)}</h2><div class="meta upmeta"></div></div>` +
       `<button class="primary upnow" data-updatenow>Update now</button></div>` +
       `<p class="gfoot upfoot"></p>` +
-      G.group("Plugins", [G.row("Update plugins automatically", G.tog(false), {attrs: "data-storeauto", anchor: "auto-update",
-        sub: "Only when the new version asks for nothing new."})]) +
+      G.group("Automatic updates", [
+        G.row("Install AxiDPS updates", G.tog(false), {attrs: "data-autoupdate", anchor: "check",
+          sub: "Off: new versions wait until you install them."}),
+        G.row("Update plugins automatically", G.tog(false), {attrs: "data-storeauto", anchor: "auto-update",
+          sub: "Only when the new version asks for nothing new."})]) +
+      G.group("", [G.row("Welcome tour", `<button data-act="intro">Show again</button>`, {anchor: "tour",
+        sub: "A quick look at what AxiDPS does."})]) +
       `<div class="gdisc" data-gdisc="updates-adv">${icon("lucide:chevron-right", 15, "dim")}<span>Advanced</span></div>` +
       `<div class="advbody">` +
       G.group("", [
-        G.row("Install AxiDPS updates", G.tog(false), {attrs: "data-autoupdate", anchor: "check",
-          sub: "Off: new versions wait until you install them."}),
         G.row("Test builds", G.tog(false), {attrs: "data-betaupdates", anchor: "test-builds",
           sub: "Get new versions before everyone else."}),
         G.row("Developer mode", G.tog(false), {attrs: "data-dev", anchor: "dev-mode",
@@ -5370,7 +5378,6 @@ const hub = defineWindow({
       if (b && !b.disabled && b.dataset.sact === "refresh") pluginHost.storeRefresh();
     };
     const arrange = () => { ui.session.hub = false; ui.fromHub = true; refit(); requestEdit(true); renderAll(); };
-    q('[data-act="layout"]').onclick = arrange;
     q('[data-act="arrange"]').onclick = arrange;
     q('[data-act="close"]').onclick = () => setOpen(w, false);
     q('[data-act="unpop"]').onclick = popIn;
