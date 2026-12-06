@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.13 — December 6, 2026
+
+Details shows one row per skill.
+
+## Fixed
+
+- **One row per skill in Details.** The game logs a few skills under two IDs with the same name, such as Guardian spear's Daybreaking Slash, so Details showed them as two rows, one without an icon. They now share one row that counts every hit and cast, and clicking it charts all of them. This works for live fights and saved ones. (#148)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.12 — December 6, 2026
 
 Plugins can add their own cursors, and plugin pop-ups can show tooltips without catching clicks.
