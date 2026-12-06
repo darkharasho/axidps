@@ -50,6 +50,22 @@ const OPACITY = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2];
 const STEP = 100 / (OPACITY.length - 1); // each step's share of the slider width
 const BLUR = ["Off", "Soft", "Medium", "Strong"];
 let theme = THEMES[0];
+// Content packs' fonts, as the host last sent them (axidps.packFonts: [{plugin, family, data}]).
+let packFontList = [];
+// Every theme to pick from (themes.js allThemes): [{theme, pack: {id, name} | null}], the built-ins
+// first, then each enabled pack's. Made again when the plugin list or the pack fonts change.
+let themeList = null, themeListOf = [];
+function allThemes() {
+  if (!themeList || themeListOf[0] !== pluginHost.list || themeListOf[1] !== packFontList) {
+    themeList = axidpsThemes.allThemes(pluginHost.list, packFontList);
+    themeListOf = [pluginHost.list, packFontList];
+  }
+  return themeList;
+}
+// A saved theme id as it is kept: a built-in's, or a pack's ("<pluginId>/<themeId>") even while
+// that pack is off or gone, so its theme comes back with it. Anything else is Midnight.
+const savedThemeId = id => typeof id === "string" &&
+  (THEMES.some(t => t.id === id) || /^[a-z0-9.-]{3,48}\/[a-z0-9-]{1,32}$/.test(id)) ? id : THEMES[0].id;
 // The token values applyTheme last set on :root (opacity applied); plugin frames get the same.
 let lookTokens = {};
 // A theme token's value, e.g. T("accent").
@@ -60,9 +76,10 @@ function alpha(hex, a) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 }
-// Apply the saved theme and look (saved.theme, saved.opacity, saved.blur).
+// Apply the saved theme and look (saved.theme, saved.opacity, saved.blur). A pack theme whose pack
+// is off or gone draws as Midnight; saved.theme stays, for when the pack is back.
 function applyTheme() {
-  theme = THEMES.find(t => t.id === saved.theme) || THEMES[0];
+  theme = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList);
   const op = Math.max(0.2, Math.min(1, Number(saved.opacity) || 1));
   const root = document.documentElement.style;
   lookTokens = {};
@@ -129,7 +146,7 @@ const ROW_BARS = [["fill", "Full"], ["line", "Line"], ["row", "Whole row"]];
 const rowStyle = () => saved.rowBars[theme.id] || theme.s.rows;
 // Pick a theme: it brings its own look (corners too).
 function pickTheme(id) {
-  const t = THEMES.find(x => x.id === id) || THEMES[0];
+  const t = (allThemes().find(e => e.theme.id === id) || allThemes()[0]).theme;
   Object.assign(saved, {theme: t.id, opacity: t.look[0], blur: t.look[1], corners: "theme"});
   applyTheme();
   save();
@@ -854,8 +871,9 @@ function feedView() {
 }
 // The theme and display settings (plugin `look`).
 function lookOf() {
+  // fonts: the pack fonts the theme uses, as data: URLs the frame adds as @font-face.
   return {theme: theme.id, tokens: Object.assign({}, lookTokens), style: Object.assign({}, theme.s),
-    opacity: Math.max(0.2, Math.min(1, Number(saved.opacity) || 1)), compact: !!saved.compact, rows: maxRows(),
+    fonts: axidpsThemes.themeFonts(theme, packFontList), opacity: Math.max(0.2, Math.min(1, Number(saved.opacity) || 1)), compact: !!saved.compact, rows: maxRows(),
     textScale: textScale()};
 }
 const sentToPlugins = {look: "", edit: false, live: undefined, cleared: false};
@@ -3525,9 +3543,18 @@ function betaUpdates() { return !!(saved.app && saved.app.betaUpdates === true);
 // A theme's preview card: its own colours, font, title bar and row bars.
 function themeCard(t) {
   const c = k => t.t[TOKENS.indexOf(k)];
-  return `<div class="th" data-theme="${t.id}"><div class="sw2" style="background:${c("bg")}">` +
+  return `<div class="th" data-theme="${esc(t.id)}"><div class="sw2" style="background:${c("bg")}">` +
     `<i style="background:${c("accent")};width:60%"></i><i style="background:${c("dim")};opacity:.6;width:85%"></i>` +
     `<i style="background:${c("dim")};opacity:.4;width:45%"></i></div>${esc(t.label)}</div>`;
+}
+
+// Appearance's theme cards: the built-ins, then a group per pack under the pack's name.
+function themesHtml(all) {
+  const grid = list => `<div class="themes">${list.map(e => themeCard(e.theme)).join("")}</div>`;
+  const packs = [];
+  for (const e of all) if (e.pack && !packs.some(p => p.id === e.pack.id)) packs.push(e.pack);
+  return grid(all.filter(e => !e.pack)) + packs.map(p => `<h4 class="gh"><span>${esc(p.name)}</span></h4>` +
+    grid(all.filter(e => e.pack && e.pack.id === p.id))).join("");
 }
 
 // ---- the Custom windows tab (the builder): a card per window --------------------------------
@@ -4373,6 +4400,9 @@ function pluginPageHtml(w, id, pages) {
     if (mineHub.length) top += `<h4 class="gh"><span>${sec.length ? "More settings" : "Settings"}</span></h4>`;
   }
   let bot = "";
+  // The Cursors page: more cursors come in packs from the store (its Cursors section).
+  if (on && id === "axidps.cursors") bot += G.group("", [G.row("Get more cursors", "", {go: true,
+    attrs: `data-page="store" data-storesec="cursors"`, anchor: "more-cursors"})]);
   if (on) {
     const hm = axidpsHub.hotkeyRows(pluginHost.bindings(), pluginHost.binding, pluginHost.canHotkeys === true, pluginHost.canOwnKeys === true);
     const g = hm.groups.find(x => x.plugin === p.id);
@@ -5226,7 +5256,10 @@ const hub = defineWindow({
       `<div class="opane"><div class="optpage">` +
       // Appearance: a sample meter in the look picked, the themes, then the windows' and names' look
       `<div class="opage" data-op="look"><div class="lookpv"></div>` +
-      `<h4 class="gh" data-anchor="theme"><span>Theme</span></h4><div class="themes">${THEMES.map(themeCard).join("")}</div>` +
+      `<h4 class="gh" data-anchor="theme"><span>Theme</span></h4><div class="themelist"></div>` +
+      // More themes come in packs from the store (its Themes section, saved.storeSection).
+      G.group("", [G.row("Get more themes", "", {go: true, attrs: `data-page="store" data-storesec="themes"`,
+        anchor: "more-themes"})]) +
       G.group("Windows", [
         G.row("Transparency", `<div class="slide" data-slide="opacity" data-tip="drag, or click a spot"><u></u><em></em></div>` +
           `<b class="slide-n val"></b>`, {anchor: "opacity"}),
@@ -5401,6 +5434,8 @@ const hub = defineWindow({
       if (fr) { const hit = (w.findRes || [])[Number(fr.dataset.findi)]; if (hit) hubFind(w, hit); return; }
       const pg = e.target.closest("[data-page]");
       const ctl = pg && e.target.closest("button, .tog, .seg, .step");
+      // Get more themes / cursors: the store opens on that section (saved.storeSection).
+      if (pg && pg.dataset.storesec && !(ctl && ctl !== pg && pg.contains(ctl))) { saved.storeSection = pg.dataset.storesec; save(); }
       if (pg && !(ctl && ctl !== pg && pg.contains(ctl))) {
         if (pg.dataset.flash) hubFind(w, {page: pg.dataset.page, anchor: pg.dataset.flash}); else hubGo(w, pg.dataset.page);
         return;
@@ -5626,7 +5661,7 @@ const hub = defineWindow({
       const act = t.closest("[data-act]");
       if (act && act.dataset.act === "toggle" && !act.disabled && !act.classList.contains("dis")) setOpen(x, !listedOpen(x));
     };
-    q(".themes").onclick = e => { const t = e.target.closest("[data-theme]"); if (t) pickTheme(t.dataset.theme); };
+    q(".themelist").onclick = e => { const t = e.target.closest("[data-theme]"); if (t) pickTheme(t.dataset.theme); };
     w.body.querySelectorAll(".seg").forEach(sg => sg.onclick = e => {
       const po = e.target.closest("[data-popopen]");
       if (po) { w.popOpen = w.popOpen === po.dataset.popopen ? null : po.dataset.popopen; renderAll(); return; }
@@ -5889,6 +5924,10 @@ const hub = defineWindow({
       yes.className = DESTRUCTIVE.test(w.ask.ok) ? "danger" : "primary";
       ask.querySelector('[data-ask="no"]').textContent = w.ask.noLabel;
     }
+    // The theme cards again when the packs' themes change (a pack turned on or off, installed or removed).
+    const tl = w.body.querySelector(".themelist"), tall = allThemes();
+    const tkey = JSON.stringify(tall.map(e => [e.theme.id, e.theme.label, e.theme.t, e.pack && e.pack.name]));
+    if (tl.dataset.key !== tkey) { tl.innerHTML = themesHtml(tall); tl.dataset.key = tkey; }
     w.body.querySelectorAll(".th").forEach(t => t.classList.toggle("on", t.dataset.theme === theme.id));
     // A theme's own opacity may sit between the buttons (Midnight's 94%): light the nearest.
     const op = Number(saved.opacity) || 1;
@@ -6256,7 +6295,7 @@ window.axidps = {
       pluginHost.migrateSaved(s);
       migrated = JSON.stringify(s) !== before;
       const t = THEMES.find(x => x.id === s.theme) || THEMES[0];
-      saved = {v: 1, pos: s.pos || {}, open: s.open || {}, cfg: s.cfg || {}, theme: t.id,
+      saved = {v: 1, pos: s.pos || {}, open: s.open || {}, cfg: s.cfg || {}, theme: savedThemeId(s.theme),
         opacity: s.opacity ?? t.look[0], blur: s.blur ?? t.look[1], core: s.core || {}, app: s.app || {},
         tables: Array.isArray(s.tables) ? s.tables : [], custom: s.custom, hideZones: !!s.hideZones, compact: !!s.compact,
         textSize: axidpsText.size(s.textSize),
@@ -6285,6 +6324,8 @@ window.axidps = {
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
         clashOk: Array.isArray(s.clashOk) ? s.clashOk.filter(k => typeof k === "string") : [],
         hubPage: axidpsHub.homePage(s.hubPage),
+        // The store's section last open: Plugins, Cursors or Themes (Get more themes / cursors).
+        storeSection: ["plugins", "cursors", "themes"].includes(s.storeSection) ? s.storeSection : "plugins",
         // The first-run intro: the version of the tour the player last saw (0: none). The old
         // introSeen: true counts as version 1, so the current tour shows once.
         introVersion: Number.isFinite(s.introVersion) ? s.introVersion : s.introSeen === true ? 1 : 0,
@@ -6311,6 +6352,24 @@ window.axidps = {
   plugins(list) {
     refit();
     pluginHost.setList(list);
+    // A pack theme in use: its pack turned off, removed or back.
+    const now = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList);
+    if (JSON.stringify(now) !== JSON.stringify(theme)) { applyTheme(); renderAll(); }
+  },
+  // The enabled packs' fonts (host: right after each plugin list; the preview: /_fonts.json):
+  // [{plugin, family: "<pluginId> <Family>", data: a data: URL}], as @font-face rules in one
+  // <style id="pack-fonts">, replaced each time. The theme is applied again with them.
+  packFonts(fonts) {
+    packFontList = Array.isArray(fonts) ? fonts : [];
+    let st = document.getElementById("pack-fonts");
+    if (!st) {
+      st = document.createElement("style");
+      st.id = "pack-fonts";
+      document.head.appendChild(st);
+    }
+    st.textContent = axidpsThemes.fontFaceCss(packFontList);
+    applyTheme();
+    renderAll();
   },
   // The Store tab's list and state (host: on start, after each fetch, install or uninstall).
   store(payload) {
@@ -6476,7 +6535,7 @@ window.axidps = {
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
   posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm,
   hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast, typing: pluginTyping,
-  openPage: openPluginHubPage});
+  openPage: openPluginHubPage, packFonts: f => window.axidps.packFonts(f)});
 renderAll();
 
 // index.html?demo: sample data, for working on the page without a game (?demo&edit: edit mode).

@@ -2661,3 +2661,26 @@ test("window.toggle with a hub page's id opens the hub on the plugin's page", ()
   h.handle(hubEnt, { type: "toggle", window: "s" });
   assert.deepStrictEqual(opened, ["x.y"]);
 }));
+
+// R4: the browser preview (`axidps plugin preview`) lists plugins from /plugins.json and the pack
+// fonts from /_fonts.json; the page gets those as the host would send them (axidps.packFonts).
+test("fetchList: the preview's plugin list keeps themes, and its fonts go to packFonts", async () => {
+  const list = [plugin("kappa.forge", { windows: [], themes: [{ format: 1, id: "forge" }] })];
+  const fonts = [{ plugin: "kappa.forge", family: "kappa.forge Grenze-Bold", data: "data:font/woff2;base64,AAAA" }];
+  const got = [];
+  const was = global.fetch;
+  global.fetch = url => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/plugins.json" ? list : url === "/_fonts.json" ? fonts : null) });
+  try {
+    const h = Object.assign(Object.create(ph.host), { list: [], demoExtra: [], refresh() {},
+      env: { hosted: false, packFonts: f => got.push(f) } });
+    assert.strictEqual(await h.fetchList(), true);
+    assert.deepStrictEqual(h.list[0].themes, [{ format: 1, id: "forge" }]);
+    assert.deepStrictEqual(got, [fonts]);
+    // No fonts route (an older preview): an empty list, the plugins still load.
+    global.fetch = url => url === "/plugins.json" ? Promise.resolve({ ok: true, json: () => Promise.resolve(list) })
+      : Promise.resolve({ ok: false, json: () => Promise.resolve(null) });
+    got.length = 0;
+    assert.strictEqual(await h.fetchList(), true);
+    assert.deepStrictEqual(got, [[]]);
+  } finally { global.fetch = was; }
+});

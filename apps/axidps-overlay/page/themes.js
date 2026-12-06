@@ -146,7 +146,7 @@ const axidpsThemes = (() => {
     if (typeof f !== "string") return null;
     if (own(STACKS, f)) return STACKS[f];
     if (isObj(fontFamilies) && own(fontFamilies, f) && typeof fontFamilies[f] === "string")
-      return `"${fontFamilies[f].replace(/["\\<>]/g, "")}", ${SYS}`;
+      return `"${familyName(fontFamilies[f])}", ${SYS}`;
     return null;
   }
 
@@ -225,6 +225,62 @@ const axidpsThemes = (() => {
     for (const [k, v] of Object.entries(fx.vars || {})) style.setProperty(k, v);
   }
 
-  return {TOKENS, BUILTIN, FX_CLASSES, FX_VARS, compile, bloodStops, applyFx};
+  // ---- content packs' themes and fonts ----------------------------------------------------------
+
+  // A pack font's CSS family name with only safe characters ([\w .-]; anything else dropped), as
+  // the page registers it and theme stacks name it. The host scopes it: "<pluginId> <Family>".
+  const familyName = f => String(f == null ? "" : f).replace(/[^\w .-]/g, "");
+  const FONT_DATA = /^data:font\/(woff2|ttf);base64,[A-Za-z0-9+/]+=*$/;
+  // The host's pack fonts ([{plugin, family, data}], axidps.packFonts) that can be used.
+  const goodFonts = fonts => (Array.isArray(fonts) ? fonts : []).filter(f => isObj(f) && typeof f.data === "string" &&
+    FONT_DATA.test(f.data) && familyName(f.family));
+  // The page's @font-face rules for the pack fonts (one <style id="pack-fonts">, replaced each time).
+  function fontFaceCss(fonts) {
+    return goodFonts(fonts).map(f => `@font-face { font-family: "${familyName(f.family)}"; src: url(${f.data}) ` +
+      `format("${FONT_DATA.exec(f.data)[1] === "woff2" ? "woff2" : "truetype"}"); }`).join("\n");
+  }
+  // One pack's fonts as compile's fontFamilies: the name a theme file uses -> the scoped family.
+  function packFamilies(pluginId, fonts) {
+    const out = {}, pre = familyName(pluginId) + " ";
+    for (const f of goodFonts(fonts)) {
+      const fam = familyName(f.family);
+      if (f.plugin === pluginId && fam.startsWith(pre)) out[fam.slice(pre.length)] = fam;
+    }
+    return out;
+  }
+  // Every theme to pick from: [{theme, pack: {id, name} | null}], the built-ins first, then each
+  // pack's themes as "<pluginId>/<themeId>". `packs`: the host's plugin list (a switched-off or
+  // broken pack comes with no themes); `fonts`: the pack fonts. A file compile can't use is left out.
+  function allThemes(packs, fonts) {
+    const out = BUILTIN.map(f => ({theme: compile(f), pack: null}));
+    for (const p of Array.isArray(packs) ? packs : []) {
+      if (!isObj(p) || typeof p.id !== "string" || !p.id || p.error || !Array.isArray(p.themes)) continue;
+      const fams = packFamilies(p.id, fonts);
+      const pack = {id: p.id, name: typeof p.name === "string" && p.name ? p.name : p.id};
+      for (const file of p.themes.slice(0, 8)) {
+        let c = null;
+        try { c = build(file, fams); } catch (e) { c = null; }
+        if (c) out.push({theme: Object.assign(c, {id: p.id + "/" + c.id}), pack});
+      }
+    }
+    return out;
+  }
+  // The theme a saved id names: a built-in, or a pack's while it's there; else Midnight. The saved
+  // id itself is never changed, so a pack's theme comes back with the pack.
+  function resolveTheme(id, packs, fonts) {
+    const all = allThemes(packs, fonts);
+    const hit = all.find(e => e.theme.id === id);
+    return (hit || all[0]).theme;
+  }
+  // The pack fonts a compiled theme uses ([{family, data}]), for plugin frames' look.
+  function themeFonts(theme, fonts) {
+    const st = (theme && theme.s) || {};
+    const used = [st.font, st.tfont].filter(x => typeof x === "string").join(",");
+    return goodFonts(fonts).filter(f => used.includes(`"${familyName(f.family)}"`))
+      .map(f => ({family: familyName(f.family), data: f.data}));
+  }
+
+  return {TOKENS, BUILTIN, FX_CLASSES, FX_VARS, compile, bloodStops, applyFx, familyName, fontFaceCss, packFamilies,
+    allThemes, resolveTheme, themeFonts};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemes;

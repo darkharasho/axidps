@@ -861,3 +861,8 @@ test("homePage: the sidebar page to open on next time (a window's or plugin's pa
   assert.strictEqual(H.homePage("nope"), "windows");
   assert.strictEqual(H.homePage(undefined), "windows");
 });
+
+test("search finds Get more themes on Appearance", () => {
+  const hit = H.searchSettings("more themes", H.searchEntries({}))[0];
+  assert.deepStrictEqual([hit.label, hit.page, hit.anchor], ["Get more themes", "appearance", "more-themes"]);
+});

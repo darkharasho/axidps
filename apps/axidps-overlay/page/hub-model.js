@@ -527,6 +527,7 @@ const axidpsHub = (() => {
   // searchEntries, as they change.
   const SETTINGS = [
     ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast obsidian break colour color"],
+    ["Get more themes", "appearance", "more-themes", "marketplace store theme packs download new"],
     ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
     ["Blur behind", "appearance", "blur", "background soften"],
     ["Corners", "appearance", "corners", "round radius square"],

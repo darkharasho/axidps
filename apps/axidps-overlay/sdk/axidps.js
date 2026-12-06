@@ -177,6 +177,22 @@ b, strong { font-weight: 600; }
     };
 
     const doc = win.document;
+    // A pack theme's fonts (look.fonts: [{family, data}], data: URLs): one <style>, replaced each look.
+    let fontStyle = null;
+    const FONT_DATA = /^data:font\/(woff2|ttf);base64,[A-Za-z0-9+/]+=*$/;
+    const goodFonts = fs => (Array.isArray(fs) ? fs : []).filter(f => f && typeof f === "object" &&
+      typeof f.family === "string" && typeof f.data === "string" && FONT_DATA.test(f.data));
+    function applyFonts(fonts) {
+      if (!doc || !doc.createElement) return;
+      const css = goodFonts(fonts).map(f => `@font-face { font-family: "${f.family.replace(/[^\w .-]/g, "")}"; ` +
+        `src: url(${f.data}) format("${FONT_DATA.exec(f.data)[1] === "woff2" ? "woff2" : "truetype"}"); }`).join("\n");
+      if (!fontStyle) {
+        if (!css) return;
+        fontStyle = doc.createElement("style");
+        (doc.head || doc.documentElement).appendChild(fontStyle);
+      }
+      fontStyle.textContent = css;
+    }
     let inPage = false; // a page in the hub's Options (the `frame` event): the hub's own text size
     function applyLook(l) {
       if (!doc || !doc.documentElement) return;
@@ -185,6 +201,7 @@ b, strong { font-weight: 600; }
         if (/^[a-z-]+$/.test(k) && typeof v === "string") root.setProperty("--" + k, v);
       }
       const st = l.style || {};
+      applyFonts(l.fonts);
       if (typeof st.font === "string") root.setProperty("--font", st.font);
       for (const k of ["r", "rs", "bw"]) if (typeof st[k] === "number") root.setProperty("--" + k, st[k] + "px");
       // The text size and compact mode: --fs, --rh and --bh as the page's own windows have them.
@@ -234,7 +251,7 @@ b, strong { font-weight: 600; }
           // textScale: the text size as a factor (1 = Normal; a page without the setting sends none).
           const ts = typeof m.textScale === "number" ? textSize(Math.round(m.textScale * 100)) / 100 : 1;
           const l = {theme: m.theme, tokens: m.tokens, style: m.style, opacity: m.opacity, compact: m.compact, rows: m.rows,
-            textScale: ts};
+            textScale: ts, fonts: goodFonts(m.fonts).map(f => ({family: f.family, data: f.data}))};
           applyLook(l);
           emit("look", l);
           break;

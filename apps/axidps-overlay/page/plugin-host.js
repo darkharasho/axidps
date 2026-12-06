@@ -959,11 +959,17 @@
         });
       }
     },
+    // The preview's plugin list, then its pack fonts (/_fonts.json, the same list the host sends to
+    // axidps.packFonts after each scan; none from a preview without the route).
     fetchList() {
       return fetch("/plugins.json").then(r => r.ok ? r.json() : null).then(list => {
         if (!Array.isArray(list)) return false;
         this.setList(list);
-        return true;
+        const fonts = () => fetch("/_fonts.json").then(r => r.ok ? r.json() : null).catch(() => null);
+        return fonts().then(f => {
+          if (this.env && typeof this.env.packFonts === "function") this.env.packFonts(Array.isArray(f) ? f : []);
+          return true;
+        });
       }).catch(() => false);
     },
 
