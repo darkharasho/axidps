@@ -11,6 +11,7 @@ pub mod manifest;
 pub mod scan;
 pub mod serve;
 pub mod sign;
+pub mod theme;
 pub mod tree;
 pub mod trust;
 pub mod watch;
