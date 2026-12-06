@@ -23,7 +23,7 @@ use axidps_core::processor::{FightOutcome, Processor};
 use axidps_core::relay::client::{Cmd, Relay};
 use axidps_core::relay::sharing::{Link, Sharing};
 use axidps_core::relay::wire::{WireCombat, room_id};
-use axidps_core::relay::rpc_client::{HealingStats, SelfId};
+use axidps_core::relay::rpc_client::{HealingStats, Peers, SelfId};
 use axidps_core::relay::{DEFAULT_RELAY_URL, evtc_rpc, link};
 use axidps_core::replay::{Player, Recorder, Step, apply};
 use axidps_core::rules::{self, Trigger, WvwRules};
@@ -265,6 +265,13 @@ struct RelayLink {
     /// Accounts heard on the relay in this room: their events from the healing stats server
     /// are copies, and the relay's are used.
     relay_seen: std::collections::BTreeSet<String>,
+    /// Our side on the healing stats server (a holdover until the gw2-squad-share spec is
+    /// agreed): our events in the addon's format, the peers last listed and when, and the
+    /// client's session count last seen.
+    addon_out: link::AddonOut,
+    addon_peers: Peers,
+    addon_peers_at: Option<Instant>,
+    addon_sessions: u64,
 }
 
 impl RelayLink {
@@ -285,6 +292,55 @@ impl RelayLink {
             addon_as: None,
             addon_clocks: link::PeerClocks::default(),
             relay_seen: Default::default(),
+            addon_out: link::AddonOut::default(),
+            addon_peers: Peers::new(),
+            addon_peers_at: None,
+            addon_sessions: 0,
+        }
+    }
+
+    /// Send addon users our side, while connected there: squadmates not on the relay as peers
+    /// (checked at most once a second, and on a map or POV change), our events for step `s`,
+    /// and our combat enter again when a peer or a new stream joins mid-fight.
+    fn feed_addon(&mut self, reg: &axidps_core::registry::Registry, s: &Step) {
+        let Some(hs) = &self.addon else {
+            return;
+        };
+        if self.addon_as.is_none() {
+            return;
+        }
+        let mut enter_again = false;
+        let sessions = hs.sessions();
+        if sessions != self.addon_sessions {
+            self.addon_sessions = sessions;
+            enter_again = true;
+        }
+        let now = Instant::now();
+        let changed = matches!(s, Step::Push(_, Event::Pov { .. } | Event::Map { .. }));
+        if changed
+            || self
+                .addon_peers_at
+                .is_none_or(|a| now.duration_since(a) >= Duration::from_secs(1))
+        {
+            self.addon_peers_at = Some(now);
+            let peers = link::addon_peers(reg, &self.relay_seen);
+            if peers.iter().any(|(a, id)| self.addon_peers.get(a) != Some(id)) {
+                enter_again = true;
+            }
+            hs.set_peers(peers.clone());
+            self.addon_peers = peers;
+        }
+        if let Step::Push(t, ev) = s {
+            for e in self.addon_out.events(reg, *t, ev) {
+                hs.send(e);
+            }
+        }
+        let in_combat = reg.pov().and_then(|p| reg.agent(p)).is_some_and(|a| a.in_combat);
+        if enter_again
+            && in_combat
+            && let Some(e) = self.addon_out.enter(reg, self.last_time)
+        {
+            hs.send(e);
         }
     }
 
@@ -656,6 +712,7 @@ impl App {
             link.relay.send(Cmd::Active(rec));
         }
         link.want_addon(reg);
+        link.feed_addon(reg, s);
     }
 
     /// Push the heals and condition ticks peers relayed since the last call, at the local times
@@ -715,6 +772,10 @@ impl App {
                 return;
             };
             let reg = self.processor.registry();
+            // Another axidps's: it reaches us over the relay.
+            if f.ev.from_axidps {
+                continue;
+            }
             let Some((_, account)) = link::rpc_sender(reg, f.sender) else {
                 continue;
             };

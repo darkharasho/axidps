@@ -3,9 +3,10 @@
 //! stream of `Message { bytes blob = 1; }`, each blob one packed little-endian message.
 //!
 //! axidps registers itself (account and instance id) so that addon users, who list their squad
-//! as peers, have their heals forwarded to it, and reads the `CombatEvent`s that come back. See
-//! the gw2-squad-share proposal, `docs/existing/healing-stats.md`, for the protocol as read from
-//! the addon's source.
+//! as peers, have their heals forwarded to it, and reads the `CombatEvent`s that come back. It
+//! also lists its own squad as peers and sends its heals the way the addon would, so addon users
+//! see them. This is a holdover until the gw2-squad-share spec is agreed; see that proposal's
+//! `docs/existing/healing-stats.md` for the protocol as read from the addon's source.
 
 /// The healing stats server's default address.
 pub const DEFAULT_URL: &str = "https://evtc-rpc.kappa322.com";
@@ -16,13 +17,22 @@ pub const PATH: &str = "/evtc_rpc.evtc_rpc/Connect";
 const VERSION: u32 = 1;
 const REGISTER_SELF: u32 = 1;
 const SET_SELF_ID: u32 = 2;
+const ADD_PEER: u32 = 3;
+const REMOVE_PEER: u32 = 4;
 const COMBAT_EVENT: u32 = 5;
+
+/// Written into the `cbtevent` padding (bytes 60..64, which arcdps and the addon leave alone) on
+/// events axidps sends, so another axidps can tell them apart: it gets the same heals over the
+/// relay.
+const AXIDPS_MARK: [u8; 4] = *b"axi1";
 
 /// arcdps `cbtevent`, the 64 bytes the addon sends, with the fields axidps reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CbtEvent {
     /// The sender's `timeGetTime()` in ms: its own clock, not ours.
     pub time: u64,
+    /// On `CBTS_ENTERCOMBAT`, the subgroup.
+    pub dst_agent: u64,
     pub value: i32,
     pub buff_dmg: i32,
     pub skillid: u32,
@@ -38,6 +48,10 @@ pub struct CbtEvent {
     pub is_statechange: u8,
     pub is_shields: u8,
     pub is_offcycle: u8,
+    /// On `CBTS_EXITCOMBAT`, the addon's "last damage" time, written over `iff..=is_moving`.
+    pub last_damage: u64,
+    /// Sent by axidps ([`AXIDPS_MARK`]).
+    pub from_axidps: bool,
 }
 
 const CBT_LEN: usize = 64;
@@ -47,8 +61,12 @@ impl CbtEvent {
         let b: &[u8; CBT_LEN] = b.get(..CBT_LEN)?.try_into().ok()?;
         let u16_at = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
         let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        // On an exit, iff..=is_moving hold the last damage time instead.
+        let exit = b[56] == CBTS_EXITCOMBAT;
+        let flag = |o: usize| if exit { 0 } else { b[o] };
         Some(Self {
             time: u64::from_le_bytes(b[0..8].try_into().unwrap()),
+            dst_agent: u64::from_le_bytes(b[16..24].try_into().unwrap()),
             value: u32_at(24) as i32,
             buff_dmg: u32_at(28) as i32,
             skillid: u32_at(36),
@@ -56,21 +74,27 @@ impl CbtEvent {
             dst_instid: u16_at(42),
             src_master_instid: u16_at(44),
             dst_master_instid: u16_at(46),
-            iff: b[48],
-            buff: b[49],
-            result: b[50],
-            is_activation: b[51],
-            is_buffremove: b[52],
+            iff: flag(48),
+            buff: flag(49),
+            result: flag(50),
+            is_activation: flag(51),
+            is_buffremove: flag(52),
             is_statechange: b[56],
             is_shields: b[58],
             is_offcycle: b[59],
+            last_damage: if exit {
+                u64::from_le_bytes(b[48..56].try_into().unwrap())
+            } else {
+                0
+            },
+            from_axidps: b[60..64] == AXIDPS_MARK,
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn to_bytes(self) -> [u8; CBT_LEN] {
+    pub fn to_bytes(self) -> [u8; CBT_LEN] {
         let mut b = [0u8; CBT_LEN];
         b[0..8].copy_from_slice(&self.time.to_le_bytes());
+        b[16..24].copy_from_slice(&self.dst_agent.to_le_bytes());
         b[24..28].copy_from_slice(&self.value.to_le_bytes());
         b[28..32].copy_from_slice(&self.buff_dmg.to_le_bytes());
         b[36..40].copy_from_slice(&self.skillid.to_le_bytes());
@@ -86,6 +110,12 @@ impl CbtEvent {
         b[56] = self.is_statechange;
         b[58] = self.is_shields;
         b[59] = self.is_offcycle;
+        if self.is_statechange == CBTS_EXITCOMBAT {
+            b[48..56].copy_from_slice(&self.last_damage.to_le_bytes());
+        }
+        if self.from_axidps {
+            b[60..64].copy_from_slice(&AXIDPS_MARK);
+        }
         b
     }
 }
@@ -108,17 +138,41 @@ fn blob(kind: u32, body: &[u8]) -> Vec<u8> {
 /// `RegisterSelf`: our instance id and account name as arcdps gives it (`:Name.1234`). `None`
 /// for a name that does not fit its one-byte length.
 pub fn register_self(id: u16, account: &str) -> Option<Vec<u8>> {
+    named(REGISTER_SELF, id, account)
+}
+
+/// `{u16 id, u8 len, name}`, the body of `RegisterSelf` and `AddPeer`.
+fn named(kind: u32, id: u16, account: &str) -> Option<Vec<u8>> {
     let len = u8::try_from(account.len()).ok().filter(|&l| l > 0)?;
     let mut body = Vec::with_capacity(3 + account.len());
     body.extend_from_slice(&id.to_le_bytes());
     body.push(len);
     body.extend_from_slice(account.as_bytes());
-    Some(blob(REGISTER_SELF, &body))
+    Some(blob(kind, &body))
 }
 
 /// `SetSelfId`: our instance id after a map change.
 pub fn set_self_id(id: u16) -> Vec<u8> {
     blob(SET_SELF_ID, &id.to_le_bytes())
+}
+
+/// `AddPeer`: a squad member the server should forward our events to, by its instance id and
+/// account. `None` for a name that does not fit.
+pub fn add_peer(id: u16, account: &str) -> Option<Vec<u8>> {
+    named(ADD_PEER, id, account)
+}
+
+/// `RemovePeer`: stop forwarding to the peer listed under this instance id.
+pub fn remove_peer(id: u16) -> Vec<u8> {
+    blob(REMOVE_PEER, &id.to_le_bytes())
+}
+
+/// `CombatEvent`: one of our events. The server fills in `SenderInstanceId` on the copies it
+/// forwards; clients send 0.
+pub fn combat_event(ev: &CbtEvent) -> Vec<u8> {
+    let mut body = ev.to_bytes().to_vec();
+    body.extend_from_slice(&0u16.to_le_bytes());
+    blob(COMBAT_EVENT, &body)
 }
 
 /// A blob from the server: a forwarded `CombatEvent`, else `None` (other types are ignored, as
@@ -238,8 +292,10 @@ impl Deframer {
 }
 
 /// arcdps `CBTS_ENTERCOMBAT` / `CBTS_EXITCOMBAT`.
-const CBTS_ENTERCOMBAT: u8 = 1;
-const CBTS_EXITCOMBAT: u8 = 2;
+pub const CBTS_ENTERCOMBAT: u8 = 1;
+pub const CBTS_EXITCOMBAT: u8 = 2;
+/// arcdps `IFF_FOE`.
+pub const IFF_FOE: u8 = 1;
 /// Glyph of the Stars: only ever heals downed players, but the game doesn't mark it so (the
 /// addon patches it the same way).
 const GLYPH_OF_THE_STARS: u32 = 55026;
@@ -327,6 +383,43 @@ mod tests {
         assert_eq!(set_self_id(7), [1, 0, 0, 0, 2, 0, 0, 0, 7, 0]);
         assert!(register_self(1, "").is_none());
         assert!(register_self(1, &"x".repeat(256)).is_none());
+        assert_eq!(
+            add_peer(0x0102, ":B.2").unwrap(),
+            [1, 0, 0, 0, 3, 0, 0, 0, 2, 1, 4, b':', b'B', b'.', b'2']
+        );
+        assert_eq!(remove_peer(9), [1, 0, 0, 0, 4, 0, 0, 0, 9, 0]);
+    }
+
+    #[test]
+    fn our_events_match_the_addon_layout() {
+        // A combat exit carries the last damage time over iff..=is_moving, and our mark.
+        let exit = CbtEvent {
+            time: 16_909_060,
+            src_instid: 7,
+            is_statechange: CBTS_EXITCOMBAT,
+            last_damage: 1_234_605_616_436_508_552,
+            from_axidps: true,
+            ..Default::default()
+        };
+        let b = combat_event(&exit);
+        assert_eq!(b.len(), 8 + 66);
+        assert_eq!(&b[..8], &[1, 0, 0, 0, 5, 0, 0, 0]);
+        let ev = &b[8..72];
+        assert_eq!(&ev[0..8], &16_909_060u64.to_le_bytes());
+        assert_eq!(&ev[40..42], &7u16.to_le_bytes());
+        assert_eq!(&ev[48..56], &1_234_605_616_436_508_552u64.to_le_bytes());
+        assert_eq!(ev[56], CBTS_EXITCOMBAT);
+        assert_eq!(&ev[60..64], b"axi1");
+        assert_eq!(&b[72..], &[0, 0]);
+        // Read back as the server would forward it.
+        let mut fwd = b.clone();
+        fwd[72..].copy_from_slice(&7u16.to_le_bytes());
+        assert_eq!(parse_blob(&fwd), Some(Forwarded { sender: 7, ev: exit }));
+        // An enter's subgroup is dst_agent.
+        let enter = CbtEvent { is_statechange: CBTS_ENTERCOMBAT, dst_agent: 3, ..exit };
+        let b = combat_event(&enter);
+        assert_eq!(&b[8 + 16..8 + 24], &3u64.to_le_bytes());
+        assert_eq!(&b[8 + 48..8 + 56], &[0; 8], "last damage only on exit");
     }
 
     #[test]

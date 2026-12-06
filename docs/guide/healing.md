@@ -2,8 +2,8 @@
 
 axidps counts healing and barrier itself; you don't need a separate healing addon. Squadmates
 who run axidps can also share theirs with you over the **relay**, so everyone sees the whole
-group's healing. Squadmates who share through the **arcdps healing stats** addon count too: see
-[arcdps healing stats users](#arcdps-healing-stats-users).
+group's healing. Squadmates who share through the **arcdps healing stats** addon count too, and
+see yours: see [arcdps healing stats users](#arcdps-healing-stats-users).
 
 ## What the game tells you
 
@@ -84,26 +84,32 @@ your account name, the room hash, and the batches.
 
 Squadmates who run arcdps with the healing stats addon, with its sharing turned on, send their
 heals to that addon's server. With **Share healing and condi damage** on, axidps connects there
-too, so their healing and barrier show in the Healing window, Details and logs like a relay
-squadmate's.
+too. Their healing and barrier show in the Healing window, Details and logs like a relay
+squadmate's, and yours show in their addon like another addon user's.
 
 - **When:** like the relay, while you are in a squad or party and your account name is known.
   If the connection drops it tries again after 1 s, doubling up to 30 s.
 - **What is sent:** your account name and your character's id on the current map (the game's
-  instance id), so the server knows where to send squadmates' heals. Nothing else: your own
-  heals don't reach addon users yet.
+  instance id); the account names and ids of squadmates who aren't on the relay, so the server
+  knows who to pass your heals to; and, in the addon's own format, the healing and barrier you
+  (or your minions) give, when you enter and leave combat, and the time of your latest damage
+  (at most once a second), which the addon uses to time the fight. Damage amounts, buffs and
+  anything else aren't sent.
 - **What you get:** heals and barrier the addon reports that its user (or their minions) gave
   or received, and when they enter and leave combat. As with the relay, their heals count only
   while they are in combat.
 - **Same map only.** The addon names players by their id on the map, so heals arrive only from
   squadmates on your map instance.
-- **One copy.** A squadmate who shares both ways counts once: the relay's copy is used.
+- **One copy.** A squadmate who shares both ways counts once: the relay's copy is used. Two
+  axidps users don't send each other anything through the addon's server.
 - **One connection per account.** If you also run the addon on the same account, the server
   keeps one of the two connections; axidps then stays off that server for 30 minutes so they
   don't keep replacing each other.
 
 The server is `evtc-rpc.kappa322.com`, run by the addon's author, who agreed to axidps
-connecting. Like the relay, it sees what is listed above.
+connecting. Like the relay, it sees what is listed above. axidps uses the addon's current format
+until the shared format proposed in
+[gw2-squad-share](https://github.com/darkharasho/gw2-squad-share) is agreed.
 
 ### The sharing mark
 
