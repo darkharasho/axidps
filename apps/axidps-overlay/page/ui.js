@@ -27,8 +27,9 @@ const chartPads = () => [Math.round(40 * textScale()), Math.round(16 * textScale
 // ---- themes --------------------------------------------------------------------------------
 
 // A theme is a full style: every colour token index.html uses (the glyph and chart inks read them
-// too), the shape and type (s), and the look it starts with (opacity, blur), which the hub can
-// change afterwards.
+// too), the shape and type (s), the look it starts with (opacity, blur), which the hub can change
+// afterwards, and its effects (fx). The built-in themes are theme files (themes.js BUILTIN, the same
+// JSON a content pack ships) compiled by axidpsThemes.compile:
 //   s.font: CSS font stack (IBM Plex Sans, Fira Code and Lato are bundled in fonts/)
 //   s.fs: font size, s.r: window corner radius, s.rs: control radius, s.bw: border width,
 //   s.rh: table row height, s.bh: title bar height (px)
@@ -36,62 +37,15 @@ const chartPads = () => [Math.round(40 * textScale()), Math.round(16 * textScale
 //   s.rows: meter row bars "fill" (behind the name) | "line" (thin bar under it)
 //   s.caps: uppercase titles and headers
 //   s.tfont: the window names' font, when not s.font (Cinzel is bundled for this)
-//   s.fx: the theme's own row bar look in Full and Whole row (rowBar): "glass" a class-colour
-//     bar with a sheen and a bright end, "blood" a dark red bar with a red-hot end instead of the
-//     class colour. A theme's other touches (window glow, icon tint) live in index.html under
-//     body.theme-<id>.
+//   s.bars: the row bar look in Full and Whole row (rowBar): "plain", "glass" a class-colour bar
+//     with a sheen and a bright end, "blood" a dark bar with a hot end instead of the class colour
+//   fx: {classes, vars}, the theme's other touches (window light, edge glow, title seam, icon tint,
+//     blood stops) as body classes and CSS variables for index.html's fx-* rules (applyTheme)
 //   look: [opacity 0.2-1, backdrop blur 0-3]
-const TOKENS = ["bg", "bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi", "text", "title",
-  "dim", "faint", "accent", "accent-hi", "accent-line", "accent-soft", "good", "bad", "tip"];
+const TOKENS = axidpsThemes.TOKENS;
 // The tokens that are window surfaces: the opacity setting applies to them.
 const SURFACES = ["bg", "bar", "raise", "raise-hi"];
-const SYS = 'system-ui, "DejaVu Sans", sans-serif';
-const THEMES = [
-  {id: "midnight", label: "Midnight", t: ["#12151b", "#12151b", "#1a1e26", "#222833", "#232a35", "#2e3746",
-    "#242a34", "#343c49", "#e8eaee", "#f2f4f7", "#8d96a5", "#646d7a", "#7aa2f7", "#a9c1ff", "#34456a",
-    "rgba(122,162,247,.13)", "#9ece6a", "#f7768e", "#0b0d11"],
-  s: {font: '"IBM Plex Sans", ' + SYS, fs: 12, r: 10, rs: 6, bw: 1, rh: 21, bh: 32, bar: "flat", rows: "fill"},
-  look: [0.94, 1]},
-  {id: "glass", label: "Glass", t: ["#0e1422", "#0e1422", "#1a2336", "#24304a", "#223050", "#2d3f66",
-    "#2a3550", "#3d4c6e", "#f1f5fb", "#dfe7f5", "#9aa8c0", "#71809a", "#8ab4ff", "#bcd3ff", "#33507f",
-    "rgba(138,180,255,.16)", "#7ee0a1", "#ff8fa3", "#0a0f1a"],
-  s: {font: '"IBM Plex Sans", ' + SYS, fs: 12, r: 14, rs: 8, bw: 1, rh: 21, bh: 30, bar: "flat", rows: "line"},
-  look: [0.62, 3]},
-  {id: "terminal", label: "Terminal", t: ["#040805", "#07100a", "#0a160d", "#0f2114", "#0c1a10", "#143020",
-    "#173a22", "#24593a", "#b8f5c0", "#7dffa0", "#5f9a6a", "#3f6b49", "#39ff88", "#a4ffc6", "#1d5c34",
-    "rgba(57,255,136,.12)", "#39ff88", "#ff5f56", "#020403"],
-  s: {font: '"Fira Code", monospace', fs: 11.5, r: 0, rs: 0, bw: 1, rh: 18, bh: 26, bar: "line", rows: "line",
-    caps: true}, look: [0.9, 0]},
-  {id: "ember", label: "Ember", t: ["#1a1512", "#241c17", "#211a15", "#2b221b", "#2e241d", "#3d3026",
-    "#3a2e24", "#4d3d30", "#f0e6d8", "#e8c77f", "#a89580", "#7d6c5a", "#e8b04a", "#f6cd7d", "#5c4523",
-    "rgba(232,176,74,.14)", "#a7c957", "#e86a5a", "#110d0b"],
-  s: {font: "Lato, " + SYS, fs: 12.5, r: 3, rs: 2, bw: 1, rh: 20, bh: 30, bar: "fill", rows: "fill", caps: true},
-  look: [1, 0]},
-  {id: "verdant", label: "Verdant", t: ["#121a17", "#18231f", "#1b2924", "#22332c", "#1f2c27", "#2a3b34",
-    "#25342e", "#33463e", "#e2ece7", "#c9d8d1", "#8aa198", "#66796f", "#4fd1a5", "#8ee5c6", "#2a5446",
-    "rgba(79,209,165,.14)", "#a3d977", "#f08a7e", "#0b110f"],
-  s: {font: '"IBM Plex Sans", ' + SYS, fs: 12, r: 10, rs: 6, bw: 1, rh: 21, bh: 30, bar: "flat", rows: "fill"},
-  look: [0.85, 1]},
-  {id: "frost", label: "Frost", t: ["#f5f7fa", "#e8ecf2", "#e9edf3", "#dfe5ee", "#e2e7ee", "#d4dbe5",
-    "#cdd5df", "#b5c0ce", "#1d2430", "#2e3747", "#5c6878", "#808b9a", "#2f6fdb", "#1d55b5", "#a9c2ee",
-    "rgba(47,111,219,.12)", "#2f8a3e", "#c8324a", "#ffffff"],
-  s: {font: "Lato, " + SYS, fs: 12.5, r: 10, rs: 6, bw: 1, rh: 20, bh: 30, bar: "flat", rows: "line"},
-  look: [0.8, 2]},
-  {id: "contrast", label: "Contrast", t: ["#000000", "#0d0d0d", "#0a0a0a", "#1a1a1a", "#141414", "#2a2a2a",
-    "#5a5a5a", "#8a8a8a", "#ffffff", "#ffffff", "#d0d0d0", "#b0b0b0", "#ffd400", "#ffe866", "#8a7300",
-    "rgba(255,212,0,.18)", "#3dff7a", "#ff4d6a", "#000000"],
-  s: {font: SYS, fs: 13, r: 0, rs: 0, bw: 2, rh: 21, bh: 30, bar: "fill", rows: "fill"}, look: [1, 0]},
-  {id: "obsidian", label: "Obsidian", t: ["#0e0c12", "#0e0c12", "#17141c", "#201c27", "#1d1a23", "#2a2532",
-    "#2a2531", "#3d3647", "#f2ecf2", "#ffffff", "#9a90a4", "#6e6478", "#ff6a1f", "#ffb36b", "#5a2a12",
-    "rgba(255,106,31,.15)", "#9fd27a", "#ff7a8a", "#08070a"],
-  s: {font: '"IBM Plex Sans", ' + SYS, fs: 12, r: 14, rs: 4, bw: 1, rh: 21, bh: 32, bar: "flat", rows: "fill",
-    fx: "glass"}, look: [0.9, 2]},
-  {id: "break", label: "Break", t: ["#000000", "#000000", "#0a0a0a", "#141414", "#111111", "#1c1c1c",
-    "#1f1f1f", "#333333", "#d9d4cc", "#f4efe6", "#8a857d", "#5c5c5c", "#e00000", "#ff3a3a", "#6e0000",
-    "rgba(224,0,0,.14)", "#8fbf6a", "#ff4d4d", "#000000"],
-  s: {font: '"Fira Code", monospace', tfont: "Cinzel, Georgia, serif", fs: 11.5, r: 0, rs: 0, bw: 1, rh: 21, bh: 34,
-    bar: "flat", rows: "fill", fx: "blood", caps: true}, look: [1, 0]},
-];
+const THEMES = axidpsThemes.BUILTIN.map(f => axidpsThemes.compile(f));
 const OPACITY = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2];
 const STEP = 100 / (OPACITY.length - 1); // each step's share of the slider width
 const BLUR = ["Off", "Soft", "Medium", "Strong"];
@@ -134,7 +88,8 @@ function applyTheme() {
   b.toggle("bar-flat", st.bar === "flat");
   b.toggle("bar-line", st.bar === "line");
   b.toggle("caps", !!st.caps);
-  THEMES.forEach(t => b.toggle("theme-" + t.id, t === theme));
+  // The theme's effects, the last theme's cleared.
+  axidpsThemes.applyFx(theme.fx, document.body, root);
   root.setProperty("--tfont", st.tfont || st.font);
   // Fonts load asynchronously: lay out and report again once they have.
   setTimeout(renderAll, 300);
@@ -1706,16 +1661,16 @@ function colsOf(w) {
 }
 
 // A row's bar, `frac` percent long in its profession colour (theme rows style). A bars window's row
-// is one block, so Full and Whole row draw alike there. A theme's s.fx draws Full and Whole row its
+// is one block, so Full and Whole row draw alike there. A theme's s.bars draws Full and Whole row its
 // own way; Line stays the plain line.
 function rowBar(col, frac) {
   if (rowStyle() === "line") return `linear-gradient(to right, ${col} ${frac}%, transparent ${frac}%) left bottom / 100% 2px no-repeat`;
   // The bright end: the bar's last 2% (at most its whole length).
   const end = ink => `linear-gradient(to right, transparent ${Math.max(0, frac - 2)}%, ${ink} ${Math.max(0, frac - 2)}%, ${ink} ${frac}%, transparent ${frac}%)`;
-  // Blood: index.html sets --blood-a/-b/-end per theme and brighter on your own row.
-  if (theme.s.fx === "blood") return `${end("var(--blood-end)")}, ` +
+  // Blood: applyTheme sets --blood-a/-b/-end (theme.fx), and index.html brighter on your own row.
+  if (theme.s.bars === "blood") return `${end("var(--blood-end)")}, ` +
     `linear-gradient(to right, var(--blood-a) 0%, var(--blood-b) ${frac}%, transparent ${frac}%)`;
-  if (theme.s.fx === "glass") return `${end(col)}, ` +
+  if (theme.s.bars === "glass") return `${end(col)}, ` +
     `linear-gradient(to bottom, rgba(255,255,255,.1), rgba(255,255,255,0) 75%) left top / ${frac}% 100% no-repeat, ` +
     `linear-gradient(to right, ${col}55 ${frac}%, transparent ${frac}%)`;
   return `linear-gradient(to right, ${col}38 ${frac}%, transparent ${frac}%)`;
@@ -4344,8 +4299,8 @@ function lookSample() {
   // The bar sits behind the name (Full, Line) or the whole row (Whole row), as in the windows.
   const whole = rowStyle() === "row";
   const rows = SAMPLE_ROWS.map(([n, v, f], i) => {
-    // A theme's own bar look (s.fx) shows here as in the windows; Line stays the thin line.
-    const fx = theme.s.fx && rowStyle() !== "line";
+    // A theme's own bar look (s.bars) shows here as in the windows; Line stays the thin line.
+    const fx = theme.s.bars !== "plain" && rowStyle() !== "line";
     const bar = `<i${fx ? ` class="fx"` : ""} style="width:${f * 100}%;background:${fx ? rowBar(SAMPLE_COLOURS[i], 100) : SAMPLE_COLOURS[i]}"></i>`;
     return `<div class="pvr">${whole ? bar : ""}<span class="pvn">${i + 1}</span>` +
       `<span class="pvname">${whole ? "" : bar}<span>${n}</span></span><span>${v.toFixed(2)}M</span></div>`;

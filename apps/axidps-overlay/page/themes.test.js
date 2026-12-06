@@ -1,0 +1,218 @@
+// Run: node --test apps/axidps-overlay/page/themes.test.js
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const path = require("path");
+const Th = require("./themes.js");
+
+// The built-in themes as ui.js wrote them by hand before they became theme files (v1.2.14,
+// ui.js THEMES), with s.fx replaced by s.bars. compile must give exactly these back.
+const SYS = 'system-ui, "DejaVu Sans", sans-serif';
+const BEFORE = [
+  {id: "midnight", label: "Midnight", t: ["#12151b", "#12151b", "#1a1e26", "#222833", "#232a35", "#2e3746",
+    "#242a34", "#343c49", "#e8eaee", "#f2f4f7", "#8d96a5", "#646d7a", "#7aa2f7", "#a9c1ff", "#34456a",
+    "rgba(122,162,247,.13)", "#9ece6a", "#f7768e", "#0b0d11"],
+  s: {font: '"IBM Plex Sans", ' + SYS, fs: 12, r: 10, rs: 6, bw: 1, rh: 21, bh: 32, bar: "flat", rows: "fill"},
+  look: [0.94, 1]},
+  {id: "glass", label: "Glass", t: ["#0e1422", "#0e1422", "#1a2336", "#24304a", "#223050", "#2d3f66",
+    "#2a3550", "#3d4c6e", "#f1f5fb", "#dfe7f5", "#9aa8c0", "#71809a", "#8ab4ff", "#bcd3ff", "#33507f",
+    "rgba(138,180,255,.16)", "#7ee0a1", "#ff8fa3", "#0a0f1a"],
+  s: {font: '"IBM Plex Sans", ' + SYS, fs: 12, r: 14, rs: 8, bw: 1, rh: 21, bh: 30, bar: "flat", rows: "line"},
+  look: [0.62, 3]},
+  {id: "terminal", label: "Terminal", t: ["#040805", "#07100a", "#0a160d", "#0f2114", "#0c1a10", "#143020",
+    "#173a22", "#24593a", "#b8f5c0", "#7dffa0", "#5f9a6a", "#3f6b49", "#39ff88", "#a4ffc6", "#1d5c34",
+    "rgba(57,255,136,.12)", "#39ff88", "#ff5f56", "#020403"],
+  s: {font: '"Fira Code", monospace', fs: 11.5, r: 0, rs: 0, bw: 1, rh: 18, bh: 26, bar: "line", rows: "line",
+    caps: true}, look: [0.9, 0]},
+  {id: "ember", label: "Ember", t: ["#1a1512", "#241c17", "#211a15", "#2b221b", "#2e241d", "#3d3026",
+    "#3a2e24", "#4d3d30", "#f0e6d8", "#e8c77f", "#a89580", "#7d6c5a", "#e8b04a", "#f6cd7d", "#5c4523",
+    "rgba(232,176,74,.14)", "#a7c957", "#e86a5a", "#110d0b"],
+  s: {font: "Lato, " + SYS, fs: 12.5, r: 3, rs: 2, bw: 1, rh: 20, bh: 30, bar: "fill", rows: "fill", caps: true},
+  look: [1, 0]},
+  {id: "verdant", label: "Verdant", t: ["#121a17", "#18231f", "#1b2924", "#22332c", "#1f2c27", "#2a3b34",
+    "#25342e", "#33463e", "#e2ece7", "#c9d8d1", "#8aa198", "#66796f", "#4fd1a5", "#8ee5c6", "#2a5446",
+    "rgba(79,209,165,.14)", "#a3d977", "#f08a7e", "#0b110f"],
+  s: {font: '"IBM Plex Sans", ' + SYS, fs: 12, r: 10, rs: 6, bw: 1, rh: 21, bh: 30, bar: "flat", rows: "fill"},
+  look: [0.85, 1]},
+  {id: "frost", label: "Frost", t: ["#f5f7fa", "#e8ecf2", "#e9edf3", "#dfe5ee", "#e2e7ee", "#d4dbe5",
+    "#cdd5df", "#b5c0ce", "#1d2430", "#2e3747", "#5c6878", "#808b9a", "#2f6fdb", "#1d55b5", "#a9c2ee",
+    "rgba(47,111,219,.12)", "#2f8a3e", "#c8324a", "#ffffff"],
+  s: {font: "Lato, " + SYS, fs: 12.5, r: 10, rs: 6, bw: 1, rh: 20, bh: 30, bar: "flat", rows: "line"},
+  look: [0.8, 2]},
+  {id: "contrast", label: "Contrast", t: ["#000000", "#0d0d0d", "#0a0a0a", "#1a1a1a", "#141414", "#2a2a2a",
+    "#5a5a5a", "#8a8a8a", "#ffffff", "#ffffff", "#d0d0d0", "#b0b0b0", "#ffd400", "#ffe866", "#8a7300",
+    "rgba(255,212,0,.18)", "#3dff7a", "#ff4d6a", "#000000"],
+  s: {font: SYS, fs: 13, r: 0, rs: 0, bw: 2, rh: 21, bh: 30, bar: "fill", rows: "fill"}, look: [1, 0]},
+  {id: "obsidian", label: "Obsidian", t: ["#0e0c12", "#0e0c12", "#17141c", "#201c27", "#1d1a23", "#2a2532",
+    "#2a2531", "#3d3647", "#f2ecf2", "#ffffff", "#9a90a4", "#6e6478", "#ff6a1f", "#ffb36b", "#5a2a12",
+    "rgba(255,106,31,.15)", "#9fd27a", "#ff7a8a", "#08070a"],
+  s: {font: '"IBM Plex Sans", ' + SYS, fs: 12, r: 14, rs: 4, bw: 1, rh: 21, bh: 32, bar: "flat", rows: "fill",
+    fx: "glass"}, look: [0.9, 2]},
+  {id: "break", label: "Break", t: ["#000000", "#000000", "#0a0a0a", "#141414", "#111111", "#1c1c1c",
+    "#1f1f1f", "#333333", "#d9d4cc", "#f4efe6", "#8a857d", "#5c5c5c", "#e00000", "#ff3a3a", "#6e0000",
+    "rgba(224,0,0,.14)", "#8fbf6a", "#ff4d4d", "#000000"],
+  s: {font: '"Fira Code", monospace', tfont: "Cinzel, Georgia, serif", fs: 11.5, r: 0, rs: 0, bw: 1, rh: 21, bh: 34,
+    bar: "flat", rows: "fill", fx: "blood", caps: true}, look: [1, 0]},
+].map(th => {
+  const s = {...th.s, bars: th.s.fx || "plain"};
+  delete s.fx;
+  return {...th, s};
+});
+
+const byId = id => Th.BUILTIN.find(f => f.id === id);
+const compiled = id => Th.compile(byId(id));
+
+test("BUILTIN: the 9 built-ins as theme files, in the old order", () => {
+  assert.deepStrictEqual(Th.BUILTIN.map(f => f.id), BEFORE.map(b => b.id));
+  for (const f of Th.BUILTIN) assert.strictEqual(f.format, 1);
+});
+
+test("BUILTIN matches the theme files the Rust validator checks (theme-fixtures.json)", () => {
+  const fx = JSON.parse(fs.readFileSync(path.join(__dirname, "../../../crates/axidps-plugins/tests/theme-fixtures.json"), "utf8"));
+  for (const f of Th.BUILTIN) {
+    const c = fx.find(x => x.name === "built-in " + f.id);
+    assert.ok(c, f.id);
+    assert.deepStrictEqual(f, c.theme, f.id);
+  }
+});
+
+test("compile(midnight) gives today's THEMES[0] t, s and look", () => {
+  const c = compiled("midnight");
+  assert.strictEqual(c.id, "midnight");
+  assert.strictEqual(c.label, "Midnight");
+  assert.deepStrictEqual(c.t, BEFORE[0].t);
+  assert.deepStrictEqual(c.s, BEFORE[0].s);
+  assert.deepStrictEqual(c.look, BEFORE[0].look);
+  assert.deepStrictEqual(c.fx, {classes: [], vars: {}});
+});
+
+test("compile gives every built-in's t, s and look as before", () => {
+  for (const b of BEFORE) {
+    const c = compiled(b.id);
+    assert.strictEqual(c.id, b.id);
+    assert.strictEqual(c.label, b.label);
+    assert.deepStrictEqual(c.t, b.t, b.id + " t");
+    assert.deepStrictEqual(c.s, b.s, b.id + " s");
+    assert.deepStrictEqual(c.look, b.look, b.id + " look");
+  }
+  // Only Obsidian and Break have effects.
+  for (const id of ["midnight", "glass", "terminal", "ember", "verdant", "frost", "contrast"])
+    assert.deepStrictEqual(compiled(id).fx, {classes: [], vars: {}}, id);
+});
+
+test("Obsidian: window light, lava edge, no name edge, your own name in accent-hi", () => {
+  const fx = compiled("obsidian").fx;
+  for (const k of ["fx-light", "fx-edge", "fx-noedge", "fx-mename"]) assert.ok(fx.classes.includes(k), k);
+  for (const k of ["fx-blood", "fx-seam", "fx-bleach"]) assert.ok(!fx.classes.includes(k), k);
+  assert.strictEqual(fx.vars["--fx-edge"],
+    "linear-gradient(to right, rgba(255,61,0,0), #ff3d00 25%, #ffb300 50%, #ff3d00 75%, rgba(255,61,0,0))");
+  assert.strictEqual(fx.vars["--fx-light"], "rgba(140,105,160,.2)");
+  assert.strictEqual(fx.vars["--me-name"], "var(--accent-hi)");
+});
+
+test("Break: its own blood stops, seam, bleached icons and spaced title", () => {
+  const fx = compiled("break").fx;
+  for (const k of ["fx-blood", "fx-seam", "fx-bleach", "fx-noedge", "fx-tsp", "fx-tscale"]) assert.ok(fx.classes.includes(k), k);
+  for (const k of ["fx-light", "fx-edge", "fx-mename"]) assert.ok(!fx.classes.includes(k), k);
+  assert.strictEqual(fx.vars["--blood-a"], "#1a0000");
+  assert.strictEqual(fx.vars["--blood-b"], "#5a0000");
+  assert.strictEqual(fx.vars["--blood-end"], "#c00000");
+  assert.strictEqual(fx.vars["--blood-me-a"], "#2a0000");
+  assert.strictEqual(fx.vars["--blood-me-b"], "#7a0000");
+  assert.strictEqual(fx.vars["--blood-me-end"], "#ff2020");
+  assert.strictEqual(fx.vars["--fx-seam"],
+    "linear-gradient(to right, rgba(224,0,0,0) 30%, #e00000 30%, #e00000 70%, rgba(224,0,0,0) 70%)");
+  assert.strictEqual(fx.vars["--fx-seam-line"], "#3a0000");
+  assert.strictEqual(fx.vars["--tsp"], ".28em");
+  assert.strictEqual(fx.vars["--tscale"], "1.1");
+});
+
+test("bloodStops: derived from accent and accent-line, as the Rust validator does", () => {
+  const brk = byId("break");
+  const want = {from: "#1c0000", to: "#580000", end: "#be0000", meFrom: "#2c0000", meTo: "#790000", meEnd: "#e42020"};
+  // From the compiled tokens and from the file's colours alike.
+  assert.deepStrictEqual(Th.bloodStops(compiled("break").t), want);
+  assert.deepStrictEqual(Th.bloodStops(brk.colours), want);
+  // A theme with blood bars and no explicit stops uses the derived ones.
+  const noBlood = {...brk};
+  delete noBlood.blood;
+  const fx = Th.compile(noBlood).fx;
+  assert.deepStrictEqual([fx.vars["--blood-a"], fx.vars["--blood-b"], fx.vars["--blood-end"]], ["#1c0000", "#580000", "#be0000"]);
+  assert.deepStrictEqual([fx.vars["--blood-me-a"], fx.vars["--blood-me-b"], fx.vars["--blood-me-end"]], ["#2c0000", "#790000", "#e42020"]);
+  // Channels cap at 255 and use Math.round.
+  const t = Array(19).fill("#000000");
+  t[12] = "#ffffff"; t[14] = "#ffffff";
+  assert.deepStrictEqual(Th.bloodStops(t), {from: "#404040", to: "#cccccc", end: "#d9d9d9", meFrom: "#666666", meTo: "#ffffff", meEnd: "#ffffff"});
+});
+
+test("edgeGlow and titleSeam with fewer colours", () => {
+  const base = byId("midnight");
+  const one = Th.compile({...base, effects: {edgeGlow: ["#102030"], titleSeam: ["#405060"]}}).fx;
+  assert.strictEqual(one.vars["--fx-edge"], "linear-gradient(to right, rgba(16,32,48,0), #102030 25%, #102030 75%, rgba(16,32,48,0))");
+  assert.strictEqual(one.vars["--fx-seam"], "linear-gradient(to right, rgba(64,80,96,0) 30%, #405060 30%, #405060 70%, rgba(64,80,96,0) 70%)");
+  // No second seam colour: the title bar keeps its usual bottom line.
+  assert.strictEqual(one.vars["--fx-seam-line"], "var(--line)");
+  const two = Th.compile({...base, effects: {edgeGlow: ["#102030", "#405060"]}}).fx;
+  assert.strictEqual(two.vars["--fx-edge"], "linear-gradient(to right, rgba(16,32,48,0), #102030 25%, #405060 75%, rgba(64,80,96,0))");
+});
+
+test("pack fonts take their scoped family; unknown fonts fall back to IBM Plex Sans", () => {
+  const base = byId("midnight");
+  const c = Th.compile({...base, font: "Grenze-Bold", titleFont: "Grenze-Bold"}, {"Grenze-Bold": "kappa.forge Grenze-Bold"});
+  assert.strictEqual(c.s.font, '"kappa.forge Grenze-Bold", ' + SYS);
+  assert.strictEqual(c.s.tfont, '"kappa.forge Grenze-Bold", ' + SYS);
+  assert.strictEqual(Th.compile({...base, font: "Nope"}).s.font, '"IBM Plex Sans", ' + SYS);
+  assert.strictEqual(Th.compile({...base, titleFont: "Cinzel"}).s.tfont, "Cinzel, Georgia, serif");
+});
+
+test("compile never throws: garbage gives Midnight", () => {
+  const mid = compiled("midnight");
+  for (const bad of [{}, null, undefined, 42, "x", [], {id: "x", colours: {bg: "#000000"}}, {colours: null}]) {
+    assert.deepStrictEqual(Th.compile(bad), mid, JSON.stringify(bad));
+  }
+  // A partly broken file keeps what's good and takes Midnight's values for the rest.
+  const c = Th.compile({...byId("frost"), size: "big", look: 7, effects: {edgeGlow: "red"}, rows: "zig"});
+  assert.strictEqual(c.id, "frost");
+  assert.strictEqual(c.s.fs, 12);
+  assert.strictEqual(c.s.rows, "fill");
+  assert.deepStrictEqual(c.look, [0.94, 1]);
+  assert.deepStrictEqual(c.fx, {classes: [], vars: {}});
+});
+
+test("labels pass through unchanged (ui.js escapes them where drawn)", () => {
+  const c = Th.compile({...byId("midnight"), id: "x", label: "<script>alert(1)</script>"});
+  assert.strictEqual(c.label, "<script>alert(1)</script>");
+});
+
+test("applyFx: sets a theme's classes and variables and clears the last theme's", () => {
+  const classes = new Set(["caps", "bar-flat"]);
+  const vars = new Map([["--bg", "#000"]]);
+  const body = {classList: {add: c => classes.add(c), remove: c => classes.delete(c)}};
+  const style = {setProperty: (k, v) => vars.set(k, v), removeProperty: k => vars.delete(k)};
+  Th.applyFx(compiled("break").fx, body, style);
+  assert.ok(classes.has("fx-blood") && classes.has("fx-bleach"));
+  assert.strictEqual(vars.get("--blood-a"), "#1a0000");
+  Th.applyFx(compiled("midnight").fx, body, style);
+  assert.deepStrictEqual([...classes].filter(c => c.startsWith("fx-")), []);
+  assert.deepStrictEqual([...vars.keys()], ["--bg"]);
+  assert.ok(classes.has("caps") && classes.has("bar-flat"), "other classes stay");
+  // Every class and variable compile can make is one applyFx clears.
+  for (const id of ["obsidian", "break"]) {
+    const fx = compiled(id).fx;
+    for (const k of fx.classes) assert.ok(Th.FX_CLASSES.includes(k), k);
+    for (const k of Object.keys(fx.vars)) assert.ok(Th.FX_VARS.includes(k), k);
+  }
+});
+
+test("the page loads themes.js before ui.js and draws effects from generic rules", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  assert.ok(html.indexOf('<script src="themes.js">') > 0 && html.indexOf('<script src="themes.js">') < html.indexOf('<script src="ui.js">'));
+  assert.doesNotMatch(html, /theme-(obsidian|break)/);
+  assert.doesNotMatch(html, /#3a0000|#ff3d00|#1a0000/, "no theme's colours in the CSS");
+  assert.match(ui, /const THEMES = axidpsThemes\.BUILTIN\.map\(f => axidpsThemes\.compile\(f\)\);/);
+  assert.doesNotMatch(ui, /"theme-" \+/);
+  assert.doesNotMatch(ui, /theme\.s\.fx/);
+  assert.match(ui, /axidpsThemes\.applyFx\(theme\.fx, document\.body, root\)/);
+});

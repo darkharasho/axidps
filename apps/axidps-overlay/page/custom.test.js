@@ -983,16 +983,12 @@ test("pctFrac: boon uptime and generation, and share columns; never stacks, tota
   assert.strictEqual(C.pctFrac("nope", "share", 5), null);
 });
 
-// Every theme's bad, good and window background, read from ui.js's THEMES.
+// Every theme's bad, good and window background: the built-in themes (themes.js, the THEMES ui.js
+// compiles).
 function themeInks() {
-  const fs = require("fs"), path = require("path");
-  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
-  const tokens = JSON.parse("[" + /const TOKENS = \[([^\]]*)\]/.exec(ui)[1].replace(/\s+/g, " ") + "]");
   const out = {};
-  for (const m of ui.matchAll(/\{id: "(\w+)", label: "[^"]*", t: \[([^\]]*)\]/g)) {
-    const t = JSON.parse("[" + m[2].replace(/\s+/g, " ") + "]");
-    out[m[1]] = {bad: t[tokens.indexOf("bad")], good: t[tokens.indexOf("good")], bg: t[tokens.indexOf("bg")]};
-  }
+  for (const f of require("./themes.js").BUILTIN)
+    out[f.id] = {bad: f.colours.bad, good: f.colours.good, bg: f.colours.bg};
   return out;
 }
 

@@ -85,28 +85,33 @@
   body.caps .bar b { text-transform: uppercase; letter-spacing: .1em; font-size: calc(.88em * var(--title-scale, 1)); }
   /* The window names' font (a theme's s.tfont, else its own font). */
   .win:not(.bare) > .bar > b { font-family: var(--tfont, inherit); }
-  /* Theme touches past the colour tokens (ui.js THEMES: s.fx draws the row bars). The class-colour
-     edge on names steps aside: the bar and the spec icon carry the class. */
-  body.theme-obsidian td.name, body.theme-obsidian .bl,
-  body.theme-break td.name, body.theme-break .bl { border-left-color: transparent !important; }
-  /* Obsidian: volcanic glass, lit from above, with a lava seam along the bottom edge. */
-  body.theme-obsidian .win:not(.bare) {
-    background-image: radial-gradient(ellipse at 30% -10%, rgba(140, 105, 160, .2), rgba(0, 0, 0, 0) 65%);
+  /* Theme effects (themes.js compile turns a theme's effects into these body classes and the
+     variables they read; s.bars draws the row bars, rowBar). */
+  /* nameEdge false: the class-colour edge on names steps aside, the bar and the spec icon carry the class. */
+  body.fx-noedge td.name, body.fx-noedge .bl { border-left-color: transparent !important; }
+  /* windowLight: a soft light from the top-left of each window (Obsidian's volcanic glass). */
+  body.fx-light .win:not(.bare) {
+    background-image: radial-gradient(ellipse at 30% -10%, var(--fx-light), rgba(0, 0, 0, 0) 65%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
-  body.theme-obsidian .win:not(.bare)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
+  /* edgeGlow: a short gradient seam along each window's bottom edge (Obsidian's lava). */
+  body.fx-edge .win:not(.bare)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
     height: 2px; pointer-events: none;
-    background: linear-gradient(to right, rgba(255, 61, 0, 0), #ff3d00 25%, #ffb300 50%, #ff3d00 75%, rgba(255, 61, 0, 0)); }
-  body.theme-obsidian tr.me td.name, body.theme-obsidian .bl.me .n { color: var(--accent-hi); }
-  /* Break: black metal. A bone serif name over a red-hot seam, bleached spec icons, blood bars
-     (rowBar) that burn brighter on your own row, where the text turns bold white to read on them. */
-  body.theme-break { --blood-a: #1a0000; --blood-b: #5a0000; --blood-end: #c00000; }
-  body.theme-break tr.me, body.theme-break .bl.me { --blood-a: #2a0000; --blood-b: #7a0000; --blood-end: #ff2020; }
-  body.theme-break .win:not(.bare) > .bar { border-bottom-color: #3a0000;
-    background: linear-gradient(to right, rgba(224, 0, 0, 0) 30%, #e00000 30%, #e00000 70%, rgba(224, 0, 0, 0) 70%) left bottom / 100% 1px no-repeat; }
-  body.theme-break .win:not(.bare) > .bar > b { letter-spacing: .28em; font-size: calc(1.1em * var(--title-scale, 1)); }
-  body.theme-break td.name img, body.theme-break .bl .n img { filter: grayscale(1) brightness(1.4); opacity: .85; }
-  body.theme-break tr.me td, body.theme-break .bl.me { color: #ffffff; font-weight: 600; }
-  body.theme-break tr.me td.name img, body.theme-break .bl.me .n img { filter: grayscale(1) brightness(2); opacity: 1; }
+    background: var(--fx-edge); }
+  /* meName: your own name in another colour token. */
+  body.fx-mename tr.me td.name, body.fx-mename .bl.me .n { color: var(--me-name); }
+  /* bars "blood": the stops (--blood-*) burn brighter on your own row, where the text turns bold
+     white to read on them. */
+  body.fx-blood tr.me, body.fx-blood .bl.me { --blood-a: var(--blood-me-a); --blood-b: var(--blood-me-b); --blood-end: var(--blood-me-end); }
+  /* titleSeam: a short line under the window name, over the title bar's bottom border. */
+  body.fx-seam .win:not(.bare) > .bar { border-bottom-color: var(--fx-seam-line);
+    background: var(--fx-seam) left bottom / 100% 1px no-repeat; }
+  /* titleSpacing and titleScale: the window names' letter spacing and size. */
+  body.fx-tsp .win:not(.bare) > .bar > b { letter-spacing: var(--tsp); }
+  body.fx-tscale .win:not(.bare) > .bar > b { font-size: calc(var(--tscale) * 1em * var(--title-scale, 1)); }
+  /* icons "bleach": grey spec icons, brighter on your own row (Break). */
+  body.fx-bleach td.name img, body.fx-bleach .bl .n img { filter: grayscale(1) brightness(1.4); opacity: .85; }
+  body.fx-blood tr.me td, body.fx-blood .bl.me { color: #ffffff; font-weight: 600; }
+  body.fx-bleach tr.me td.name img, body.fx-bleach .bl.me .n img { filter: grayscale(1) brightness(2); opacity: 1; }
   /* Fight state: a small chip after the title. */
   .bar .state { flex: 1; white-space: nowrap; overflow: hidden; color: var(--faint); font-size: calc(11px * var(--ts, 1)); }
   .bar .state.live { color: var(--good); }
@@ -1307,7 +1312,7 @@
   .hub .lookpv .pvwin.rl .pvr i { opacity: 1; }
   .hub .lookpv .pvwin .pvr i.fx { opacity: 1; border-radius: 2px; }
   .pvwin .bar b { font-family: var(--tfont, inherit); }
-  body.theme-break .pvwin .bar b { letter-spacing: .28em; }
+  body.fx-tsp .pvwin .bar b { letter-spacing: var(--tsp); }
   .hub .themes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
   .hub .th { height: auto; cursor: pointer; text-align: center; font-size: var(--h-fs-sm); color: var(--h-dim); border: 0;
     background: none; display: block; overflow: visible; box-shadow: none; }
@@ -1439,6 +1444,7 @@
 <script src="merge.js"></script>
 <script src="atlas.js"></script>
 <script src="hub-model.js"></script>
+<script src="themes.js"></script>
 <script src="icons-lucide.js"></script>
 <script src="readme.js"></script>
 <script src="sharing.js"></script>
