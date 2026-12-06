@@ -151,9 +151,9 @@ function applyText() {
 const CORNERS = [["theme", "Theme"], [0, "Square"], [4, "Slight"], [8, "Round"], [14, "Rounder"]];
 const cornerR = () => Number.isFinite(saved.corners) ? saved.corners : theme.s.r;
 // The bar behind each player's name (Options > Look > Row bars), picked per theme: saved.rowBars
-// maps a theme id to "fill" or "line". A theme nobody picked for draws its own (Glass, Terminal and
-// Frost draw a thin line under the name).
-const ROW_BARS = [["fill", "Full"], ["line", "Line"]];
+// maps a theme id to "fill", "line" or "row" (the bar behind the whole row). A theme nobody picked
+// for draws its own (Glass, Terminal and Frost draw a thin line under the name).
+const ROW_BARS = [["fill", "Full"], ["line", "Line"], ["row", "Whole row"]];
 const rowStyle = () => saved.rowBars[theme.id] || theme.s.rows;
 // Pick a theme: it brings its own look (corners too).
 function pickTheme(id) {
@@ -1657,14 +1657,19 @@ function colsOf(w) {
   return w.def.cols.concat((w.def.extra || []).filter(k => on.includes(k) && STATS[k]));
 }
 
-// A row's bar behind the name, `frac` percent long in its profession colour (theme rows style).
+// A row's bar, `frac` percent long in its profession colour (theme rows style). A bars window's row
+// is one block, so Full and Whole row draw alike there.
 const rowBar = (col, frac) => rowStyle() === "line"
   ? `linear-gradient(to right, ${col} ${frac}%, transparent ${frac}%) left bottom / 100% 2px no-repeat`
   : `linear-gradient(to right, ${col}38 ${frac}%, transparent ${frac}%)`;
+// A table row's bar: Whole row puts it on the <tr> (painted across every cell, rank to last
+// column) and leaves the name cell bare; Full and Line keep it on the name cell.
+const rowAttr = (col, frac) => rowStyle() === "row" ? ` style="background:${rowBar(col, frac)}"` : "";
+const nameBar = (col, frac) => rowStyle() === "row" ? "none" : rowBar(col, frac);
 // A table's name cell: the profession colour bar, the spec icon and the name.
 function nameCell(p, frac) {
   const col = PROF[p.prof] || PROF[0];
-  return `<td class="l name" data-tip="${esc(p.account)}" style="border-left-color:${col};background:${rowBar(col, frac)}">` +
+  return `<td class="l name" data-tip="${esc(p.account)}" style="border-left-color:${col};background:${nameBar(col, frac)}">` +
     `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}${esc(p.name)}</td>`;
 }
 
@@ -1729,7 +1734,7 @@ function tableWindow(def) {
         ? `${statText(key, p.damage)} (${fmt(Math.max(0, p.damage || 0) / dmgSum * 100)}%)` : statText(key, p[key]);
       w.body.querySelector("tbody").innerHTML = shown.map((p, i) => {
         const frac = (typeof p[k] === "number" ? Math.max(0, p[k]) / top * 100 : 0).toFixed(1);
-        return `<tr class="p${p.me ? " me" : ""}" data-acct="${esc(p.account)}">${rk ? `<td>${w.offset + i + 1}</td>` : ""}${nameCell(p, frac)}` +
+        return `<tr class="p${p.me ? " me" : ""}" data-acct="${esc(p.account)}"${rowAttr(PROF[p.prof] || PROF[0], frac)}>${rk ? `<td>${w.offset + i + 1}</td>` : ""}${nameCell(p, frac)}` +
           cols.map(cc => `<td data-k="${cc.k}"${partial(STATS[cc.k], p) ? ' class="part"' : ""}>${cellText(cc.k, p)}</td>`)
             .join("") + `</tr>`;
       }).join("") + blankRows(w, shown.length, rows, cols.length + (rk ? 2 : 1));
@@ -2349,8 +2354,8 @@ defineWindow({
         : r.spec ? `<img class="sk" src="icons/${encodeURIComponent(r.spec)}.png" alt="">` : "";
       const sel = v.pick && r.icon !== undefined;
       const on = v.pick ? sel && r.icon === pick : r.panel && r.icon === w.pin;
-      return `<tr class="p${on ? " sel" : ""}"${sel ? ` data-skill="${r.icon}"` : ""}${r.panel ? ` data-panel="${r.icon}"` : ""}>` +
-        `<td class="l name" style="border-left-color:${col};background:${rowBar(col, frac)}">` +
+      return `<tr class="p${on ? " sel" : ""}"${sel ? ` data-skill="${r.icon}"` : ""}${r.panel ? ` data-panel="${r.icon}"` : ""}${rowAttr(col, frac)}>` +
+        `<td class="l name" style="border-left-color:${col};background:${nameBar(col, frac)}">` +
         `${lead}${esc(r.name)}</td>` + r.cells.map(c => `<td>${esc(c)}</td>`).join("") + `</tr>`;
     }).join("");
     if (relayout) {
@@ -2819,7 +2824,7 @@ function renderCustom(w) {
           `</tr>`;
       }
       const shortP = spec.nameMax ? Object.assign({}, p, {name: axidpsCustom.shortName(p.name, spec.nameMax)}) : p;
-      return `<tr class="p${p.me ? " me" : ""}${spec.rows === "both" ? " in" : ""}" data-acct="${esc(p.account)}">${rk ? `<td>${r.rank || w.offset + i + 1}</td>` : ""}${nameCell(shortP, frac(r))}` +
+      return `<tr class="p${p.me ? " me" : ""}${spec.rows === "both" ? " in" : ""}" data-acct="${esc(p.account)}"${rowAttr(PROF[p.prof] || PROF[0], frac(r))}>${rk ? `<td>${r.rank || w.offset + i + 1}</td>` : ""}${nameCell(shortP, frac(r))}` +
         spec.stats.map((s, j) => cell(s, j, r, p)).join("") +
         `</tr>`;
     }).join("") + blankRows(w, shown.length, page, spec.stats.length + (rk ? 2 : 1));
@@ -4076,8 +4081,13 @@ function lookSample() {
   const align = {center: "center", right: "flex-end"}[saved.titleAlign] || "flex-start";
   const bar = names ? `<div class="bar" style="justify-content:${align}"><b>axidps</b>` +
     (title ? `<span class="pvst">in combat 1:24</span>` : "") + `</div>` : "";
-  const rows = SAMPLE_ROWS.map(([n, v, f], i) => `<div class="pvr"><i style="width:${f * 100}%;background:${SAMPLE_COLOURS[i]}"></i>` +
-    `<span class="pvn">${i + 1}</span><span class="pvname">${n}</span><span>${v.toFixed(2)}M</span></div>`).join("");
+  // The bar sits behind the name (Full, Line) or the whole row (Whole row), as in the windows.
+  const whole = rowStyle() === "row";
+  const rows = SAMPLE_ROWS.map(([n, v, f], i) => {
+    const bar = `<i style="width:${f * 100}%;background:${SAMPLE_COLOURS[i]}"></i>`;
+    return `<div class="pvr">${whole ? bar : ""}<span class="pvn">${i + 1}</span>` +
+      `<span class="pvname">${whole ? "" : bar}<span>${n}</span></span><span>${v.toFixed(2)}M</span></div>`;
+  }).join("");
   const foot = title ? "" : `<div class="foot hasfst"><span>5 players</span><span class="fst live"><em>1:24</em><i></i></span></div>`;
   return `<div class="pvwin${saved.compact ? " compact" : ""}${rowStyle() === "line" ? " rl" : ""}">${bar}<div class="pvrows">${rows}</div>${foot}</div>`;
 }
@@ -4971,7 +4981,7 @@ const hub = defineWindow({
           `<button data-v="${v}"${v === "theme" ? "" : ` data-tip="${v}px"`}>${label}</button>`).join("")}</div>`, {anchor: "corners"}),
         G.row("Row bars", `<div class="seg" data-look="rowBars">${ROW_BARS.map(([v, label]) =>
           `<button data-v="${v}">${label}</button>`).join("")}</div>`, {anchor: "row-bars",
-          sub: "The bar in each player's class colour: full behind the name, or a thin line under it. Each theme keeps its own."}),
+          sub: "The bar in each player's class colour: full behind the name, a thin line under it, or across the whole row. Each theme keeps its own."}),
         G.row(`Text size<small class="tslide-n"></small>`, `<div class="aa"><small>A</small>` +
           `<div class="slide tslide" data-tip="drag, or click a spot"><u></u><em></em></div><big>A</big></div>`,
           {anchor: "text-size", labelHtml: true}),

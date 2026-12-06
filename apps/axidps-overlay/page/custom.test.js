@@ -1122,6 +1122,12 @@ test("row bars follow the Row bars setting, in the windows and the sample alike"
   assert.doesNotMatch(ui.replace(/const rowStyle[^\n]*/, ""), /theme\.s\.rows/, "only rowStyle reads the theme's row style");
   const sample = ui.slice(ui.indexOf("function lookSample("), ui.indexOf("function lookSample(") + 1200);
   assert.match(sample, /rowStyle\(\) === "line" \? " rl" : ""/);
+  // Whole row: the bar goes on the table row (every cell), the name cell stays bare; the sample too.
+  assert.match(ui, /const ROW_BARS = \[\["fill", "Full"\], \["line", "Line"\], \["row", "Whole row"\]\];/);
+  assert.match(ui, /const rowAttr = \(col, frac\) => rowStyle\(\) === "row" \? ` style="background:\$\{rowBar\(col, frac\)\}"` : "";/);
+  assert.equal((ui.match(/<tr class="p\$\{[^\n]*\$\{rowAttr\(/g) || []).length, 3, "every player/skill table row carries rowAttr");
+  assert.doesNotMatch(ui, /<td class="l name"[^\n]*background:\$\{rowBar\(/, "name cells use nameBar, not rowBar");
+  assert.match(sample, /const whole = rowStyle\(\) === "row";/);
   assert.match(ui, /if \(sg\.dataset\.look === "rowBars"\) saved\.rowBars = \{\.\.\.saved\.rowBars, \[theme\.id\]: b\.dataset\.v\};/);
   assert.match(ui, /rowBars: \{\}, width: \{\}/);
 });
