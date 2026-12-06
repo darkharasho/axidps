@@ -4379,6 +4379,10 @@ function pluginPageHtml(w, id, pages) {
     if (wins_.length) top += G.group("Windows", wins_.map(i => G.row(i.name,
       (i.open ? `<span class="tog on" data-hide="${esc(i.id)}"><i></i></span>` : `<span class="tog" data-show="${esc(i.id)}"><i></i></span>`),
       {go: true, ind: true, lead: G.mini(tile.colour, tile.icon), sub: i.open ? "On screen" : "Hidden", attrs: `data-page="win:${esc(i.id)}"`})));
+    // A cursor pack: its files are picked on the Cursors page, beside the player's own.
+    const nCur = Array.isArray(p.cursors) ? p.cursors.length : 0;
+    if (nCur) top += G.group("Cursors", [G.row(`Adds ${nCur} cursor${nCur === 1 ? "" : "s"}`, "",
+      {go: true, attrs: `data-page="plugin:axidps.cursors"`, sub: "Pick them on the Cursors page."})]);
     const hubIds = new Set(mineHub.map(pg => pg.fullId));
     const sec = pluginHost.panelModel(p, saved).filter(sc => sc.fields.length && !hubIds.has(sc.fullId));
     top += box("Settings", sec.length ? plugPanel(sec, {winOpts: false}) : "");
@@ -4406,7 +4410,7 @@ function pluginPageHtml(w, id, pages) {
   const can = (uses.length ? uses : r.can || []).filter(u => u.perm !== "net").map(u => G.row(u.deep ? `<span class="deep">${esc(u.text)}</span>` : esc(u.text),
     u.deep ? `<span class="trust t-in">Reviewed access</span>` : "", {labelHtml: true, ind: true, lead: permTile(u, u.deep)}));
   const net = (r.network && r.network.length ? r.network : Array.isArray(p.network) ? p.network.filter(h => typeof h === "string") : []).map(h => G.row(h, `<span class="val">Connects to</span>`, {ind: true, lead: permTile({perm: "net"}, false)}));
-  bot += G.group("What it can see", can.concat(net).length ? can.concat(net) : [G.row("Nothing beyond its own window", "")],
+  bot += G.group("What it can see", can.concat(net).length ? can.concat(net) : [G.row(Array.isArray(p.windows) && p.windows.length ? "Nothing beyond its own window" : "Nothing", "")],
     (uses.length ? uses : r.can || []).some(u => u.deep) ? "Highlighted access loads only because the plugin registry reviewed it." : "");
   const inStore = !p.bundled && !r.local && (w.storeIds || []).includes(id) && r.trust;
   bot += G.group("", [
@@ -6518,6 +6522,9 @@ function sampleCursors() {
     game: [{id: "0f5a70cd968590c8", thumb: draw(arrow, "#ffffff")},
       {id: "1f432632a79cb891", thumb: draw(box, "#d0d0d0")},
       {id: "2243550f0a206bc6", thumb: draw(ring, "#ff6060")}],
+    packs: [{id: "example.cutlass", name: "Cutlass cursors", files: [
+      {name: "cursors/Cutlass Steel.cur", thumb: draw(arrow, "#b8c4d0"), error: null},
+      {name: "cursors/Cutlass Gold.cur", thumb: draw(arrow, "#e2b84a"), error: null}]}],
     problems: {}, cc: {found: true, enabled: true}, report: null,
   };
 }

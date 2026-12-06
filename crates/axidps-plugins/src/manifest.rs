@@ -91,6 +91,9 @@ pub struct Manifest {
     pub channels: Vec<String>,
     /// With the `gw2api` permission: the GW2 API permissions its subtokens are limited to.
     pub gw2api: Vec<String>,
+    /// Cursor files the plugin brings (`.cur`/`.png` paths inside its folder): the Cursors page
+    /// lists them beside the player's own. No permission: the player still picks each one.
+    pub cursors: Vec<String>,
 }
 
 /// A hotkey a plugin offers: the player binds a key to it in the hub, and the plugin's windows
@@ -108,6 +111,8 @@ pub struct HotkeyDef {
 
 /// At most this many hotkeys per plugin.
 pub const MAX_HOTKEYS: usize = 8;
+/// At most this many cursor files per plugin.
+pub const MAX_CURSORS: usize = 64;
 /// At most this many channels per plugin.
 pub const MAX_CHANNELS: usize = 8;
 /// The GW2 API's permissions, the ones `gw2api` may list.
@@ -376,10 +381,12 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
         }
     }
 
+    let cursors = parse_cursors(o, &mut out);
     let mut windows = Vec::new();
     match o.get("windows") {
         Some(Value::Array(a)) => {
-            if a.is_empty() || a.len() > 4 {
+            // A cursor pack may have no window of its own.
+            if (a.is_empty() && cursors.is_empty()) || a.len() > 4 {
                 let limit = if a.is_empty() {
                     "at least 1"
                 } else {
@@ -456,9 +463,29 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             hotkeys,
             channels,
             gw2api,
+            cursors,
         }),
         _ => Err(out),
     }
+}
+
+/// The `cursors` list: paths inside the plugin folder ending in .cur or .png, each once.
+fn parse_cursors(o: &serde_json::Map<String, Value>, out: &mut Vec<String>) -> Vec<String> {
+    let list = str_list(o, "cursors", out);
+    if list.len() > MAX_CURSORS {
+        out.push(format!("cursors: {} given, at most {MAX_CURSORS}", list.len()));
+    }
+    for (i, c) in list.iter().enumerate() {
+        let lower = c.to_ascii_lowercase();
+        if !valid_entry(c) {
+            out.push(format!("cursors: \"{c}\" must be a path inside the plugin folder"));
+        } else if !lower.ends_with(".cur") && !lower.ends_with(".png") {
+            out.push(format!("cursors: \"{c}\" must be a .cur or .png file"));
+        } else if list[..i].contains(c) {
+            out.push(format!("cursors: \"{c}\" is listed twice"));
+        }
+    }
+    list
 }
 
 fn parse_hotkeys(v: Option<&Value>, out: &mut Vec<String>) -> Vec<HotkeyDef> {
@@ -1201,6 +1228,38 @@ mod tests {
         assert!(e.len() > 1);
         let e = problems(&with(|v| v["id"] = "X".into()), &tmp()).unwrap_err();
         assert!(e[0].starts_with("id:"));
+    }
+
+    #[test]
+    fn reads_cursor_files() {
+        let m = parse(&with(|v| v["cursors"] = serde_json::json!(["cursors/Cutlass Steel.cur", "b.PNG"])), &tmp()).unwrap();
+        assert_eq!(m.cursors, ["cursors/Cutlass Steel.cur", "b.PNG"]);
+        assert!(parse(EXAMPLE.as_bytes(), &tmp()).unwrap().cursors.is_empty(), "none unless listed");
+        for (bad, why) in [
+            (serde_json::json!(["../x.cur"]), "inside the plugin folder"),
+            (serde_json::json!(["/x.cur"]), "inside the plugin folder"),
+            (serde_json::json!(["a\\b.cur"]), "inside the plugin folder"),
+            (serde_json::json!(["x.ico"]), ".cur or .png"),
+            (serde_json::json!(["a.cur", "a.cur"]), "listed twice"),
+            (serde_json::json!("a.cur"), "must be a list"),
+        ] {
+            let e = parse(&with(|v| v["cursors"] = bad.clone()), &tmp()).unwrap_err();
+            assert!(e.starts_with("cursors") && e.contains(why), "{bad}: {e}");
+        }
+        let many: Vec<String> = (0..=MAX_CURSORS).map(|i| format!("c{i}.cur")).collect();
+        let e = parse(&with(|v| v["cursors"] = serde_json::json!(many)), &tmp()).unwrap_err();
+        assert!(e.contains(&format!("at most {MAX_CURSORS}")), "{e}");
+    }
+
+    #[test]
+    fn a_cursor_pack_needs_no_window() {
+        let pack = |v: &mut Value| {
+            v["windows"] = serde_json::json!([]);
+            v["cursors"] = serde_json::json!(["a.cur"]);
+        };
+        assert!(parse(&with(pack), &tmp()).unwrap().windows.is_empty());
+        let e = parse(&with(|v| v["windows"] = serde_json::json!([])), &tmp()).unwrap_err();
+        assert!(e.contains("at least 1"), "without cursors a window is still needed: {e}");
     }
 
     fn win_with(extra: &str) -> Vec<u8> {

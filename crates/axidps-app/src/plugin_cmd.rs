@@ -86,11 +86,13 @@ pub fn run(action: Action) -> ExitCode {
 }
 
 /// Prints `ok: <id> <version>` (returning 0) or one `problem: <line>` per problem (returning 1):
-/// the manifest's, and each window entry that isn't a file in the folder.
+/// the manifest's, each window entry that isn't a file in the folder, and each listed cursor file
+/// that is missing or doesn't decode.
 pub fn check(folder: &Path, out: &mut impl Write) -> u8 {
     let result = match read_manifest(&folder.join(MANIFEST_FILE)) {
         Ok(bytes) => {
-            let missing = missing_entries(&bytes, folder);
+            let mut missing = missing_entries(&bytes, folder);
+            missing.extend(bad_cursors(&bytes, folder));
             match problems(&bytes, folder) {
                 Ok(m) if missing.is_empty() => Ok(m),
                 Ok(_) => Err(missing),
@@ -144,6 +146,33 @@ fn missing_entries(bytes: &[u8], folder: &Path) -> Vec<String> {
             serve::resolve(folder, entry)
                 .is_none()
                 .then(|| format!("windows[{i}].entry: {} not found", serde_json::json!(entry)))
+        })
+        .collect()
+}
+
+/// `cursors: "x.cur" not found` for each listed cursor file that isn't a file inside `folder`,
+/// and a line for each one that doesn't decode as the Cursors page would read it.
+fn bad_cursors(bytes: &[u8], folder: &Path) -> Vec<String> {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return Vec::new();
+    };
+    let Some(list) = v.get("cursors").and_then(|c| c.as_array()) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|c| {
+            let rel = c.as_str()?;
+            let ext = axidps_cursors::cursor_ext(rel)?;
+            let name = serde_json::json!(rel);
+            let Some(path) = serve::resolve(folder, rel) else {
+                return Some(format!("cursors: {name} not found"));
+            };
+            let read = std::fs::read(&path).map_err(|e| e.to_string());
+            match read.and_then(|b| axidps_cursors::image::decode(&b, ext)) {
+                Ok(imgs) if !imgs.is_empty() => None,
+                Ok(_) => Some(format!("cursors: {name} isn't a cursor the Cursors page can show: no images")),
+                Err(e) => Some(format!("cursors: {name} isn't a cursor the Cursors page can show: {e}")),
+            }
         })
         .collect()
 }
@@ -390,6 +419,42 @@ mod tests {
         .unwrap();
         std::fs::write(t.path().join("a.html"), "x").unwrap();
         assert_eq!(run_check(t.path()), (0, "ok: ok.one 1.2.3\n".to_owned()));
+    }
+
+    #[test]
+    fn check_reports_cursor_files_missing_or_unreadable() {
+        use base64::Engine;
+        // A 1x1 PNG.
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+            .unwrap();
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(
+            t.path().join(MANIFEST_FILE),
+            r#"{"id":"ok.pack","name":"n","version":"1.0.0","api":1,"windows":[],
+                "cursors":["c/ok.png","c/gone.cur","c/bad.cur"]}"#,
+        )
+        .unwrap();
+        std::fs::create_dir(t.path().join("c")).unwrap();
+        std::fs::write(t.path().join("c/ok.png"), &png).unwrap();
+        std::fs::write(t.path().join("c/bad.cur"), b"garbage").unwrap();
+        let (code, out) = run_check(t.path());
+        assert_eq!(code, 1, "{out}");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert_eq!(lines[0], "problem: cursors: \"c/gone.cur\" not found");
+        assert!(lines[1].starts_with("problem: cursors: \"c/bad.cur\" isn't a cursor the Cursors page can show"), "{out}");
+        std::fs::write(t.path().join("c/gone.cur"), &png).unwrap();
+        std::fs::write(t.path().join("c/bad.cur"), &png).unwrap();
+        let (code, out) = run_check(t.path());
+        assert_eq!(code, 1, "a PNG named .cur is still not a .cur: {out}");
+        std::fs::remove_file(t.path().join("c/bad.cur")).unwrap();
+        std::fs::write(
+            t.path().join(MANIFEST_FILE),
+            r#"{"id":"ok.pack","name":"n","version":"1.0.0","api":1,"windows":[],"cursors":["c/ok.png"]}"#,
+        )
+        .unwrap();
+        assert_eq!(run_check(t.path()), (0, "ok: ok.pack 1.0.0\n".to_owned()));
     }
 
     #[test]

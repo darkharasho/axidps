@@ -1095,6 +1095,8 @@ struct App {
     outline_on: bool,
     /// The Cursors plugin's replacements and the game cursors the DLL saw.
     cursors: Option<axidps_cursors::host::Cursors>,
+    /// The plugin generation (`PluginState::generation`) the Cursors host last got packs for.
+    cursor_packs_gen: Option<u64>,
     /// Nexus's settings file, whether its quick access sits in the row after the game's menu
     /// icons (`fmt::nexus_qa_in_menu_row`), and when that was last read.
     nexus_settings: Option<PathBuf>,
@@ -1541,6 +1543,12 @@ impl App {
         let loaded = st.delegate.loaded.get();
         if let (true, Some(c)) = (loaded, &mut self.cursors) {
             let now = textures::now_ms();
+            // The enabled plugins changed: hand over their cursor packs.
+            let plugin_gen = self.plugins.state.generation();
+            if self.cursor_packs_gen != Some(plugin_gen) {
+                self.cursor_packs_gen = Some(plugin_gen);
+                c.set_packs(self.plugins.state.cursor_packs(), now);
+            }
             let msgs = std::mem::take(&mut *st.delegate.cursors.borrow_mut());
             let mut tell = None;
             for m in &msgs {
@@ -2378,6 +2386,7 @@ fn main() -> anyhow::Result<()> {
         outline,
         outline_on: false,
         cursors,
+        cursor_packs_gen: None,
         nexus_settings,
         game_dir: game_dir.clone(),
         nexus_row: true,

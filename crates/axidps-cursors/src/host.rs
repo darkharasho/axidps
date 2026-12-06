@@ -9,8 +9,12 @@
 //!
 //! ```json
 //! {"files": [{"name", "thumb", "error"}], "game": [{"id", "thumb"}],
+//!  "packs": [{"id", "name", "files": [{"name", "thumb", "error"}]}],
 //!  "problems": {"<id>": "file missing"}, "cc": {"found", "enabled"}, "report": null}
 //! ```
+//!
+//! `packs` are the enabled plugins' cursor files (`set_packs`), by plugin name; a pack file's
+//! `name` is the path its manifest lists.
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +41,9 @@ pub struct Cursors {
     entries: Vec<wire::Entry>,
     problems: std::collections::BTreeMap<u64, String>,
     files: Vec<crate::folder::FileInfo>,
+    /// The enabled plugins' cursor packs, and their files as listed for the page.
+    packs: Vec<crate::pack::Pack>,
+    pack_files: Vec<Vec<crate::folder::FileInfo>>,
     folder_stamp: Option<std::time::SystemTime>,
     last_folder_check: Option<u64>,
     /// The page has not heard the current state.
@@ -62,6 +69,8 @@ impl Cursors {
             entries: Vec::new(),
             problems: Default::default(),
             files: Vec::new(),
+            packs: Vec::new(),
+            pack_files: Vec::new(),
             folder_stamp: None,
             last_folder_check: None,
             dirty: true,
@@ -118,7 +127,8 @@ impl Cursors {
 
     /// Turns the choices into replacements and writes them.
     fn apply(&mut self, now_ms: u64) {
-        let (entries, problems) = crate::choice::entries(&crate::choice::parse(&self.choices), &self.folder);
+        let (entries, problems) =
+            crate::choice::entries(&crate::choice::parse(&self.choices), &self.folder, &self.packs);
         self.problems = problems;
         if entries != self.entries {
             wire::write(&mut self.map, &entries, now_ms);
@@ -146,12 +156,31 @@ impl Cursors {
         let problems: serde_json::Map<String, Value> = self.problems.iter()
             .map(|(id, why)| (crate::id_hex(*id), Value::String(why.clone())))
             .collect();
-        json!({"files": files, "game": game, "problems": problems, "cc": self.cc(),
+        let packs: Vec<Value> = self.packs.iter().zip(&self.pack_files).map(|(p, fs)| json!({
+            "id": p.id, "name": p.name,
+            "files": fs.iter().map(|f| json!({"name": f.name, "thumb": f.thumb, "error": f.error})).collect::<Vec<_>>(),
+        })).collect();
+        json!({"files": files, "game": game, "packs": packs, "problems": problems, "cc": self.cc(),
                "report": self.report.take()}).to_string()
+    }
+
+    /// The enabled plugins' cursor packs changed (or may have): re-read them if they did.
+    pub fn set_packs(&mut self, packs: Vec<crate::pack::Pack>, now_ms: u64) {
+        if packs == self.packs {
+            return;
+        }
+        self.packs = packs;
+        self.relist_packs();
+        self.apply(now_ms);
+    }
+
+    fn relist_packs(&mut self) {
+        self.pack_files = self.packs.iter().map(crate::folder::list_pack).collect();
     }
 
     fn relist(&mut self, now_ms: u64) {
         self.files = crate::folder::list(&self.folder);
+        self.relist_packs();
         self.folder_stamp = self.stamp();
         self.apply(now_ms);
     }
@@ -254,6 +283,38 @@ mod tests {
         // The heartbeat keeps them live.
         t.c.tick(1000 + wire::STALE_MS);
         assert_eq!(wire::read(&shm(&t), 1000 + wire::STALE_MS * 2 - 1).unwrap().1.len(), 1);
+    }
+
+    #[test]
+    fn pack_choices_follow_the_enabled_packs() {
+        let mut t = setup(None);
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("c")).unwrap();
+        std::fs::write(d.path().join("c/Cutlass.cur"), cur(&[(32, 32, 0, 0, dib32(32, 32, &[255; 32 * 32 * 4]))])).unwrap();
+        let pack = crate::pack::Pack {
+            id: "m.cutlass".into(), name: "Cutlass pack".into(), version: "1.0.0".into(),
+            files: vec![("c/Cutlass.cur".into(), d.path().join("c/Cutlass.cur"))],
+        };
+        let pick = json!({"choices": {"00000000000000aa": {"file": "c/Cutlass.cur", "plugin": "m.cutlass", "size": 48}}});
+        let s = state(t.c.on_page(&pick, 0));
+        assert_eq!(s["problems"]["00000000000000aa"], "file missing", "no pack yet");
+        assert_eq!(s["packs"], json!([]));
+        t.c.set_packs(vec![pack.clone()], 10);
+        let s = state(t.c.tick(10));
+        assert_eq!(s["packs"][0]["id"], "m.cutlass");
+        assert_eq!(s["packs"][0]["name"], "Cutlass pack");
+        assert_eq!(s["packs"][0]["files"][0]["name"], "c/Cutlass.cur");
+        assert!(s["packs"][0]["files"][0]["thumb"].as_str().unwrap().starts_with("data:image/png"));
+        assert!(s["problems"].as_object().unwrap().is_empty(), "{s}");
+        assert_eq!(wire::read(&shm(&t), 10).unwrap().1.len(), 1);
+        // The same packs again: nothing to re-read or tell.
+        t.c.set_packs(vec![pack], 20);
+        assert!(t.c.tick(20).is_none());
+        // Turned off or removed: its choice shows as missing and the game's cursor comes back.
+        t.c.set_packs(Vec::new(), 30);
+        let s = state(t.c.tick(30));
+        assert_eq!(s["problems"]["00000000000000aa"], "file missing");
+        assert!(wire::read(&shm(&t), 30).unwrap().1.is_empty());
     }
 
     #[test]

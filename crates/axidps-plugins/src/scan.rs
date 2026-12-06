@@ -271,6 +271,7 @@ fn one(p: &Plugin) -> Value {
             })).collect::<Vec<_>>(),
             "channels": m.channels,
             "gw2api": m.gw2api,
+            "cursors": m.cursors,
             "hotkeys": m.hotkeys.iter().map(|h| json!({
                 "id": h.id, "name": h.name, "default": h.default, "passThrough": h.pass_through,
             })).collect::<Vec<_>>(),
