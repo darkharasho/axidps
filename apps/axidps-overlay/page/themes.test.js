@@ -216,3 +216,27 @@ test("the page loads themes.js before ui.js and draws effects from generic rules
   assert.doesNotMatch(ui, /theme\.s\.fx/);
   assert.match(ui, /axidpsThemes\.applyFx\(theme\.fx, document\.body, root\)/);
 });
+
+// An effect paints over a window or its title bar, never instead of it: the background shorthand
+// resets background-color, so a "fill" title bar with a titleSeam would lose its colour. Effects on
+// those boxes use longhands (background-image and friends); ::after boxes are the effect's own.
+test("effect rules on windows and title bars keep the theme's background colour", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const rules = [...html.matchAll(/(body\.fx-[^{]*)\{([^}]*)\}/g)].map(m => ({sel: m[1].trim(), body: m[2]}));
+  const seam = rules.find(r => r.sel.startsWith("body.fx-seam .win:not(.bare) > .bar"));
+  assert.ok(seam, "the titleSeam rule");
+  assert.match(seam.body, /background-image: var\(--fx-seam\);/);
+  assert.match(seam.body, /background-position: left bottom;/);
+  assert.match(seam.body, /background-size: 100% 1px;/);
+  assert.match(seam.body, /background-repeat: no-repeat;/);
+  for (const r of rules) {
+    if (r.sel.split(",").every(s => s.trim().endsWith("::after"))) continue;
+    assert.doesNotMatch(r.body, /(^|[\s;])background:/, r.sel);
+  }
+  // A fill title bar takes its colour from .bar's own rule, which the seam rule no longer resets.
+  assert.match(html, /\.bar \{ height: var\(--bh\);[^}]*background: var\(--bar\);/);
+  assert.ok(compiled("ember").s.bar === "fill");
+  const fillSeam = Th.compile({...byId("ember"), effects: {titleSeam: ["#e00000"]}});
+  assert.strictEqual(fillSeam.s.bar, "fill");
+  assert.ok(fillSeam.fx.classes.includes("fx-seam"));
+});

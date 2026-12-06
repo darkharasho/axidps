@@ -103,8 +103,10 @@
      white to read on them. */
   body.fx-blood tr.me, body.fx-blood .bl.me { --blood-a: var(--blood-me-a); --blood-b: var(--blood-me-b); --blood-end: var(--blood-me-end); }
   /* titleSeam: a short line under the window name, over the title bar's bottom border. */
+  /* Longhands, not the background shorthand: a "fill" title bar keeps its colour under the seam. */
   body.fx-seam .win:not(.bare) > .bar { border-bottom-color: var(--fx-seam-line);
-    background: var(--fx-seam) left bottom / 100% 1px no-repeat; }
+    background-image: var(--fx-seam); background-position: left bottom; background-size: 100% 1px;
+    background-repeat: no-repeat; }
   /* titleSpacing and titleScale: the window names' letter spacing and size. */
   body.fx-tsp .win:not(.bare) > .bar > b { letter-spacing: var(--tsp); }
   body.fx-tscale .win:not(.bare) > .bar > b { font-size: calc(var(--tscale) * 1em * var(--title-scale, 1)); }
