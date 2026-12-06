@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.2.12 — December 6, 2026
+
+Plugins can add their own cursors, and plugin pop-ups can show tooltips without catching clicks.
+
+## New
+
+- **Cursor packs.** A plugin can now bring a set of cursors. Install one from the **Plugin store** and its cursors show up on the **Cursors** page under the pack's name, next to the ones in your cursor folder. A plugin's page says how many cursors it adds. If you remove or turn off the pack, the cursor you picked from it shows as missing until you pick another. For plugin authors: list `.cur` or `.png` files in the new `cursors` field of `axidps-plugin.json`; a cursor pack needs no windows. See [plugins](https://dps.axi.link/docs/plugins/). (#147)
+- **Tooltips on click-through pop-ups.** Plugin pop-ups that let clicks pass through to the game now react when you hover over them, so they can show a tooltip. Clicks and the scroll wheel still go to the game. (#146)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.11 — December 6, 2026
 
 Plugins can now show each team's damage, downs and deaths in WvW.
