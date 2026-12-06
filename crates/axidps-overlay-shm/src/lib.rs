@@ -175,6 +175,16 @@ pub const FLAG_PULL: u32 = 64;
 /// Window flag: takes clicks even while click-through is on and its keys aren't held (the hub,
 /// popped or not). See `clicks_pass`.
 pub const FLAG_CLICK: u32 = 128;
+/// Window flag: in edit mode its `drag` rect is live (a table's header row, where columns are
+/// dragged and resized). A press there goes to the page as outside edit mode; anywhere else it
+/// drags the window as usual. Ignored outside edit mode, where `drag` is the drag zone as always.
+pub const FLAG_LIVE: u32 = 256;
+
+/// In edit mode, does a press at (lx, ly) (window-local) on a window with `flags` and `drag` go to
+/// the page instead of dragging the window (`FLAG_LIVE`)?
+pub fn edit_live(flags: u32, edit: bool, drag: Rect, lx: i32, ly: i32) -> bool {
+    edit && flags & FLAG_LIVE != 0 && drag.contains(lx, ly)
+}
 
 /// `kind::DRAG`'s `button`: the grab point inside the dragged window, each half clamped to 0-65535.
 pub fn pack_grab(gx: i32, gy: i32) -> u32 {
@@ -1072,13 +1082,22 @@ mod tests {
 
     #[test]
     fn window_flags_are_distinct_bits() {
-        let fs = [FLAG_EDIT_INTERACTIVE, FLAG_MODAL, FLAG_GROUP, FLAG_GRAB, FLAG_WORLD, FLAG_PASS, FLAG_PULL, FLAG_CLICK];
+        let fs = [FLAG_EDIT_INTERACTIVE, FLAG_MODAL, FLAG_GROUP, FLAG_GRAB, FLAG_WORLD, FLAG_PASS, FLAG_PULL, FLAG_CLICK, FLAG_LIVE];
         for (i, a) in fs.iter().enumerate() {
             assert_eq!(a.count_ones(), 1);
             for b in &fs[i + 1..] {
                 assert_eq!(a & b, 0);
             }
         }
+    }
+
+    #[test]
+    fn live_header_takes_the_press_only_in_edit_mode() {
+        let head = Rect::new(0, 22, 300, 20);
+        assert!(edit_live(FLAG_LIVE, true, head, 10, 30), "on the header in edit mode: the page's");
+        assert!(!edit_live(FLAG_LIVE, true, head, 10, 60), "below it: drags the window");
+        assert!(!edit_live(FLAG_LIVE, false, head, 10, 30), "outside edit mode: as always");
+        assert!(!edit_live(0, true, head, 10, 30), "no flag: drags the window");
     }
 
     #[test]

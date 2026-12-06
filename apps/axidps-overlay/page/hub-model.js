@@ -531,6 +531,7 @@ const axidpsHub = (() => {
     height: ["Height", "height", "size taller shorter resize fixed"],
     grow: ["Rows grow", "grow", "up down upward downward bottom top anchor edge empty rows"],
     pcts: ["Percentages", "pcts", "colour color red green tint percent uptime boons arcdps"],
+    columns: ["Columns", "columns", "column order reorder move rearrange resize width rank # name header drag arrange reset"],
   };
 
   // The whole search list: SETTINGS, then the windows (each its own page), axidps's own hotkeys, the
