@@ -1,3 +1,23 @@
+Version v1.2.7 — December 5, 2026
+
+Arrange your tables your way, let clicks through to the game, and find your logs in one place.
+
+## New
+
+- **Move and resize columns.** While you arrange windows, drag a column header sideways to move it, or drag its right edge to resize it. This works in every table, built-in or your own. Each window keeps its own order and widths. **Columns → Reset…** on a table's page puts them back. (#139)
+- **Whole-row bars.** **Appearance → Row bars** has a third choice, **Whole row**. It runs the class-colour bar behind the entire row, numbers included, in every table. (#137)
+- **Click through windows.** **Windows → Layout → Click through windows**: pick Alt, Ctrl, Shift or two of them together. Clicks, scrolling and hovering then go past AxiDPS's windows to the game. Hold the keys to use a window. Arrange and the hub always take clicks. Off by default. (#138)
+- **Where notices show.** **Windows → Notifications → Where notices show** places plugins' notices under the target (as before), at the top right, above the skill bar or above the minimap. A bell on the screen in miniature marks the spot. (#141)
+- **Open and choose your log folder.** **Combat & Logs → Log folder** shows the folder your logs really go to. **Open Folder** opens it, and **Choose Folder…** picks another one. (#140)
+
+## Changed
+
+- **Logs have their own folder.** AxiDPS now saves logs in `Documents\Guild Wars 2\axidps\logs`. The `.zevtc` files go in its `zevtc` folder, and AxiDPS's own `.axlog` files go in its `axlog` folder. Nothing goes in arcdps's `arcdps.cbtlogs` any more. If Elite Insights or a log uploader watches `arcdps.cbtlogs`, point it at `axidps\logs` instead, or at `axidps\logs\zevtc` for tools that don't look in subfolders. Logs you already have stay where they are and still show among past fights. AxiBridge v3.35.0 finds the new folders by itself. (#140)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 # Release Notes
 
 Each stable release needs a section here: the release workflow uses it as the release notes and
