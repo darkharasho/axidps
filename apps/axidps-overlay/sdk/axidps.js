@@ -110,7 +110,7 @@
   // The page's fonts and base look, so plain HTML in a frame matches the built-in windows.
   const FONTS = [["IBM Plex Sans", "IBMPlexSans-Regular", "400"], ["IBM Plex Sans", "IBMPlexSans-SemiBold", "600 700"],
     ["Fira Code", "FiraCode-Regular", "400"], ["Fira Code", "FiraCode-SemiBold", "600 700"],
-    ["Lato", "Lato-Regular", "400"], ["Lato", "Lato-Bold", "600 700"]];
+    ["Lato", "Lato-Regular", "400"], ["Lato", "Lato-Bold", "600 700"], ["Cinzel", "Cinzel-Bold", "400 700"]];
   const BASE_CSS = FONTS.map(([f, file, wt]) =>
     `@font-face { font-family: "${f}"; src: url(/_sdk/fonts/${file}.ttf); font-weight: ${wt}; }`).join("\n") + `
 :root { --bg: #12151b; --bar: #12151b; --raise: #1a1e26; --raise-hi: #222833; --btn: #232a35;

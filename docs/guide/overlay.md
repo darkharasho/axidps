@@ -251,6 +251,8 @@ change afterwards.
 | Verdant | IBM Plex Sans | Dark green. |
 | Frost | Lato | A light theme. |
 | Contrast | system font | Black and white with yellow, thick borders, opaque. |
+| Obsidian | IBM Plex Sans | Dark volcanic glass with a lava edge. Glassy bars in each class colour. |
+| Break | Fira Code | Black metal: pure black, a Cinzel title over a red-hot line, blood-red bars, bleached class icons. |
 
 ### Windows
 

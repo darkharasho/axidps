@@ -526,7 +526,7 @@ const axidpsHub = (() => {
   // anchor: the row the page scrolls to and lights up. Plugins' and windows' entries come from
   // searchEntries, as they change.
   const SETTINGS = [
-    ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast colour color"],
+    ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast obsidian break colour color"],
     ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
     ["Blur behind", "appearance", "blur", "background soften"],
     ["Corners", "appearance", "corners", "round radius square"],

@@ -192,7 +192,7 @@ function pWin(id) {
       {sub: OPTS[k][1]})), "Click the name to rename it. An empty name puts its usual one back.");
 }
 
-// Appearance: a sample meter in the theme over a bit of the game, and the seven themes (they re-skin the page).
+// Appearance: a sample meter in the theme over a bit of the game, and the themes (they re-skin the page).
 const KEYS = ["bg", "bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi", "text", "title", "dim", "faint",
   "accent", "accent-hi", "accent-line", "accent-soft", "good", "bad", "tip"];
 function pAppearance() {

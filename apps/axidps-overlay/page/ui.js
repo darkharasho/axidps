@@ -35,6 +35,11 @@ const chartPads = () => [Math.round(40 * textScale()), Math.round(16 * textScale
 //   s.bar: title bar "fill" | "flat" (window colour) | "line" (accent underline)
 //   s.rows: meter row bars "fill" (behind the name) | "line" (thin bar under it)
 //   s.caps: uppercase titles and headers
+//   s.tfont: the window names' font, when not s.font (Cinzel is bundled for this)
+//   s.fx: the theme's own row bar look in Full and Whole row (rowBar): "glass" a class-colour
+//     bar with a sheen and a bright end, "blood" a dark red bar with a red-hot end instead of the
+//     class colour. A theme's other touches (window glow, icon tint) live in index.html under
+//     body.theme-<id>.
 //   look: [opacity 0.2-1, backdrop blur 0-3]
 const TOKENS = ["bg", "bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi", "text", "title",
   "dim", "faint", "accent", "accent-hi", "accent-line", "accent-soft", "good", "bad", "tip"];
@@ -76,6 +81,16 @@ const THEMES = [
     "#5a5a5a", "#8a8a8a", "#ffffff", "#ffffff", "#d0d0d0", "#b0b0b0", "#ffd400", "#ffe866", "#8a7300",
     "rgba(255,212,0,.18)", "#3dff7a", "#ff4d6a", "#000000"],
   s: {font: SYS, fs: 13, r: 0, rs: 0, bw: 2, rh: 21, bh: 30, bar: "fill", rows: "fill"}, look: [1, 0]},
+  {id: "obsidian", label: "Obsidian", t: ["#0e0c12", "#0e0c12", "#17141c", "#201c27", "#1d1a23", "#2a2532",
+    "#2a2531", "#3d3647", "#f2ecf2", "#ffffff", "#9a90a4", "#6e6478", "#ff6a1f", "#ffb36b", "#5a2a12",
+    "rgba(255,106,31,.15)", "#9fd27a", "#ff7a8a", "#08070a"],
+  s: {font: '"IBM Plex Sans", ' + SYS, fs: 12, r: 14, rs: 4, bw: 1, rh: 21, bh: 32, bar: "flat", rows: "fill",
+    fx: "glass"}, look: [0.9, 2]},
+  {id: "break", label: "Break", t: ["#000000", "#000000", "#0a0a0a", "#141414", "#111111", "#1c1c1c",
+    "#1f1f1f", "#333333", "#d9d4cc", "#f4efe6", "#8a857d", "#5c5c5c", "#e00000", "#ff3a3a", "#6e0000",
+    "rgba(224,0,0,.14)", "#8fbf6a", "#ff4d4d", "#000000"],
+  s: {font: '"Fira Code", monospace', tfont: "Cinzel, Georgia, serif", fs: 11.5, r: 0, rs: 0, bw: 1, rh: 21, bh: 34,
+    bar: "flat", rows: "fill", fx: "blood", caps: true}, look: [1, 0]},
 ];
 const OPACITY = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2];
 const STEP = 100 / (OPACITY.length - 1); // each step's share of the slider width
@@ -119,6 +134,8 @@ function applyTheme() {
   b.toggle("bar-flat", st.bar === "flat");
   b.toggle("bar-line", st.bar === "line");
   b.toggle("caps", !!st.caps);
+  THEMES.forEach(t => b.toggle("theme-" + t.id, t === theme));
+  root.setProperty("--tfont", st.tfont || st.font);
   // Fonts load asynchronously: lay out and report again once they have.
   setTimeout(renderAll, 300);
   setTimeout(renderAll, 1500);
@@ -1689,10 +1706,20 @@ function colsOf(w) {
 }
 
 // A row's bar, `frac` percent long in its profession colour (theme rows style). A bars window's row
-// is one block, so Full and Whole row draw alike there.
-const rowBar = (col, frac) => rowStyle() === "line"
-  ? `linear-gradient(to right, ${col} ${frac}%, transparent ${frac}%) left bottom / 100% 2px no-repeat`
-  : `linear-gradient(to right, ${col}38 ${frac}%, transparent ${frac}%)`;
+// is one block, so Full and Whole row draw alike there. A theme's s.fx draws Full and Whole row its
+// own way; Line stays the plain line.
+function rowBar(col, frac) {
+  if (rowStyle() === "line") return `linear-gradient(to right, ${col} ${frac}%, transparent ${frac}%) left bottom / 100% 2px no-repeat`;
+  // The bright end: the bar's last 2% (at most its whole length).
+  const end = ink => `linear-gradient(to right, transparent ${Math.max(0, frac - 2)}%, ${ink} ${Math.max(0, frac - 2)}%, ${ink} ${frac}%, transparent ${frac}%)`;
+  // Blood: index.html sets --blood-a/-b/-end per theme and brighter on your own row.
+  if (theme.s.fx === "blood") return `${end("var(--blood-end)")}, ` +
+    `linear-gradient(to right, var(--blood-a) 0%, var(--blood-b) ${frac}%, transparent ${frac}%)`;
+  if (theme.s.fx === "glass") return `${end(col)}, ` +
+    `linear-gradient(to bottom, rgba(255,255,255,.1), rgba(255,255,255,0) 75%) left top / ${frac}% 100% no-repeat, ` +
+    `linear-gradient(to right, ${col}55 ${frac}%, transparent ${frac}%)`;
+  return `linear-gradient(to right, ${col}38 ${frac}%, transparent ${frac}%)`;
+}
 // A table row's bar: Whole row puts it on the <tr> (painted across every cell, rank to last
 // column) and leaves the name cell bare; Full and Line keep it on the name cell.
 const rowAttr = (col, frac) => rowStyle() === "row" ? ` style="background:${rowBar(col, frac)}"` : "";
@@ -4317,7 +4344,9 @@ function lookSample() {
   // The bar sits behind the name (Full, Line) or the whole row (Whole row), as in the windows.
   const whole = rowStyle() === "row";
   const rows = SAMPLE_ROWS.map(([n, v, f], i) => {
-    const bar = `<i style="width:${f * 100}%;background:${SAMPLE_COLOURS[i]}"></i>`;
+    // A theme's own bar look (s.fx) shows here as in the windows; Line stays the thin line.
+    const fx = theme.s.fx && rowStyle() !== "line";
+    const bar = `<i${fx ? ` class="fx"` : ""} style="width:${f * 100}%;background:${fx ? rowBar(SAMPLE_COLOURS[i], 100) : SAMPLE_COLOURS[i]}"></i>`;
     return `<div class="pvr">${whole ? bar : ""}<span class="pvn">${i + 1}</span>` +
       `<span class="pvname">${whole ? "" : bar}<span>${n}</span></span><span>${v.toFixed(2)}M</span></div>`;
   }).join("");
