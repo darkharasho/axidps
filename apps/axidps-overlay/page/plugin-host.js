@@ -266,9 +266,19 @@
   // pass) or Revoked; bundled plugins have none.
   const TRUST_LABEL = {verified: "Verified", approved: "Permissions approved", unverified: "Unverified",
     dev: "DEV", revoked: "Revoked"};
+  // A No code pack (no windows, no permissions: the store's `noCode`) says what it brings instead,
+  // unless it was revoked or sideloaded.
   function trustLabel(p) {
     if (!p || p.bundled === true || p.trust === "bundled") return null;
+    if (p.noCode === true && p.trust !== "revoked" && p.trust !== "dev") return noCodeLabel(p);
     return own(TRUST_LABEL, p.trust) ? TRUST_LABEL[p.trust] : "Unverified";
+  }
+  // What a No code pack brings, from its store contents (else its manifest's lists).
+  function noCodeLabel(p) {
+    const c = p.contents && typeof p.contents === "object" ? p.contents : {};
+    const themes = (Array.isArray(c.themes) && c.themes.length > 0) || (Array.isArray(p.themes) && p.themes.length > 0);
+    const cursors = (Number(c.cursors) > 0) || (Array.isArray(p.cursors) && p.cursors.length > 0);
+    return themes && cursors ? "No code: themes and cursors" : cursors ? "No code: cursors only" : "No code: themes only";
   }
   // Loaded with a developer pass (sideloaded, developer mode only): marked loudly everywhere it shows.
   const sideloaded = p => !!p && p.bundled !== true && p.trust === "dev";
@@ -432,8 +442,8 @@
   // NEEDS_NEWER, API_TOO_OLD): nothing to install.
   const UNSUPPORTED_API = ["needs a newer axidps", "made for an older axidps"];
   // A listing's media keys (the host's `media`: what the page asks for with {"store": {"media", "key"}}),
-  // cleaned: {thumbnail: key | null, screenshots: [key] (at most 6), readme: key | null,
-  // readmeImages: {src as written: key} (at most 12)}.
+  // cleaned: {thumbnail: key | null, screenshots: [key] (at most 6), cursors: [key] (a cursor pack's
+  // thumbnails, at most 6), readme: key | null, readmeImages: {src as written: key} (at most 12)}.
   const MEDIA_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
   const mediaKey = v => typeof v === "string" && MEDIA_KEY.test(v) ? v : null;
   function mediaOf(x) {
@@ -443,15 +453,42 @@
       for (const [src, k] of Object.entries(m.readmeImages).slice(0, 12)) if (src && mediaKey(k)) imgs[src] = k;
     }
     return {thumbnail: mediaKey(m.thumbnail), readme: mediaKey(m.readme), readmeImages: imgs,
-      screenshots: Array.isArray(m.screenshots) ? m.screenshots.map(mediaKey).filter(Boolean).slice(0, 6) : []};
+      screenshots: Array.isArray(m.screenshots) ? m.screenshots.map(mediaKey).filter(Boolean).slice(0, 6) : [],
+      cursors: Array.isArray(m.cursors) ? m.cursors.map(mediaKey).filter(Boolean).slice(0, 6) : []};
+  }
+  // The Marketplace's sections. A listing is in each one it qualifies for: Plugins with windows (or
+  // with no contents, an old index's entry, or contents with nothing in them, so it never vanishes),
+  // Cursors with cursors, Themes with themes.
+  const STORE_SECTIONS = ["plugins", "cursors", "themes"];
+  // A listing's contents (the host's `contents`), cleaned: {windows, cursors, fonts, themes: [theme
+  // file] (at most 8)}, or null.
+  function contentsOf(x) {
+    const c = x && x.contents;
+    if (!c || typeof c !== "object" || Array.isArray(c)) return null;
+    const n = v => Number.isInteger(v) && v > 0 ? v : 0;
+    return {windows: n(c.windows), cursors: n(c.cursors), fonts: n(c.fonts),
+      themes: Array.isArray(c.themes) ? c.themes.filter(t => t && typeof t === "object" && !Array.isArray(t)).slice(0, 8) : []};
+  }
+  function sectionsOf(c) {
+    if (!c) return ["plugins"];
+    const out = [];
+    if (c.windows > 0) out.push("plugins");
+    if (c.cursors > 0) out.push("cursors");
+    if (c.themes.length > 0) out.push("themes");
+    return out.length ? out : ["plugins"];
   }
   // A listing's tags: short strings, at most 6.
   const tagsOf = x => Array.isArray(x && x.tags)
     ? [...new Set(x.tags.filter(t => typeof t === "string" && t.trim()).map(t => t.trim().slice(0, 24)))].slice(0, 6) : [];
-  function storeModel(store, query, list, filter) {
+  // `section` ("plugins" | "cursors" | "themes"; anything else is "plugins") picks the Marketplace's
+  // section: cards are the rows in it. `listed` is every row matching the query, whatever the filter
+  // and section (the hub's own lists). Each card has its sections, noCode (no windows, no
+  // permissions), its theme files (`themes`), contents and trustLabel.
+  function storeModel(store, query, list, filter, section) {
     const st = store && typeof store === "object" ? store : {};
     const state = typeof st.state === "string" ? st.state : "offline";
     const f = STORE_FILTERS.includes(filter) ? filter : "all";
+    const sec = STORE_SECTIONS.includes(section) ? section : "plugins";
     const all = Array.isArray(st.plugins) ? st.plugins.filter(x => x && typeof x === "object"
       && typeof x.id === "string" && PLUGIN_ID.test(x.id)) : [];
     const str = (v, n = MAX_TEXT) => typeof v === "string" ? v.slice(0, n) : "";
@@ -471,10 +508,14 @@
       if (x.awaiting) uses.push({text: "A newer version is waiting for review.", deep: false});
       const note = revoked || err
         || (x.handInstalled ? `You added a ${title} yourself. Replacing it gets you updates; your copy is kept.` : "");
+      const contents = contentsOf(x), noCode = x.noCode === true && !!contents;
+      const trust = revoked ? "revoked" : x.trust === "verified" || x.trust === "approved" ? x.trust : "unverified";
       return {
+        sections: sectionsOf(contents), noCode, contents, themes: contents ? contents.themes : [],
+        trustLabel: trustLabel({trust, noCode, contents}),
         id: x.id, title, author: str(x.author), version: str(x.update || x.installed || x.version),
         have: str(x.installed), isUpdate: action === "update",
-        description: str(x.description, 200), trust: revoked ? "revoked" : x.trust === "verified" || x.trust === "approved" ? x.trust : "unverified",
+        description: str(x.description, 200), trust,
         uses, action, note, bad: !!(revoked || err), busy: x.busy === true,
         // For the store's testers only: the whole listing (hidden), or this version (preview).
         hidden: x.hidden === true, preview: x.preview === true,
@@ -492,8 +533,9 @@
       updates: r => r.action === "update",
     };
     const counts = {all: rows.length, installed: rows.filter(inFilter.installed).length,
-      updates: rows.filter(inFilter.updates).length};
-    const cards = rows.filter(inFilter[f]);
+      updates: rows.filter(inFilter.updates).length,
+      sections: Object.fromEntries(STORE_SECTIONS.map(k => [k, rows.filter(r => r.sections.includes(k)).length]))};
+    const cards = rows.filter(inFilter[f]).filter(r => r.sections.includes(sec));
     let message;
     if (!all.length) message = state === "loading" ? STORE_TEXT.loading : state === "ok" ? "No plugins in the store yet." : OFFLINE;
     else {
@@ -503,7 +545,7 @@
       }
       message = parts.filter(Boolean).join(" ");
     }
-    return {state, filter: f, counts, message, cards, tester: st.tester === true};
+    return {state, filter: f, section: sec, counts, message, cards, listed: rows, tester: st.tester === true};
   }
 
   // A canned `axidps.store` payload and plugin list: the browser demo's Store tab
@@ -534,7 +576,39 @@
         Object.assign({version: "0.3.0", handInstalled: true, icon: "activity", repo: "ash/timer"}, media(false, 0, true))),
       l("zed.loot", "Loot Counter", "zed", "Counts what drops in a session.",
         {installed: "0.9.0", version: "0.9.0", repo: "zed/loot"}),
+      // The Marketplace's packs: themes only (one theme names a pack font, drawn in IBM Plex Sans
+      // until installed), cursors only, and both.
+      l("ivy.dusk-themes", "Dusk Themes", "ivy", "Three calm evening themes for every window.",
+        Object.assign({trust: "verified", permissions: [], icon: "palette", repo: "ivy/dusk-themes", tags: ["themes"], noCode: true,
+          contents: {windows: 0, cursors: 0, fonts: 1, themes: [
+            sampleTheme("dusk", "Dusk", "#1a1424", "#b48ead", {font: "Grenze-Bold", titleBar: "line"}),
+            sampleTheme("moss", "Moss", "#121a14", "#8fbc6a", {bars: "glass"}),
+            sampleTheme("harbor", "Harbor", "#0f1a1f", "#5fb3c9", {titleBar: "fill", corners: 4})]}},
+        media(false, 0, true))),
+      l("pip.crisp-cursors", "Crisp Cursors", "pip", "Sharp, high-contrast mouse cursors that are easy to find in a fight.",
+        {trust: "approved", permissions: [], icon: "mouse-pointer", repo: "pip/crisp-cursors", tags: ["cursors"], noCode: true,
+          contents: {windows: 0, cursors: 6, fonts: 0, themes: []},
+          media: {thumbnail: null, screenshots: [], cursors: ["cursor0", "cursor1", "cursor2", "cursor3", "cursor4", "cursor5"],
+            readme: null, readmeImages: {}}}),
+      l("sol.forge-kit", "Forge Kit", "sol", "Molten themes with matching cursors.",
+        {trust: "unverified", permissions: [], icon: "flame", repo: "sol/forge-kit", tags: ["themes", "cursors"], noCode: true,
+          contents: {windows: 0, cursors: 3, fonts: 0, themes: [
+            sampleTheme("forge", "Forge", "#1a0d0b", "#ff7a3a", {bars: "blood", caps: true}),
+            sampleTheme("anvil", "Anvil", "#16171a", "#c0c6d0", {titleBar: "fill"})]},
+          media: {thumbnail: null, screenshots: [], cursors: ["cursor0", "cursor1", "cursor2"], readme: null, readmeImages: {}}}),
     ]};
+  }
+  // A theme file for the demo's packs, from its background and accent (the rest worked out from them).
+  function sampleTheme(id, label, bg, accent, extra) {
+    const mix = (a, b, f) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - f) +
+      parseInt(b.slice(i, i + 2), 16) * f).toString(16).padStart(2, "0")).join("");
+    const rgb = [1, 3, 5].map(i => parseInt(accent.slice(i, i + 2), 16)).join(",");
+    return Object.assign({format: 1, id, label, colours: {bg, bar: bg, raise: mix(bg, "#ffffff", .05), "raise-hi": mix(bg, "#ffffff", .09),
+      btn: mix(bg, "#ffffff", .1), "btn-hi": mix(bg, "#ffffff", .15), line: mix(bg, "#ffffff", .08), "line-hi": mix(bg, "#ffffff", .15),
+      text: "#e8eaee", title: "#f4f6f9", dim: "#9aa2b0", faint: "#6e7684", accent, "accent-hi": mix(accent, "#ffffff", .3),
+      "accent-line": mix(bg, accent, .4), "accent-soft": `rgba(${rgb},.14)`, good: "#9ece6a", bad: "#f7768e", tip: "#0b0d11"},
+    font: "IBM Plex Sans", size: 12, corners: 10, controlCorners: 6, border: 1, rowHeight: 21, titleHeight: 32,
+    titleBar: "flat", rows: "fill", look: {opacity: 0.94, blur: 1}}, extra);
   }
   // The browser demo's answers to sampleStore's media asks, as the host sends them
   // (axidps.storeMedia), except that an image is {id, key, draw: {hue, label, w, h}} for the page to
@@ -551,11 +625,16 @@
     "mo.tag-colors": "# Tag Colours\n\nRecolours commander tags so each colour is easy to tell apart.\n\n" +
       "Made with `textures`, so the game's own icons change; nothing is drawn over them.",
     "ash.timer": "# Raid Timer\n\nA countdown for each boss's enrage.\n\n---\n\nNo screenshots yet.",
+    "ivy.dusk-themes": "# Dusk Themes\n\nThree themes for the evening: **Dusk**, **Moss** and **Harbor**.\n\n" +
+      "Dusk uses the Grenze font, which comes with the pack.",
   };
   function sampleMedia(id, key) {
     const hue = {"jo.dps-log": 215, "mo.tag-colors": 290, "kat.boon-board": 140}[id];
     if (key === "readme") return own(SAMPLE_README, id) ? {id, key, text: SAMPLE_README[id]} : null;
     if (id === "jo.dps-log" && key === "shot2") return {id, key, error: "The download didn't match the store's copy"};
+    // A cursor pack's thumbnails: a pointer each, in the pack's colour.
+    const cur = /^cursor([0-5])$/.exec(key), curHue = {"pip.crisp-cursors": 190, "sol.forge-kit": 20}[id];
+    if (cur && curHue !== undefined) return {id, key, draw: {hue: curHue + Number(cur[1]) * 24, label: "", w: 64, h: 64, cursor: true}};
     if (hue === undefined) return null;
     const labels = {thumb: "", shot0: "Main window", shot1: "Settings", img0: "Upload list", img1: "Settings page"};
     if (!own(labels, key)) return null;

@@ -199,7 +199,7 @@ const GLYPHS = {
   "chev-r": ["M9 4.5 L16.5 12 L9 19.5"],
   list: ["M3.5 6.5 L20.5 6.5", "M3.5 12 L20.5 12", "M3.5 17.5 L20.5 17.5"],
   alert: ["M12 3 L21.5 20.5 L2.5 20.5 Z", "M12 9 L12 14.5", "M12 16.5 L12 18.5"],
-  // The hub's sidebar (Plugin store, Hotkeys, Notifications, Accounts) and its search field.
+  // The hub's sidebar (Marketplace, Hotkeys, Notifications, Accounts) and its search field.
   search: ["M3.5 3.5 L14.5 3.5 L14.5 14.5 L3.5 14.5 Z", "M14.5 14.5 L20.5 20.5"],
   bag: ["M4.5 7.5 L19.5 7.5 L19.5 20.5 L4.5 20.5 Z", "M8.5 7.5 L8.5 3.5 L15.5 3.5 L15.5 7.5"],
   keyboard: ["M2.5 6.5 L21.5 6.5 L21.5 17.5 L2.5 17.5 Z", "M6 10 L8 10", "M11 10 L13 10", "M16 10 L18 10", "M7.5 14 L16.5 14"],
@@ -1689,14 +1689,15 @@ function colsOf(w) {
 // A row's bar, `frac` percent long in its profession colour (theme rows style). A bars window's row
 // is one block, so Full and Whole row draw alike there. A theme's s.bars draws Full and Whole row its
 // own way; Line stays the plain line.
-function rowBar(col, frac) {
-  if (rowStyle() === "line") return `linear-gradient(to right, ${col} ${frac}%, transparent ${frac}%) left bottom / 100% 2px no-repeat`;
+// th, style: another theme and its row bars (a Marketplace sample, in that theme's look).
+function rowBar(col, frac, th = theme, style = rowStyle()) {
+  if (style === "line") return `linear-gradient(to right, ${col} ${frac}%, transparent ${frac}%) left bottom / 100% 2px no-repeat`;
   // The bright end: the bar's last 2% (at most its whole length).
   const end = ink => `linear-gradient(to right, transparent ${Math.max(0, frac - 2)}%, ${ink} ${Math.max(0, frac - 2)}%, ${ink} ${frac}%, transparent ${frac}%)`;
   // Blood: applyTheme sets --blood-a/-b/-end (theme.fx), and index.html brighter on your own row.
-  if (theme.s.bars === "blood") return `${end("var(--blood-end)")}, ` +
+  if (th.s.bars === "blood") return `${end("var(--blood-end)")}, ` +
     `linear-gradient(to right, var(--blood-a) 0%, var(--blood-b) ${frac}%, transparent ${frac}%)`;
-  if (theme.s.bars === "glass") return `${end(col)}, ` +
+  if (th.s.bars === "glass") return `${end(col)}, ` +
     `linear-gradient(to bottom, rgba(255,255,255,.1), rgba(255,255,255,0) 75%) left top / ${frac}% 100% no-repeat, ` +
     `linear-gradient(to right, ${col}55 ${frac}%, transparent ${frac}%)`;
   return `linear-gradient(to right, ${col}38 ${frac}%, transparent ${frac}%)`;
@@ -4247,6 +4248,7 @@ function shade(hex, f) {
   return "#" + c(n >> 16) + c((n >> 8) & 255) + c(n & 255);
 }
 const UNCHECKED = "Not checked yet. Nobody has looked at what this plugin does.";
+const NO_CODE_TIP = "No windows and no code: it only adds looks, and it can't see anything in the game.";
 // A plugin's buttons, as on its Plugins row: Update/Install, Turn on/off (or why it can't be on),
 // Remove, and Reload in developer mode. The Windows tab shows the same ones for a plugin's window.
 // The Options tab's plugin pages (pluginHost.hubPages), by window fullId. Each is made once, in the
@@ -4324,25 +4326,17 @@ function renderOptions(w) {
 // Appearance's sample: a small meter drawn with the look as it is now (the theme's colours, see-through
 // level, corners, font and text size come in through the page's CSS variables; names and the fight
 // state follow their settings here). Not a .win, so tooltips and the wheel leave it alone.
-const SAMPLE_ROWS = [["Kappa", 1.24, 1], ["Break", 1.02, .82], ["Axi", .95, .76], ["Shadoww", .81, .65], ["Larvy", .64, .52]];
-const SAMPLE_COLOURS = ["#72c1d9", "#ffd166", "#b679d5", "#f68a87", "#52a76f"];
+// The bar sits behind the name (Full, Line) or the whole row (Whole row), as in the windows.
+// (hub-model themeSampleHtml draws it; the Marketplace's samples are the same meter in a pack's theme.)
 function lookSample() {
-  const names = saved.titles !== false, title = saved.fightAt === "title";
-  const align = {center: "center", right: "flex-end"}[saved.titleAlign] || "flex-start";
-  const bar = names ? `<div class="bar" style="justify-content:${align}"><b>Meter</b>` +
-    (title ? `<span class="pvst">in combat 1:24</span>` : "") + `</div>` : "";
-  // The bar sits behind the name (Full, Line) or the whole row (Whole row), as in the windows.
-  const whole = rowStyle() === "row";
-  const rows = SAMPLE_ROWS.map(([n, v, f], i) => {
-    // A theme's own bar look (s.bars) shows here as in the windows; Line stays the thin line.
-    const fx = theme.s.bars !== "plain" && rowStyle() !== "line";
-    const bar = `<i${fx ? ` class="fx"` : ""} style="width:${f * 100}%;background:${fx ? rowBar(SAMPLE_COLOURS[i], 100) : SAMPLE_COLOURS[i]}"></i>`;
-    return `<div class="pvr">${whole ? bar : ""}<span class="pvn">${i + 1}</span>` +
-      `<span class="pvname">${whole ? "" : bar}<span>${n}</span></span><span>${v.toFixed(2)}M</span></div>`;
-  }).join("");
-  const foot = title ? "" : `<div class="foot hasfst"><span>5 players</span><span class="fst live"><em>1:24</em><i></i></span></div>`;
-  return `<div class="pvwin${saved.compact ? " compact" : ""}${rowStyle() === "line" ? " rl" : ""}">${bar}<div class="pvrows">${rows}</div>${foot}</div>`;
+  return axidpsHub.themeSampleHtml(theme, {names: saved.titles !== false, title: saved.fightAt === "title",
+    align: saved.titleAlign, rows: rowStyle(), compact: !!saved.compact, label: "Meter", bar: (c, f) => rowBar(c, f)});
 }
+// A Marketplace sample's row bars: the theme's own look and Row bars.
+const packBar = (c, f, t) => rowBar(c, f, t, t.s.rows);
+// The fonts a pack's theme samples can use: its own while it is installed and on (packFonts), else
+// none, so a theme naming a pack font draws in IBM Plex Sans (themes.js compile's fallback).
+const packFamiliesOf = id => axidpsThemes.packFamilies(id, packFontList);
 
 // An installed plugin's page, around its Options pages (if it has any): {top, bot}.
 // top: its header (glyph, name, summary, who made it and how far it is trusted, Update, Pop out,
@@ -4355,6 +4349,9 @@ const PERM_ICON = {fight: "swords", combat: "swords", squad: "users", combo: "us
 // A plugin's trust as the mockup shows it after its version: Comes with AxiDPS, Reviewed, or Not reviewed yet.
 function trustHtml(r, p) {
   if (p && p.bundled) return `<span class="trust t-in">${icon("lucide:package-check", 12, "accent")}Comes with AxiDPS</span>`;
+  // A No code pack: what it brings, in place of whether its code was read (it has none).
+  if (r.noCode && r.trust !== "revoked" && r.trustLabel)
+    return `<span class="trust t-ok" data-tip="${esc(NO_CODE_TIP)}">${icon("lucide:shield-check", 12, "good")}${esc(r.trustLabel)}</span>`;
   if (r.trust === "verified" || r.trust === "approved")
     return `<span class="trust t-ok" data-tip="${esc(TRUST_TIP[r.trust] || "")}">${icon("lucide:shield-check", 12, "good")}Reviewed</span>`;
   if (r.trust === "revoked") return `<span class="trust t-bad" data-tip="${esc(TRUST_TIP.revoked)}">${icon("lucide:shield-alert", 12, "bad")}Revoked</span>`;
@@ -4436,7 +4433,7 @@ function pluginPageHtml(w, id, pages) {
     (uses.length ? uses : r.can || []).some(u => u.deep) ? "Highlighted access loads only because the plugin registry reviewed it." : "");
   const inStore = !p.bundled && !r.local && (w.storeIds || []).includes(id) && r.trust;
   bot += G.group("", [
-    inStore ? G.row("View in Plugin store", "", {go: true, attrs: `data-page="store:${esc(id)}"`}) : "",
+    inStore ? G.row("View in Marketplace", "", {go: true, attrs: `data-page="store:${esc(id)}"`}) : "",
     G.row("Version", `<span class="val" data-tip="${esc(id)}">${esc(r.have || r.version || "")}</span>`),
   ]);
   if (r.remove) bot += `<div class="wacts" data-p="${esc(id)}"><button class="danger" data-sact="uninstall">` +
@@ -4461,7 +4458,7 @@ function plugRow(id) {
   const list = pluginHost.list.filter(p => p && typeof p === "object");
   const installed = list.map(p => ({id: String(p.id), card: pluginHost.cardModel(p, saved), bundled: p.bundled === true}));
   const sm = pluginHost.storeModel(pluginHost.store, "", list, "all");
-  return axidpsHub.pluginRows(sm.cards, installed, "all", "", sm.state === "ok").rows.find(r => r.id === String(id)) || null;
+  return axidpsHub.pluginRows(sm.listed, installed, "all", "", sm.state === "ok").rows.find(r => r.id === String(id)) || null;
 }
 // A click on a plugin button (data-pact / data-sact) inside an element carrying data-p. True if handled.
 function plugActClick(e) {
@@ -4539,6 +4536,16 @@ function demoMedia(id, key) {
     const {w, h, hue, label} = r.draw, cv = document.createElement("canvas");
     cv.width = w; cv.height = h;
     const g = cv.getContext("2d"), gr = g.createLinearGradient(0, 0, w, h);
+    if (r.draw.cursor) {
+      // A cursor: a pointer arrow with a dark outline, on nothing.
+      g.beginPath();
+      [[14, 8], [14, 52], [26, 41], [34, 58], [41, 55], [33, 38], [49, 38]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+      g.closePath();
+      g.fillStyle = `hsl(${hue} 70% 62%)`; g.fill();
+      g.lineWidth = 3; g.strokeStyle = "#0b0d11"; g.stroke();
+      mediaAnswer({id, key, data: cv.toDataURL("image/png")});
+      return;
+    }
     gr.addColorStop(0, `hsl(${hue} 45% 30%)`); gr.addColorStop(1, `hsl(${hue + 30} 50% 14%)`);
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
     g.fillStyle = `hsla(${hue} 60% 75% / .18)`;
@@ -4618,6 +4625,22 @@ function plugTagsHtml(tags, picked) {
     `<span class="ptag${picked === tag ? " on" : ""}" data-stag="${esc(tag)}">${esc(tag)} <i>${n}</i></span>`).join("") + `</div>`;
 }
 
+// The Marketplace's sections (saved.storeSection), and what each one lists, for its messages.
+const MARKET_SECTIONS = [["plugins", "Plugins"], ["cursors", "Cursors"], ["themes", "Themes"]];
+const MARKET_WHAT = {plugins: "plugins", cursors: "cursor packs", themes: "theme packs"};
+// A cursor pack's cursors (at most `n`): each thumbnail once the host has sent it. Asked for as
+// they show (a pack has at most 6).
+function cursorsHtml(r, n, big) {
+  const keys = (r.media && r.media.cursors || []).slice(0, n);
+  if (!keys.length) return `<div class="mkcurs${big ? " big" : ""} none">${icon("lucide:mouse-pointer", big ? 28 : 22, "faint")}</div>`;
+  return `<div class="mkcurs${big ? " big" : ""}">` + keys.map(k => {
+    const m = mediaAsk(r.id, k);
+    if (m.st === "ok" && m.data) return `<span class="ct"><img src="${esc(m.data)}" alt=""></span>`;
+    if (m.st === "bad") return `<span class="ct bad" data-tip="${esc(m.error)}">${icon("alert", 14, "bad")}</span>`;
+    return `<span class="ct wait"></span>`;
+  }).join("") + `</div>`;
+}
+
 // The Plugins tab: one list of everything, from the store and from this computer. A filter column on
 // the left (with counts), the search box and Refresh above the rows, and one row per plugin with a
 // trust bar at its left edge. Returns the number of updates over everything, for the tab's pill.
@@ -4625,16 +4648,20 @@ function renderPlugins(w) {
   const t = ui.text && ui.text.id === STORE_SEARCH ? ui.text : null;
   const query = t ? t.value : (w.storeQuery || "");
   const list = pluginHost.list.filter(p => p && typeof p === "object");
-  const sm = pluginHost.storeModel(pluginHost.store, query, list, "all");
+  // The Marketplace's section (saved.storeSection): Plugins, Cursors or Themes.
+  const sec = MARKET_SECTIONS.some(x => x[0] === saved.storeSection) ? saved.storeSection : "plugins";
+  const sm = pluginHost.storeModel(pluginHost.store, query, list, "all", sec);
   const installed = list.map(p => ({id: String(p.id), card: pluginHost.cardModel(p, saved), bundled: p.bundled === true}));
   const ready = sm.state === "ok";
-  // The pill counts and the tag chips are over everything: no search, no filter.
-  const every = axidpsHub.pluginRows(pluginHost.storeModel(pluginHost.store, "", list, "all").cards,
+  // The pill counts and the tag chips are over everything: no search, no filter, every section.
+  const every = axidpsHub.pluginRows(pluginHost.storeModel(pluginHost.store, "", list, "all").listed,
     installed, "all", "", ready);
   // A picked tag no listed plugin carries any more is dropped.
   const tk = String(w.storeTag || "").toLowerCase();
   if (tk && !every.tags.some(x => x.tag.toLowerCase() === tk)) w.storeTag = "";
-  const pm = axidpsHub.pluginRows(sm.cards, installed, w.storeFilter, query, ready, w.storeTag);
+  const pmAll = axidpsHub.pluginRows(sm.listed, installed, w.storeFilter, query, ready, w.storeTag);
+  // This section's rows (a plugin only on this computer is in Plugins).
+  const pm = Object.assign({}, pmAll, {rows: pmAll.rows.filter(r => (r.sections || ["plugins"]).includes(sec))});
   const nUpdates = every.counts.updates;
   w.devCount = every.counts.dev;
   // The sidebar lists the installed ones; page titles and fallbacks look them up.
@@ -4645,24 +4672,30 @@ function renderPlugins(w) {
   if (w.storeOpen && !open) w.storeOpen = null;
   w.body.querySelector('section[data-tab="plugins"]').classList.toggle("page", !!open);
   // With no rows, say why for this filter and search (storeModel's own words).
-  const empty = pm.rows.length ? "" : pluginHost.storeModel(pluginHost.store, query, list, filterOf(w.storeFilter)).message
-    || (query.trim() ? `No plugins match “${query.trim()}”.`
-      : pm.tag ? `No plugins tagged “${pm.tag}” here.`
-      : filterOf(w.storeFilter) === "installed" ? "Nothing installed yet."
-      : filterOf(w.storeFilter) === "updates" ? "Everything is up to date." : "No plugins here yet.");
+  const what = MARKET_WHAT[sec];
+  // (storeModel's own words are about plugins: Cursors and Themes say theirs, unless the store can't be reached.)
+  const sm2 = pm.rows.length ? null : pluginHost.storeModel(pluginHost.store, query, list, filterOf(w.storeFilter), sec);
+  const empty = !sm2 ? "" : (sec === "plugins" || sm2.state !== "ok" ? sm2.message : "")
+    || (query.trim() ? `No ${what} match “${query.trim()}”.`
+      : pm.tag ? `No ${what} tagged “${pm.tag}” here.`
+      : filterOf(w.storeFilter) === "installed" ? (sec === "plugins" ? "Nothing installed yet." : `No ${what} installed yet.`)
+      : filterOf(w.storeFilter) === "updates" ? "Everything is up to date." : `No ${what} here yet.`);
   const filter = filterOf(w.storeFilter);
   w.body.querySelector("[data-storeauto] .tog").classList.toggle("on", saved.storeAutoUpdate !== false);
   w.body.querySelector("[data-plugnotices] .tog").classList.toggle("on", saved.pluginNotices !== false);
   w.body.querySelector("[data-plugsounds] .tog").classList.toggle("on", saved.pluginSounds !== false);
   w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
 
-  const key = JSON.stringify([pm, every.tags, filter, empty, sm.message, sm.state, sm.tester, t, nUpdates, mediaGen, open, w.storeShot]);
+  const key = JSON.stringify([pm, every.tags, filter, empty, sm.message, sm.state, sm.tester, t, nUpdates, mediaGen, open, w.storeShot,
+    sec, packFontGen]);
   if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
   // The search box, Discover / Installed / Updates and Refresh, as the mockup's.
   const field = t ? `<span class="field focus search" data-search>${esc(t.value.slice(0, t.caret))}<i class="caret"></i>` +
       `${esc(t.value.slice(t.caret))}</span>`
-    : `<span class="field search${query ? "" : " empty"}" data-search>${esc(query || "Search the store")}</span>`;
+    : `<span class="field search${query ? "" : " empty"}" data-search>${esc(query || "Search " + MARKET_SECTIONS.find(x => x[0] === sec)[1].toLowerCase())}</span>`;
+  // Plugins | Cursors | Themes over the search.
+  putHtml(w.body.querySelector(".mksecs"), G.seg(MARKET_SECTIONS, sec, "data-ssecs"));
   putHtml(w.body.querySelector(".ssearch"), `<div class="sbox" data-search>${icon("lucide:search", 14, "faint")}${field}</div>` +
     `<div class="seg">${STORE_SEGS.map(([f, label]) => `<button data-sfilter="${f}"${filter === f ? ' class="on"' : ""}>` +
       `${label}${f === "updates" && nUpdates ? ` (${nUpdates})` : ""}</button>`).join("")}</div>` +
@@ -4684,10 +4717,25 @@ function renderPlugins(w) {
       (mine.length ? G.group("Installed", mine.map(r => { const tl = tileOf(r), on = r.toggle === "disable";
         return G.row(`<b>${esc(r.title)}</b>`, "", {labelHtml: true, ind: true, go: true, lead: G.mini(tl.colour, tl.icon),
           sub: [r.have || r.version, on ? "On" : "Off"].filter(Boolean).join(" · "), attrs: `data-p="${esc(r.id)}"`}); })) : "");
+  } else if (filter === "all" && sec === "themes") {
+    // Theme packs: a card each, its first theme drawn as a small meter in its own look.
+    const rows = pm.rows.filter(r => !bundled(r.id));
+    html += rows.length ? `<h4 class="gh"><span>${query.trim() ? "Results" : "Theme packs"}</span></h4><div class="mkgrid">` +
+      rows.map(r => axidpsHub.marketThemeCard(r, {bar: packBar, action: storePill(r), fontFamilies: packFamiliesOf(r.id)})).join("") +
+      `</div>` : "";
+  } else if (filter === "all" && sec === "cursors") {
+    // Cursor packs: a card each with its cursors.
+    const rows = pm.rows.filter(r => !bundled(r.id));
+    html += rows.length ? `<h4 class="gh"><span>${query.trim() ? "Results" : "Cursor packs"}</span></h4><div class="mkgrid">` +
+      rows.map(r => { const n = r.contents ? r.contents.cursors : r.media.cursors.length;
+        return `<div class="mkcard cur" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${cursorsHtml(r, 6)}` +
+          `<div class="mkinfo"><div class="lab"><b>${esc(r.title)}</b><small>${r.author ? esc(r.author) + " · " : ""}` +
+          `${n} cursor${n === 1 ? "" : "s"}</small></div><div class="ctl">${storePill(r)}</div></div></div>`; }).join("") +
+      `</div>` : "";
   } else if (filter === "all") {
     const rows = pm.rows.filter(r => !bundled(r.id));
     // The hero: the newest plugin in the store's list (its order) that you don't have, reviewed ones first.
-    const order = sm.cards.map(c => String(c.id)), fresh = rows.filter(r => !r.installed && !r.busy);
+    const order = sm.listed.map(c => String(c.id)), fresh = rows.filter(r => !r.installed && !r.busy);
     const pick = list => list.slice().sort((x, y) => order.indexOf(y.id) - order.indexOf(x.id))[0];
     const h = query.trim() || pm.tag ? null : pick(fresh.filter(r => r.trust === "verified" || r.trust === "approved")) || pick(fresh);
     if (h) {
@@ -4695,7 +4743,7 @@ function renderPlugins(w) {
       html += `<div class="shero" data-s="${esc(h.id)}" data-p="${esc(h.id)}" ` +
         `style="background:linear-gradient(120deg, ${c} 0%, ${shade(c, 0.45)} 70%, ${shade(c, 0.72)} 100%)">` +
         `<span class="mini" style="width:72px;height:72px;border-radius:18px;background:rgba(0,0,0,.25)">` +
-        `${icon("lucide:" + tileOf(h).icon, 36, "#ffffff", 1.9)}</span><div class="grow"><div class="eyebrow">Newest in the store</div>` +
+        `${icon("lucide:" + tileOf(h).icon, 36, "#ffffff", 1.9)}</span><div class="grow"><div class="eyebrow">Newest plugin</div>` +
         `<h3>${esc(h.title)}</h3>${h.description ? `<p>${esc(h.description)}</p>` : ""}${storePill(h)}</div></div>`;
     }
     html += rows.length ? `<h4 class="gh"><span>${query.trim() ? "Results" : "All plugins"}</span></h4><div class="sgrid">` +
@@ -4822,12 +4870,28 @@ function renderPluginPage(w, r) {
   // small ones to pick from. Every screenshot is asked for as the page opens.
   const shots = galleryHtml(w, r);
   const desc = r.description ? `<p class="sdesc">${esc(r.description)}</p>` : "";
-  const readme = r.media.readme ? G.disc(w, "readme:" + r.id, "About this plugin", `<div class="readme">${readmeHtml(r)}</div>`) : "";
+  const pack = r.noCode || !(r.sections || ["plugins"]).includes("plugins");
+  const readme = r.media.readme ? G.disc(w, "readme:" + r.id, pack ? "About this pack" : "About this plugin", `<div class="readme">${readmeHtml(r)}</div>`) : "";
+  // A theme pack's themes, each a meter in that theme (its fonts once the pack is installed and on).
+  const fams = packFamiliesOf(r.id), on = !!p && r.toggle === "disable";
+  const themes = (r.themes || []).map(f => axidpsThemes.compile(f, fams)).filter(Boolean);
+  const fontNote = r.contents && r.contents.fonts > 0 && !Object.keys(fams).length
+    ? "The pack's own fonts show once it's installed and on." : "";
+  const themesHtml = themes.length ? `<h4 class="gh"><span>Themes</span></h4><div class="mkthemes">` +
+    themes.map(t => `<div class="mkth">${axidpsHub.scopedSample(t, {big: true, bar: (c, f) => packBar(c, f, t)})}` +
+      `<span>${esc(t.label)}</span></div>`).join("") + `</div>` +
+    (on ? `<p class="gfoot">Pick one in <a data-page="appearance">Appearance</a>.${fontNote ? " " + esc(fontNote) : ""}</p>`
+      : fontNote ? `<p class="gfoot">${esc(fontNote)}</p>` : "") : "";
+  // A cursor pack's cursors, bigger.
+  const cursHtml = (r.sections || []).includes("cursors") ? `<h4 class="gh"><span>Cursors</span></h4>${cursorsHtml(r, 6, true)}` +
+    (on ? `<p class="gfoot">Pick them on the <a data-page="plugin:axidps.cursors">Cursors</a> page.</p>` : "") : "";
   // What it can see: basic access, the access the registry reviewed, and the servers it connects to.
   const line = u => `<div>${icon("lucide:" + (PERM_ICON[u.perm] || "circle-dot"), 13, "dim")}<span>${esc(u.text)}</span></div>`;
   const uses = (r.can || []).filter(u => u.perm !== "net");
   const list = (arr, none) => arr.length ? arr.join("") : `<div class="none">${none}</div>`;
-  const access = `<h4 class="gh"><span>What it can see</span></h4><div class="access">` +
+  // A No code pack sees nothing: one plain line instead of the three boxes.
+  const access = r.noCode ? G.group("What it can see", [G.row("Nothing", "", {sub: NO_CODE_TIP})]) :
+    `<h4 class="gh"><span>What it can see</span></h4><div class="access">` +
     `<div class="acard"><h5>${icon("lucide:eye", 14, "text")}Basic</h5>${list(uses.filter(u => !u.deep).map(line), "Nothing")}</div>` +
     `<div class="acard"><h5 class="deep">${icon("lucide:shield-check", 14, "accent")}Reviewed access</h5>${list(uses.filter(u => u.deep).map(line), "None asked for")}</div>` +
     `<div class="acard"><h5>${icon("lucide:globe", 14, "text")}Connects to</h5>${list((r.network || []).map(h =>
@@ -4840,11 +4904,11 @@ function renderPluginPage(w, r) {
     G.row("Trust", trustHtml(r, p) || `<span class="val">—</span>`, {tip: r.trust ? TRUST_TIP[r.trust] || "" : ""}),
     r.repo ? G.row("Repository", `<span class="val">${esc(r.repo)}</span>`, {tip: "github.com/" + r.repo}) : "",
   ]);
-  const pkey = JSON.stringify([r, mediaGen, !!w.disc["readme:" + r.id], w.storeShot || 0]);
+  const pkey = JSON.stringify([r, mediaGen, !!w.disc["readme:" + r.id], w.storeShot || 0, packFontGen, on]);
   if (w.pageKey === pkey) return;
   w.pageKey = pkey;
   if (!el.querySelector(".pcontent")) el.innerHTML = `<div class="pcontent opane"><div class="spage"></div></div>`;
-  putHtml(el.querySelector(".pcontent .spage"), head + shots + desc + readme + access + info);
+  putHtml(el.querySelector(".pcontent .spage"), head + shots + desc + themesHtml + cursHtml + readme + access + info);
   paintIcons(el);
 }
 
@@ -5054,7 +5118,8 @@ function hubFindEntries(w) {
     }),
     ownKeys: hm.groups[0] ? hm.groups[0].rows : [],
     plugins,
-    storeOnly: rows.filter(r => !r.installed).map(r => ({id: r.id, title: r.title, description: r.description, tags: r.tags})),
+    storeOnly: rows.filter(r => !r.installed).map(r => ({id: r.id, title: r.title, description: r.description, tags: r.tags,
+      sections: r.sections})),
   });
 }
 // The field: typing (caret), the words kept, or its placeholder; × empties it.
@@ -5077,6 +5142,8 @@ function findResultsHtml(w) {
 // moment (a page with no row just opens).
 function hubFind(w, e) {
   w.findQuery = "";
+  // Get more cursors: the Marketplace on its Cursors section.
+  if (e.sec) { saved.storeSection = e.sec; save(); }
   w.flash = e.anchor ? {anchor: e.anchor, at: Date.now()} : null;
   if (e.page === w.nav.page) renderAll(); else hubGo(w, e.page);
   flashRow(w);
@@ -5257,7 +5324,7 @@ const hub = defineWindow({
       `</div></div></div>` +
       `<div class="wdet opane"><div class="gpage ws"><div class="head"></div><div class="grid"></div></div></div></section>` +
       // Plugins: a filter column (left), and the search, Refresh and one list of plugins (right)
-      `<section data-tab="plugins" class="psec"><div class="pmain"><div class="spage"><div class="ssearch"></div>` +
+      `<section data-tab="plugins" class="psec"><div class="pmain"><div class="spage"><div class="mksecs"></div><div class="ssearch"></div>` +
       `<p class="note store-msg"></p><div class="srows"></div></div></div><div class="ppage"></div></section>` +
       // Options
       `<section data-tab="options" class="psec">` +
@@ -5477,6 +5544,9 @@ const hub = defineWindow({
     };
     q('section[data-tab="plugins"]').onclick = e => {
       if (e.target.closest("[data-search]")) { startText(STORE_SEARCH); return; }
+      // Plugins | Cursors | Themes: kept for next time (saved.storeSection), at once.
+      const ss = e.target.closest("[data-ssecs] [data-v]");
+      if (ss) { saved.storeSection = ss.dataset.v; save(); if (w.storeOpen) closePluginPage(w); else renderAll(); return; }
       const f = e.target.closest("[data-sfilter]");
       if (f) { w.storeFilter = f.dataset.sfilter; if (w.storeOpen) closePluginPage(w); else renderAll(); return; }
       const tg = e.target.closest("[data-stag]");
@@ -5497,7 +5567,7 @@ const hub = defineWindow({
         hubToast("Updating everything");
         return;
       }
-      const row = e.target.closest(".scard[data-s], .shero[data-s]");
+      const row = e.target.closest(".scard[data-s], .shero[data-s], .mkcard[data-s]");
       if (row && !e.target.closest("button")) { openPluginPage(w, row.dataset.s); return; }
       const b = e.target.closest("[data-sact]");
       if (b && !b.disabled && b.dataset.sact === "refresh") pluginHost.storeRefresh();

@@ -302,7 +302,22 @@ const axidpsThemes = (() => {
     return out;
   }
 
+  // A compiled theme as CSS declarations for one element's style attribute ("--bg:#12151b;..."):
+  // its tokens, font, sizes and effect variables, so what is inside that element (a Marketplace
+  // card's sample) draws in the theme while the rest of the hub keeps its own. Unescaped: the caller
+  // escapes it for the attribute (font stacks have quotes).
+  function scopeVars(t) {
+    if (!isObj(t) || !Array.isArray(t.t) || !isObj(t.s)) return "";
+    const s = t.s, px = v => (isNum(v) ? v : 0) + "px";
+    const out = TOKENS.map((k, i) => `--${k}:${t.t[i]}`);
+    out.push(`--font:${s.font}`, `--tfont:${s.tfont || s.font}`, `--fs:${px(s.fs)}`, `--r:${px(s.r)}`, `--rs:${px(s.rs)}`,
+      `--bw:${px(s.bw)}`, `--m-rh:${px(s.rh)}`, `--m-bh:${px(s.bh)}`);
+    const vars = isObj(t.fx) && isObj(t.fx.vars) ? t.fx.vars : {};
+    for (const [k, v] of Object.entries(vars)) if (FX_VARS.includes(k)) out.push(`${k}:${v}`);
+    return out.join(";");
+  }
+
   return {TOKENS, BUILTIN, FX_CLASSES, FX_VARS, compile, bloodStops, applyFx, familyName, checkFonts, fontFaceCss, packFamilies,
-    allThemes, resolveTheme, themeFonts};
+    allThemes, resolveTheme, themeFonts, scopeVars};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemes;

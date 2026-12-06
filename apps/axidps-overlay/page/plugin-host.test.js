@@ -915,14 +915,14 @@ test("storeModel filters: All, Installed and Updates, with counts", () => {
     listing("i.old", { name: "Old", installed: "1.0.0", update: "1.1.0" }),
   ]);
   const ids = (f, q = "") => ph.storeModel(s, q, [], f).cards.map(c => c.id);
-  assert.deepStrictEqual(ph.storeModel(s, "").counts, { all: 4, installed: 2, updates: 1 });
+  assert.deepStrictEqual(ph.storeModel(s, "").counts, { all: 4, installed: 2, updates: 1, sections: { plugins: 4, cursors: 0, themes: 0 } });
   assert.strictEqual(ph.storeModel(s, "").filter, "all");
   assert.deepStrictEqual(ids("all"), ["a.new", "h.mine", "i.have", "i.old"]);
   assert.deepStrictEqual(ids("installed"), ["i.have", "i.old"]);
   assert.deepStrictEqual(ids("updates"), ["i.old"]);
   assert.deepStrictEqual(ids("nonsense"), ids("all"), "unknown filter: all");
   // Counts follow the search.
-  assert.deepStrictEqual(ph.storeModel(s, "old").counts, { all: 1, installed: 1, updates: 1 });
+  assert.deepStrictEqual(ph.storeModel(s, "old").counts, { all: 1, installed: 1, updates: 1, sections: { plugins: 1, cursors: 0, themes: 0 } });
   assert.deepStrictEqual(ids("installed", "have"), ["i.have"]);
 });
 
@@ -1143,7 +1143,7 @@ test("storeModel carries a listing's icon, tags, repo and cleaned media keys", (
   assert.strictEqual(a.icon, "shield");
   assert.strictEqual(a.repo, "o/one");
   assert.deepStrictEqual(a.tags, ["boons", "squad"]);
-  assert.deepStrictEqual(a.media, { thumbnail: "thumb", screenshots: ["shot0", "shot1"], readme: "readme",
+  assert.deepStrictEqual(a.media, { thumbnail: "thumb", screenshots: ["shot0", "shot1"], cursors: [], readme: "readme",
     readmeImages: { "docs/a.png": "img0" } });
   assert.deepStrictEqual(a.network, ["x.example"]);
   assert.ok(a.uses.some(u => u.text.startsWith("Talks to")));
@@ -1152,7 +1152,7 @@ test("storeModel carries a listing's icon, tags, repo and cleaned media keys", (
   assert.strictEqual(b.icon, "plug", "not an icon name");
   // A Lucide name the plugin picked goes through (the hub shows a plug for one it doesn't have).
   assert.strictEqual(ph.storeModel(s, "").cards.find(c => c.id === "a.three").icon, "alarm-clock");
-  assert.deepStrictEqual(b.media, { thumbnail: null, screenshots: [], readme: null, readmeImages: {} });
+  assert.deepStrictEqual(b.media, { thumbnail: null, screenshots: [], cursors: [], readme: null, readmeImages: {} });
   assert.deepStrictEqual(b.tags, []);
 });
 
@@ -1184,7 +1184,7 @@ test("a revoked install: action revoked, counted as installed, and it can still 
   const s = storePayload([listing("r.gone", { installed: "1.0.0" }), listing("a.new")]);
   const m = ph.storeModel(s, "", list, "installed");
   assert.deepStrictEqual(m.cards.map(c => [c.id, c.action]), [["r.gone", "revoked"]]);
-  assert.deepStrictEqual(m.counts, { all: 2, installed: 1, updates: 0 });
+  assert.deepStrictEqual(m.counts, { all: 2, installed: 1, updates: 0, sections: { plugins: 2, cursors: 0, themes: 0 } });
   const saved = { plugins: {}, pos: {}, open: {}, cfg: {} };
   const { h, sent, asked } = storeHost(s, saved, true);
   h.list = list;
@@ -2683,4 +2683,83 @@ test("fetchList: the preview's plugin list keeps themes, and its fonts go to pac
     assert.strictEqual(await h.fetchList(), true);
     assert.deepStrictEqual(got, [[]]);
   } finally { global.fetch = was; }
+});
+
+// ---- the Marketplace: Plugins, Cursors and Themes ----
+
+const mkTheme = (id, extra) => Object.assign({}, require("./themes.js").BUILTIN[0], { id, label: id }, extra);
+const pack = (id, contents, extra) => listing(id, Object.assign({ permissions: [], contents, noCode: true }, extra));
+
+test("storeModel sections: a row is in every section it qualifies for", () => {
+  const s = storePayload([
+    pack("t.only", { windows: 0, cursors: 0, fonts: 1, themes: [mkTheme("a"), mkTheme("b")] }),
+    listing("p.cur", { contents: { windows: 2, cursors: 3, fonts: 0, themes: [] }, noCode: false }),
+    pack("c.only", { windows: 0, cursors: 4, fonts: 0, themes: [] }),
+    pack("both", { windows: 0, cursors: 1, fonts: 0, themes: [mkTheme("c")] }),
+  ]);
+  const ids = sec => ph.storeModel(s, "", [], "all", sec).cards.map(c => c.id);
+  assert.deepStrictEqual(ids("plugins"), ["p.cur"]);
+  assert.deepStrictEqual(ids("cursors"), ["p.cur", "c.only", "both"]);
+  assert.deepStrictEqual(ids("themes"), ["t.only", "both"]);
+  assert.deepStrictEqual(ids("nonsense"), ids("plugins"), "anything else is Plugins");
+  assert.deepStrictEqual(ids(undefined), ids("plugins"));
+  const m = ph.storeModel(s, "", [], "all", "themes");
+  assert.strictEqual(m.section, "themes");
+  assert.deepStrictEqual(m.counts.sections, { plugins: 1, cursors: 3, themes: 2 });
+  // Every row, whatever the section: the hub's own lists (its sidebar and pages) need them all.
+  assert.deepStrictEqual(m.listed.map(c => c.id), ["t.only", "p.cur", "c.only", "both"]);
+  const t = m.cards[0];
+  assert.deepStrictEqual(t.sections, ["themes"]);
+  assert.strictEqual(t.noCode, true);
+  assert.deepStrictEqual(t.themes.map(x => x.id), ["a", "b"]);
+  assert.deepStrictEqual(ph.storeModel(s, "", [], "all", "cursors").cards[0].sections, ["plugins", "cursors"]);
+});
+
+test("storeModel: a row without contents (an old index) shows in Plugins", () => {
+  const s = storePayload([listing("old.one"), listing("bad.one", { contents: "lots" }),
+    listing("empty.one", { contents: { windows: 0, cursors: 0, fonts: 0, themes: [] } })]);
+  for (const id of ["old.one", "bad.one", "empty.one"]) {
+    const c = ph.storeModel(s, "", [], "all", "plugins").cards.find(x => x.id === id);
+    assert.ok(c, id);
+    assert.deepStrictEqual(c.sections, ["plugins"]);
+    assert.deepStrictEqual(c.themes, []);
+    assert.strictEqual(c.noCode, false);
+  }
+  assert.deepStrictEqual(ph.storeModel(s, "", [], "all", "themes").cards, []);
+  assert.deepStrictEqual(ph.storeModel(s, "", [], "all", "cursors").cards, []);
+});
+
+test("noCode changes the trust label", () => {
+  const s = storePayload([
+    pack("t.only", { windows: 0, cursors: 0, fonts: 0, themes: [mkTheme("a")] }, { trust: "verified" }),
+    pack("c.only", { windows: 0, cursors: 2, fonts: 0, themes: [] }),
+    pack("both", { windows: 0, cursors: 2, fonts: 0, themes: [mkTheme("a")] }),
+    listing("code", { trust: "verified", contents: { windows: 1, cursors: 0, fonts: 0, themes: [] } }),
+  ]);
+  const c = Object.fromEntries(ph.storeModel(s, "", [], "all", "plugins").listed.map(x => [x.id, x]));
+  assert.strictEqual(c["t.only"].trustLabel, "No code: themes only");
+  assert.strictEqual(c["c.only"].trustLabel, "No code: cursors only");
+  assert.strictEqual(c.both.trustLabel, "No code: themes and cursors");
+  assert.strictEqual(c.code.trustLabel, "Verified");
+  assert.strictEqual(ph.trustLabel({ trust: "verified", noCode: true, contents: { cursors: 1, themes: [] } }), "No code: cursors only");
+  assert.strictEqual(ph.trustLabel({ trust: "verified", noCode: false, contents: { cursors: 1, themes: [] } }), "Verified");
+  // A revoked pack says so whatever it is.
+  assert.strictEqual(ph.trustLabel({ trust: "revoked", noCode: true, contents: { cursors: 1, themes: [] } }), "Revoked");
+});
+
+test("storeModel carries a listing's cursor media keys", () => {
+  const s = storePayload([listing("c.one", { media: { cursors: ["cursor0", "bad key", "cursor1", 3, "c2", "c3", "c4", "c5", "c6"] } })]);
+  assert.deepStrictEqual(ph.storeModel(s, "").cards[0].media.cursors, ["cursor0", "cursor1", "c2", "c3", "c4", "c5"]);
+  assert.deepStrictEqual(ph.storeModel(storePayload([listing("x.y")]), "").cards[0].media.cursors, []);
+});
+
+test("sampleStore has plugins, cursor packs and theme packs, with their media", () => {
+  const m = sec => ph.storeModel(ph.sampleStore(), "", ph.sampleStoreList(), "all", sec);
+  for (const sec of ["plugins", "cursors", "themes"]) assert.ok(m(sec).cards.length >= 2, sec);
+  const all = m("plugins").listed;
+  assert.ok(all.some(c => c.noCode && c.sections.includes("themes") && c.sections.includes("cursors")));
+  for (const c of all) for (const k of c.media.cursors) {
+    const r = ph.sampleMedia(c.id, k);
+    assert.ok(r && r.draw, c.id + " " + k);
+  }
 });

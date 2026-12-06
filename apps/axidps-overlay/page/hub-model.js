@@ -217,7 +217,7 @@ const axidpsHub = (() => {
   // Each row also carries what the plugin page and the row's thumbnail need: icon (a glyph name),
   // thumbnail (its media key or null), media, tags, repo, `can` (what it can do, without the
   // network line), network (hosts) and have (the installed version, store rows).
-  const NO_MEDIA = {thumbnail: null, screenshots: [], readme: null, readmeImages: {}};
+  const NO_MEDIA = {thumbnail: null, screenshots: [], cursors: [], readme: null, readmeImages: {}};
   // `tag` narrows the rows to plugins carrying that tag (any case); `tags` lists every tag with its
   // count over all rows, and `tag` comes back as applied, in its listed spelling ("" when none).
   function pluginRows(storeCards, installed, filter, query, storeReady, tag) {
@@ -235,7 +235,10 @@ const axidpsHub = (() => {
         note: c.note, bad: c.bad, busy: c.busy, unchecked: c.trust === "unverified",
         icon: c.icon || "plug", media: c.media || NO_MEDIA, thumbnail: (c.media && c.media.thumbnail) || null,
         tags: c.tags || [], repo: c.repo || "", can: c.can || c.uses, network: c.network || [], have: c.have || "",
-        hidden: c.hidden === true, preview: c.preview === true}, base,
+        hidden: c.hidden === true, preview: c.preview === true,
+        // The Marketplace's: its sections, No code, its theme files and the trust label.
+        sections: Array.isArray(c.sections) && c.sections.length ? c.sections : ["plugins"], noCode: c.noCode === true,
+        themes: Array.isArray(c.themes) ? c.themes : [], trustLabel: c.trustLabel || null, contents: c.contents || null}, base,
       k ? {toggle: k.action, reason: k.reason, reload: k.reload} : {}, {dev: !!k && k.label === "DEV"});
     });
     const locals = (installed || []).filter(i => !inStore.has(i.id)).map(i => {
@@ -244,7 +247,8 @@ const axidpsHub = (() => {
       return Object.assign({id: i.id, title: k.title, author, local: !i.bundled && storeReady !== false, description: "",
         version: k.version, trust: "", uses, store: null,
         remove: false, note: "", bad: false, busy: false, unchecked: false, installed: true,
-        icon: "plug", media: NO_MEDIA, thumbnail: null, tags: [], repo: "", can: uses, network: [], have: k.version || ""}, base,
+        icon: "plug", media: NO_MEDIA, thumbnail: null, tags: [], repo: "", can: uses, network: [], have: k.version || "",
+        sections: ["plugins"], noCode: false, themes: [], trustLabel: null, contents: null}, base,
       {toggle: k.action, reason: k.reason, reload: k.reload, dev: k.label === "DEV"});
     }).filter(r => !q || [r.title, r.author].some(v => String(v || "").toLowerCase().includes(q)));
     const all = fromStore.concat(locals);
@@ -389,7 +393,7 @@ const axidpsHub = (() => {
   //
   // Page ids: a top or General page id ("windows", "hotkeys", ...), "win:<window id>",
   // "plugin:<plugin id>" (an installed plugin's page) and "store:<plugin id>" (its store page).
-  const TOP_PAGES = [["windows", "Windows"], ["appearance", "Appearance"], ["profiles", "Profiles"], ["store", "Plugin store"]];
+  const TOP_PAGES = [["windows", "Windows"], ["appearance", "Appearance"], ["profiles", "Profiles"], ["store", "Marketplace"]];
   const GENERAL_PAGES = [["hotkeys", "Hotkeys"], ["combat", "Combat & logs"], ["notifications", "Notifications"],
     ["accounts", "Accounts"], ["addons", "Other addons"], ["updates", "Software update"]];
   const PAGE_TITLE = Object.fromEntries(TOP_PAGES.concat(GENERAL_PAGES));
@@ -528,6 +532,10 @@ const axidpsHub = (() => {
   const SETTINGS = [
     ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast obsidian break colour color"],
     ["Get more themes", "appearance", "more-themes", "marketplace store theme packs download new"],
+    // The Cursors page's Get more cursors opens the Marketplace's Cursors section; search goes there
+    // straight away (sec: the section it opens on, saved.storeSection), the Cursors page or not.
+    ["Get more cursors", "store", "", "marketplace store cursor packs mouse pointer download new", "cursors"],
+    ["Marketplace", "store", "", "marketplace store plugins themes cursors packs install get download add new"],
     ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
     ["Blur behind", "appearance", "blur", "background soften"],
     ["Corners", "appearance", "corners", "round radius square"],
@@ -575,7 +583,7 @@ const axidpsHub = (() => {
     // Developer tools sits under it, shown only in developer mode: its words land here.
     ["Developer mode", "updates", "dev-mode", "sideload developer pass tools devtools debugger"],
     ["Install AxiDPS updates", "updates", "check", "automatically check version new update"],
-  ].map(([label, page, anchor, kw]) => ({label, where: PAGE_TITLE[page], page, anchor, kw}));
+  ].map(([label, page, anchor, kw, sec]) => Object.assign({label, where: PAGE_TITLE[page], page, anchor, kw}, sec ? {sec} : {}));
   // The settings each window has on its own page (searchEntries' windows[].sets): label, anchor, words.
   const WINDOW_SETTINGS = {
     wvw: ["Only in WvW", "wvw", "world vs world borderlands eternal armistice bastion hide pve map"],
@@ -615,9 +623,12 @@ const axidpsHub = (() => {
       });
       for (const k of arr(p.keys)) if (k && k.name) out.push(key(k, title));
     }
+    // A pack is found by what it brings, too ("themes", "cursors").
+    const SEC_WORDS = {plugins: "plugin", cursors: "cursor cursors pack", themes: "theme themes pack"};
     for (const p of arr(storeOnly)) if (p && p.id != null)
-      out.push({label: String(p.title || p.id), where: "Plugin store", page: "store:" + p.id, anchor: "",
-        kw: ["plugin install get", p.description || ""].concat(arr(p.tags)).join(" ")});
+      out.push({label: String(p.title || p.id), where: "Marketplace", page: "store:" + p.id, anchor: "",
+        kw: ["install get", p.description || ""].concat(arr(p.sections && p.sections.length ? p.sections : ["plugins"])
+          .map(x => SEC_WORDS[x] || ""), arr(p.tags)).join(" ")});
     return out;
   }
   // Fewest enemy players a WvW fight needs for its log to be saved (saved.core.min_enemies, 0-50;
@@ -670,7 +681,66 @@ const axidpsHub = (() => {
       .slice(0, Math.max(0, limit)).map(x => x[2]);
   }
 
-  return {TABS, tabFor, addonRows, addonName,
+  // ---- theme samples: Appearance's, and the Marketplace's theme cards and pack pages ------------
+  //
+  // A small meter drawn in a compiled theme (themes.js compile). Appearance's (ui.js lookSample)
+  // reads the page's theme variables; a Marketplace one sits in a .mkpv that carries its own theme's
+  // (themes.js scopeVars), so nothing of it reaches the rest of the hub. Every name in it is escaped.
+  const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c =>
+    ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+  const themesLib = () => typeof axidpsThemes !== "undefined" ? axidpsThemes : require("./themes.js");
+  const SAMPLE_ROWS = [["Kappa", 1.24, 1], ["Break", 1.02, .82], ["Axi", .95, .76], ["Shadoww", .81, .65], ["Larvy", .64, .52]];
+  const SAMPLE_COLOURS = ["#72c1d9", "#ffd166", "#b679d5", "#f68a87", "#52a76f"];
+  // o: names (default on), title (the fight state in the title bar), align ("left" | "center" |
+  // "right"), rows (Row bars: "fill" | "line" | "row"; default the theme's), compact, label (the
+  // window name; default the theme's label), cls (more classes), bar(colour, percent): a row bar's
+  // CSS background for the theme's glass or blood bars (ui.js rowBar).
+  function themeSampleHtml(t, o = {}) {
+    const names = o.names !== false, title = o.title === true;
+    const align = {center: "center", right: "flex-end"}[o.align] || "flex-start";
+    const style = o.rows || (t && t.s && t.s.rows) || "fill", whole = style === "row";
+    const label = o.label !== undefined ? o.label : t && t.label;
+    const bar = names ? `<div class="bar" style="justify-content:${align}"><b>${esc(label)}</b>` +
+      (title ? `<span class="pvst">in combat 1:24</span>` : "") + `</div>` : "";
+    const rows = SAMPLE_ROWS.map(([n, v, f], i) => {
+      // A theme's own bar look (s.bars) shows here as in the windows; Line stays the thin line.
+      const fx = t.s.bars !== "plain" && style !== "line" && typeof o.bar === "function";
+      const b = `<i${fx ? ` class="fx"` : ""} style="width:${f * 100}%;background:${fx ? o.bar(SAMPLE_COLOURS[i], 100) : SAMPLE_COLOURS[i]}"></i>`;
+      return `<div class="pvr">${whole ? b : ""}<span class="pvn">${i + 1}</span>` +
+        `<span class="pvname">${whole ? "" : b}<span>${n}</span></span><span>${v.toFixed(2)}M</span></div>`;
+    }).join("");
+    const foot = title ? "" : `<div class="foot hasfst"><span>5 players</span><span class="fst live"><em>1:24</em><i></i></span></div>`;
+    return `<div class="pvwin${o.compact ? " compact" : ""}${style === "line" ? " rl" : ""}${o.cls ? " " + o.cls : ""}">` +
+      `${bar}<div class="pvrows">${rows}</div>${foot}</div>`;
+  }
+  // The sample in its own theme's look, scoped to its .mkpv box (the title bar style and capitals as
+  // classes, since the page's body classes are the player's theme's).
+  function scopedSample(t, o = {}) {
+    return `<div class="mkpv${o.big ? " big" : ""}" style="${esc(themesLib().scopeVars(t))}">` +
+      themeSampleHtml(t, Object.assign({}, o, {cls: `tb-${t.s.bar}${t.s.caps ? " caps" : ""}`})) + `</div>`;
+  }
+  // A Marketplace theme card: the pack's first theme as a small meter (its colours, shape and font,
+  // scoped to the card), the pack's name, author and how many themes, a dot per theme in its accent,
+  // and the action. card: a pluginRows row; o: {bar(colour, percent, theme), action (HTML),
+  // fontFamilies (an installed, enabled pack's fonts, themes.js packFamilies; else the theme's font
+  // falls back to IBM Plex Sans, as the store doesn't carry fonts), compile (themes.js compile)}.
+  function marketThemeCard(card, o = {}) {
+    const compile = o.compile || themesLib().compile;
+    const files = Array.isArray(card.themes) ? card.themes : [];
+    const all = files.map(f => compile(f, o.fontFamilies || {})).filter(Boolean);
+    const first = all[0], n = files.length;
+    const bar = t => typeof o.bar === "function" ? (c, f) => o.bar(c, f, t) : null;
+    const dots = all.length > 1 ? `<span class="mkdots">${all.map(t =>
+      `<i style="background:${esc(t.t[12])}" data-tip="${esc(t.label)}"></i>`).join("")}</span>` : "";
+    const id = esc(card.id);
+    return `<div class="mkcard" data-s="${id}" data-p="${id}">` +
+      (first ? scopedSample(first, {bar: bar(first)}) : `<div class="mkpv none"></div>`) +
+      `<div class="mkinfo"><div class="lab"><b>${esc(card.title)}</b>` +
+      `<small>${card.author ? esc(card.author) + " · " : ""}${n} theme${n === 1 ? "" : "s"}</small>${dots}</div>` +
+      `<div class="ctl">${o.action || ""}</div></div></div>`;
+  }
+
+  return {TABS, tabFor, addonRows, addonName, themeSampleHtml, scopedSample, marketThemeCard,
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, homePage, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,
