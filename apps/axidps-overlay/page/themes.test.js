@@ -347,3 +347,35 @@ test("hub isolation: a pack theme's bg and font don't reach the hub", () => {
     assert.ok(sel.split(",").every(s => /\.lookpv|\.mkcard/.test(s)), sel);
   }
 });
+
+// Fix round 1: pack font data (up to ~1.3 MB of base64) is checked once per packFonts list, and a
+// theme's fonts are a lookup after that: lookOf runs on every render (each feed tick).
+test("pack fonts are checked once per list; themeFonts is cached per (theme, list)", () => {
+  let reads = 0;
+  const font = {plugin: "kappa.forge", family: "kappa.forge Grenze-Bold"};
+  Object.defineProperty(font, "data", {enumerable: true, get() { reads++; return "data:font/woff2;base64,AAAA"; }});
+  const list = [font];
+  const t = Th.resolveTheme("kappa.forge/forge", [forgePack()], list);
+  const first = Th.themeFonts(t, list);
+  assert.deepStrictEqual(first, [{family: "kappa.forge Grenze-Bold", data: "data:font/woff2;base64,AAAA"}]);
+  const n = reads;
+  assert.ok(n > 0);
+  assert.strictEqual(Th.themeFonts(t, list), first, "the same array: no work the second time");
+  Th.fontFaceCss(list); Th.packFamilies("kappa.forge", list); Th.resolveTheme("kappa.forge/forge", [forgePack()], list);
+  assert.strictEqual(reads, n, "the list isn't read again: it was checked once");
+  // A new list (each packFonts call) is checked afresh.
+  const list2 = list.slice();
+  const second = Th.themeFonts(t, list2);
+  assert.notStrictEqual(second, first);
+  assert.deepStrictEqual(second, first);
+  // Another theme with the same list: its own answer.
+  assert.deepStrictEqual(Th.themeFonts(compiled("break"), list2), []);
+});
+
+test("toPlugins diffs the look without the font data", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const fn = ui.slice(ui.indexOf("function toPlugins()"), ui.indexOf("let reportTimer"));
+  assert.doesNotMatch(fn, /JSON\.stringify\(lookOf\(\)\)/);
+  assert.match(fn, /packFontGen/);
+  assert.match(ui, /packFontList = axidpsThemes\.checkFonts\(fonts\);\s*packFontGen\+\+;/);
+});

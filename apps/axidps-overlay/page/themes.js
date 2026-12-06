@@ -231,19 +231,36 @@ const axidpsThemes = (() => {
   // the page registers it and theme stacks name it. The host scopes it: "<pluginId> <Family>".
   const familyName = f => String(f == null ? "" : f).replace(/[^\w .-]/g, "");
   const FONT_DATA = /^data:font\/(woff2|ttf);base64,[A-Za-z0-9+/]+=*$/;
-  // The host's pack fonts ([{plugin, family, data}], axidps.packFonts) that can be used.
-  const goodFonts = fonts => (Array.isArray(fonts) ? fonts : []).filter(f => isObj(f) && typeof f.data === "string" &&
-    FONT_DATA.test(f.data) && familyName(f.family));
+  // The host's pack fonts ([{plugin, family, data}], axidps.packFonts) that can be used, as
+  // [{plugin, family (safe characters only), data, format}]. The data (up to ~1.3 MB of base64 per
+  // list) is checked once per list: the answer is kept with the list (ui.js makes a new list on
+  // each packFonts call).
+  const checked = new WeakMap();
+  function checkFonts(fonts) {
+    if (!Array.isArray(fonts)) return [];
+    if (checked.has(fonts)) return checked.get(fonts);
+    const out = [];
+    for (const f of fonts) {
+      if (!isObj(f)) continue;
+      const data = f.data, family = familyName(f.family), m = typeof data === "string" && FONT_DATA.exec(data);
+      if (m && family) out.push({plugin: f.plugin, family, data, format: m[1] === "woff2" ? "woff2" : "truetype"});
+    }
+    checked.set(fonts, out);
+    // A checked list is its own answer.
+    checked.set(out, out);
+    return out;
+  }
+  const goodFonts = checkFonts;
   // The page's @font-face rules for the pack fonts (one <style id="pack-fonts">, replaced each time).
   function fontFaceCss(fonts) {
-    return goodFonts(fonts).map(f => `@font-face { font-family: "${familyName(f.family)}"; src: url(${f.data}) ` +
-      `format("${FONT_DATA.exec(f.data)[1] === "woff2" ? "woff2" : "truetype"}"); }`).join("\n");
+    return goodFonts(fonts).map(f => `@font-face { font-family: "${f.family}"; src: url(${f.data}) ` +
+      `format("${f.format}"); }`).join("\n");
   }
   // One pack's fonts as compile's fontFamilies: the name a theme file uses -> the scoped family.
   function packFamilies(pluginId, fonts) {
     const out = {}, pre = familyName(pluginId) + " ";
     for (const f of goodFonts(fonts)) {
-      const fam = familyName(f.family);
+      const fam = f.family;
       if (f.plugin === pluginId && fam.startsWith(pre)) out[fam.slice(pre.length)] = fam;
     }
     return out;
@@ -272,15 +289,20 @@ const axidpsThemes = (() => {
     const hit = all.find(e => e.theme.id === id);
     return (hit || all[0]).theme;
   }
-  // The pack fonts a compiled theme uses ([{family, data}]), for plugin frames' look.
+  // The pack fonts a compiled theme uses ([{family, data}]), for plugin frames' look. Kept per
+  // (theme, list): ui.js asks on every render, and the same theme and list give the same array.
+  const usedFonts = new WeakMap();
   function themeFonts(theme, fonts) {
     const st = (theme && theme.s) || {};
+    const key = isObj(theme) ? theme : null, hit = key && usedFonts.get(key);
+    if (hit && hit.fonts === fonts) return hit.out;
     const used = [st.font, st.tfont].filter(x => typeof x === "string").join(",");
-    return goodFonts(fonts).filter(f => used.includes(`"${familyName(f.family)}"`))
-      .map(f => ({family: familyName(f.family), data: f.data}));
+    const out = goodFonts(fonts).filter(f => used.includes(`"${f.family}"`)).map(f => ({family: f.family, data: f.data}));
+    if (key) usedFonts.set(key, {fonts, out});
+    return out;
   }
 
-  return {TOKENS, BUILTIN, FX_CLASSES, FX_VARS, compile, bloodStops, applyFx, familyName, fontFaceCss, packFamilies,
+  return {TOKENS, BUILTIN, FX_CLASSES, FX_VARS, compile, bloodStops, applyFx, familyName, checkFonts, fontFaceCss, packFamilies,
     allThemes, resolveTheme, themeFonts};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemes;

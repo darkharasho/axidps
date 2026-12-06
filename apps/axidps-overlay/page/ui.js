@@ -50,8 +50,10 @@ const OPACITY = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2];
 const STEP = 100 / (OPACITY.length - 1); // each step's share of the slider width
 const BLUR = ["Off", "Soft", "Medium", "Strong"];
 let theme = THEMES[0];
-// Content packs' fonts, as the host last sent them (axidps.packFonts: [{plugin, family, data}]).
-let packFontList = [];
+// Content packs' fonts, as the host last sent them (axidps.packFonts: [{plugin, family, data}]),
+// checked once on arrival (themes.js checkFonts). packFontGen counts the lists: the look sent to
+// plugin frames is compared by it and the fonts' names, never by the font data itself.
+let packFontList = [], packFontGen = 0;
 // Every theme to pick from (themes.js allThemes): [{theme, pack: {id, name} | null}], the built-ins
 // first, then each enabled pack's. Made again when the plugin list or the pack fonts change.
 let themeList = null, themeListOf = [];
@@ -879,8 +881,14 @@ function lookOf() {
 const sentToPlugins = {look: "", edit: false, live: undefined, cleared: false};
 // Forward what changed since the last render to the frames.
 function toPlugins() {
-  const s = sentToPlugins, look = JSON.stringify(lookOf());
-  if (look !== s.look) { s.look = look; pluginHost.look(JSON.parse(look)); }
+  // Compared without the fonts' data (it can be a megabyte): their names and packFontGen stand for it.
+  const s = sentToPlugins, l = lookOf(), fonts = l.fonts;
+  const look = JSON.stringify(Object.assign({}, l, {fonts: fonts.map(f => f.family)})) + "|" + packFontGen;
+  if (look !== s.look) {
+    s.look = look;
+    pluginHost.look(Object.assign(JSON.parse(JSON.stringify(Object.assign({}, l, {fonts: []}))),
+      {fonts: fonts.map(f => ({family: f.family, data: f.data}))}));
+  }
   if (ui.editing !== s.edit) { s.edit = ui.editing; pluginHost.edit(ui.editing); }
   if (ui.live !== s.live || ui.cleared !== s.cleared) {
     s.live = ui.live; s.cleared = ui.cleared;
@@ -6360,7 +6368,8 @@ window.axidps = {
   // [{plugin, family: "<pluginId> <Family>", data: a data: URL}], as @font-face rules in one
   // <style id="pack-fonts">, replaced each time. The theme is applied again with them.
   packFonts(fonts) {
-    packFontList = Array.isArray(fonts) ? fonts : [];
+    packFontList = axidpsThemes.checkFonts(fonts);
+    packFontGen++;
     let st = document.getElementById("pack-fonts");
     if (!st) {
       st = document.createElement("style");
