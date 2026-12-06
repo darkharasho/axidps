@@ -549,10 +549,18 @@ impl PluginHost {
             println!("{line}");
         }
         self.state.set(&plugins);
-        let fonts = axidps_plugins::scan::pack_fonts(&self.state.enabled_plugins());
+        let on = self.state.enabled_plugins();
+        let fonts = axidps_plugins::scan::pack_fonts(&on);
+        // A pack that's off brings no themes to the page.
+        let mut listed = plugins;
+        for p in &mut listed {
+            if !on.iter().any(|e| e.dir == p.dir) {
+                p.themes.clear();
+            }
+        }
         format!(
             "axidps.plugins({});axidps.packFonts({})",
-            axidps_plugins::scan::to_page_json(&plugins),
+            axidps_plugins::scan::to_page_json(&listed),
             serde_json::Value::Array(fonts)
         )
     }
@@ -2503,6 +2511,16 @@ mod tests {
     fn scan_sends_no_fonts_for_a_pack_that_is_off() {
         let (_t, host) = font_host(true);
         assert!(host.scan().ends_with(";axidps.packFonts([])"));
+    }
+
+    #[test]
+    fn scan_lists_no_themes_for_a_pack_that_is_off() {
+        let (_t, host) = font_host(true);
+        let call = host.scan();
+        assert!(call.contains("\"themes\":[]"), "{call}");
+        assert!(!call.contains("\"forge\""), "{call}");
+        let (_t, host) = font_host(false);
+        assert!(host.scan().contains("\"id\":\"forge\""));
     }
 
     fn files_manifest(perms: &str) -> Manifest {
