@@ -69,7 +69,7 @@ const S = {
 };
 
 // ---------------- navigation ----------------
-const TITLES = {windows: "Windows", appearance: "Appearance", profiles: "Profiles", store: "Plugin store", hotkeys: "Hotkeys",
+const TITLES = {windows: "Windows", appearance: "Appearance", profiles: "Profiles", store: "Marketplace", hotkeys: "Hotkeys",
   combat: "Combat & logs", notifications: "Notifications", update: "Software update"};
 const titleOf = p => p.startsWith("win:") ? winTitle(p.slice(4)).textContent : p.startsWith("plugin:") ? P(p.slice(7)).name : TITLES[p];
 const activeOf = p => p.startsWith("win:") ? "windows" : p;
@@ -116,7 +116,7 @@ function side() {
   const mine = PL.filter(p => p.have).sort((a, b) => b.on - a.on);
   return it("windows", "Windows", "layout-dashboard", "#3d6fd9") + it("appearance", "Appearance", "palette", "#9b59d0") +
     it("profiles", "Profiles", "user-round", "#5b6b84") +
-    it("store", "Plugin store", "shopping-bag", "#1f8fe0", {extra: ups ? `<span class="h-badge" aria-label="${ups} update${ups > 1 ? "s" : ""}">${ups}</span>` : ""}) +
+    it("store", "Marketplace", "shopping-bag", "#1f8fe0", {extra: ups ? `<span class="h-badge" aria-label="${ups} update${ups > 1 ? "s" : ""}">${ups}</span>` : ""}) +
     (mine.length ? `<div class="h-sh">Plugins</div>` : "") +
     mine.map(p => it("plugin:" + p.id, p.name, p.ic, p.on ? p.color : "#3a414d",
       {sub: p.short, off: !p.on, extra: p.on ? "" : `<span class="h-soff">Off</span>`})).join("") +
@@ -141,7 +141,7 @@ function index() {
     ["Test builds", "update"]]) add(label, page, TITLES[page], label);
   for (const [name] of S.keys) add(name, "hotkeys", "Hotkeys", name);
   for (const p of PL) {
-    add(p.name, p.have ? "plugin:" + p.id : "store", p.have ? "Plugin" : "Plugin store", p.have ? undefined : p.name);
+    add(p.name, p.have ? "plugin:" + p.id : "store", p.have ? "Plugin" : "Marketplace", p.have ? undefined : p.name);
     if (p.have) for (const [label] of p.set) add(label, "plugin:" + p.id, p.name, label);
   }
   return out;
