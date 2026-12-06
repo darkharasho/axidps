@@ -18,6 +18,7 @@
   @font-face { font-family: "Fira Code"; src: url(fonts/FiraCode-SemiBold.ttf); font-weight: 600 700; }
   @font-face { font-family: "Lato"; src: url(fonts/Lato-Regular.ttf); font-weight: 400; }
   @font-face { font-family: "Lato"; src: url(fonts/Lato-Bold.ttf); font-weight: 600 700; }
+  @font-face { font-family: "Cinzel"; src: url(fonts/Cinzel-Bold.ttf); font-weight: 400 700; }
   /* Every colour, and the shape and type, is a theme token: ui.js THEMES sets them on :root
      (the values here are Midnight, used until the script runs). */
   :root { --bg: #12151b; --bar: #12151b; --raise: #1a1e26; --raise-hi: #222833; --btn: #232a35;
@@ -82,6 +83,30 @@
   body.bar-line .bar { background: transparent; border-bottom: 2px solid var(--accent-line); }
   body.bar-line .bar b { color: var(--accent); }
   body.caps .bar b { text-transform: uppercase; letter-spacing: .1em; font-size: calc(.88em * var(--title-scale, 1)); }
+  /* The window names' font (a theme's s.tfont, else its own font). */
+  .win:not(.bare) > .bar > b { font-family: var(--tfont, inherit); }
+  /* Theme touches past the colour tokens (ui.js THEMES: s.fx draws the row bars). The class-colour
+     edge on names steps aside: the bar and the spec icon carry the class. */
+  body.theme-obsidian td.name, body.theme-obsidian .bl,
+  body.theme-break td.name, body.theme-break .bl { border-left-color: transparent !important; }
+  /* Obsidian: volcanic glass, lit from above, with a lava seam along the bottom edge. */
+  body.theme-obsidian .win:not(.bare) {
+    background-image: radial-gradient(ellipse at 30% -10%, rgba(140, 105, 160, .2), rgba(0, 0, 0, 0) 65%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+  body.theme-obsidian .win:not(.bare)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
+    height: 2px; pointer-events: none;
+    background: linear-gradient(to right, rgba(255, 61, 0, 0), #ff3d00 25%, #ffb300 50%, #ff3d00 75%, rgba(255, 61, 0, 0)); }
+  body.theme-obsidian tr.me td.name, body.theme-obsidian .bl.me .n { color: var(--accent-hi); }
+  /* Break: black metal. A bone serif name over a red-hot seam, bleached spec icons, blood bars
+     (rowBar) that burn brighter on your own row, where the text turns bold white to read on them. */
+  body.theme-break { --blood-a: #1a0000; --blood-b: #5a0000; --blood-end: #c00000; }
+  body.theme-break tr.me, body.theme-break .bl.me { --blood-a: #2a0000; --blood-b: #7a0000; --blood-end: #ff2020; }
+  body.theme-break .win:not(.bare) > .bar { border-bottom-color: #3a0000;
+    background: linear-gradient(to right, rgba(224, 0, 0, 0) 30%, #e00000 30%, #e00000 70%, rgba(224, 0, 0, 0) 70%) left bottom / 100% 1px no-repeat; }
+  body.theme-break .win:not(.bare) > .bar > b { letter-spacing: .28em; font-size: calc(1.1em * var(--title-scale, 1)); }
+  body.theme-break td.name img, body.theme-break .bl .n img { filter: grayscale(1) brightness(1.4); opacity: .85; }
+  body.theme-break tr.me td, body.theme-break .bl.me { color: #ffffff; font-weight: 600; }
+  body.theme-break tr.me td.name img, body.theme-break .bl.me .n img { filter: grayscale(1) brightness(2); opacity: 1; }
   /* Fight state: a small chip after the title. */
   .bar .state { flex: 1; white-space: nowrap; overflow: hidden; color: var(--faint); font-size: calc(11px * var(--ts, 1)); }
   .bar .state.live { color: var(--good); }
@@ -1280,6 +1305,9 @@
   .hub .lookpv .pvwin { position: relative; z-index: 1; width: 290px; }
   .hub .lookpv .pvwin .pvr i { opacity: .28; }
   .hub .lookpv .pvwin.rl .pvr i { opacity: 1; }
+  .hub .lookpv .pvwin .pvr i.fx { opacity: 1; border-radius: 2px; }
+  .pvwin .bar b { font-family: var(--tfont, inherit); }
+  body.theme-break .pvwin .bar b { letter-spacing: .28em; }
   .hub .themes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
   .hub .th { height: auto; cursor: pointer; text-align: center; font-size: var(--h-fs-sm); color: var(--h-dim); border: 0;
     background: none; display: block; overflow: visible; box-shadow: none; }

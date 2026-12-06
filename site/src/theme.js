@@ -1,4 +1,4 @@
-// The overlay's seven themes (apps/axidps-overlay/page/ui.js THEMES), applied to the whole site.
+// The overlay's themes (apps/axidps-overlay/page/ui.js THEMES), applied to the whole site.
 // Loaded in <head> on every page so the theme you picked is there before the first paint.
 (function () {
   const KEYS = ["bg", "bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi", "text", "title", "dim", "faint",
@@ -26,6 +26,12 @@
     {id: "contrast", label: "Contrast", ground: "#000000", t: ["#000000", "#0d0d0d", "#0a0a0a", "#1a1a1a", "#141414", "#2a2a2a",
       "#5a5a5a", "#8a8a8a", "#ffffff", "#ffffff", "#d0d0d0", "#b0b0b0", "#ffd400", "#ffe866", "#8a7300",
       "rgba(255,212,0,.18)", "#3dff7a", "#ff4d6a", "#000000"], font: "system-ui, sans-serif", r: 0, rs: 0, bw: 2},
+    {id: "obsidian", label: "Obsidian", ground: "#08070a", t: ["#0e0c12", "#0e0c12", "#17141c", "#201c27", "#1d1a23", "#2a2532",
+      "#2a2531", "#3d3647", "#f2ecf2", "#ffffff", "#9a90a4", "#6e6478", "#ff6a1f", "#ffb36b", "#5a2a12",
+      "rgba(255,106,31,.15)", "#9fd27a", "#ff7a8a", "#08070a"], font: PLEX, r: 14, rs: 4, bw: 1},
+    {id: "break", label: "Break", ground: "#000000", t: ["#000000", "#000000", "#0a0a0a", "#141414", "#111111", "#1c1c1c",
+      "#1f1f1f", "#333333", "#d9d4cc", "#f4efe6", "#8a857d", "#5c5c5c", "#e00000", "#ff3a3a", "#6e0000",
+      "rgba(224,0,0,.14)", "#8fbf6a", "#ff4d4d", "#000000"], font: '"Fira Code", monospace', r: 0, rs: 0, bw: 1, caps: true},
   ];
   function apply(id) {
     const th = THEMES.find(t => t.id === id) || THEMES[0];

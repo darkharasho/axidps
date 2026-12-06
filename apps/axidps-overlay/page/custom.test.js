@@ -1121,10 +1121,10 @@ test("icon header columns stay wide enough for the icon", () => {
 test("row bars follow the Row bars setting, in the windows and the sample alike", () => {
   const fs = require("fs"), path = require("path");
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
-  assert.match(ui, /const rowBar = \(col, frac\) => rowStyle\(\) === "line"/);
+  assert.match(ui, /function rowBar\(col, frac\) \{\n  if \(rowStyle\(\) === "line"\)/);
   assert.match(ui, /const rowStyle = \(\) => saved\.rowBars\[theme\.id\] \|\| theme\.s\.rows;/);
   assert.doesNotMatch(ui.replace(/const rowStyle[^\n]*/, ""), /theme\.s\.rows/, "only rowStyle reads the theme's row style");
-  const sample = ui.slice(ui.indexOf("function lookSample("), ui.indexOf("function lookSample(") + 1200);
+  const sample = ui.slice(ui.indexOf("function lookSample("), ui.indexOf("function lookSample(") + 1600);
   assert.match(sample, /rowStyle\(\) === "line" \? " rl" : ""/);
   // Whole row: the bar goes on the table row (every cell), the name cell stays bare; the sample too.
   assert.match(ui, /const ROW_BARS = \[\["fill", "Full"\], \["line", "Line"\], \["row", "Whole row"\]\];/);
