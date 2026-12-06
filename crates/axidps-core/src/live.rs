@@ -2462,6 +2462,11 @@ impl LiveStats {
                     (b, up)
                 }));
             let base = self.detail_for(reg, &account, None);
+            let merged = crate::skill_merge::row_links(
+                &base,
+                out.keys().chain(heal.keys()).copied().collect::<Vec<_>>(),
+                |j| crate::assemble::skill_name(j).to_owned(),
+            );
             details.insert(
                 account,
                 Detail {
@@ -2471,6 +2476,7 @@ impl LiveStats {
                     skill_heal: sparse(heal),
                     boons: BTreeMap::new(),
                     boon_up,
+                    merged,
                 },
             );
         }
@@ -2516,6 +2522,13 @@ impl LiveStats {
                 *o += v;
             }
         };
+        // The selected skill's chart sums every skill with its name (one Details row, see
+        // skill_merge).
+        let picked_name = detail_skill.map(crate::assemble::skill_name).unwrap_or("");
+        let picked = |j: u32| {
+            detail_skill == Some(j)
+                || (!picked_name.is_empty() && crate::assemble::skill_name(j) == picked_name)
+        };
         for id in &ids {
             if let Some(s) = self.series.get(id) {
                 sum_into(&mut out, &s.out);
@@ -2539,10 +2552,10 @@ impl LiveStats {
                     e.2 += n;
                 }
                 sum_into(series, &c.series);
-                if given
-                    && let Some(v) = detail_skill.and_then(|k| c.skill_series.get(&k))
-                {
-                    sum_into(&mut sel_heal, v);
+                if given {
+                    for (_, v) in c.skill_series.iter().filter(|&(&j, _)| picked(j)) {
+                        sum_into(&mut sel_heal, v);
+                    }
                 }
                 for (&peer, &h) in &c.peers {
                     add_heal_sum(peers.entry(peer).or_default(), h);
@@ -2561,11 +2574,11 @@ impl LiveStats {
                 }
             }
             let est = self.est_view(*id);
-            if let Some(k) = detail_skill {
-                if let Some(v) = self.skill_series.get(id).and_then(|m| m.get(&k)) {
-                    sum_into(&mut sel_out, v);
-                }
-                if let Some(v) = est.skill_series.and_then(|m| m.get(&k)) {
+            for m in [self.skill_series.get(id), est.skill_series]
+                .into_iter()
+                .flatten()
+            {
+                for (_, v) in m.iter().filter(|&(&j, _)| picked(j)) {
                     sum_into(&mut sel_out, v);
                 }
             }
@@ -2579,12 +2592,30 @@ impl LiveStats {
         }
         states.sort_by_key(|s| s.0);
         casts.sort_by_key(|c| c.0);
+        let mut amounts: BTreeMap<u32, u64> = BTreeMap::new();
+        for (&k, s) in by_out.iter().chain(&by_in) {
+            *amounts.entry(k).or_default() += s.damage;
+        }
+        for (&k, &(h, b, _)) in heals.iter().chain(&heals_in) {
+            *amounts.entry(k).or_default() += h + b;
+        }
+        let alias = crate::skill_merge::aliases(&amounts, &casts, |j| {
+            crate::assemble::skill_name(j).to_owned()
+        });
+        crate::skill_merge::alias_casts(&mut casts, &alias);
+        let alias = &alias;
         let casts: Vec<Value> = casts.into_iter().map(|(at, skill)| json!([at, skill])).collect();
+        let by_key = |key: &'static str| {
+            move |rows: Vec<Value>| {
+                let mut v = crate::skill_merge::merge_rows(rows, alias);
+                v.sort_by_key(|r| std::cmp::Reverse(r[key].as_u64().unwrap_or(0)));
+                v.truncate(DETAIL_SKILLS);
+                v
+            }
+        };
         let list = |m: BySkill| {
-            let mut v: Vec<(u32, SkillStat)> = m.into_iter().collect();
-            v.sort_by_key(|&(_, s)| std::cmp::Reverse(s.damage));
-            v.truncate(DETAIL_SKILLS);
-            v.into_iter()
+            let rows = m
+                .into_iter()
                 .map(|(id, s)| {
                     let mut row = json!({"id": id, "name": crate::assemble::skill_name(id),
                         "damage": s.damage, "hits": s.hits, "condi": self.condi_skills.contains(&id)});
@@ -2607,18 +2638,24 @@ impl LiveStats {
                     }
                     row
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            by_key("damage")(rows)
         };
         let heal_list = |m: HealSkills| {
-            let mut v: Vec<(u32, (u64, u64, u32))> = m.into_iter().collect();
-            v.sort_by_key(|&(_, (h, b, _))| std::cmp::Reverse(h + b));
-            v.truncate(DETAIL_SKILLS);
-            v.into_iter()
+            let rows = m
+                .into_iter()
                 .map(|(id, (healing, barrier, hits))| {
                     json!({"id": id, "name": crate::assemble::skill_name(id), "healing": healing,
-                        "barrier": barrier, "hits": hits})
+                        "barrier": barrier, "hits": hits, "total": healing + barrier})
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            let mut v = by_key("total")(rows);
+            for r in &mut v {
+                if let Some(o) = r.as_object_mut() {
+                    o.remove("total");
+                }
+            }
+            v
         };
         let peer_list = |m: BTreeMap<u32, HealSum>| {
             let mut v: Vec<(u32, HealSum)> = m.into_iter().collect();
@@ -3495,6 +3532,58 @@ mod tests {
         feed(&mut l, &r, &[(2200, hit)]);
         let d = l.snapshot(&r, 0)["detail"].clone();
         assert_eq!(d["skill"]["out"], json!([0, 300]));
+    }
+
+    #[test]
+    fn detail_merges_same_name_skills_under_the_cast_one() {
+        // Guardian spear's Daybreaking Slash: cast as 73055, some hits logged as 72923.
+        let r = world();
+        let mut l = LiveStats::new();
+        l.set_pov(1);
+        l.begin(1000, 38);
+        let hit = |skill, value| Event::Strike {
+            src: 1,
+            dst: NPC,
+            skill,
+            value,
+            overstack: 0,
+            result: 0,
+        };
+        let cast = Event::CastStart {
+            agent: 1,
+            target: 0,
+            skill: 73055,
+            kind: 1,
+            x: 0,
+        };
+        feed(
+            &mut l,
+            &r,
+            &[
+                (1100, cast),
+                (1200, hit(73055, 300)),
+                (1300, hit(72923, 500)),
+                (2200, hit(72923, 200)),
+            ],
+        );
+        l.advance(3000);
+        let account = player(&l.snapshot(&r, 0), "Char 1").unwrap()["account"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        l.set_detail(Some(account));
+        l.set_detail_skill(Some(73055));
+        let d = l.snapshot(&r, 0)["detail"].clone();
+        let rows = d["skills_out"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["id"], 73055);
+        assert_eq!(rows[0]["name"], "Daybreaking Slash");
+        assert_eq!(rows[0]["damage"], 1000);
+        assert_eq!(rows[0]["hits"], 3);
+        assert_eq!(rows[0]["min"], 200);
+        assert_eq!(rows[0]["max"], 500);
+        assert_eq!(d["casts"], json!([[100, 73055]]));
+        assert_eq!(d["skill"]["out"], json!([800, 200]));
     }
 
     #[test]

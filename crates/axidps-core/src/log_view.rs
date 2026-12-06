@@ -68,6 +68,9 @@ pub(crate) struct Detail {
     /// outright (the live meter's own); it wins over `boons`.
     #[serde(default)]
     pub(crate) boon_up: BTreeMap<u32, Vec<u64>>,
+    /// Skills shown under another skill's row (same name, see skill_merge): skill -> row ID.
+    #[serde(default)]
+    pub(crate) merged: BTreeMap<u32, u32>,
 }
 
 /// The first line of a `.axilog`: our own record of a fight, saved beside its `.zevtc`.
@@ -143,15 +146,22 @@ impl LogView {
 impl Detail {
     pub(crate) fn value(&self, skill: Option<u32>) -> Value {
         let mut v = self.base.clone();
-        let dense = |s: Option<&Vec<(u32, u64)>>| {
+        let dense = |m: &HashMap<u32, Vec<(u32, u64)>>, id: u32| {
             let mut out = vec![0u64; self.buckets];
-            for &(i, n) in s.into_iter().flatten() {
-                out[i as usize] += n;
+            let linked = self
+                .merged
+                .iter()
+                .filter(|&(_, &r)| r == id)
+                .map(|(&k, _)| k);
+            for k in std::iter::once(id).chain(linked) {
+                for &(i, n) in m.get(&k).into_iter().flatten() {
+                    out[i as usize] += n;
+                }
             }
             out
         };
         v["skill"] = skill.map_or(Value::Null, |id| {
-            json!({"id": id, "out": dense(self.skill_out.get(&id)), "heal": dense(self.skill_heal.get(&id))})
+            json!({"id": id, "out": dense(&self.skill_out, id), "heal": dense(&self.skill_heal, id)})
         });
         v["boon"] = skill
             .filter(|b| SQUAD_BOONS.contains(b))
@@ -564,6 +574,30 @@ fn build(raw: &RawLog) -> LogView {
         // The Details window.
         let empty = dist_outcomes::DistOutcomes::default();
         let oc = outcomes.get(&w.rep).unwrap_or(&empty);
+        let mut casts: Vec<(u64, u32)> = p
+            .rotation
+            .iter()
+            .flat_map(|r| {
+                r.casts
+                    .iter()
+                    .map(move |c| (c.cast_time_ms.max(0) as u64, r.skill_id))
+            })
+            .filter(|c| c.1 != 0)
+            .collect();
+        casts.sort_by_key(|c| c.0);
+        casts.truncate(MAX_CASTS);
+        let mut amounts: BTreeMap<u32, u64> = BTreeMap::new();
+        for s in p.skill_damage.outgoing.iter().chain(&p.skill_damage.taken) {
+            *amounts.entry(s.skill_id).or_default() += s.total;
+        }
+        for o in oc.outgoing.iter().chain(&oc.taken) {
+            amounts.entry(o.skill_id).or_default();
+        }
+        for (&id, &(h, b, _)) in g.skills.iter().chain(&r.skills) {
+            *amounts.entry(id).or_default() += h + b;
+        }
+        let alias = &crate::skill_merge::aliases(&amounts, &casts, skill_name);
+        crate::skill_merge::alias_casts(&mut casts, alias);
         let list = |dmg: &[axilog_core::analysis::skill_damage::SkillEntry],
                     oc: &[dist_outcomes::SkillOutcomes]| {
             let mut by: BTreeMap<
@@ -579,7 +613,7 @@ fn build(raw: &RawLog) -> LogView {
             for o in oc {
                 by.entry(o.skill_id).or_default().1 = Some(o);
             }
-            let mut v: Vec<(u64, Value)> = by
+            let rows: Vec<Value> = by
                 .into_iter()
                 .filter(|(_, (d, o))| {
                     d.is_some_and(|d| d.total > 0)
@@ -607,22 +641,28 @@ fn build(raw: &RawLog) -> LogView {
                             row[key] = json!(n);
                         }
                     }
-                    (total, row)
+                    row
                 })
                 .collect();
-            v.sort_by_key(|r| std::cmp::Reverse(r.0));
+            let mut v = crate::skill_merge::merge_rows(rows, alias);
+            v.sort_by_key(|r| std::cmp::Reverse(r["damage"].as_u64().unwrap_or(0)));
             v.truncate(DETAIL_SKILLS);
-            v.into_iter().map(|r| r.1).collect::<Vec<_>>()
+            v
         };
         let heal_list = |h: &Heals| {
-            let mut v: Vec<(&u32, &(u64, u64, u32))> = h.skills.iter().collect();
-            v.sort_by_key(|(_, (h, b, _))| std::cmp::Reverse(h + b));
-            v.truncate(DETAIL_SKILLS);
-            v.into_iter()
+            let rows: Vec<Value> = h
+                .skills
+                .iter()
                 .map(|(&id, &(healing, barrier, hits))| {
                     json!({"id": id, "name": skill_name(id), "healing": healing, "barrier": barrier, "hits": hits})
                 })
-                .collect::<Vec<_>>()
+                .collect();
+            let mut v = crate::skill_merge::merge_rows(rows, alias);
+            let amount =
+                |r: &Value| r["healing"].as_u64().unwrap_or(0) + r["barrier"].as_u64().unwrap_or(0);
+            v.sort_by_key(|r| std::cmp::Reverse(amount(r)));
+            v.truncate(DETAIL_SKILLS);
+            v
         };
         let peer_list = |h: &Heals| {
             let mut v: Vec<(&u64, &(u64, u64))> = h.peers.iter().collect();
@@ -643,18 +683,6 @@ fn build(raw: &RawLog) -> LogView {
                 .map(|(&id, &n)| json!({"id": id, "name": crate::assemble::skill_name(id), "count": n}))
                 .collect::<Vec<_>>()
         };
-        let mut casts: Vec<(u64, u32)> = p
-            .rotation
-            .iter()
-            .flat_map(|r| {
-                r.casts
-                    .iter()
-                    .map(move |c| (c.cast_time_ms.max(0) as u64, r.skill_id))
-            })
-            .filter(|c| c.1 != 0)
-            .collect();
-        casts.sort_by_key(|c| c.0);
-        casts.truncate(MAX_CASTS);
         let s = &series[k];
         let base = json!({
             "account": w.account,
@@ -702,11 +730,21 @@ fn build(raw: &RawLog) -> LogView {
                 ))
             })
             .collect();
+        let merged = crate::skill_merge::row_links(
+            &base,
+            skill_out[k]
+                .keys()
+                .chain(skill_heal[k].keys())
+                .copied()
+                .collect::<Vec<_>>(),
+            skill_name,
+        );
         details.entry(w.account.clone()).or_insert(Detail {
             base,
             buckets: n,
             skill_out: sparse(&mut skill_out[k]),
             skill_heal: sparse(&mut skill_heal[k]),
+            merged,
             boons,
             boon_up: BTreeMap::new(),
         });
