@@ -549,9 +549,11 @@ impl PluginHost {
             println!("{line}");
         }
         self.state.set(&plugins);
+        let fonts = axidps_plugins::scan::pack_fonts(&self.state.enabled_plugins());
         format!(
-            "axidps.plugins({})",
-            axidps_plugins::scan::to_page_json(&plugins)
+            "axidps.plugins({});axidps.packFonts({})",
+            axidps_plugins::scan::to_page_json(&plugins),
+            serde_json::Value::Array(fonts)
         )
     }
 }
@@ -2456,6 +2458,52 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A host over one bundled theme pack with one font; `off` switches it off in the saved ui.
+    fn font_host(off: bool) -> (tempfile::TempDir, PluginHost) {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("forge.pack");
+        std::fs::create_dir(&d).unwrap();
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../crates/axidps-plugins/tests/theme-fixtures.json"
+        ))
+        .unwrap();
+        let mut theme = cases[0]["theme"].clone();
+        theme["id"] = "forge".into();
+        std::fs::write(d.join("t.json"), theme.to_string()).unwrap();
+        std::fs::write(d.join("F.woff2"), b"wOF2abcd").unwrap();
+        let m = serde_json::json!({"id": "forge.pack", "name": "n", "version": "1.0.0", "api": 2,
+            "windows": [], "themes": ["t.json"], "fonts": ["F.woff2"]});
+        std::fs::write(d.join(axidps_plugins::MANIFEST_FILE), m.to_string()).unwrap();
+        let host = PluginHost {
+            bundled: t.path().to_path_buf(),
+            user: None,
+            state: Arc::default(),
+            dev: false,
+            store: None,
+        };
+        if off {
+            host.state.set_saved(serde_json::json!({"forge.pack": {"enabled": false}}));
+        }
+        (t, host)
+    }
+
+    #[test]
+    fn scan_sends_pack_fonts_after_the_plugin_list() {
+        let (_t, host) = font_host(false);
+        let call = host.scan();
+        let (plugins, fonts) = call.split_once(";").unwrap();
+        assert!(plugins.starts_with("axidps.plugins("), "{call}");
+        assert!(fonts.starts_with("axidps.packFonts([{\"plugin\":"), "{fonts}");
+        assert!(fonts.contains("\"family\":\"forge.pack F\""), "{fonts}");
+        assert!(fonts.contains("data:font/woff2;base64,"), "{fonts}");
+    }
+
+    #[test]
+    fn scan_sends_no_fonts_for_a_pack_that_is_off() {
+        let (_t, host) = font_host(true);
+        assert!(host.scan().ends_with(";axidps.packFonts([])"));
+    }
 
     fn files_manifest(perms: &str) -> Manifest {
         let j = format!(

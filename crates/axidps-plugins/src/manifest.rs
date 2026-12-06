@@ -896,6 +896,7 @@ mod tests {
             error: None,
             trust: Default::default(),
             store: false,
+            themes: Vec::new(),
         }
     }
 
