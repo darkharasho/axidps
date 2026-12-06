@@ -126,6 +126,9 @@ pub struct Status {
     /// hub's **Update now**). Only when the release's in-game interfaces match the DLL the game
     /// has loaded (see [`crate::compat`]).
     pub update_now: bool,
+    /// The game runs with the in-game part of another version than this launcher's (after
+    /// **Update now**): AxiDPS finishes updating when the game restarts.
+    pub restart_game: bool,
 }
 
 /// How a request's body is fetched: `fetch` returns it whole (API JSON, SHA256SUMS), `download`
@@ -225,6 +228,7 @@ pub fn check(current: &str, os: Os, beta: bool, fetch: Fetch) -> (Status, Option
         latest,
         state,
         update_now: false,
+        restart_game: false,
     };
     let releases = fetch(RELEASES_URL).and_then(|body| {
         serde_json::from_slice::<Vec<Release>>(&body).map_err(|e| UpdateError::Parse(e.to_string()))
@@ -846,6 +850,8 @@ pub struct Updater {
     check_requested: bool,
     /// The DLL in the game folder (the one a running game has loaded) is this build's.
     dll_current: bool,
+    /// The running game has another version's DLL loaded (see [`Status::restart_game`]).
+    restart_game: bool,
 }
 
 impl Updater {
@@ -873,6 +879,7 @@ impl Updater {
             apply_blocked: false,
             check_requested: false,
             dll_current: false,
+            restart_game: false,
         }
     }
 
@@ -890,6 +897,16 @@ impl Updater {
             let update_now = self.can_update_now();
             self.set_status(Status { update_now, ..s });
         }
+    }
+
+    /// Tells the updater whether the running game has another version's DLL loaded, so the
+    /// status can say a game restart finishes the update.
+    pub fn set_restart_game(&mut self, restart: bool) {
+        if self.restart_game == restart {
+            return;
+        }
+        self.restart_game = restart;
+        self.set_status(self.status_now());
     }
 
     /// Whether the waiting update may install while the game runs.
@@ -929,6 +946,11 @@ impl Updater {
     }
 
     fn set_status(&mut self, status: Status) {
+        // Every status carries whether the game needs a restart, whatever made it.
+        let status = Status {
+            restart_game: self.restart_game,
+            ..status
+        };
         if self.status.as_ref() == Some(&status) {
             return;
         }
@@ -1040,6 +1062,7 @@ impl Updater {
             latest: None,
             state: State::UpToDate,
             update_now: false,
+            restart_game: false,
         })
     }
 
@@ -1063,6 +1086,7 @@ impl Updater {
         let with = |s: Status, state| Status {
             state,
             update_now: false,
+            restart_game: false,
             ..s
         };
         if os == Os::Linux && self.appimage.is_none() {
@@ -1473,10 +1497,11 @@ mod tests {
             latest: Some("0.2.0".into()),
             state: State::WaitingForGame,
             update_now: true,
+            restart_game: false,
         };
         assert_eq!(
             serde_json::to_string(&s).unwrap(),
-            r#"{"current":"0.1.9","latest":"0.2.0","state":"waiting_for_game","update_now":true}"#
+            r#"{"current":"0.1.9","latest":"0.2.0","state":"waiting_for_game","update_now":true,"restart_game":false}"#
         );
     }
 
@@ -1488,12 +1513,13 @@ mod tests {
             latest: None,
             state: State::UpToDate,
             update_now: false,
+            restart_game: false,
         };
         write_status(tmp.path(), &s).unwrap();
         let text = fs::read_to_string(tmp.path().join("update-status.json")).unwrap();
         assert_eq!(
             text,
-            r#"{"current":"1.0.0","latest":null,"state":"up_to_date","update_now":false}"#
+            r#"{"current":"1.0.0","latest":null,"state":"up_to_date","update_now":false,"restart_game":false}"#
         );
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
@@ -1709,6 +1735,7 @@ mod tests {
             latest: Some("0.2.0".into()),
             state,
             update_now: false,
+            restart_game: false,
         }
     }
 
@@ -1721,6 +1748,7 @@ mod tests {
             latest: None,
             state: State::UpToDate,
             update_now: false,
+            restart_game: false,
         };
         u.set_status(s.clone());
         let text = fs::read_to_string(tmp.path().join(STATUS_FILE)).unwrap();
@@ -1810,6 +1838,28 @@ mod tests {
         // Not waiting for the game: nothing to offer.
         let mut idle = Updater::with(Some(tmp.path().into()), None, now);
         idle.set_dll_current(true);
+        assert!(idle.status.is_none());
+    }
+
+    #[test]
+    fn restart_game_is_written_and_kept_through_later_statuses() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut u = Updater::with(Some(tmp.path().into()), None, Instant::now());
+        // After Update now the game still runs the older DLL: written for the hub at once.
+        u.set_restart_game(true);
+        let text = fs::read_to_string(tmp.path().join(STATUS_FILE)).unwrap();
+        assert!(text.contains(r#""restart_game":true"#), "{text}");
+        // A check's result keeps it.
+        u.set_status(status(State::UpToDate));
+        assert!(u.status.as_ref().unwrap().restart_game);
+        // The game restarted with this build's DLL: cleared and written.
+        u.set_restart_game(false);
+        assert!(!u.status.as_ref().unwrap().restart_game);
+        let text = fs::read_to_string(tmp.path().join(STATUS_FILE)).unwrap();
+        assert!(text.contains(r#""restart_game":false"#), "{text}");
+        // Never set: nothing written.
+        let mut idle = Updater::with(Some(tmp.path().into()), None, Instant::now());
+        idle.set_restart_game(false);
         assert!(idle.status.is_none());
     }
 

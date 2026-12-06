@@ -131,7 +131,8 @@ You don't have to close the game: while a version waits, the hub's Software Upda
 - The fight in progress is cut in two: its log ends there, and a new one starts after.
 - The overlay disappears for a few seconds (up to about half a minute) while AxiDPS restarts.
 - The in-game part (`d3d11.dll` in the game folder) can't change while the game runs. It updates
-  the next time you start the game; until then the new version works with the one loaded.
+  the next time you start the game; until then the new version works with the one loaded, and
+  Software Update says "Restart the game to finish updating".
 
 **Update now** shows only when that works: when the new version's in-game interfaces (the
 overlay's shared files and the event ring) are the same as the one the game has loaded. Each
@@ -159,7 +160,8 @@ What the hub's Software Update page shows:
 | --- | --- |
 | Up to date | You have the newest release. |
 | Version *x* available | A newer release is out. Automatic updates are off, or it can't be installed here (see below). |
-| Version *x* installs when you close the game | It's downloaded and checked, and waits for the game to close. With **Update now** beside it, you can install it while you play (see [Update now](#update-now)). |
+| Version *x* is ready: restart the game to install it | It's downloaded and checked, and installs when you close the game. With **Update now** beside it, you can install it while you play (see [Update now](#update-now)). |
+| Restart the game to finish updating | AxiDPS is updated (after **Update now**), but the game still runs the older in-game part. It updates the next time you start the game. |
 | Installing *x*… | It's being installed now. |
 | Couldn't check for updates | The release list couldn't be fetched. It tries again later. |
 | Download failed its check; will retry | The download didn't match its checksum or signature. |

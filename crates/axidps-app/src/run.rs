@@ -432,6 +432,12 @@ impl DllCaps {
     fn is_version(&self, version: &str) -> bool {
         self.version.as_deref() == Some(version)
     }
+
+    /// Whether the game folder's DLL is an axidps DLL of another version than `version` (not
+    /// knowing which DLL it is, or there being none, is not "another version").
+    fn is_other_version(&self, version: &str) -> bool {
+        self.version.as_deref().is_some_and(|v| v != version)
+    }
 }
 
 /// Whether a launcher that got the lock only after waiting should exit at once: one the path
@@ -607,6 +613,9 @@ pub fn run(
             // launcher.
             let now_lifetime = starter.keep(caps.starts_launcher(game.as_deref()));
             updater.set_dll_current(caps.is_version(version));
+            // While the game runs the folder's DLL is the one it loaded: another version's means
+            // AxiDPS was updated with the game running (Update now), and a restart finishes it.
+            updater.set_restart_game(running && caps.is_other_version(version));
             if now_lifetime != lifetime {
                 lifetime = now_lifetime;
                 log_lifetime(lifetime);
@@ -1010,6 +1019,18 @@ mod tests {
             store,
             layout,
         }
+    }
+
+    #[test]
+    fn restart_game_only_for_a_known_other_version() {
+        let caps = |v: Option<&str>| DllCaps {
+            version: v.map(Into::into),
+            ..DllCaps::default()
+        };
+        assert!(caps(Some("1.2.7")).is_other_version("1.2.8"));
+        assert!(!caps(Some("1.2.8")).is_other_version("1.2.8"));
+        // No DLL, or one without our version marker (a loader, DXVK): can't say.
+        assert!(!caps(None).is_other_version("1.2.8"));
     }
 
     #[test]
