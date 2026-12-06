@@ -709,7 +709,7 @@ test("enemyGapStep goes by fives within 0-120 and lands on a five from any value
   assert.strictEqual(H.enemyGapStep(17, -1), 15);
 });
 
-test("the enemy gap is in the settings search, on Combat & Logs", () => {
+test("the enemy gap is in the settings search, on Combat & logs", () => {
   const hit = H.searchSettings("split log", H.searchEntries({}));
   assert.ok(hit.some(e => e.anchor === "enemy-gap" && e.page === "combat"));
 });
@@ -722,7 +722,7 @@ test("developer tools are in the settings search, on Developer mode (their row s
   }
 });
 
-test("the enemies minimum is in the settings search, on Combat & Logs", () => {
+test("the enemies minimum is in the settings search, on Combat & logs", () => {
   const all = H.searchEntries({});
   const hit = H.searchSettings("minimum enemies", all);
   assert.strictEqual(hit[0].anchor, "min-enemies");

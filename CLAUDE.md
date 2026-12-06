@@ -14,7 +14,7 @@ What to take from Apple:
 - **Findable.** Anything a user can set can be reached by settings search and by the obvious path.
 - **Consistency.** The same kind of choice always uses the same kind of control. Reuse existing hub components before making new ones.
 - **Forgiving.** Destructive actions (Remove, Reset) are clearly marked and confirmed, and navigation can always go Back.
-- **Plain wording.** Short, sentence-case labels, and no jargon where a plain word works.
+- **Plain wording.** Short, sentence-case labels, and no jargon where a plain word works. Sentence case covers everything: rows, buttons ("Make an editable copy"), sidebar names ("Software update") and sheet titles. Only names keep their capitals (AxiDPS, WvW, arcdps, Details). The product is "AxiDPS" in UI text.
 
 ## Feedback bar: good for everyone, or good for one player?
 

@@ -15,7 +15,7 @@ through the plugin SDK, `axidps.js`. Through it you get the live fight data (if 
 the player's theme, and a small settings store, and you can set the window's title and status.
 
 The player installs a plugin by putting its folder in their plugins folder, then turns it on
-from the hub: it shows in the Plugin Store and in the sidebar's Plugins. Its page there shows
+from the hub: it shows in the Plugin store and in the sidebar's Plugins. Its page there shows
 what the plugin asks for, and nothing loads until the player turns it on.
 
 ## Developing
@@ -71,7 +71,7 @@ served.
 
 ### Developer mode
 
-Turn on Developer mode in the hub: Software Update, then Advanced. As the hub says, "The
+Turn on Developer mode in the hub: Software update, then Advanced. As the hub says, "The
 overlay restarts to switch it." Developer mode changes how fast you see your work, never what a plugin may do: the
 sandbox, the Content-Security-Policy and the permissions stay the same. With it on:
 
@@ -252,5 +252,5 @@ Copy the plugin folder into the player plugins folder:
 - **Linux:** `~/.config/axidps/plugins/` (`$XDG_CONFIG_HOME/axidps/plugins/` if that is set)
 
 The overlay reads the folder when it starts (in developer mode, also whenever it changes). Then
-open the plugin's page in the hub (it is in the sidebar's Plugins and in the Plugin Store) and
+open the plugin's page in the hub (it is in the sidebar's Plugins and in the Plugin store) and
 turn it on. Its windows are listed on that page and on the hub's Windows page.

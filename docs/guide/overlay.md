@@ -13,7 +13,7 @@ The tour waits until you're out of combat, with the hub and the world map closed
 or a click skips it, and so does opening the hub or a window. If you open the world map or start
 moving windows while it plays, or open a window in its first moments, it stops and plays again
 later. If you used axidps before this tour came out, you see it once too. To see it again, open
-the hub's **Windows** page and click **Show Again** next to Welcome tour.
+the hub's **Windows** page and click **Show again** next to Welcome tour.
 
 ## Keys and the axidps button
 
@@ -46,12 +46,12 @@ The hub keeps its own dark look whatever theme you pick; themes style your windo
 
 The sidebar has three parts:
 
-- At the top: **Windows**, **Appearance**, **Profiles** and the **Plugin Store**. A number on
-  the Plugin Store is how many of your plugins have an update.
+- At the top: **Windows**, **Appearance**, **Profiles** and the **Plugin store**. A number on
+  the Plugin store is how many of your plugins have an update.
 - **Plugins**: each plugin you have, with a short line on what it does. A plugin that is off
   says **Off**. Click one for its page (see [A plugin's page](#a-plugins-page)).
-- **General**: **Hotkeys**, **Combat & Logs**, **Notifications**, **Accounts**, **Other
-  Addons** and **Software Update**. A dot on Other Addons means another addon is stopping one of
+- **General**: **Hotkeys**, **Combat & logs**, **Notifications**, **Accounts**, **Other
+  Addons** and **Software update**. A dot on Other addons means another addon is stopping one of
   axidps's own (see [Switching arcdps, Nexus and plugins off](install.md#switching-arcdps-nexus-and-plugins-off)).
 
 ### Searching settings
@@ -67,7 +67,7 @@ the search and brings the page back.
 
 The **Windows** page shows your screen in miniature, with the game's own UI (chat, skill bar,
 minimap and the rest) and every window that's on it; click one to open its page. Under it are
-**Arrange on Screen**, **New Window** and the windows in two lists, **On screen** and **Hidden**,
+**Arrange on screen**, **New window** and the windows in two lists, **On screen** and **Hidden**,
 each with what it is (Built in, Your window, or its plugin). A row's switch shows or hides the
 window; click the row for that window's page.
 
@@ -88,7 +88,7 @@ Lower down, the settings for all windows:
 | Drag windows by their title bar (Advanced) | Move a window any time, not just while arranging. Needs window names shown. On for a new install; an install from before keeps its setting. |
 | Drag Details by its title bar (Advanced) | The [Details](#details) breakdown stays where you drop it. |
 | Where notices show (Notifications) | Where plugins' notices appear: **Under the target** (the default), **Top right**, **Above the skill bar** or **Above the minimap**. A bell on the screen in miniature marks the spot. |
-| Welcome tour | **Show Again** plays the intro from your first start. |
+| Welcome tour | **Show again** plays the intro from your first start. |
 
 ### A window's page
 
@@ -100,7 +100,7 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   the Mists) and in Armistice Bastion, and hides everywhere else. It still shows while you arrange
   windows. Some plugins' WvW windows start with it on; switch it off to see them everywhere.
 - **Size**: tables, bars and number windows fit their columns (**Auto**), or take a width you set
-  (**Fixed**, then − and +, or click the number to type one). **Use for All Tables** gives every
+  (**Fixed**, then − and +, or click the number to type one). **Use for all tables** gives every
   such window this width, so they line up. The Fights window takes a **Width** the same way, and a
   **Height**: with **Fixed**, its list of fights stays open and fills that height, so it can sit
   beside other windows at their size. **Rows grow** (tables, bars and Fights): **Down** keeps the
@@ -114,7 +114,7 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   **Reset…**, which puts their columns back in their usual order and widths (after asking); see
   [Moving and resizing columns](#columns).
 - **Columns** (built-in tables): the columns it shows. Some can add an extra one. The other
-  columns of a built-in window can't be changed; click **Make an Editable Copy** for a window of
+  columns of a built-in window can't be changed; click **Make an editable copy** for a window of
   your own with the same columns.
 - **Advanced**: **Show fight state** (the footer light and fight time, or the title bar text; see
   [Fight state](#titles)), which totals the footer shows, and which parts
@@ -201,7 +201,7 @@ Skill icons come from ArenaNet's API (`api.guildwars2.com`).
 
 ## Your own windows
 
-Click **New Window** on the Windows page and pick **Blank** or **Copy of** a window you have;
+Click **New window** on the Windows page and pick **Blank** or **Copy of** a window you have;
 its page opens. You can have up to 16 of your own windows, with up to 16 columns each, enough
 for every boon. A custom window's page:
 
@@ -223,7 +223,7 @@ for every boon. A custom window's page:
 Some of these are under **Advanced** at the bottom of the page. Every stat you can pick, and
 why it is allowed, is listed in [Custom window stats](../custom-windows-stats.md). Healing
 columns include **Healing and barrier (HPS)** (healing and barrier given, per second in brackets)
-and **Barrier (BPS)** (barrier given, per second in brackets). Click **Remove Window…** at the
+and **Barrier (BPS)** (barrier given, per second in brackets). Click **Remove window…** at the
 bottom of its page to delete a custom window.
 
 ## Appearance
@@ -282,7 +282,7 @@ windows are open, where, and how each is set. The profile in use keeps every cha
 character to one and it switches when you log in. Your own windows and every other setting are
 shared by all profiles. The **Profiles** page lists them.
 
-- **New Profile from These Windows** saves the windows as they are now. Click a profile's name
+- **New profile from these windows** saves the windows as they are now. Click a profile's name
   to rename it. You can have up to 12.
 - **Use** switches to a profile; the one in use says **In use**.
 - The person button ties the character you're playing to the profile: it switches in when you log
@@ -293,14 +293,14 @@ shared by all profiles. The **Profiles** page lists them.
   are added to yours (there's room for 16).
 - The bin button deletes a profile.
 
-## Combat & Logs
+## Combat & logs
 
 | Setting | What it does |
 | --- | --- |
 | WvW siege, gates and walls | Damage to gadgets in WvW and Armistice Bastion shows in the meter. Off: a fight with only gadgets in it saves no log. On by default. |
 | WvW guards and NPCs | Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log. On by default. |
 | Share healing and condi damage | See [Healing and sharing](healing.md). On by default. |
-| Folder | Where logs are saved. **Open Folder** shows it in your file manager; **Choose Folder…**, **Paste Folder** or **Use Default** change it. See [Logs](logs.md). |
+| Folder | Where logs are saved. **Open folder** shows it in your file manager; **Choose folder…**, **Paste folder** or **Use default** change it. See [Logs](logs.md). |
 | Keep a fight going | 0 to 30 s (default 5). After the squad leaves combat, a fight waits this long for it to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
 | Enemies for a log | Off, or 1 to 50 (default off). On a WvW map, a fight in which your squad fought fewer enemy players than this saves no log; the meter still shows it. See [Logs](logs.md#when-a-fight-starts-and-ends). |
 | End when enemies stop | Off, or 5 to 120 s (default 30). On a WvW map, a fight ends this long after your squad last hit, or was hit by, an enemy player, or anything else counted above, even while squad members are still in combat. Turn **WvW guards and NPCs** off and fighting guards between fights doesn't hold a fight open. Off waits for the whole squad to leave combat. See [Logs](logs.md#when-a-fight-starts-and-ends). |
@@ -328,21 +328,21 @@ also copy text to your clipboard, but only right after you click it.
 ## Accounts
 
 Some plugins read your account from the GW2 API. Save your API keys on the **Accounts** page:
-copy a key from the ArenaNet account page and press **Paste Key**. It's named after its account;
+copy a key from the ArenaNet account page and press **Paste key**. It's named after its account;
 click a name to rename it. You can keep up to 16 keys, one per account. A key needs the `account` permission. Plugins get the key for the account
 you're playing (marked "Plugins use this"), or the first key when none matches. They never get the
 key itself, only a limited key that lasts an hour and can read just what their page says.
 
-## Other Addons
+## Other addons
 
 Switches for the loaders (Nexus, arcdps) and arcdps plugins. When another addon stops one of
-axidps's own (a dot on Other Addons in the sidebar), a note at the top says which and offers to
+axidps's own (a dot on Other addons in the sidebar), a note at the top says which and offers to
 turn it off at the next game start. See
 [Switching arcdps, Nexus and plugins off](install.md#switching-arcdps-nexus-and-plugins-off).
 
-## Software Update
+## Software update
 
-The **Software Update** page shows the axidps version, whether an update is waiting, and
+The **Software update** page shows the axidps version, whether an update is waiting, and
 whether core is connected. When a version waits for the game to close and can install while you
 play, **Update now** installs it at once. It asks first: the fight in progress is cut in two, the
 overlay is gone for a few seconds, and the in-game part updates the next time you start the game.
@@ -365,12 +365,12 @@ Plugins add windows, or settings pages in the hub. axidps comes with three:
 | Cursors | Your own mouse cursors. See [Cursors](cursors.md). | Yes |
 | Character Outline | Outlines your character so you can find it in a crowd | No |
 
-### The Plugin Store
+### The Plugin store
 
-The **Plugin Store** has three views. **Discover** shows the newest plugin you don't have at
+The **Plugin store** has three views. **Discover** shows the newest plugin you don't have at
 the top, then every plugin in the store as cards. **Installed** lists the plugins you have,
 including the ones that come with axidps, and whether each is on. **Updates** lists the ones
-with a new version, with **Update All**. Search the store by name, author, description or tag;
+with a new version, with **Update all**. Search the store by name, author, description or tag;
 the round-arrow button checks the store for new plugins and versions. Click a plugin for its
 store page: pictures, what it does, what it can see (**Basic**, **Reviewed access** and the
 servers it **Connects to**) and how far it is trusted (**Reviewed** or **Not reviewed yet**).
@@ -403,9 +403,9 @@ Each plugin you have has a page, from the sidebar's **Plugins**. From the top:
   plugin may show notices and play sounds.
 - **What it can see**: what it asked for, and any sites it connects to. Highlighted lines are
   access the plugin registry reviewed.
-- **View in Plugin Store**, its version, and **Remove Plugin…**, which uninstalls it with its
+- **View in Plugin store**, its version, and **Remove plugin…**, which uninstalls it with its
   windows and settings.
 
-Some plugins have **Pop Out** at the top: the hub shrinks to just that plugin's settings page,
+Some plugins have **Pop out** at the top: the hub shrinks to just that plugin's settings page,
 at the side of the screen and not dimmed, so you can watch the game change while you set it.
-Click the axidps button, or **All Settings**, to get the full hub back.
+Click the axidps button, or **All settings**, to get the full hub back.

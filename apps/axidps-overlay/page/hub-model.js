@@ -372,9 +372,9 @@ const axidpsHub = (() => {
   //
   // Page ids: a top or General page id ("windows", "hotkeys", ...), "win:<window id>",
   // "plugin:<plugin id>" (an installed plugin's page) and "store:<plugin id>" (its store page).
-  const TOP_PAGES = [["windows", "Windows"], ["appearance", "Appearance"], ["profiles", "Profiles"], ["store", "Plugin Store"]];
-  const GENERAL_PAGES = [["hotkeys", "Hotkeys"], ["combat", "Combat & Logs"], ["notifications", "Notifications"],
-    ["accounts", "Accounts"], ["addons", "Other Addons"], ["updates", "Software Update"]];
+  const TOP_PAGES = [["windows", "Windows"], ["appearance", "Appearance"], ["profiles", "Profiles"], ["store", "Plugin store"]];
+  const GENERAL_PAGES = [["hotkeys", "Hotkeys"], ["combat", "Combat & logs"], ["notifications", "Notifications"],
+    ["accounts", "Accounts"], ["addons", "Other addons"], ["updates", "Software update"]];
   const PAGE_TITLE = Object.fromEntries(TOP_PAGES.concat(GENERAL_PAGES));
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -467,7 +467,7 @@ const axidpsHub = (() => {
   const pageTile = id => ({icon: PAGE_TILE[id][0], colour: PAGE_TILE[id][1]});
 
   // The sidebar: the top pages (the store with its update count), the installed plugins (on ones
-  // first, each with its summary line and Off when off) and the General pages (Other Addons with a dot
+  // first, each with its summary line and Off when off) and the General pages (Other addons with a dot
   // while a clash needs the player). plugins: [{id, title, summary, description, icon, on, dev}].
   function sidebar({plugins, updates, clash} = {}) {
     const top = TOP_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id),
@@ -592,7 +592,7 @@ const axidpsHub = (() => {
       for (const k of arr(p.keys)) if (k && k.name) out.push(key(k, title));
     }
     for (const p of arr(storeOnly)) if (p && p.id != null)
-      out.push({label: String(p.title || p.id), where: "Plugin Store", page: "store:" + p.id, anchor: "",
+      out.push({label: String(p.title || p.id), where: "Plugin store", page: "store:" + p.id, anchor: "",
         kw: ["plugin install get", p.description || ""].concat(arr(p.tags)).join(" ")});
     return out;
   }

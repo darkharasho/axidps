@@ -20,16 +20,16 @@ function updateText(s) {
 function restartGame(s) {
   return !!s && s.state === "up_to_date" && s.restart_game === true;
 }
-// Whether Software Update's card shows a version on its way (an arrow) rather than a check.
+// Whether Software update's card shows a version on its way (an arrow) rather than a check.
 function updateComing(s) {
   return !!s && (/^(available|waiting_for_game|applying|managed_by_axiom)$/.test(s.state) || restartGame(s));
 }
-// Whether Software Update offers **Update now**: a version waits for the game to close, and the
+// Whether Software update offers **Update now**: a version waits for the game to close, and the
 // launcher says it can install it with the game running (its in-game part matches the one loaded).
 function canUpdateNow(s) {
   return !!s && s.state === "waiting_for_game" && s.update_now === true;
 }
-// The note under Software Update's version: what Update now does, when it's offered.
+// The note under Software update's version: what Update now does, when it's offered.
 const UPDATE_NOW_NOTE = "Update now installs it while you play. The fight in progress is cut in two, " +
   "and the overlay is gone for a few seconds. The in-game part updates the next time you start the game.";
 // The question before Update now installs.
@@ -39,7 +39,7 @@ const UPDATE_NOW_ASK = "Install the update now? The fight in progress is cut in 
 const UPDATE_LATER_NOTE = "New versions install when you close the game.";
 // The note while the game still runs the older in-game part.
 const RESTART_GAME_NOTE = "AxiDPS is updated. Its in-game part updates the next time you start the game.";
-// Software Update's note under the version, or "" for none.
+// Software update's note under the version, or "" for none.
 function updateNote(s, auto) {
   if (canUpdateNow(s)) return UPDATE_NOW_NOTE;
   if (restartGame(s)) return RESTART_GAME_NOTE;
