@@ -125,7 +125,7 @@ changes, also between fights, since players arrive and leave then.
             {"team": 5, "colour": "red", "name": "Red"}],
   "players": [
     {"team": 5, "prof": "Guardian", "spec": "Firebrand", "squad": false, "self": false,
-     "here": true, "fought": true}
+     "here": true, "fought": true, "damage": 48210, "downs": 1, "deaths": 0}
   ],
   "fight": {"active": true}
 }
@@ -136,10 +136,10 @@ changes, also between fights, since players arrive and leave then.
 | `you` | `{team}`: your team id, or `null` before it is known. |
 | `teams` | One entry per team among the rows, plus yours: `{team, colour, name}`. `colour` is `"red"`, `"blue"`, `"green"` or `null` (no colour, for example outside WvW); `name` is `"Red"`, `"Blue"` or `"Green"`, else `"Team N"`. |
 | `players` | One row per player in range now or who fought this fight, you included. Pets, minions, clones and NPCs are never rows. Sorted by team, then spec, then `squad`. |
-| `fight` | `{active}`: whether a fight is running. Between fights, `fought` shows the last fight and resets when the next one starts. |
+| `fight` | `{active}`: whether a fight is running. Between fights, `fought`, `damage`, `downs` and `deaths` show the last fight and reset when the next one starts. |
 | `truncated` | `true` when there were more than 400 rows and the rest were left out. Absent otherwise. |
 
-Each row has seven fields:
+Each row has these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -150,9 +150,11 @@ Each row has seven fields:
 | `self` | `true` for you. |
 | `here` | `true` if the player is in range now. A player who fought and then left range keeps a row with `here: false` until the next fight starts. |
 | `fought` | `true` if, this fight, the player (or their pet, minion or clone) hit a player on another team for damage, or applied a condition to one. |
+| `damage` | Damage the player (with their pets, minions and clones) dealt to players on other teams this fight: strikes, plus the condition damage the game reports to you or squad mates relay. axidps 1.2.11 or later. |
+| `downs` | How many times the player went down this fight. axidps 1.2.11 or later. |
+| `deaths` | How many times the player died this fight. axidps 1.2.11 or later. |
 
-Rows are anonymous: they carry no character or account names, no ids, no positions, and nothing
-that tells one player from another between updates. Their order says nothing about when a player
+Rows are anonymous: they carry no character or account names, no ids and no positions. Their order says nothing about when a player
 arrived. A map change empties `teams` and `players` until the new map's players arrive.
 
 ## Saved logs
