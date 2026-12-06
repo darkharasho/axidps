@@ -733,10 +733,12 @@ const axidpsHub = (() => {
     const dots = all.length > 1 ? `<span class="mkdots">${all.map(t =>
       `<i style="background:${esc(t.t[12])}" data-tip="${esc(t.label)}"></i>`).join("")}</span>` : "";
     const id = esc(card.id);
+    // Code (not No code) says how far it is trusted, as the Plugins list does; quietly, after the count.
+    const trust = !card.noCode && card.trustLabel ? ` · <span class="mktrust">${esc(card.trustLabel)}</span>` : "";
     return `<div class="mkcard" data-s="${id}" data-p="${id}">` +
       (first ? scopedSample(first, {bar: bar(first)}) : `<div class="mkpv none"></div>`) +
       `<div class="mkinfo"><div class="lab"><b>${esc(card.title)}</b>` +
-      `<small>${card.author ? esc(card.author) + " · " : ""}${n} theme${n === 1 ? "" : "s"}</small>${dots}</div>` +
+      `<small>${card.author ? esc(card.author) + " · " : ""}${n} theme${n === 1 ? "" : "s"}${trust}</small>${dots}</div>` +
       `<div class="ctl">${o.action || ""}</div></div></div>`;
   }
 

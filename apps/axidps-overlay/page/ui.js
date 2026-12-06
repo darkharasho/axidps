@@ -4662,7 +4662,9 @@ function renderPlugins(w) {
   const pmAll = axidpsHub.pluginRows(sm.listed, installed, w.storeFilter, query, ready, w.storeTag);
   // This section's rows (a plugin only on this computer is in Plugins).
   const pm = Object.assign({}, pmAll, {rows: pmAll.rows.filter(r => (r.sections || ["plugins"]).includes(sec))});
+  // The sidebar's badge: updates over everything. The Updates button: this section's, as its list.
   const nUpdates = every.counts.updates;
+  const secUpdates = every.rows.filter(r => (r.sections || ["plugins"]).includes(sec) && r.store === "update").length;
   w.devCount = every.counts.dev;
   // The sidebar lists the installed ones; page titles and fallbacks look them up.
   w.storeRows = every.rows;
@@ -4687,7 +4689,7 @@ function renderPlugins(w) {
   w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
 
   const key = JSON.stringify([pm, every.tags, filter, empty, sm.message, sm.state, sm.tester, t, nUpdates, mediaGen, open, w.storeShot,
-    sec, packFontGen]);
+    sec, secUpdates, packFontGen]);
   if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
   // The search box, Discover / Installed / Updates and Refresh, as the mockup's.
@@ -4698,7 +4700,7 @@ function renderPlugins(w) {
   putHtml(w.body.querySelector(".mksecs"), G.seg(MARKET_SECTIONS, sec, "data-ssecs"));
   putHtml(w.body.querySelector(".ssearch"), `<div class="sbox" data-search>${icon("lucide:search", 14, "faint")}${field}</div>` +
     `<div class="seg">${STORE_SEGS.map(([f, label]) => `<button data-sfilter="${f}"${filter === f ? ' class="on"' : ""}>` +
-      `${label}${f === "updates" && nUpdates ? ` (${nUpdates})` : ""}</button>`).join("")}</div>` +
+      `${label}${f === "updates" && secUpdates ? ` (${secUpdates})` : ""}</button>`).join("")}</div>` +
     `<button class="nb" data-sact="refresh" data-tip="check the store for new plugins and versions">${icon("lucide:refresh-cw", 15, "dim")}</button>`);
   const msg = w.body.querySelector(".store-msg");
   // Can't reach the store at all: Discover says so itself, with Try again and what's installed.
@@ -4730,7 +4732,8 @@ function renderPlugins(w) {
       rows.map(r => { const n = r.contents ? r.contents.cursors : r.media.cursors.length;
         return `<div class="mkcard cur" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${cursorsHtml(r, 6)}` +
           `<div class="mkinfo"><div class="lab"><b>${esc(r.title)}</b><small>${r.author ? esc(r.author) + " · " : ""}` +
-          `${n} cursor${n === 1 ? "" : "s"}</small></div><div class="ctl">${storePill(r)}</div></div></div>`; }).join("") +
+          `${n} cursor${n === 1 ? "" : "s"}${!r.noCode && r.trustLabel ? ` · <span class="mktrust">${esc(r.trustLabel)}</span>` : ""}` +
+          `</small></div><div class="ctl">${storePill(r)}</div></div></div>`; }).join("") +
       `</div>` : "";
   } else if (filter === "all") {
     const rows = pm.rows.filter(r => !bundled(r.id));

@@ -2763,3 +2763,37 @@ test("sampleStore has plugins, cursor packs and theme packs, with their media", 
     assert.ok(r && r.draw, c.id + " " + k);
   }
 });
+
+// Fix round 1: Installed and Updates count the section shown, so the numbers match the list.
+test("storeModel counts Installed and Updates in the section shown", () => {
+  const s = storePayload([
+    listing("p.log", { installed: "1.0.0", update: "1.1.0" }),
+    pack("c.only", { windows: 0, cursors: 4, fonts: 0, themes: [] }),
+    pack("c.have", { windows: 0, cursors: 2, fonts: 0, themes: [] }, { installed: "1.0.0" }),
+  ]);
+  const c = sec => ph.storeModel(s, "", [], "all", sec).counts;
+  assert.deepStrictEqual([c("plugins").all, c("plugins").installed, c("plugins").updates], [1, 1, 1]);
+  assert.deepStrictEqual([c("cursors").all, c("cursors").installed, c("cursors").updates], [2, 1, 0], "the plugin's update isn't a cursor update");
+  assert.deepStrictEqual(ph.storeModel(s, "", [], "updates", "cursors").cards, []);
+  // The sections' own counts are over everything.
+  assert.deepStrictEqual(c("cursors").sections, { plugins: 1, cursors: 2, themes: 0 });
+});
+
+// Fix round 1: a row that runs code is always under Plugins too, whatever its window count.
+test("storeModel: code stays under Plugins; a No code pack only in its content sections", () => {
+  const s = storePayload([
+    listing("h.cur", { contents: { windows: 0, cursors: 2, fonts: 0, themes: [] }, noCode: false }),
+    pack("t.pack", { windows: 0, cursors: 0, fonts: 0, themes: [mkTheme("a")] }),
+    listing("h.thm", { contents: { windows: 0, cursors: 0, fonts: 0, themes: [mkTheme("b")] }, noCode: false }),
+  ]);
+  const secs = Object.fromEntries(ph.storeModel(s, "").listed.map(c => [c.id, c.sections]));
+  assert.deepStrictEqual(secs["h.cur"], ["plugins", "cursors"]);
+  assert.deepStrictEqual(secs["t.pack"], ["themes"]);
+  assert.deepStrictEqual(secs["h.thm"], ["plugins", "themes"]);
+  const ids = sec => ph.storeModel(s, "", [], "all", sec).cards.map(c => c.id);
+  assert.deepStrictEqual(ids("plugins"), ["h.cur", "h.thm"]);
+  assert.deepStrictEqual(ids("cursors"), ["h.cur"]);
+  assert.deepStrictEqual(ids("themes"), ["t.pack", "h.thm"]);
+  // The code one carries its usual trust label.
+  assert.strictEqual(ph.storeModel(s, "").listed.find(c => c.id === "h.thm").trustLabel, "Unverified");
+});

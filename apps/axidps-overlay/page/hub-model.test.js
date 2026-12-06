@@ -961,3 +961,13 @@ test("theme card: a theme file compile can't use still draws (as Midnight), with
   // No themes at all: the card still shows (no sample).
   assert.match(H.marketThemeCard(card({themes: []}), {compile: Th.compile, bar}), /mkcard/);
 });
+
+// Fix round 1: a theme card for code (not No code) says how far it is trusted, quietly; a No code
+// pack's card doesn't (its page has the badge).
+test("theme card: code shows its trust label; No code doesn't", () => {
+  const code = H.marketThemeCard(card({noCode: false, trustLabel: "Unverified"}), {compile: Th.compile, bar});
+  assert.match(code, /<small>kappa · 1 theme · <span class="mktrust">Unverified<\/span><\/small>/);
+  const esc = H.marketThemeCard(card({noCode: false, trustLabel: "<i>x</i>"}), {compile: Th.compile, bar});
+  assert.ok(!esc.includes("<i>x</i>"));
+  assert.doesNotMatch(H.marketThemeCard(card(), {compile: Th.compile, bar}), /mktrust/);
+});

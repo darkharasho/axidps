@@ -456,9 +456,9 @@
       screenshots: Array.isArray(m.screenshots) ? m.screenshots.map(mediaKey).filter(Boolean).slice(0, 6) : [],
       cursors: Array.isArray(m.cursors) ? m.cursors.map(mediaKey).filter(Boolean).slice(0, 6) : []};
   }
-  // The Marketplace's sections. A listing is in each one it qualifies for: Plugins with windows (or
-  // with no contents, an old index's entry, or contents with nothing in them, so it never vanishes),
-  // Cursors with cursors, Themes with themes.
+  // The Marketplace's sections. A listing is in each one it qualifies for: Plugins whenever it runs
+  // code (not No code, whatever its windows; also with no contents, an old index's entry, so it never
+  // vanishes), Cursors with cursors, Themes with themes.
   const STORE_SECTIONS = ["plugins", "cursors", "themes"];
   // A listing's contents (the host's `contents`), cleaned: {windows, cursors, fonts, themes: [theme
   // file] (at most 8)}, or null.
@@ -469,10 +469,10 @@
     return {windows: n(c.windows), cursors: n(c.cursors), fonts: n(c.fonts),
       themes: Array.isArray(c.themes) ? c.themes.filter(t => t && typeof t === "object" && !Array.isArray(t)).slice(0, 8) : []};
   }
-  function sectionsOf(c) {
+  function sectionsOf(c, noCode) {
     if (!c) return ["plugins"];
     const out = [];
-    if (c.windows > 0) out.push("plugins");
+    if (!noCode || c.windows > 0) out.push("plugins");
     if (c.cursors > 0) out.push("cursors");
     if (c.themes.length > 0) out.push("themes");
     return out.length ? out : ["plugins"];
@@ -511,7 +511,7 @@
       const contents = contentsOf(x), noCode = x.noCode === true && !!contents;
       const trust = revoked ? "revoked" : x.trust === "verified" || x.trust === "approved" ? x.trust : "unverified";
       return {
-        sections: sectionsOf(contents), noCode, contents, themes: contents ? contents.themes : [],
+        sections: sectionsOf(contents, noCode), noCode, contents, themes: contents ? contents.themes : [],
         trustLabel: trustLabel({trust, noCode, contents}),
         id: x.id, title, author: str(x.author), version: str(x.update || x.installed || x.version),
         have: str(x.installed), isUpdate: action === "update",
@@ -532,10 +532,13 @@
       installed: r => r.action === "installed" || r.action === "update" || r.action === "revoked",
       updates: r => r.action === "update",
     };
-    const counts = {all: rows.length, installed: rows.filter(inFilter.installed).length,
-      updates: rows.filter(inFilter.updates).length,
+    // All, Installed and Updates count the section shown (so each matches its list); `sections`
+    // counts every section.
+    const inSec = rows.filter(r => r.sections.includes(sec));
+    const counts = {all: inSec.length, installed: inSec.filter(inFilter.installed).length,
+      updates: inSec.filter(inFilter.updates).length,
       sections: Object.fromEntries(STORE_SECTIONS.map(k => [k, rows.filter(r => r.sections.includes(k)).length]))};
-    const cards = rows.filter(inFilter[f]).filter(r => r.sections.includes(sec));
+    const cards = inSec.filter(inFilter[f]);
     let message;
     if (!all.length) message = state === "loading" ? STORE_TEXT.loading : state === "ok" ? "No plugins in the store yet." : OFFLINE;
     else {
@@ -590,6 +593,11 @@
           contents: {windows: 0, cursors: 6, fonts: 0, themes: []},
           media: {thumbnail: null, screenshots: [], cursors: ["cursor0", "cursor1", "cursor2", "cursor3", "cursor4", "cursor5"],
             readme: null, readmeImages: {}}}),
+      // Code with cursors and no window: under Plugins and Cursors, with its trust label.
+      l("lex.cursor-glow", "Cursor Glow", "lex", "Lights up your cursor while you're in combat.",
+        {permissions: ["fight"], icon: "sparkles", repo: "lex/cursor-glow", tags: ["cursors"], noCode: false,
+          contents: {windows: 0, cursors: 2, fonts: 0, themes: []},
+          media: {thumbnail: null, screenshots: [], cursors: ["cursor0", "cursor1"], readme: null, readmeImages: {}}}),
       l("sol.forge-kit", "Forge Kit", "sol", "Molten themes with matching cursors.",
         {trust: "unverified", permissions: [], icon: "flame", repo: "sol/forge-kit", tags: ["themes", "cursors"], noCode: true,
           contents: {windows: 0, cursors: 3, fonts: 0, themes: [
@@ -633,7 +641,7 @@
     if (key === "readme") return own(SAMPLE_README, id) ? {id, key, text: SAMPLE_README[id]} : null;
     if (id === "jo.dps-log" && key === "shot2") return {id, key, error: "The download didn't match the store's copy"};
     // A cursor pack's thumbnails: a pointer each, in the pack's colour.
-    const cur = /^cursor([0-5])$/.exec(key), curHue = {"pip.crisp-cursors": 190, "sol.forge-kit": 20}[id];
+    const cur = /^cursor([0-5])$/.exec(key), curHue = {"pip.crisp-cursors": 190, "sol.forge-kit": 20, "lex.cursor-glow": 50}[id];
     if (cur && curHue !== undefined) return {id, key, draw: {hue: curHue + Number(cur[1]) * 24, label: "", w: 64, h: 64, cursor: true}};
     if (hue === undefined) return null;
     const labels = {thumb: "", shot0: "Main window", shot1: "Settings", img0: "Upload list", img1: "Settings page"};
