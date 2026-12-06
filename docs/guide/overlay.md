@@ -87,6 +87,7 @@ Lower down, the settings for all windows:
 | Where Details opens | Click to step through: **Beside** the window you clicked (on whichever side has room), always to its **Right** or **Left**, or **Where I last put it**. |
 | Drag windows by their title bar (Advanced) | Move a window any time, not just while arranging. Needs window names shown. On for a new install; an install from before keeps its setting. |
 | Drag Details by its title bar (Advanced) | The [Details](#details) breakdown stays where you drop it. |
+| Where notices show (Notifications) | Where plugins' notices appear: **Under the target** (the default), **Top right**, **Above the skill bar** or **Above the minimap**. A bell on the screen in miniature marks the spot. |
 | Welcome tour | **Show Again** plays the intro from your first start. |
 
 ### A window's page
@@ -318,8 +319,8 @@ chat. A plugin's own page lists its hotkeys too.
 
 ## Notifications
 
-Plugins can show a short notice at the top of the screen, with their name on it, and play a
-sound. On the **Notifications** page, **Plugin notices** and **Plugin sounds** turn either off
+Plugins can show a short notice on screen, with their name on it, and play a sound.
+**Windows → Notifications → Where notices show** picks where the notices appear. On the **Notifications** page, **Plugin notices** and **Plugin sounds** turn either off
 for every plugin, and **Volume** sets how loud. Below them, **Per plugin** lists the
 plugins that are on and what each may do; a plugin's own switches are on its page. A plugin can
 also copy text to your clipboard, but only right after you click it.

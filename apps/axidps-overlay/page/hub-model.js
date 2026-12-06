@@ -59,6 +59,33 @@ const axidpsHub = (() => {
     return best ? [Math.round(best[1].x), Math.round(best[1].y)] : null;
   };
 
+  // Where plugin notices show (saved.noticeAt): under the game's target bar (the default), at the
+  // top right (left of the event tracker), above the skill bar, or above the minimap. The notices'
+  // top left [x, y] for a stack `size` ([w, h]) on `screen` ([w, h]), clear of the game's UI
+  // areas (`zones`, {id, x, y, w, h}) when they are known; kept on the screen.
+  const NOTICE_AT = [["top", "Under the target"], ["topRight", "Top right"], ["bottom", "Above the skill bar"],
+    ["bottomRight", "Above the minimap"]];
+  const NOTICE_GAP = 12;
+  function noticeSpot(at, zones, [sw, sh], [w, h]) {
+    const z = id => (Array.isArray(zones) ? zones : []).find(v => v && v.id === id && v.w > 0 && v.h > 0);
+    const g = NOTICE_GAP, mid = Math.round((sw - w) / 2);
+    let x, y;
+    if (at === "topRight") {
+      const t = z("tracker");
+      [x, y] = [(t ? t.x : sw) - w - g, g];
+    } else if (at === "bottom") {
+      const s = z("skills");
+      [x, y] = [s ? Math.round(s.x + (s.w - w) / 2) : mid, (s ? s.y : sh - 180) - h - g];
+    } else if (at === "bottomRight") {
+      const m = z("minimap");
+      [x, y] = [sw - w - g, (m ? m.y : sh) - h - g];
+    } else {
+      const t = z("target");
+      [x, y] = [mid, t ? t.y + t.h + g : 96];
+    }
+    return [Math.round(Math.max(0, Math.min(x, sw - w))), Math.round(Math.max(0, Math.min(y, sh - h)))];
+  }
+
   // The page a popped hub shows, while it is still listed, on and asking for Pop out; else null.
   const popPage = (pages, fullId) =>
     (Array.isArray(pages) ? pages : []).find(p => p && p.fullId === fullId && p.on && p.popout) || null;
@@ -496,6 +523,7 @@ const axidpsHub = (() => {
     ["Hide with the world map", "windows", "worldmap", "map"],
     ["Click through windows", "windows", "click-through", "clickthrough pass mouse hold alt ctrl shift modifier lock"],
     ["Where Details opens", "windows", "details-place", "player breakdown beside"],
+    ["Where notices show", "windows", "notice-place", "notifications plugin toast position place corner top bottom minimap skill bar"],
     ["Drag Details by its title bar", "windows", "details-drag", "player breakdown move"],
     ["Welcome tour", "windows", "tour", "intro show again"],
     ["New window", "windows", "new-window", "custom create add copy"],
@@ -621,7 +649,7 @@ const axidpsHub = (() => {
   return {TABS, tabFor, addonRows,
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
-    pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot,
+    pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,
     minEnemies, minEnemiesStep, minEnemiesText, enemyGap, enemyGapStep, enemyGapText, shortPath};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;

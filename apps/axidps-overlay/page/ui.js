@@ -358,7 +358,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", rowBars: {}, width: {}, noFight: {}, names: {},
   // dragFree: on for a new install (testers kept trying to drag by the title bar); restore keeps
   // an existing install's choice, and one saved before it was on by default stays off.
-  win: {}, dragFree: true, dragDetails: false, mapHide: true, trailClear: true, detailAt: "beside", clickKeys: "", profiles: [], profile: "",
+  win: {}, dragFree: true, dragDetails: false, mapHide: true, trailClear: true, detailAt: "beside", noticeAt: "top", clickKeys: "", profiles: [], profile: "",
   clashOk: [], introVersion: axidpsIntro.VERSION};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
@@ -3422,7 +3422,8 @@ const launcher = defineWindow({
   },
 });
 
-// Plugins' notices (axidps.toast): a stack at the top centre, under the game's target bar, in
+// Plugins' notices (axidps.toast): a stack where Windows > Notifications puts it (saved.noticeAt;
+// under the game's target bar by default), in
 // axidps's own look with the plugin's name on each, so a plugin can't pass one off as the game's
 // or axidps's. At most 3 at once; each stays a few seconds, or until clicked. Not while the hub
 // is open (it would take the hub's window slot) or while arranging.
@@ -3430,10 +3431,9 @@ const TOAST_MAX = 3, TOAST_MS = {info: 5000, good: 5000, bad: 8000};
 const toasts = defineWindow({
   id: "toasts", title: "Plugin notices", session: true, fixed: true, bare: true,
   at: (screen, el) => {
-    const sw = Array.isArray(screen) && screen[0] > 0 ? screen[0] : innerWidth;
-    const w = el ? Math.ceil(el.getBoundingClientRect().width) : 320;
-    const t = ui.zones.find(z => z.id === "target");
-    return [Math.max(0, Math.round((sw - w) / 2)), t ? Math.round(t.y + t.h + 12) : 96];
+    const sc = Array.isArray(screen) && screen[0] > 0 && screen[1] > 0 ? screen : [innerWidth, innerHeight];
+    const r = el ? el.getBoundingClientRect() : null;
+    return axidpsHub.noticeSpot(saved.noticeAt, ui.zones, sc, [r && r.width ? Math.ceil(r.width) : 340, r ? Math.ceil(r.height) : 60]);
   },
   mount(w) {
     w.body.innerHTML = `<div class="toasts"></div>`;
@@ -3909,7 +3909,11 @@ function miniScreen(items) {
       `<b style="background:${alpha(k, 0.35)}">${esc(it.name)}</b>` +
       [80, 62, 45].map(f => `<i style="width:${f}%;background:${alpha(k, 0.45)}"></i>`).join("") + `</div>`;
   }).join("");
-  return `<div class="mscreen"><div style="padding-top:${(sh / sw * 100).toFixed(2)}%"></div>${zones}${shown}</div>`;
+  // Where plugin notices show (Notifications, below): a bell at the spot, the size of one notice.
+  const [nx, ny] = axidpsHub.noticeSpot(saved.noticeAt, ui.zones, [sw, sh], [340, 60]);
+  const bell = `<i class="mn" data-tip="plugin notices show here" style="${box({x: nx, y: ny, w: 340, h: 60})}">` +
+    `${icon("lucide:bell", 11, "dim")}</i>`;
+  return `<div class="mscreen"><div style="padding-top:${(sh / sw * 100).toFixed(2)}%"></div>${zones}${bell}${shown}</div>`;
 }
 // The Windows page (the screen, the windows on it and hidden, Layout) or a window's own page
 // (win:<id>). Each part is drawn again only when its markup changes (the feed redraws the hub
@@ -4337,7 +4341,7 @@ function pluginPageHtml(w, id, pages) {
     const allN = saved.pluginNotices !== false, allS = saved.pluginSounds !== false;
     bot += G.group("Notifications", [
       G.row("Notices", G.tog(allN && !m.toast), {attrs: `data-pmute="toast" data-p="${esc(id)}"`, dis: !allN, anchor: "notif:" + id,
-        sub: allN ? "A short note at the top of the screen." : "Plugin notices are off in Notifications."}),
+        sub: allN ? "A short note on screen." : "Plugin notices are off in Notifications."}),
       G.row("Sounds", G.tog(allS && !m.sound), {attrs: `data-pmute="sound" data-p="${esc(id)}"`, dis: !allS,
         sub: allS ? "" : "Plugin sounds are off in Notifications."}),
     ]);
@@ -5138,6 +5142,10 @@ const hub = defineWindow({
         G.row("Drag Details by its title bar", G.tog(false), {attrs: "data-dragdetails", anchor: "details-drag",
           sub: "The breakdown that opens when you click a player stays where you drop it."}),
       ]) + `</div>` +
+      G.group("Notifications", [
+        G.row("Where notices show", `<div class="seg pop" data-look="noticeAt"></div>`, {anchor: "notice-place",
+          sub: "Plugins' short notes. The bell on the screen above marks the spot."}),
+      ]) +
       G.group("", [G.row("Welcome tour", `<button data-act="intro">Show Again</button>`, {anchor: "tour"})]) +
       `</div></div></div>` +
       `<div class="wdet opane"><div class="gpage ws"><div class="head"></div><div class="grid"></div></div></div></section>` +
@@ -5232,7 +5240,7 @@ const hub = defineWindow({
       `<div class="opage" data-op="notifications">` +
       G.group("", [
         G.row("Plugin notices", G.tog(false), {attrs: "data-plugnotices", anchor: "notices",
-          sub: "A short note at the top of the screen, with the plugin's name."}),
+          sub: "A short note on screen, with the plugin's name. Windows sets where."}),
         G.row("Plugin sounds", G.tog(false), {attrs: "data-plugsounds", anchor: "sounds"}),
         `<div class="gr plugvol" data-anchor="volume"><div class="gla">Volume</div><div class="gctl">` +
           `${icon("lucide:volume-1", 15, "dim")}<div class="slide vslide" data-tip="drag, or click a spot"><u></u><em></em></div>` +
@@ -5864,6 +5872,9 @@ const hub = defineWindow({
     const da = saved.detailAt || "beside", di = Math.max(0, DETAIL_AT.findIndex(([v]) => v === da));
     putHtml(w.body.querySelector('.seg.pop[data-look="detailAt"]'), `<button data-v="${esc(DETAIL_AT[(di + 1) % DETAIL_AT.length][0])}" ` +
       `data-tip="${esc(DETAIL_AT.map(([, l]) => l).join(" · "))}">${esc(DETAIL_AT[di][1])}${icon("lucide:chevrons-up-down", 13, "dim")}</button>`);
+    const NA = axidpsHub.NOTICE_AT, ni = Math.max(0, NA.findIndex(([v]) => v === saved.noticeAt));
+    putHtml(w.body.querySelector('.seg.pop[data-look="noticeAt"]'), `<button data-v="${esc(NA[(ni + 1) % NA.length][0])}" ` +
+      `data-tip="${esc(NA.map(([, l]) => l).join(" · "))}">${esc(NA[ni][1])}${icon("lucide:chevrons-up-down", 13, "dim")}</button>`);
     const ladv = !!w.disc["layout-adv"];
     w.body.querySelector('[data-gdisc="layout-adv"]').classList.toggle("open", ladv);
     w.body.querySelector('[data-gdisc="layout-adv"] + .advbody').style.display = ladv ? "" : "none";
@@ -6156,6 +6167,7 @@ window.axidps = {
         win: normalizeWin(s.win), dragFree: s.dragFree === true, dragDetails: s.dragDetails === true,
         mapHide: s.mapHide !== false, trailClear: s.trailClear !== false,
         detailAt: DETAIL_AT.some(([k]) => k === s.detailAt) ? s.detailAt : "beside",
+        noticeAt: axidpsHub.NOTICE_AT.some(([k]) => k === s.noticeAt) ? s.noticeAt : "top",
         clickKeys: CLICK_KEYS.some(([k]) => k === s.clickKeys) ? s.clickKeys : "",
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
