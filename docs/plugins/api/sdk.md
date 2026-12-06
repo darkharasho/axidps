@@ -167,6 +167,12 @@ axidps.on("combat", batch => {
 });
 ```
 
+Clicks and the mouse wheel pass through a pop-up to the game, but hover reaches it: `:hover`
+styles and `mouseover`/`mousemove` work, so a pop-up can draw its own tooltip for what's under the
+pointer. Where
+another axidps window sits under the pop-up, that window keeps hover. Hover on pop-ups needs
+axidps 1.2.12 or later; before that the pointer passed through them too.
+
 Pop-ups need axidps 1.0.12 or later. An older axidps ignores `popup` and shows the window as an
 ordinary window (closed unless `open` says otherwise), so check
 `typeof axidps.window.show === "function"` and have another way to show what it would. With an
