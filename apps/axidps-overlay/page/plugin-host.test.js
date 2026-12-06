@@ -539,13 +539,14 @@ test("combat_feed is on in ui.json while a combat plugin runs", () => {
 test("logs go to logs plugins without their paths, when the list changes", () => {
   const { h, state, ent } = feedHost();
   const log = { name: "a.zevtc", path: "/home/x/a.zevtc", size: 5, end: 9, duration_ms: 1, map: 38 };
-  state.feed = { n: 1, logs: [log] };
+  state.feed = { n: 1, logs: [log], log_dir: "/home/x/logs" };
   const l = ent("a.logs", ["logs"]), f = ent("a.fight", ["fight"]);
   state.closed.add(l.w);
   h.fight(state.feed);
   assert.deepStrictEqual(kinds(l), ["logs"], "closed windows hear of new logs too");
   assert.deepStrictEqual(l.posted[0].logs, [{ name: "a.zevtc", size: 5, end: 9, duration_ms: 1, map: 38 }]);
   assert.ok(!("logs" in f.posted[0].feed), "never in the fight feed");
+  assert.ok(!("log_dir" in f.posted[0].feed), "nor the log folder's path");
   h.fight({ n: 2, logs: [log] });
   assert.deepStrictEqual(kinds(l), ["logs"], "unchanged list, not sent again");
   h.fight({ n: 3, logs: [Object.assign({}, log, { name: "b.zevtc" }), log] });

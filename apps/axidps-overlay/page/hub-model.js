@@ -504,7 +504,7 @@ const axidpsHub = (() => {
     ["WvW siege, gates and walls", "combat", "wvw_gadgets", "count gadgets"],
     ["WvW guards and NPCs", "combat", "wvw_npcs", "count npc golems"],
     ["Share healing and condi damage", "combat", "relay", "squad heals condition"],
-    ["Log folder", "combat", "logdir", "logs elite insights evtc uploader"],
+    ["Log folder", "combat", "logdir", "logs elite insights evtc uploader open choose paste where axibridge"],
     ["Keep a fight going", "combat", "regroup", "regroup wait split log end pause squad leaves combat"],
     ["Enemies for a log", "combat", "min-enemies", "minimum fewest enemy players wvw skirmish small fight save zevtc arcdps"],
     ["End when enemies stop", "combat", "enemy-gap", "split log end fight wvw enemy players squad still in combat arcdps"],
@@ -591,6 +591,15 @@ const axidpsHub = (() => {
   const enemyGapStep = (n, d) => Math.max(0, Math.min(ENEMY_GAP_MAX, (d > 0 ? Math.floor(n / 5) + 1 : Math.ceil(n / 5) - 1) * 5));
   const enemyGapText = n => n > 0 ? n + " s" : "Off";
 
+  // A folder path short enough for one row: its last `keep` folders after "…", either slash.
+  function shortPath(p, keep = 3, max = 44) {
+    const s = String(p || "");
+    if (s.length <= max) return s;
+    const sep = s.includes("\\") && !s.includes("/") ? "\\" : "/";
+    const parts = s.split(/[\\/]/).filter(Boolean);
+    return parts.length > keep ? "\u2026" + sep + parts.slice(-keep).join(sep) : s;
+  }
+
   // The entries matching `query`: every word in the label, where it is or its other words (any case).
   // Best first: a label that starts with the query, then one with a word starting with it, then a label
   // holding it, then the rest; ties keep the list's order. At most `limit`.
@@ -612,6 +621,6 @@ const axidpsHub = (() => {
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot,
-    minEnemies, minEnemiesStep, minEnemiesText, enemyGap, enemyGapStep, enemyGapText};
+    minEnemies, minEnemiesStep, minEnemiesText, enemyGap, enemyGapStep, enemyGapText, shortPath};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;

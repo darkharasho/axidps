@@ -751,6 +751,9 @@ impl App {
             }
         }
         l.past.poll(l.stats.state() == live::LiveState::Fight);
+        // Where the `.zevtc` logs go (arcdps's folder beside the default one), for the hub.
+        let zevtc_dir = axidps_core::output::legacy_log_dir_beside(&self.dir)
+            .unwrap_or_else(|| self.dir.clone());
         let wrote = live::write_feed(
             &mut l.writer,
             &mut l.stats,
@@ -760,6 +763,7 @@ impl App {
                 logs: &self.saved,
                 positions: &l.positions,
                 wvw: &l.wvw,
+                log_dir: Some(&zevtc_dir),
             },
             Some(&mut l.past),
             &self.processor,

@@ -338,6 +338,7 @@ const ui = {
   session: {},         // open state of windows that always start closed (the hub, Details)
   detailFrom: "",      // the window whose player click opened Details (it sits beside it)
   update: null,        // the launcher's self-update status (host, from update-status.json)
+  logDirCore: "",      // the folder core saves .zevtc logs to, from the live feed ("" until it says)
   zones: [],           // the game's own UI (host, from MumbleLink): [{id, label, x, y, w, h}]
   notice: "",          // the hub's Windows tab note (a window that could not open)
   clash: {on: 0, off: 0, can: false}, // addons stopping ours, and those turning off (host)
@@ -3312,6 +3313,11 @@ const CORE_OPTS = [
   ["wvw_npcs", "WvW guards and NPCs", "Also the golems in Armistice Bastion.", true],
   ["relay", "Share healing and condi damage", "Squad members running AxiDPS see each other's exact numbers.", true],
 ];
+// The log folder to show and open: the hub's own choice at once, else where core says it saves.
+function logDirAt() {
+  return ((saved.core || {}).log_dir || "").trim() || ui.logDirCore || "";
+}
+
 // Seconds a fight waits for the squad to come back (saved.core.regroup_s, 0-30, default 5).
 function regroupS() {
   const v = Number((saved.core || {}).regroup_s);
@@ -5024,7 +5030,9 @@ const hub = defineWindow({
       G.group("What gets counted", CORE_OPTS.map(([k, label, detail]) => G.row(label, G.tog(false), {attrs: `data-opt="${k}"`, anchor: k, sub: detail}))) +
       G.group("Logs", [
         G.row("Folder", `<span class="val mono logdir-state"></span>`, {anchor: "logdir"}),
-        G.row("", `<button data-logdir="paste" data-tip="paste a folder's path you copied">Paste Folder</button>` +
+        G.row("", `<button data-logdir="open" data-tip="show the log folder in your file manager">Open Folder</button>` +
+          `<button data-logdir="choose" data-tip="pick a folder for logs">Choose Folder\u2026</button>` +
+          `<button data-logdir="paste" data-tip="paste a folder's path you copied">Paste Folder</button>` +
           `<button data-logdir="default">Use Default</button>`),
         G.row("Keep a fight going", `<div class="step"><button data-regroup="-1">&minus;</button><b class="regroup-n"></b>` +
           `<button data-regroup="1">+</button></div>`, {anchor: "regroup",
@@ -5411,7 +5419,10 @@ const hub = defineWindow({
       const ld = e.target.closest("[data-logdir]");
       if (ld) {
         ui.logDirMsg = "";
+        const at = logDirAt();
         if (ld.dataset.logdir === "paste") send({logDir: "paste"});
+        else if (ld.dataset.logdir === "choose") send({logDir: "choose", from: at});
+        else if (ld.dataset.logdir === "open") { if (at) send({logDirOpen: at}); }
         else { saved.core = Object.assign({}, saved.core, {log_dir: ""}); save(); }
         renderAll(); return;
       }
@@ -5655,10 +5666,11 @@ const hub = defineWindow({
     }).join(""));
     if (w.opt === "gw2api" && !ui.gw2asked) { ui.gw2asked = true; send({gw2api: "state"}); }
     putHtml(w.body.querySelector(".gw2keys"), gw2KeysHtml());
-    const logDir = (saved.core || {}).log_dir || "";
+    const logDir = (saved.core || {}).log_dir || "", at = logDirAt();
     const ld = w.body.querySelector(".logdir-state");
-    ld.textContent = logDir || "Guild Wars 2\\addons\\arcdps\\arcdps.cbtlogs";
-    ld.dataset.tip = logDir ? "Use Default goes back to arcdps's log folder" : "the default: arcdps's log folder, where log uploaders look. AxiDPS's own .axlog files go to Guild Wars 2\\axidps\\logs";
+    ld.textContent = at ? axidpsHub.shortPath(at) : "Guild Wars 2\\addons\\arcdps\\arcdps.cbtlogs";
+    ld.dataset.tip = (at ? at + "\n" : "") + (logDir ? "Use Default goes back to arcdps's log folder" : "the default: arcdps's log folder, where log uploaders look. AxiDPS's own .axlog files go to Guild Wars 2\\axidps\\logs");
+    w.body.querySelector('[data-logdir="open"]').style.display = at ? "" : "none";
     w.body.querySelector('[data-logdir="default"]').style.display = logDir ? "" : "none";
     const lm = w.body.querySelector(".logdir-msg");
     lm.textContent = ui.logDirMsg || "";
@@ -5929,6 +5941,8 @@ window.axidps = {
   // The player's build (the DLL's copy; null without a character), for `build` plugins only.
   build(b) { pluginHost.build(b); },
   update(feed) {
+    // Where core saves the .zevtc logs right now (the Logs page shows it and Open Folder opens it).
+    if (feed && typeof feed.log_dir === "string") ui.logDirCore = feed.log_dir;
     // The last fight stays up until a new one has numbers of its own (hold.js).
     const d = hold.view(feed);
     // A past fight (the fight picker) is shown in every window but is not part of the history.

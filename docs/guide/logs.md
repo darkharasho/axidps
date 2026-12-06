@@ -28,12 +28,16 @@ no logs and waits for one (see [Troubleshooting](troubleshooting.md#no-logs-on-l
 
 AxiDPS makes the folders the first time it saves a log.
 
+To find the folder, open the hub, go to **Combat & Logs** and press **Open Folder**. It opens the
+folder the `.zevtc` logs go to in your file manager. **Folder** shows the same path; hover it for
+the whole path. Point log uploaders such as AxiBridge, or Elite Insights, at this folder.
+
 Versions 1.2.0 and 1.2.1 saved both files in `axidps\logs`. Fights saved there still appear in
 Past fights; nothing is moved.
 
-To save logs somewhere else, copy the folder's path, then in the hub go to **Combat & Logs** and
-press **Paste Folder** (typing doesn't work in the overlay). AxiDPS makes the folder if
-it's missing and switches to it right away, with no restart. **Use Default** goes back to the
+To save logs somewhere else, go to **Combat & Logs** in the hub and press **Choose Folder…** to
+pick one. Or copy the folder's path and press **Paste Folder** (typing doesn't work in the
+overlay). AxiDPS makes the folder if it's missing and switches to it right away, with no restart. **Use Default** goes back to the
 folders above. A folder you choose gets both the `.zevtc` and the `.axlog`. Point your log uploader or Elite Insights at the new folder too.
 
 On Windows, the tray icon's **Open fight logs folder** opens the folder the `.zevtc` logs go to.

@@ -796,3 +796,13 @@ test("settings search finds a custom table's Percentages option (colour red to g
       [["Percentages", "Windows · Boon table", "win:c1", "pcts"]], q);
   }
 });
+
+test("shortPath keeps the last folders of a long path", () => {
+  assert.strictEqual(H.shortPath("D:\\Logs"), "D:\\Logs");
+  assert.strictEqual(H.shortPath("C:\\Users\\me\\Documents\\Guild Wars 2\\addons\\arcdps\\arcdps.cbtlogs"),
+    "\u2026\\addons\\arcdps\\arcdps.cbtlogs");
+  assert.strictEqual(H.shortPath("/home/me/.local/share/Steam/steamapps/compatdata/1284210/pfx/drive_c/users/steamuser/Documents/Guild Wars 2/addons/arcdps/arcdps.cbtlogs"),
+    "\u2026/addons/arcdps/arcdps.cbtlogs");
+  assert.strictEqual(H.shortPath(""), "");
+  assert.strictEqual(H.shortPath(null), "");
+});

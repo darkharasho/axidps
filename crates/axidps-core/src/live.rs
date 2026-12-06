@@ -2818,12 +2818,17 @@ pub struct Extras<'a> {
     pub logs: &'a crate::saved_logs::SavedLogs,
     pub positions: &'a crate::position::Positions,
     pub wvw: &'a crate::wvw_feed::WvwFeed,
+    /// The folder the `.zevtc` logs go to (`log_dir` in the feed), for the hub's Logs page.
+    pub log_dir: Option<&'a Path>,
 }
 
 impl Extras<'_> {
     fn generation(&self) -> u64 {
-        self.around
-            .generation()
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.log_dir.hash(&mut h);
+        h.finish()
+            .wrapping_add(self.around.generation())
             .wrapping_add(self.squad.generation())
             .wrapping_add(self.logs.generation())
             .wrapping_add(self.positions.generation())
@@ -2869,6 +2874,9 @@ pub fn write_feed(
         o.insert("logs".to_owned(), extras.logs.value());
         o.insert("positions".to_owned(), extras.positions.value(p));
         o.insert("wvw".to_owned(), extras.wvw.value(p));
+        if let Some(d) = extras.log_dir {
+            o.insert("log_dir".to_owned(), Value::from(d.to_string_lossy()));
+        }
     }
     writer.write(now, generation, &json)?;
     Ok(true)
@@ -2904,6 +2912,7 @@ mod tests {
             squad: &SQUAD,
             logs: LOGS.get_or_init(crate::saved_logs::SavedLogs::new),
             positions: POS.get_or_init(crate::position::Positions::new),
+            log_dir: None,
         }
     }
     const ENEMY: u32 = 2;
@@ -5783,6 +5792,23 @@ mod tests {
         for k in ["v", "t", "state", "fight", "players", "timeline", "healing", "detail"] {
             assert!(v.get(k).is_some(), "missing {k}");
         }
+    }
+
+    #[test]
+    fn feed_carries_the_log_folder_and_a_new_one_rewrites_it() {
+        let path = feed_path("logdir");
+        let mut w = LiveWriter::new(path.clone());
+        let (p, mut l, a) = (processor(), LiveStats::new(), crate::around::Around::new());
+        let t0 = Instant::now();
+        let (one, two) = (Path::new("/logs/one"), Path::new("/logs/two"));
+        let ex = |d: &'static Path| Extras { log_dir: Some(d), ..extras(&a) };
+        assert!(write_feed(&mut w, &mut l, &ex(one), None, &p, t0, 0, false).unwrap());
+        let later = t0 + Duration::from_secs(5);
+        assert!(!write_feed(&mut w, &mut l, &ex(one), None, &p, later, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &ex(two), None, &p, later, 0, false).unwrap());
+        let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(v["log_dir"], "/logs/two");
     }
 
     #[test]
