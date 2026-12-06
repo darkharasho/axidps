@@ -136,13 +136,16 @@
   body.head-center table.ctab th .ch.ic { justify-content: center; }
   th .ch.ic img.bh { flex: none; vertical-align: 0; }
   th .ch.ic img.bh + span { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-  /* 10 px to grab, with a faint divider so the edge can be found; hidden while arranging, where a
-     press moves the whole window. */
-  .cgrip { position: absolute; top: 0; right: 0; width: 10px; height: 100%; cursor: col-resize; }
-  .cgrip::after { content: ""; position: absolute; top: 25%; bottom: 25%; right: 0; width: 1px; background: var(--line); }
+  /* Columns are arranged only in Arrange: the header row stays above the dimmed window (tinted, so
+     it reads as live), each header's right edge a 10 px grip with a divider so it can be found.
+     The header being dragged is lit. Outside Arrange there are no grips: a header only sorts. */
+  .cgrip { display: none; position: absolute; top: 0; right: 0; width: 10px; height: 100%; cursor: col-resize; }
+  body.editing .cgrip { display: block; }
+  .cgrip::after { content: ""; position: absolute; top: 20%; bottom: 20%; right: 0; width: 2px; background: var(--accent-line); }
   .cgrip:hover, .cgrip.drag { background: var(--accent-soft); }
   .cgrip:hover::after, .cgrip.drag::after { background: var(--accent); }
-  body.editing .cgrip { display: none; }
+  body.editing .win:not(.ed) table.ctab th .ch { z-index: 6; background: var(--accent-soft); color: var(--title); cursor: grab; }
+  body.editing .win:not(.ed) table.ctab th .ch.cdrag { background: var(--accent); color: var(--bg); }
   tr.grp td { color: var(--title); font-weight: 600; background: var(--accent-soft); }
   tr.grp td.name { border-left-color: var(--accent); }
   tr.in td.name { padding-left: 14px; }

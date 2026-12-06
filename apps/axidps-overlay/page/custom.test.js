@@ -1083,11 +1083,14 @@ test("custom table column grips sit in a positioned box inside the header cell",
   const fs = require("fs"), path = require("path");
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  const build = ui.slice(ui.indexOf("function buildCustom("), ui.indexOf("function headCell("));
-  assert.match(build, /const head = \(html, id, ic\) => `<div class="ch\$\{ic \? " ic" : ""\}">\$\{html\}\$\{grip\(id\)\}<\/div>`/);
-  // Every grip goes through head(): none is written into a th directly.
-  assert.strictEqual([...build.matchAll(/\$\{grip\(/g)].length, 1, "grip() used only inside head()");
-  assert.match(build, /<th class="l" data-k="name">\$\{head\("Name", "name"\)\}<\/th>/);
+  const head = ui.slice(ui.indexOf("function colHead("), ui.indexOf("function sortCol("));
+  assert.match(head, /return `<div class="ch\$\{ic \? " ic" : ""\}\$\{[^`]*\}">\$\{html\}\$\{grip\}<\/div>`/);
+  // Every grip goes through colHead(): none is written into a th directly, in either kind of table.
+  assert.strictEqual([...ui.matchAll(/class="cgrip"/g)].length, 1, "cgrip only in colHead()");
+  for (const fn of ["function buildCustom(", "function tableWindow("]) {
+    const build = ui.slice(ui.indexOf(fn), ui.indexOf(fn) + 4000);
+    assert.match(build, /<th class="l" data-k="name" data-col="name">\$\{colHead\(w, "Name", "name"\)\}<\/th>/, fn);
+  }
   assert.match(html, /table\.ctab th \.ch \{ position: relative;/);
   // A th or td can't be a grip's containing block in Servo: no rule relies on it.
   const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
@@ -1106,8 +1109,9 @@ test("icon header columns stay wide enough for the icon", () => {
   assert.ok(C.ICON_COL >= 17 + 6 && C.ICON_COL > C.MIN_COL);
   const build = ui.slice(ui.indexOf("function buildCustom("), ui.indexOf("function headCell("));
   assert.match(build, /Math\.max\(ws\[id\] \|\| C\.colWidth\(s, spec\.heads\), ic \? C\.ICON_COL : 0\)/);
-  const drag = ui.slice(ui.indexOf("function colDrag("), ui.indexOf("const groupName"));
-  assert.match(drag, /g\.closest\("\.ch\.ic"\) \? axidpsCustom\.ICON_COL : axidpsCustom\.MIN_COL/);
+  const drag = ui.slice(ui.indexOf("function colResize("), ui.indexOf("function setWidth("));
+  assert.match(drag, /th\.querySelector\("\.ch\.ic"\)/);
+  assert.match(drag, /colW\(ic \? axidpsCustom\.ICON_COL : axidpsCustom\.MIN_COL, w\)/);
   assert.match(html, /th \.ch\.ic img\.bh \{ flex: none;/);
   assert.match(html, /th \.ch\.ic img\.bh \+ span \{ flex: 0 1 auto; min-width: 0; overflow: hidden; \}/);
 });
@@ -1164,4 +1168,35 @@ test("Click through windows: a Layout choice the table reports, with the hub alw
   assert.match(ui, /data-look="clickKeys"/);
   const hub = fs.readFileSync(path.join(__dirname, "hub-model.js"), "utf8");
   assert.match(hub, /\["Click through windows", "windows", "click-through"/, "findable in search");
+});
+
+// George's asks: columns in any order (# after Name) and resizable in every table, but only in
+// Arrange, so nothing moves while the cursor is free and clicks are for the game.
+test("columns: moved and resized only in Arrange, in every table, kept per window", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  // Grips show only in Arrange; the header row sits above the dimmed window there.
+  assert.match(html, /\.cgrip \{ display: none;/);
+  assert.match(html, /body\.editing \.cgrip \{ display: block; \}/);
+  assert.match(html, /body\.editing \.win:not\(\.ed\) table\.ctab th \.ch \{ z-index: 6;/);
+  // A header press does something only in Arrange.
+  assert.match(ui, /if \(e\.button \|\| !ui\.editing \|\| w\.inGroup\) return;/);
+  // Both kinds of table lay their header and rows out by the window's column order.
+  for (const fn of ["function buildCustom(", "function tableWindow("]) {
+    const build = ui.slice(ui.indexOf(fn), ui.indexOf(fn) + 4000);
+    assert.match(build, /const order = colsShown\(w\)/, fn);
+    assert.match(build, /order\.map\(id => heads\[id\] \|\| ""\)/, fn);
+    assert.match(build, /wireHeads\(w\)/, fn);
+  }
+  assert.match(ui, /layRow\(order, cells\)/);
+  // The header row is live in Arrange (FLAG_LIVE, its rect the drag zone), and a merged window's
+  // tables get the same through its pull.
+  assert.match(ui, /FLAG_LIVE = 256/);
+  assert.match(ui, /\| \(live && !w\.grab \? FLAG_LIVE : 0\)/);
+  assert.match(ui, /if \(mpull && mpull\.col\) \{ mpull\.col\.move\(mpull\.a\.left \+ x\); return; \}/);
+  // Kept per window, and Reset columns puts them back.
+  assert.match(ui, /setWin\(w, \{order: order\.join\(\) === usual\.join\(\) \? undefined : order\}\)/);
+  assert.match(ui, /setWin\(w, \{order: undefined, widths: undefined\}\)/);
+  assert.match(ui, /data-ws="resetcols"/);
 });
