@@ -70,6 +70,10 @@ pub struct Listing {
     pub repo: String,
     /// Free-form labels the registry gives the listing; missing means none.
     pub tags: Vec<String>,
+    /// How many installs the registry counts; missing or unreadable means 0.
+    pub popularity: u64,
+    /// When the listing first appeared, exactly `YYYY-MM-DDTHH:MM:SSZ` (UTC).
+    pub listed: Option<String>,
     /// The store row's picture, 16:9.
     pub thumbnail: Option<Media>,
     /// At most [`MAX_SCREENSHOTS`].
@@ -286,6 +290,21 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
         Vec::new()
     });
     let mut bad = |what: &str, e: String| skipped.push(clean(&format!("{id} {what} skipped: {e}")));
+    let popularity = match o.get("popularity") {
+        None | Some(Value::Null) => 0,
+        Some(p) => p.as_u64().unwrap_or_else(|| {
+            bad("popularity", "not a whole number".into());
+            0
+        }),
+    };
+    let listed = match o.get("listed") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if is_listed_date(s) => Some(s.clone()),
+        Some(_) => {
+            bad("listed", "not a date like 2026-12-01T10:00:00Z".into());
+            None
+        }
+    };
     let thumbnail = match o.get("thumbnail") {
         None | Some(Value::Null) => None,
         Some(m) => media(m, &repo, MAX_IMAGE, true, false).map_err(|e| bad("thumbnail", e)).ok(),
@@ -360,6 +379,8 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
         icon: opt_str(o, "icon")?.unwrap_or_default(),
         repo,
         tags,
+        popularity,
+        listed,
         thumbnail,
         screenshots,
         cursor_media,
@@ -368,6 +389,18 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
         versions: versions.into_iter().map(|(_, v)| v).collect(),
         hidden,
     })
+}
+
+/// Exactly `YYYY-MM-DDTHH:MM:SSZ`, digits in the digit places.
+fn is_listed_date(s: &str) -> bool {
+    s.len() == 20
+        && s.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            10 => b == b'T',
+            13 | 16 => b == b':',
+            19 => b == b'Z',
+            _ => b.is_ascii_digit(),
+        })
 }
 
 fn version(v: &Value, preview: bool) -> Result<(semver::Version, Version), String> {
@@ -689,6 +722,47 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn popularity_and_listed_parse() {
+        let v = json!({"plugins": [
+            {"id": "someone.a", "popularity": 7, "listed": "2026-12-01T10:00:00Z", "versions": [ver("1.0.0", 'b')]},
+            {"id": "someone.b", "versions": [ver("1.0.0", 'b')]},
+        ]});
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let idx = parse(&bytes, &sign_index(&bytes), &keys()).unwrap();
+        let [a, b] = idx.plugins.as_slice() else { panic!("{:?}", idx.plugins) };
+        assert_eq!((a.popularity, a.listed.as_deref()), (7, Some("2026-12-01T10:00:00Z")));
+        assert_eq!((b.popularity, b.listed.clone()), (0, None));
+        assert!(idx.skipped.is_empty(), "{:?}", idx.skipped);
+    }
+
+    #[test]
+    fn popularity_and_listed_bad_values() {
+        let pops = [json!(-5), json!(1.5), json!("9"), json!(1e30)];
+        let dates = [json!("<script>"), json!("2026-12-01"), json!(5)];
+        let mut list = Vec::new();
+        for (i, p) in pops.iter().enumerate() {
+            list.push(json!({"id": format!("someone.p{i}"), "popularity": p, "versions": [ver("1.0.0", 'b')]}));
+        }
+        for (i, d) in dates.iter().enumerate() {
+            list.push(json!({"id": format!("someone.d{i}"), "listed": d, "versions": [ver("1.0.0", 'b')]}));
+        }
+        let bytes = serde_json::to_vec(&json!({"plugins": list})).unwrap();
+        let idx = parse(&bytes, &sign_index(&bytes), &keys()).unwrap();
+        assert_eq!(idx.plugins.len(), 7);
+        for l in &idx.plugins {
+            assert_eq!((l.popularity, l.listed.clone()), (0, None), "{}", l.id);
+        }
+        for i in 0..pops.len() {
+            let want = format!("someone.p{i} popularity");
+            assert!(idx.skipped.iter().any(|s| s.contains(&want)), "{want}: {:?}", idx.skipped);
+        }
+        for i in 0..dates.len() {
+            let want = format!("someone.d{i} listed");
+            assert!(idx.skipped.iter().any(|s| s.contains(&want)), "{want}: {:?}", idx.skipped);
+        }
+    }
+
     fn good_theme() -> Value {
         let all: Vec<Value> = serde_json::from_str(include_str!("../tests/theme-fixtures.json")).unwrap();
         let f = all.iter().find(|f| f["ok"] == true && f["packFonts"] == json!([])).unwrap();
@@ -809,6 +883,8 @@ pub(crate) mod tests {
             icon: "plug".into(),
             repo: "someone/tags".into(),
             tags: vec![],
+            popularity: 0,
+            listed: None,
             thumbnail: None,
             screenshots: vec![],
             cursor_media: vec![],
