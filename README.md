@@ -173,6 +173,10 @@ The overlay host is its own Cargo workspace in `apps/axidps-overlay` (Servo; see
 Pull requests are welcome for everything here. CI runs the public crates' tests on them; the DLL
 is built only on `main` and tags.
 
+## Community
+
+Questions, bug reports and news are on [Discord](https://discord.gg/UjzMXMGXEg).
+
 ## License
 
 [MIT](LICENSE)

@@ -261,9 +261,12 @@ fn log_dir_of(text: Option<&str>) -> Result<std::path::PathBuf, &'static str> {
     Ok(p)
 }
 
-/// Shows `dir` in the file manager (Explorer, or whatever `xdg-open` picks); false when it
-/// couldn't be started.
-fn open_folder(dir: &std::path::Path) -> bool {
+/// The AxiDPS community Discord (the AxiApps server), opened from Software update.
+const DISCORD_INVITE: &str = "https://discord.gg/UjzMXMGXEg";
+
+/// Shows `dir` in the file manager, or opens a link in the browser (Explorer, or whatever
+/// `xdg-open` picks); false when it couldn't be started.
+fn open_external(dir: impl AsRef<std::ffi::OsStr>) -> bool {
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" });
     cmd.arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -737,6 +740,9 @@ struct Delegate {
     log_dir_choose: RefCell<Option<String>>,
     /// The hub's Open folder (`{"logDirOpen": path}`): the log folder to show in the file manager.
     log_dir_open: RefCell<Option<String>>,
+    /// Software update's Discord row (`{"openDiscord": true}`): our Discord invite in the browser.
+    /// The page never names the link; the host opens only [`DISCORD_INVITE`].
+    open_discord: Cell<bool>,
     /// Options > Profiles' Export: a profile code to put on the clipboard (`{"copyText": code}`).
     copy_text: RefCell<Option<String>>,
     /// Options > Profiles' Import (`{"profilePaste": true}`): the clipboard's text goes to the page.
@@ -879,6 +885,9 @@ impl WebViewDelegate for Delegate {
         }
         if let Some(p) = v.get("logDirOpen").and_then(|x| x.as_str()) {
             *self.log_dir_open.borrow_mut() = Some(p.to_string());
+        }
+        if v.get("openDiscord").and_then(|x| x.as_bool()) == Some(true) {
+            self.open_discord.set(true);
         }
         if let Some(t) = v.get("copyText").and_then(|x| x.as_str()) {
             *self.copy_text.borrow_mut() = Some(t.chars().take(notify::MAX_CODE).collect());
@@ -1786,9 +1795,16 @@ impl App {
                 && notify::copy_allowed(self.last_click, Instant::now())
             {
                 let p = PathBuf::from(p.trim());
-                if p.is_absolute() && std::fs::create_dir_all(&p).is_ok() && !open_folder(&p) {
+                if p.is_absolute() && std::fs::create_dir_all(&p).is_ok() && !open_external(&p) {
                     println!("open folder: cannot open {}", p.display());
                 }
+            }
+            // Software update's Discord row: our invite in the browser. Only right after a click.
+            if st.delegate.open_discord.take()
+                && notify::copy_allowed(self.last_click, Instant::now())
+                && !open_external(DISCORD_INVITE)
+            {
+                println!("open discord: cannot start the browser");
             }
             // Options > Profiles: Export copies a profile code; Import hands the page the clipboard.
             if let Some(text) = st.delegate.copy_text.take() {

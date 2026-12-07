@@ -5456,7 +5456,9 @@ const hub = defineWindow({
         G.row("Update plugins automatically", G.tog(false), {attrs: "data-storeauto", anchor: "auto-update",
           sub: "Only when the new version asks for nothing new."})]) +
       G.group("", [G.row("Welcome tour", `<button data-act="intro">Show again</button>`, {anchor: "tour",
-        sub: "A quick look at what AxiDPS does."})]) +
+        sub: "A quick look at what AxiDPS does."}),
+        G.row("Discord", `<button data-act="discord">Join</button>`, {anchor: "discord",
+          sub: "Ask questions, report bugs and hear about new versions first."})]) +
       `<div class="gdisc" data-gdisc="updates-adv">${icon("lucide:chevron-right", 15, "dim")}<span>Advanced</span></div>` +
       `<div class="advbody">` +
       G.group("", [
@@ -5598,6 +5600,8 @@ const hub = defineWindow({
     q('[data-act="unpop"]').onclick = popIn;
     q('[data-act="recentre"]').onclick = () => { ui.hubMoved = null; renderAll(); };
     q('[data-act="intro"]').onclick = () => startIntro();
+    // The host opens our invite in the browser; the page never names the link.
+    q('[data-act="discord"]').onclick = () => send({openDiscord: true});
     q(".clash").onclick = e => {
       const off = e.target.closest("[data-clashoff]");
       if (off) {
