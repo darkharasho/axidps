@@ -179,6 +179,10 @@ pub const FLAG_CLICK: u32 = 128;
 /// dragged and resized). A press there goes to the page as outside edit mode; anywhere else it
 /// drags the window as usual. Ignored outside edit mode, where `drag` is the drag zone as always.
 pub const FLAG_LIVE: u32 = 256;
+/// Window flag: its pixels are the same as in the frame published just before this one (same
+/// rect, same bytes). A DLL that copied that frame can leave the window as it is in its texture.
+/// Older DLLs ignore it and copy every window.
+pub const FLAG_SAME: u32 = 512;
 
 /// In edit mode, does a press at (lx, ly) (window-local) on a window with `flags` and `drag` go to
 /// the page instead of dragging the window (`FLAG_LIVE`)?

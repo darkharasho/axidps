@@ -20,6 +20,7 @@ mod layers;
 mod notify;
 mod scheme;
 mod outline;
+mod readback;
 mod store;
 mod textures;
 mod world;
@@ -52,6 +53,7 @@ use winit::window::{Window, WindowId};
 
 use axidps_protocol::v2::RingHost;
 use axidps_overlay_shm::{self as fmt, Input, Rect, Table, Window as ShmWindow};
+use readback::{Pixels, Readback};
 
 /// No game frame for this long: stop painting.
 const DLL_STALE: Duration = Duration::from_secs(5);
@@ -115,22 +117,22 @@ impl Shm {
         Some(e)
     }
 
-    /// Publish the windows' pixels (tightly packed RGBA, one image per window) at their atlas
-    /// rects in the next buffer, with the table.
+    /// Publish the windows' pixels (one image per window of `table`) at their atlas rects in
+    /// the next buffer, with the table. A window whose pixels and rect match the frame published
+    /// just before gets `FLAG_SAME`; when that is every window and the table is the same too,
+    /// nothing is published (returns false) and the DLL has nothing to copy.
     fn publish(
         &mut self,
         table: &Table,
-        images: &[Option<servo::RgbaImage>],
+        images: &[Option<Pixels>],
         paint_us: u32,
         read_us: u32,
-    ) {
+    ) -> bool {
         let seq = self.atomic(fmt::SEQ_OFF).load(Ordering::Relaxed) + 1;
-        // Say which frame is being written before touching its buffer, so a DLL copying the
-        // frame two before it from the same buffer sees the overlap (`fmt::frame_torn`).
-        self.atomic(fmt::WRITING_OFF).store(seq, Ordering::Relaxed);
-        fence(Ordering::Release);
         let b = (seq & 1) as usize;
         let base = fmt::FRAME_OFF + b * fmt::FRAME_LEN;
+        // The frame before this one is in the other buffer.
+        let prev_base = fmt::FRAME_OFF + (b ^ 1) * fmt::FRAME_LEN;
         let stride = fmt::MAX_W as usize * 4;
         let mut out = Table {
             edit_seq: table.edit_seq,
@@ -141,6 +143,7 @@ impl Shm {
         // The world sprite sheet only goes to a DLL that draws it as sprites: an older one would
         // put it on screen as a window.
         let world_ok = self.u32_at(fmt::DLL_CAPS_OFF) & fmt::CAP_WORLD != 0;
+        let mut srcs = Vec::new();
         for (win, img) in table.windows.iter().zip(images) {
             let Some(img) = img else { continue };
             if win.flags & fmt::FLAG_WORLD != 0 && !world_ok {
@@ -148,25 +151,57 @@ impl Shm {
             }
             let r = win.atlas;
             let (w, h) = (
-                (img.width() as usize).min(r.w as usize),
-                (img.height() as usize).min(r.h as usize),
+                img.w.min(r.w.max(0) as usize),
+                img.h.min(r.h.max(0) as usize),
             );
-            let src = img.as_raw();
-            let src_stride = img.width() as usize * 4;
-            for row in 0..h {
-                let d = base + (r.y as usize + row) * stride + r.x as usize * 4;
-                self.map[d..d + w * 4]
-                    .copy_from_slice(&src[row * src_stride..row * src_stride + w * 4]);
-            }
             let mut win = *win;
             win.atlas = Rect::new(r.x, r.y, w as i32, h as i32);
+            win.flags &= !fmt::FLAG_SAME;
             out.windows.push(win);
+            srcs.push(img);
         }
-        out.write(&mut self.map, b);
+        let prev = self.published.as_ref();
+        let mut all_same = prev == Some(&out);
+        let mut same = vec![false; out.windows.len()];
+        for (i, (win, img)) in out.windows.iter().zip(&srcs).enumerate() {
+            let r = win.atlas;
+            let placed = prev
+                .and_then(|p| p.windows.get(i))
+                .is_some_and(|pw| pw.name == win.name && pw.atlas == r);
+            let (w, h) = (r.w as usize, r.h as usize);
+            same[i] = placed
+                && (0..h).all(|row| {
+                    let d = prev_base + (r.y as usize + row) * stride + r.x as usize * 4;
+                    self.map[d..d + w * 4] == *img.row(row, w * 4)
+                });
+            all_same &= same[i];
+        }
+        if all_same {
+            return false;
+        }
+        // Say which frame is being written before touching its buffer, so a DLL copying the
+        // frame two before it from the same buffer sees the overlap (`fmt::frame_torn`).
+        self.atomic(fmt::WRITING_OFF).store(seq, Ordering::Relaxed);
+        fence(Ordering::Release);
+        let mut flagged = out.clone();
+        for ((win, img), &s) in flagged.windows.iter_mut().zip(&srcs).zip(&same) {
+            if s {
+                win.flags |= fmt::FLAG_SAME;
+            }
+            let r = win.atlas;
+            let (w, h) = (r.w as usize, r.h as usize);
+            for row in 0..h {
+                let d = base + (r.y as usize + row) * stride + r.x as usize * 4;
+                self.map[d..d + w * 4].copy_from_slice(img.row(row, w * 4));
+            }
+        }
+        flagged.write(&mut self.map, b);
         self.put_u32(fmt::PAINT_US_OFF, paint_us);
         self.put_u32(fmt::READ_US_OFF, read_us);
         self.atomic(fmt::SEQ_OFF).store(seq, Ordering::Release);
+        // Kept without FLAG_SAME, to compare the next frame's table with.
         self.published = Some(out);
+        true
     }
 }
 
@@ -1006,6 +1041,8 @@ struct Running {
     ctx: Ctx,
     webview: WebView,
     delegate: Rc<Delegate>,
+    /// Frames read back without waiting on the GPU (made on the first frame).
+    readback: RefCell<Option<Readback>>,
 }
 
 /// Core's live feed: re-read when its modification time or length changes.
@@ -1081,6 +1118,25 @@ struct Stats {
     frames: u32,
     paint_us: u64,
     read_us: u64,
+    /// Frames that matched the one before and were not published.
+    same: u32,
+}
+
+/// Publish a frame read back, and count it.
+fn publish_frame(
+    shm: &RefCell<Shm>,
+    stats: &mut Stats,
+    table: &Table,
+    px: &[Option<Pixels>],
+    paint_us: u32,
+    read_us: u32,
+) {
+    if !shm.borrow_mut().publish(table, px, paint_us, read_us) {
+        stats.same += 1;
+    }
+    stats.frames += 1;
+    stats.paint_us += u64::from(paint_us);
+    stats.read_us += u64::from(read_us);
 }
 
 struct App {
@@ -1133,6 +1189,9 @@ struct App {
     dll_hb: (u64, Instant),
     active: bool,
     stats: Stats,
+    /// Read frames back with `read_to_image` (waits for the GPU): set when the async readback
+    /// fails, or by AXIDPS_SYNC_READBACK=1.
+    sync_readback: bool,
     last_report: Instant,
     /// Saved layout and page settings.
     ui_path: PathBuf,
@@ -1423,6 +1482,7 @@ impl App {
             ctx,
             webview,
             delegate,
+            readback: RefCell::new(None),
         })
     }
 
@@ -2091,6 +2151,19 @@ impl App {
         }
 
         st.servo.spin_event_loop();
+        let mut rb = st.readback.borrow_mut();
+        if !self.active {
+            if let Some(r) = rb.as_mut() {
+                r.cancel();
+            }
+        }
+        // The frame read back on an earlier tick, once the GPU has it ready.
+        if let Some(r) = rb.as_mut().filter(|r| r.busy()) {
+            let _ = st.ctx.rc().make_current();
+            r.finish(false, |t, px, p, rd| {
+                publish_frame(&self.shm, &mut self.stats, t, px, p, rd)
+            });
+        }
         let table = st.delegate.table.borrow().clone();
         if self.active
             && st.delegate.frame_ready.get()
@@ -2102,33 +2175,68 @@ impl App {
             let t0 = Instant::now();
             st.webview.paint();
             let t1 = Instant::now();
-            // GL reads from the bottom-left of the viewport.
-            let images: Vec<_> = table
-                .windows
-                .iter()
-                .map(|w| {
-                    let r = w.atlas;
-                    rc.read_to_image(DeviceIntRect::from_origin_and_size(
-                        euclid::point2(r.x, fmt::MAX_H as i32 - r.y - r.h),
-                        DeviceIntSize::new(r.w, r.h),
-                    ))
-                })
-                .collect();
-            let t2 = Instant::now();
-            rc.present();
             let paint_us = (t1 - t0).as_micros() as u32;
-            let read_us = (t2 - t1).as_micros() as u32;
-            shm.borrow_mut().publish(&table, &images, paint_us, read_us);
-            self.stats.frames += 1;
-            self.stats.paint_us += u64::from(paint_us);
-            self.stats.read_us += u64::from(read_us);
+            if rb.is_none() && !self.sync_readback {
+                match Readback::new(rc.glow_gl_api()) {
+                    Ok(r) => *rb = Some(r),
+                    Err(e) => {
+                        println!("readback: {e}; reading frames the slow way");
+                        self.sync_readback = true;
+                    }
+                }
+            }
+            let mut sync = true;
+            if let Some(r) = rb.as_mut() {
+                // Frames go out in order: one still on its way is waited for first.
+                r.finish(true, |t, px, p, rd| {
+                    publish_frame(&self.shm, &mut self.stats, t, px, p, rd)
+                });
+                rc.prepare_for_rendering();
+                match r.start(table.clone(), paint_us) {
+                    Ok(()) => sync = false,
+                    Err(e) => {
+                        println!("readback: {e}; reading frames the slow way");
+                        *rb = None;
+                        self.sync_readback = true;
+                    }
+                }
+            }
+            if sync {
+                // GL reads from the bottom-left of the viewport.
+                let images: Vec<_> = table
+                    .windows
+                    .iter()
+                    .map(|w| {
+                        let r = w.atlas;
+                        rc.read_to_image(DeviceIntRect::from_origin_and_size(
+                            euclid::point2(r.x, fmt::MAX_H as i32 - r.y - r.h),
+                            DeviceIntSize::new(r.w, r.h),
+                        ))
+                    })
+                    .collect();
+                let read_us = t1.elapsed().as_micros() as u32;
+                let px: Vec<_> = images
+                    .iter()
+                    .map(|i| {
+                        i.as_ref().map(|i| Pixels {
+                            data: i.as_raw(),
+                            w: i.width() as usize,
+                            h: i.height() as usize,
+                            flip: false,
+                        })
+                    })
+                    .collect();
+                publish_frame(&self.shm, &mut self.stats, &table, &px, paint_us, read_us);
+            }
+            rc.present();
         }
         if self.last_report.elapsed() >= Duration::from_secs(60) {
             let s = std::mem::take(&mut self.stats);
             if s.frames > 0 {
                 println!(
-                    "60s: {} frames, paint avg {:.2} ms, readback avg {:.2} ms",
+                    "60s: {} frames ({} unchanged), paint avg {:.2} ms, readback avg {:.2} ms",
                     s.frames,
+                    s.same,
                     s.paint_us as f64 / 1000.0 / f64::from(s.frames),
                     s.read_us as f64 / 1000.0 / f64::from(s.frames)
                 );
@@ -2442,6 +2550,7 @@ fn main() -> anyhow::Result<()> {
         dll_hb: (hb0, Instant::now() - DLL_STALE),
         active: false,
         stats: Stats::default(),
+        sync_readback: std::env::var_os("AXIDPS_SYNC_READBACK").is_some_and(|v| v == "1"),
         last_report: Instant::now(),
         ui_path: ui,
         restored: false,

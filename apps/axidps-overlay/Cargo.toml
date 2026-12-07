@@ -27,6 +27,8 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }
 servo = { git = "https://github.com/servo/servo", rev = "75d20deef", default-features = false, features = ["bundled", "js_jit", "devtools"] }
 url = "2"
+# The GL API Servo hands out (same version as Servo's), for reading frames back asynchronously.
+glow = "0.17"
 winit = "0.30.13"
 # Plugins' copy to the clipboard (text only).
 arboard = { version = "3", default-features = false }

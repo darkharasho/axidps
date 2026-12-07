@@ -827,7 +827,22 @@ function requestEdit(on) {
   scheduleReport();
 }
 
+// A fight update changes the data windows, not the hub: the hub redraws then only when what it
+// shows from the feed changed, or every few seconds for anything that went by without a render.
+let liveOnly = false, hubLiveKey = "", hubLiveAt = 0;
+const hubFeedKey = () => JSON.stringify([!!ui.live, ui.logDirCore, myChar()]);
+function hubLiveDue() {
+  const key = hubFeedKey(), now = Date.now();
+  if (key === hubLiveKey && now - hubLiveAt < 5000) return false;
+  hubLiveKey = key; hubLiveAt = now;
+  return true;
+}
+function renderLive() {
+  liveOnly = true;
+  try { renderAll(); } finally { liveOnly = false; }
+}
 function renderAll() {
+  if (!liveOnly) { hubLiveKey = hubFeedKey(); hubLiveAt = Date.now(); }
   syncPopout();
   // Plugin notices make way for the hub (they would take its window slot).
   if (ui.session.toasts && isOpen(hub)) ui.session.toasts = false;
@@ -855,7 +870,7 @@ function renderAll() {
       w.el.classList.toggle("norank", !rankOn(w));
       w.el.classList.toggle("nofoot", !footOn(w));
     }
-    if (open && w.def.render) { w.def.render(w); fitWidth(w); paintIcons(w.el); }
+    if (open && w.def.render && !(liveOnly && w === hub && !hubLiveDue())) { w.def.render(w); fitWidth(w); paintIcons(w.el); }
   }
   toPlugins();
   scheduleReport();
@@ -1527,11 +1542,12 @@ for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => {
 addEventListener("mouseover", e => {
   const el = e.target.closest && e.target.closest("[data-tip]");
   const winEl = e.target.closest && e.target.closest(".win");
-  for (const w of wins) if (w.el !== winEl) w.tip.style.display = "none";
+  // Only tips that show are touched: a style write per window on every hover restyles them all.
+  for (const w of wins) if (w.el !== winEl && w.tip.style.display !== "none") w.tip.style.display = "none";
   if (!winEl) return;
   const tip = winEl.querySelector(".tip");
-  if (!el || !el.dataset.tip) { tip.style.display = "none"; return; }
-  tip.textContent = el.dataset.tip;
+  if (!el || !el.dataset.tip) { if (tip.style.display !== "none") tip.style.display = "none"; return; }
+  if (tip.textContent !== el.dataset.tip) tip.textContent = el.dataset.tip;
   tip.style.display = "block";
   placeTip(winEl, tip, e.clientX, e.clientY);
 });
@@ -6402,7 +6418,7 @@ window.axidps = {
       saved.past = null; ui.pastSeen = false; saveNow();
     }
     profileForChar();
-    renderAll();
+    renderLive();
   },
   restore(s) {
     let migrated = false;
