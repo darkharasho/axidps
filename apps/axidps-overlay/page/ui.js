@@ -345,7 +345,7 @@ const ui = {
 // developer-tools server (the host reads both at start); pwin: {<plugin window full id>: {bar,
 // clear}}, the host's own options for that window.
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
-  tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, devtools: false, storeAutoUpdate: true,
+  tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, devtools: false, storeAutoUpdate: true, storeSort: "popular",
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", rowBars: {}, width: {}, noFight: {}, names: {},
   // dragFree: on for a new install (testers kept trying to drag by the title bar); restore keeps
   // an existing install's choice, and one saved before it was on by default stays off.
@@ -4661,7 +4661,7 @@ function renderPlugins(w) {
   if (tk && !every.tags.some(x => x.tag.toLowerCase() === tk)) w.storeTag = "";
   const pmAll = axidpsHub.pluginRows(sm.listed, installed, w.storeFilter, query, ready, w.storeTag);
   // This section's rows (a plugin only on this computer is in Plugins).
-  const pm = Object.assign({}, pmAll, {rows: pmAll.rows.filter(r => (r.sections || ["plugins"]).includes(sec))});
+  const pm = Object.assign({}, pmAll, {rows: axidpsHub.sortRows(pmAll.rows.filter(r => (r.sections || ["plugins"]).includes(sec)), saved.storeSort)});
   // The sidebar's badge: updates over everything. The Updates button: this section's, as its list.
   const nUpdates = every.counts.updates;
   const secUpdates = every.rows.filter(r => (r.sections || ["plugins"]).includes(sec) && r.store === "update").length;
@@ -4689,7 +4689,7 @@ function renderPlugins(w) {
   w.body.querySelector(".plugvol").style.display = saved.pluginSounds === false ? "none" : "";
 
   const key = JSON.stringify([pm, every.tags, filter, empty, sm.message, sm.state, sm.tester, t, nUpdates, mediaGen, open, w.storeShot,
-    sec, secUpdates, packFontGen]);
+    sec, secUpdates, packFontGen, saved.storeSort, w.popOpen, heroKind]);
   if (w.storeKey === key) { askThumbs(w); return nUpdates; }
   w.storeKey = key;
   // The search box, Discover / Installed / Updates and Refresh, as the mockup's.
@@ -4701,6 +4701,8 @@ function renderPlugins(w) {
   putHtml(w.body.querySelector(".ssearch"), `<div class="sbox" data-search>${icon("lucide:search", 14, "faint")}${field}</div>` +
     `<div class="seg">${STORE_SEGS.map(([f, label]) => `<button data-sfilter="${f}"${filter === f ? ' class="on"' : ""}>` +
       `${label}${f === "updates" && secUpdates ? ` (${secUpdates})` : ""}</button>`).join("")}</div>` +
+    `<div class="seg pop" data-storesort data-anchor="store-sort"><span class="sortlab">Sort</span>` +
+    `${G.pop(w, "storesort", [["popular", "Popular"], ["newest", "Newest"]], saved.storeSort)}</div>` +
     `<button class="nb" data-sact="refresh" data-tip="check the store for new plugins and versions">${icon("lucide:refresh-cw", 15, "dim")}</button>`);
   const msg = w.body.querySelector(".store-msg");
   // Can't reach the store at all: Discover says so itself, with Try again and what's installed.
@@ -4737,16 +4739,18 @@ function renderPlugins(w) {
       `</div>` : "";
   } else if (filter === "all") {
     const rows = pm.rows.filter(r => !bundled(r.id));
-    // The hero: the newest plugin in the store's list (its order) that you don't have, reviewed ones first.
-    const order = sm.listed.map(c => String(c.id)), fresh = rows.filter(r => !r.installed && !r.busy);
-    const pick = list => list.slice().sort((x, y) => order.indexOf(y.id) - order.indexOf(x.id))[0];
-    const h = query.trim() || pm.tag ? null : pick(fresh.filter(r => r.trust === "verified" || r.trust === "approved")) || pick(fresh);
+    // The hero alternates between the newest and the most popular plugin you don't have (heroKind);
+    // when there is none of that kind, the other kind's. Not while searching or with a tag picked.
+    const other = heroKind === "newest" ? "popular" : "newest";
+    const searching = query.trim() || pm.tag;
+    let shown = heroKind, h = searching ? null : axidpsHub.heroPick(rows, heroKind);
+    if (!h && !searching) { h = axidpsHub.heroPick(rows, other); shown = other; }
     if (h) {
       const c = tileOf(h).colour;
       html += `<div class="shero" data-s="${esc(h.id)}" data-p="${esc(h.id)}" ` +
         `style="background:linear-gradient(120deg, ${c} 0%, ${shade(c, 0.45)} 70%, ${shade(c, 0.72)} 100%)">` +
         `<span class="mini" style="width:72px;height:72px;border-radius:18px;background:rgba(0,0,0,.25)">` +
-        `${icon("lucide:" + tileOf(h).icon, 36, "#ffffff", 1.9)}</span><div class="grow"><div class="eyebrow">Newest plugin</div>` +
+        `${icon("lucide:" + tileOf(h).icon, 36, "#ffffff", 1.9)}</span><div class="grow"><div class="eyebrow">${shown === "newest" ? "Newest" : "Popular"} plugin</div>` +
         `<h3>${esc(h.title)}</h3>${h.description ? `<p>${esc(h.description)}</p>` : ""}${storePill(h)}</div></div>`;
     }
     html += rows.length ? `<h4 class="gh"><span>${query.trim() ? "Results" : "All plugins"}</span></h4><div class="sgrid">` +
@@ -5014,9 +5018,16 @@ function hubPageAsk(p) {
   if (p === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
 }
 // back: it came by Back, so the page slides in from the other side.
+// The Marketplace's hero alternates (session only): the first visit shows the newest plugin, the
+// next the most popular, and so on. A visit is coming into the Marketplace from elsewhere; going
+// to a plugin's page and back, or between sections, is the same visit.
+let heroKind = "newest", heroNext = "popular", heroPrev = null;
 function hubArrive(w, back) {
   if (pluginHost.binding) pluginHost.bindStart(null);
   const p = w.nav.page;
+  const inMarket = x => x === "store" || /^store:/.test(x || "");
+  if (inMarket(p) && !inMarket(heroPrev) && heroPrev !== null) { heroKind = heroNext; heroNext = heroNext === "newest" ? "popular" : "newest"; }
+  heroPrev = p;
   demoSync({page: p});
   const home = axidpsHub.homePage(p);
   if (saved.hubPage !== home) { saved.hubPage = home; save(); }
@@ -5548,6 +5559,10 @@ const hub = defineWindow({
     q('section[data-tab="plugins"]').onclick = e => {
       if (e.target.closest("[data-search]")) { startText(STORE_SEARCH); return; }
       // Plugins | Cursors | Themes: kept for next time (saved.storeSection), at once.
+      const po = e.target.closest("[data-storesort] [data-popopen]");
+      if (po) { w.popOpen = w.popOpen === po.dataset.popopen ? null : po.dataset.popopen; renderAll(); return; }
+      const so = e.target.closest("[data-storesort] [data-v]");
+      if (so) { saved.storeSort = so.dataset.v === "newest" ? "newest" : "popular"; w.popOpen = null; save(); renderAll(); return; }
       const ss = e.target.closest("[data-ssecs] [data-v]");
       if (ss) { saved.storeSection = ss.dataset.v; save(); if (w.storeOpen) closePluginPage(w); else renderAll(); return; }
       const f = e.target.closest("[data-sfilter]");
@@ -6407,6 +6422,8 @@ window.axidps = {
         hubPage: axidpsHub.homePage(s.hubPage),
         // The store's section last open: Plugins, Cursors or Themes (Get more themes / cursors).
         storeSection: ["plugins", "cursors", "themes"].includes(s.storeSection) ? s.storeSection : "plugins",
+        // The Marketplace's order: the most popular first, or the newest.
+        storeSort: s.storeSort === "newest" ? "newest" : "popular",
         // The first-run intro: the version of the tour the player last saw (0: none). The old
         // introSeen: true counts as version 1, so the current tour shows once.
         introVersion: Number.isFinite(s.introVersion) ? s.introVersion : s.introSeen === true ? 1 : 0,

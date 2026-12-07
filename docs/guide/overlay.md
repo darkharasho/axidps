@@ -392,6 +392,8 @@ the round-arrow button checks the store for new plugins and versions. Click a pl
 store page: pictures, what it does, what it can see (**Basic**, **Reviewed access** and the
 servers it **Connects to**) and how far it is trusted (**Reviewed** or **Not reviewed yet**).
 
+**Sort** lists the most popular first, or the newest. Popular is based on how many players download each one.
+
 - **GET** installs a store plugin and turns it on. Installing is your OK for exactly what its
   page shows it can see.
 - **UPDATE** installs a newer version.
