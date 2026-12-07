@@ -365,6 +365,7 @@ See [Update now](install.md#update-now).
 | Install AxiDPS updates | New versions install when you close the game. On by default. See [Updates](install.md#updates). |
 | Update plugins automatically | Updates store plugins when the new version asks for nothing new. Anything else waits for you to press **Update**. On by default. |
 | Welcome tour | **Show again** plays the intro from your first start. |
+| Discord | **Join** opens the AxiDPS Discord in your browser: ask questions, report bugs and hear about new versions first. |
 | Test builds (Advanced) | Also update to pre-release versions before everyone else. They can have more bugs. |
 | Developer mode (Advanced) | For plugin authors. See [Developer mode](../plugins/README.md#developer-mode). |
 
