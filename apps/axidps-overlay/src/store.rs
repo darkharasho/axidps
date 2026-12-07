@@ -770,6 +770,7 @@ impl Core {
             let mut v = json!({
                 "id": id, "name": raw.name, "author": raw.author, "description": raw.description,
                 "icon": raw.icon, "repo": raw.repo, "media": media_json(raw), "tags": raw.tags,
+                "popularity": raw.popularity, "listed": raw.listed,
                 "version": shown.map(|s| s.version.clone()),
                 "trust": offer.and_then(|o| l.cleared(o, &self.signed)).unwrap_or(Trust::Unverified).as_str(),
                 "awaiting": l.awaiting_review(&self.signed),
@@ -1261,6 +1262,28 @@ mod tests {
         assert!(s.poll().is_empty());
         s.tick(Instant::now() + FETCH_EVERY);
         assert!(!settle(&mut s).is_empty());
+    }
+
+    #[test]
+    fn page_json_carries_popularity_and_listed() {
+        let t = t();
+        let v = t.publish("1.0.0", &[]);
+        let approvals = json!({"approvals": [approval(&v)]});
+        t.serve_with(
+            vec![v.clone()],
+            json!({"popularity": 12, "listed": "2026-12-01T10:00:00Z"}),
+            approvals.clone(),
+        );
+        let mut s = t.store();
+        let p = page(&ask(&mut s, json!("refresh")));
+        assert_eq!(card(&p)["popularity"], 12);
+        assert_eq!(card(&p)["listed"], "2026-12-01T10:00:00Z");
+
+        // A listing without either field: 0 and null.
+        t.serve(vec![v], approvals);
+        let p = page(&ask(&mut s, json!("refresh")));
+        assert_eq!(card(&p)["popularity"], 0);
+        assert_eq!(card(&p)["listed"], Value::Null);
     }
 
     #[test]
