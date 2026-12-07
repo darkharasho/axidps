@@ -596,7 +596,7 @@ mod tests {
         let (_, _, b) = get(f.port, "/_fonts.json");
         let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
         assert_eq!(v[0]["plugin"], "x.y", "{v}");
-        assert_eq!(v[0]["family"], "x.y Grenze-Bold");
+        assert_eq!(v[0]["family"], "axp-x.y-Grenze-Bold");
         assert!(v[0]["data"].as_str().unwrap().starts_with("data:font/woff2;base64,"));
     }
 
