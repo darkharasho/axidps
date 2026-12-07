@@ -9,7 +9,7 @@ use crate::casts::Casts;
 use crate::condi::Known;
 use crate::effects::Effects;
 use crate::live::{Counting, counts_as_wvw};
-use crate::registry::{AgentInfo, Registry};
+use crate::registry::{AgentInfo, Registry, squad_fields};
 use crate::rules::{Trigger, WvwRules};
 use crate::server::Server;
 use crate::squad_markers::SquadMarkers;
@@ -114,6 +114,9 @@ pub struct Fight {
     pub dropped: u64,
     /// Ids that counted as squad at any point while recording.
     pub squad_seen: BTreeSet<u32>,
+    /// Each squad member's latest squad identity (account, subgroup) seen while recording, so
+    /// one who leaves the squad before the log is written keeps their squad entry in it.
+    pub squad_info: BTreeMap<u32, AgentInfo>,
     /// Buff stacks known just before the fight started (BUFFINITIAL, and removes of them).
     pub buffs: Stacks,
     /// Casts open just before the fight started (their ends are written inside it).
@@ -818,6 +821,11 @@ impl Processor {
         self.registry.prune_lives(time_ms);
         let start_snapshot: Vec<AgentInfo> = self.registry.live_agents().cloned().collect();
         let mut squad_seen = BTreeSet::new();
+        let mut squad_info = BTreeMap::new();
+        let pov_team = self
+            .pov
+            .and_then(|p| self.registry.agent(p))
+            .and_then(|x| x.team);
         let mut in_combat = BTreeSet::new();
         let status = self.status.or_else(|| {
             self.header_status
@@ -830,6 +838,9 @@ impl Processor {
         for a in &start_snapshot {
             if self.squad(a.id) {
                 squad_seen.insert(a.id);
+                if squad_fields(a, pov_team) {
+                    squad_info.insert(a.id, a.clone());
+                }
                 if a.in_combat {
                     in_combat.insert(a.id);
                 }
@@ -848,6 +859,7 @@ impl Processor {
                 unix_at: self.unix_at,
                 dropped: std::mem::take(&mut self.pending_dropped),
                 squad_seen,
+                squad_info,
                 buffs: self.buffs.clone(),
                 casts: self.casts.clone(),
                 effects: self.effects.clone(),
@@ -960,6 +972,22 @@ impl Processor {
             a.fight.pov = Some(id);
         }
         a.fight.squad_seen.extend(seen.iter().copied());
+        let pov_team = a
+            .fight
+            .pov
+            .and_then(|p| self.registry.agent(p))
+            .and_then(|x| x.team);
+        for &id in &seen {
+            let Some(x) = self.registry.agent(id).filter(|x| squad_fields(x, pov_team)) else {
+                continue;
+            };
+            let same = a.fight.squad_info.get(&id).is_some_and(|k| {
+                k.subgroup == x.subgroup && k.account == x.account && k.prof == x.prof
+            });
+            if !same {
+                a.fight.squad_info.insert(id, x.clone());
+            }
+        }
         match *ev {
             Event::Strike { src, dst, .. } | Event::BuffDamage { src, dst, .. } => {
                 activity = seen.contains(&src) || seen.contains(&dst);
@@ -1276,6 +1304,25 @@ mod tests {
         assert!(p.push(5000, &add(2, 0)).is_none());
         let (f, _) = ended(p.push(12_000, &combat(1, false)));
         assert_eq!(f.end_ms, 12_000);
+    }
+
+    /// A member who joins mid-fight and leaves before it ends: the fight keeps their squad
+    /// identity for the log.
+    #[test]
+    fn squad_info_keeps_a_member_who_left() {
+        let mut p = p();
+        squad(&mut p, 6);
+        p.push(0, &combat(1, true));
+        p.push(1000, &add(9, 2));
+        for e in name_events(9, NameField::Account, ":Alpha.0009") {
+            p.push(1000, &e);
+        }
+        p.push(1500, &combat(9, true));
+        p.push(3000, &add(9, 0));
+        let (f, _) = ended(p.push(12_000, &combat(1, false)));
+        let k = f.squad_info.get(&9).expect("joined mid-fight");
+        assert_eq!((k.subgroup, k.account.as_str()), (Some(2), ":Alpha.0009"));
+        assert!(f.squad_info.contains_key(&1), "in the squad at the start");
     }
 
     /// The squad leaves combat and is back within the grace: still one fight.

@@ -2126,16 +2126,21 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
             guild: None,
             account_guid: None,
         });
-        // A player in the squad at the start stays in it: if the end read lost the squad
-        // (subgroup 0, as seen live 2026-11-24), the start's account and subgroup stand.
+        // A player in the squad during the fight stays in it: if the end read lost the squad
+        // (subgroup 0, as seen live 2026-11-24, or they left the squad before the log was
+        // written), the account and subgroup they had in it stand.
         let mut info = info;
         if !squad_fields(&info, pov_team)
-            && let Some(s) = f.start_snapshot.iter().find(|s| {
-                s.id == id
-                    && s.kind == info.kind
-                    && s.prof == info.prof
-                    && squad_fields(s, pov_team)
-            })
+            && let Some(s) = f
+                .start_snapshot
+                .iter()
+                .chain(f.squad_info.get(&id))
+                .find(|s| {
+                    s.id == id
+                        && s.kind == info.kind
+                        && s.prof == info.prof
+                        && squad_fields(s, pov_team)
+                })
         {
             info.subgroup = s.subgroup;
             info.account = s.account.clone();
@@ -2417,6 +2422,7 @@ pub(crate) mod tests {
             unix_at: Some((500, 1_700_000_000)),
             dropped: 0,
             squad_seen: BTreeSet::from([1]),
+            squad_info: BTreeMap::new(),
             buffs: Stacks::default(),
             casts: Casts::default(),
             effects: crate::effects::Effects::default(),
@@ -3483,6 +3489,51 @@ pub(crate) mod tests {
                 .iter()
                 .any(|e| e.src_agent == a8 && e.value == 1 && e.time == 1000)
         );
+    }
+
+    /// A squad member who leaves the squad before the log is written keeps their squad entry
+    /// (account, subgroup) and their rows, whether they were in the squad at the start or
+    /// joined mid-fight (HeroicLarvy, 2026-12-07: their kills, downs and damage vanished).
+    #[test]
+    fn member_who_left_the_squad_keeps_their_stats() {
+        for at_start in [true, false] {
+            let mut r = world();
+            feed(&mut r, &[add(8, 2)]);
+            feed(&mut r, &name_events(8, NameField::Character, "Mate Char"));
+            feed(&mut r, &name_events(8, NameField::Account, "mate.1234"));
+            // Joins at 1200 unless already in at the start; leaves at 3000 (re-added with no
+            // subgroup), before the log is written.
+            let mut evs = vec![
+                (1500, strike(8, 3, 10)),
+                (2500, strike(8, 3, 10)),
+                (3000, add(8, 0)),
+            ];
+            let mut f = fight(Vec::new());
+            f.start_snapshot = vec![r.agent(1).unwrap().clone()];
+            if at_start {
+                f.start_snapshot.push(r.agent(8).unwrap().clone());
+            } else {
+                evs.insert(0, (1200, add(8, 2)));
+            }
+            f.events = evs;
+            f.squad_seen.insert(8);
+            f.squad_info.insert(8, r.agent(8).unwrap().clone());
+            r.apply(3000, &add(8, 0));
+            let l = build_log(&f, &r);
+            let mate: Vec<_> = l
+                .agents
+                .iter()
+                .filter(|a| String::from_utf8_lossy(&a.name).contains("mate.1234"))
+                .collect();
+            assert_eq!(mate.len(), 1, "at_start {at_start}: one squad entry with the account");
+            let hits = l
+                .events
+                .iter()
+                .filter(|e| e.is_statechange == 0 && e.src_instid == 8)
+                .filter(|e| e.src_agent == mate[0].addr)
+                .count();
+            assert_eq!(hits, 2, "at_start {at_start}: both strikes under the squad entry");
+        }
     }
 
     /// `(time, sc, src_instid, dst_instid, src_master, dst_master)` of the rows naming `id`.
