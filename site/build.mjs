@@ -118,7 +118,9 @@ const head = (title, desc) => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
+<link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -262,6 +264,7 @@ for (const f of ["index.html", "site.css", "docs.css", "theme.js", "landing.js",
 }
 mkdirSync(join(OUT, "assets/spec"), {recursive: true});
 cpSync(join(ROOT, "packaging/icon.svg"), join(OUT, "assets/icon.svg"));
+cpSync(join(SRC, "assets/favicon.ico"), join(OUT, "favicon.ico"));
 if (existsSync(join(SRC, "assets"))) cpSync(join(SRC, "assets"), join(OUT, "assets"), {recursive: true});
 cpSync(join(DOCS, "assets"), join(OUT, "docs/assets"), {recursive: true});
 const icons = join(ROOT, "node_modules/gw2-class-icons/wiki/40px");
