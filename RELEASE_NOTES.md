@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.4 — December 7, 2026
+
+Each plugin's page in the hub shows only its own settings again.
+
+## Fixed
+
+- **Settings from other plugins.** Scrolling down a plugin's page in the hub (Cursors, Character outline and others) could show the settings of other plugins, such as Squad Cooldowns or Tag colours, under its own. Each page now shows only its own settings. (#157)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.3 — December 7, 2026
 
 Find the AxiDPS Discord from the hub.
