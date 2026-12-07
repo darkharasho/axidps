@@ -519,6 +519,9 @@
         uses, action, note, bad: !!(revoked || err), busy: x.busy === true,
         // For the store's testers only: the whole listing (hidden), or this version (preview).
         hidden: x.hidden === true, preview: x.preview === true,
+        // How many installs, and when it was listed (both from the store; 0 and "" when unknown).
+        popularity: typeof x.popularity === "number" && Number.isFinite(x.popularity) && x.popularity >= 0 ? Math.floor(x.popularity) : 0,
+        listed: typeof x.listed === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(x.listed) ? x.listed : "",
         // The plugin page's: its glyph, repo, tags and media keys; what it can do without the
         // network line (`can`), and the hosts it talks to.
         // A glyph name, or a Lucide name the plugin picked (the hub shows a plug for one it lacks).
@@ -562,7 +565,7 @@
     // Media keys answered by sampleMedia; "shot2" of Fight Log fails, so the page shows a failed image.
     const media = (thumb, shots, readme, imgs) => ({media: {thumbnail: thumb ? "thumb" : null,
       screenshots: Array.from({length: shots}, (_, i) => "shot" + i), readme: readme ? "readme" : null, readmeImages: imgs || {}}});
-    return {state: "ok", fetched: Date.now(), plugins: [
+    const rows = [
       l("jo.dps-log", "Fight Log", "jo", "Uploads your fights to a log site when they end.",
         Object.assign({trust: "verified", network: ["dps.report"], installed: "1.0.0", update: "1.1.0", version: "1.1.0",
           icon: "download", repo: "jo/dps-log", tags: ["logs", "upload"], permissions: ["fight", "logs"]},
@@ -604,7 +607,14 @@
             sampleTheme("forge", "Forge", "#1a0d0b", "#ff7a3a", {bars: "blood", caps: true}),
             sampleTheme("anvil", "Anvil", "#16171a", "#c0c6d0", {titleBar: "fill"})]},
           media: {thumbnail: null, screenshots: [], cursors: ["cursor0", "cursor1", "cursor2"], readme: null, readmeImages: {}}}),
-    ]};
+    ];
+    // How many installs each has and when it was listed (Sort). Loot Counter has neither, so it
+    // shows the missing-data path: last under Newest, tied at none under Popular.
+    const seen = {"jo.dps-log": [2400, "2026-08-14"], "kat.boon-board": [1200, "2026-10-02"], "mo.tag-colors": [900, "2026-09-20"],
+      "pip.crisp-cursors": [860, "2026-11-10"], "ivy.dusk-themes": [520, "2026-11-25"], "rin.squad-map": [310, "2026-11-28"],
+      "lex.cursor-glow": [75, "2026-11-30"], "ash.timer": [40, "2026-12-01"], "sol.forge-kit": [15, "2026-12-04"]};
+    for (const r of rows) if (seen[r.id]) { r.popularity = seen[r.id][0]; r.listed = seen[r.id][1] + "T12:00:00Z"; }
+    return {state: "ok", fetched: Date.now(), plugins: rows};
   }
   // A theme file for the demo's packs, from its background and accent (the rest worked out from them).
   function sampleTheme(id, label, bg, accent, extra) {

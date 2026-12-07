@@ -1,12 +1,12 @@
 {
  "approvals": [
   {
-   "approver": "977046362210c0d3",
+   "approver": "31931e1183dbf198",
    "grant": [
     "world"
    ],
    "id": "example.hello",
-   "sig": "kSmDzygUF2FCKNNd87jRIoRgqIucZK1yXpizES4P8qp2XkKfVCYpPtvOZhPDbArh5r3HoM9v4WaUkClgWS2eBQ==",
+   "sig": "dC66K6XEiTSzJT5BaGFutThDJwbls6jcKBZE6HBdECZIDhP4TJqM3eoIIiXdGElpblA56k+LTWeUIpu9Xz6ICQ==",
    "signed": "2026-11-26",
    "tree": "30aeea877718f22f8aa60e28cc31fd3a9ce1af4ed2c015f8348aa974e701e975",
    "verified": true,
@@ -16,7 +16,7 @@
  "generated": "2026-11-26T12:00:00Z",
  "passes": [
   {
-   "approver": "977046362210c0d3",
+   "approver": "31931e1183dbf198",
    "expires": "2027-02-24",
    "grant": [
     "world"
@@ -24,9 +24,9 @@
    "ids": [
     "example.*"
    ],
-   "key": "uyS89Yx2EY8LJ3PNImrM03Ohbyj4YRXSAchH9j9P1Wg=",
+   "key": "ggcPyxT0jnXaJWvgA5xYi/dIpIZMAwIJeV5owniA1fs=",
    "login": "someone",
-   "sig": "tK7UE8UZq0JtLj8YPb38twxKYwLUilXISqlgPIM9M9OcgpxISpE7RcZZKCPucuCzTZCTsivD5tIWU3Top6b1Aw=="
+   "sig": "IQQkgAUVuu35qQBaN/pQXUxCcldX3WKQr9AOdglQIad5N2bVn6gNKtXIj5lro4h7IAW7kAy0u9Ymg0ipDV5wBw=="
   }
  ],
  "plugins": [
@@ -38,7 +38,9 @@
    ],
    "icon": "chart",
    "id": "example.hello",
+   "listed": "2026-11-20T09:30:00Z",
    "name": "Hello",
+   "popularity": 42,
    "readme": {
     "images": {
      "./media/logo.png": {
@@ -77,6 +79,12 @@
    "versions": [
     {
      "api": 1,
+     "contents": {
+      "cursors": 0,
+      "fonts": 0,
+      "themes": [],
+      "windows": 1
+     },
      "network": [
       "api.example.com"
      ],
@@ -92,12 +100,13 @@
    ]
   }
  ],
+ "popularity_at": "2026-11-26T12:00:00Z",
  "revoked": {
-  "approver": "977046362210c0d3",
+  "approver": "31931e1183dbf198",
   "ids": [],
   "passes": [],
   "seq": 1,
-  "sig": "6FhdXyiGxp+bLhpJtE/sszuI45cQTQ0QB7Qho2lPwU4r3k04IMMnoiWeL5RuVpugSRUv2SLPE9wLknb+CJc8Bg==",
+  "sig": "v8OjK/yYY4j5MJdSDXMwEQudX4oI2lCZEhNqiVJXulVg7kAuR9uIdkvX5hKVCdzssKGUsyBmVTpMVYnwrWPkDw==",
   "standing": [],
   "verifications": [
    {

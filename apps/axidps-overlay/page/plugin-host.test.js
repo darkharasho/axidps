@@ -2797,3 +2797,11 @@ test("storeModel: code stays under Plugins; a No code pack only in its content s
   // The code one carries its usual trust label.
   assert.strictEqual(ph.storeModel(s, "").listed.find(c => c.id === "h.thm").trustLabel, "Unverified");
 });
+
+test("storeModel_validates_popularity_and_listed", () => {
+  const pops = [12, -1, NaN, "9", 2.7], lists = ["2026-12-01T10:00:00Z", "<b>", 5];
+  const s = storePayload(pops.map((p, i) => listing("p.n" + i, { popularity: p, listed: lists[i] })));
+  const rows = ph.storeModel(s, "").cards;
+  assert.deepStrictEqual(rows.map(c => c.popularity), [12, 0, 0, 0, 2]);
+  assert.deepStrictEqual(rows.slice(0, 3).map(c => c.listed), ["2026-12-01T10:00:00Z", "", ""]);
+});

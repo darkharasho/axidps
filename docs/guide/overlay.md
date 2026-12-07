@@ -384,13 +384,15 @@ The **Marketplace** has three sections: **Plugins**, **Cursors** and **Themes**.
 windows and settings that run code. Cursors and Themes are packs of cursor images and looks.
 A pack with only cursors or themes shows **No code** (themes only, cursors only, or both), because it runs nothing. A plugin
 that brings themes or cursors as well as code shows under Plugins too, with its trust label.
-Each section has three views. **Discover** shows the newest item you don't have at
+Each section has three views. **Discover** shows a newest or popular item you don't have at
 the top, then every item in the section as cards. **Installed** lists what you have in that section,
 including the ones that come with axidps, and whether each is on. **Updates** lists the ones
 with a new version, with **Update all**. Search the section by name, author, description or tag;
 the round-arrow button checks the store for new plugins and versions. Click a plugin for its
 store page: pictures, what it does, what it can see (**Basic**, **Reviewed access** and the
 servers it **Connects to**) and how far it is trusted (**Reviewed** or **Not reviewed yet**).
+
+**Sort** lists the most popular first, or the newest. Popular is based on how many players download each one.
 
 - **GET** installs a store plugin and turns it on. Installing is your OK for exactly what its
   page shows it can see.

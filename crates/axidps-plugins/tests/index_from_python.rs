@@ -39,6 +39,7 @@ fn index_from_python() {
         ("example.hello", "Hello", "someone", "Says hi.")
     );
     assert_eq!((l.icon.as_str(), l.repo.as_str()), ("chart", "someone/hello"));
+    assert_eq!((l.popularity, l.listed.as_deref()), (42, Some("2026-11-20T09:30:00Z")));
     let [v] = l.versions.as_slice() else { panic!("{:?}", l.versions) };
     assert_eq!(v.version, "1.0.0");
     assert!(v.url.starts_with(REGISTRY), "{}", v.url);
