@@ -89,12 +89,14 @@
      variables they read; s.bars draws the row bars, rowBar). */
   /* nameEdge false: the class-colour edge on names steps aside, the bar and the spec icon carry the class. */
   body.fx-noedge td.name, body.fx-noedge .bl { border-left-color: transparent !important; }
-  /* windowLight: a soft light from the top-left of each window (Obsidian's volcanic glass). */
-  body.fx-light .win:not(.bare) {
+  /* windowLight: a soft light from the top-left of each window (Obsidian's volcanic glass).
+     Not on the members of a merged window: the group carries the effect once for all of them. */
+  body.fx-light .win:not(.bare):not(.cell) {
     background-image: radial-gradient(ellipse at 30% -10%, var(--fx-light), rgba(0, 0, 0, 0) 65%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
-  /* edgeGlow: a short gradient seam along each window's bottom edge (Obsidian's lava). */
-  body.fx-edge .win:not(.bare)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
+  /* edgeGlow: a short gradient seam along each window's bottom edge (Obsidian's lava). Once per
+     merged window, along the group's bottom, not one per member. */
+  body.fx-edge .win:not(.bare):not(.cell)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
     height: 2px; pointer-events: none;
     background: var(--fx-edge); }
   /* meName: your own name in another colour token. */
