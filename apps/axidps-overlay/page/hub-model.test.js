@@ -949,9 +949,9 @@ test("theme card: a pack font the page doesn't have falls back to IBM Plex Sans"
   assert.match(style, /--tfont:&quot;IBM Plex Sans&quot;/);
   assert.ok(!/Grenze/.test(html));
   // Installed and on, the pack's own font (its scoped family) is used.
-  const fams = {"Grenze-Bold": "kappa.forge Grenze-Bold"};
+  const fams = {"Grenze-Bold": "axp-kappa.forge-Grenze-Bold"};
   const mine = H.marketThemeCard(card({themes: [t]}), {compile: Th.compile, bar, fontFamilies: fams});
-  assert.match(mine, /--font:&quot;kappa\.forge Grenze-Bold&quot;/);
+  assert.match(mine, /--font:&quot;axp-kappa\.forge-Grenze-Bold&quot;/);
 });
 
 test("theme card: a theme file compile can't use still draws (as Midnight), with no throw", () => {

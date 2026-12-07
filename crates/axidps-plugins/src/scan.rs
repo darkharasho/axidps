@@ -255,6 +255,16 @@ fn check_theme_file(
     check_theme(&bytes, families).map_err(|p| p.iter().map(|p| line(p)).collect())
 }
 
+/// Note theme file `t`'s id in `seen`; the problem line if an earlier file of the pack has it.
+fn duplicate_id<'a>(seen: &mut Vec<(String, &'a str)>, t: &'a str, theme: &Value) -> Option<String> {
+    let id = theme["id"].as_str().unwrap_or_default().to_owned();
+    if let Some((_, other)) = seen.iter().find(|(i, _)| *i == id) {
+        return Some(format!("themes: \"{t}\": id: \"{id}\" is used by \"{other}\""));
+    }
+    seen.push((id, t));
+    None
+}
+
 /// A pack's checked themes (fonts are checked first, so a theme can name them). The error is the
 /// plugin's `error`.
 fn load_content(dir: &Path, m: &Manifest) -> Result<Vec<Value>, String> {
@@ -263,9 +273,15 @@ fn load_content(dir: &Path, m: &Manifest) -> Result<Vec<Value>, String> {
     }
     let families: Vec<String> = read_fonts(dir, m)?.into_iter().map(|f| f.family).collect();
     let mut out = Vec::new();
+    let mut seen: Vec<(String, &str)> = Vec::new();
     for t in &m.themes {
         match check_theme_file(dir, t, &families) {
-            Ok(c) => out.push(c.theme),
+            Ok(c) => {
+                if let Some(e) = duplicate_id(&mut seen, t, &c.theme) {
+                    return Err(e);
+                }
+                out.push(c.theme)
+            }
             Err(lines) => {
                 let prefix = format!("themes: \"{t}\": ");
                 let joined: Vec<&str> = lines
@@ -293,9 +309,15 @@ pub fn check_content(dir: &Path, m: &Manifest) -> (Vec<String>, Vec<String>) {
             m.fonts.iter().map(|f| font_family(f)).collect()
         }
     };
+    let mut seen: Vec<(String, &str)> = Vec::new();
     for t in &m.themes {
         match check_theme_file(dir, t, &families) {
-            Ok(c) => warnings.extend(c.warnings.iter().map(|w| format!("themes: \"{t}\": {w}"))),
+            Ok(c) => {
+                if let Some(e) = duplicate_id(&mut seen, t, &c.theme) {
+                    problems.push(e);
+                }
+                warnings.extend(c.warnings.iter().map(|w| format!("themes: \"{t}\": {w}")))
+            }
             Err(lines) => problems.extend(lines),
         }
     }
@@ -303,7 +325,7 @@ pub fn check_content(dir: &Path, m: &Manifest) -> (Vec<String>, Vec<String>) {
 }
 
 /// The fonts of every plugin in `plugins` that loads (`loadable`), as the `{plugin, family, data}`
-/// list the page registers: `family` is `"<id> <Family>"` so two packs can't clash, `data` a
+/// list the page registers: `family` is `"axp-<id>-<Family>"` so two packs can't clash, and no bundled family can be matched, `data` a
 /// `data:` URL. The caller passes the plugins it wants (the host: the enabled ones). A font that
 /// can no longer be read is left out.
 pub fn pack_fonts(plugins: &[Plugin]) -> Vec<Value> {
@@ -323,7 +345,7 @@ pub fn pack_fonts(plugins: &[Plugin]) -> Vec<Value> {
         for f in fonts {
             out.push(json!({
                 "plugin": m.id,
-                "family": format!("{} {}", m.id, f.family),
+                "family": format!("axp-{}-{}", m.id, f.family),
                 "data": format!(
                     "data:font/{};base64,{}",
                     f.kind,
@@ -645,6 +667,39 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_theme_id_is_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let d = theme_pack(t.path(), "dup.pack", &forge(), &[]);
+        fs::write(d.join("u.json"), serde_json::to_vec(&forge()).unwrap()).unwrap();
+        let m = json!({"id": "dup.pack", "name": "n", "version": "1.0.0", "api": 2, "windows": [],
+            "themes": ["t.json", "u.json"]});
+        fs::write(d.join(MANIFEST_FILE), m.to_string()).unwrap();
+        let r = scan(&t.path().join("none"), t.path());
+        assert_eq!(
+            r[0].error.as_deref(),
+            Some("themes: \"u.json\": id: \"forge\" is used by \"t.json\"")
+        );
+        let (problems, _) = check_content(&d, r[0].manifest.as_ref().unwrap());
+        assert_eq!(problems, vec!["themes: \"u.json\": id: \"forge\" is used by \"t.json\"".to_string()]);
+    }
+
+    #[test]
+    fn pack_font_family_cannot_clash_with_a_bundled_one() {
+        let t = tempfile::tempdir().unwrap();
+        theme_pack(t.path(), "fira", &forge(), &[("Code.ttf", vec![0, 1, 0, 0, 1])]);
+        theme_pack(t.path(), "ibm", &forge(), &[("Plex Sans.ttf", vec![0, 1, 0, 0, 1])]);
+        let r = scan(&t.path().join("none"), t.path());
+        let f = pack_fonts(&r);
+        assert_eq!(f.len(), 2, "{f:?}");
+        for x in &f {
+            let fam = x["family"].as_str().unwrap().to_lowercase();
+            for b in ["fira code", "ibm plex sans", "lato", "cinzel"] {
+                assert_ne!(fam, b);
+            }
+        }
+    }
+
+    #[test]
     fn font_sniffed_not_trusted_by_name() {
         let t = tempfile::tempdir().unwrap();
         theme_pack(t.path(), "png.pack", &forge(), &[("f.ttf", b"\x89PNG\r\n\x1a\n".to_vec())]);
@@ -681,10 +736,10 @@ mod tests {
         let f = pack_fonts(&r);
         assert_eq!(f.len(), 2, "{f:?}");
         let g = f.iter().find(|x| x["plugin"] == "forge.pack").unwrap();
-        assert_eq!(g["family"], "forge.pack G-Bold");
+        assert_eq!(g["family"], "axp-forge.pack-G-Bold");
         assert_eq!(g["data"], "data:font/woff2;base64,d09GMgcHBwc=");
         let l = f.iter().find(|x| x["plugin"] == "plain.pack").unwrap();
-        assert_eq!(l["family"], "plain.pack L");
+        assert_eq!(l["family"], "axp-plain.pack-L");
         assert!(l["data"].as_str().unwrap().starts_with("data:font/ttf;base64,"));
         assert!(pack_fonts(&[]).is_empty());
     }

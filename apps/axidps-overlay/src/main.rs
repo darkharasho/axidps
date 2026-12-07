@@ -2503,7 +2503,7 @@ mod tests {
         let (plugins, fonts) = call.split_once(";").unwrap();
         assert!(plugins.starts_with("axidps.plugins("), "{call}");
         assert!(fonts.starts_with("axidps.packFonts([{\"plugin\":"), "{fonts}");
-        assert!(fonts.contains("\"family\":\"forge.pack F\""), "{fonts}");
+        assert!(fonts.contains("\"family\":\"axp-forge.pack-F\""), "{fonts}");
         assert!(fonts.contains("data:font/woff2;base64,"), "{fonts}");
     }
 

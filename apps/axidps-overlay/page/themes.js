@@ -228,7 +228,7 @@ const axidpsThemes = (() => {
   // ---- content packs' themes and fonts ----------------------------------------------------------
 
   // A pack font's CSS family name with only safe characters ([\w .-]; anything else dropped), as
-  // the page registers it and theme stacks name it. The host scopes it: "<pluginId> <Family>".
+  // the page registers it and theme stacks name it. The host scopes it: "axp-<pluginId>-<Family>" (a prefix no bundled family has).
   const familyName = f => String(f == null ? "" : f).replace(/[^\w .-]/g, "");
   const FONT_DATA = /^data:font\/(woff2|ttf);base64,[A-Za-z0-9+/]+=*$/;
   // The host's pack fonts ([{plugin, family, data}], axidps.packFonts) that can be used, as
@@ -258,7 +258,7 @@ const axidpsThemes = (() => {
   }
   // One pack's fonts as compile's fontFamilies: the name a theme file uses -> the scoped family.
   function packFamilies(pluginId, fonts) {
-    const out = {}, pre = familyName(pluginId) + " ";
+    const out = {}, pre = "axp-" + familyName(pluginId) + "-";
     for (const f of goodFonts(fonts)) {
       const fam = f.family;
       if (f.plugin === pluginId && fam.startsWith(pre)) out[fam.slice(pre.length)] = fam;

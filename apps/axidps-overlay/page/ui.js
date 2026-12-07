@@ -6438,7 +6438,7 @@ window.axidps = {
     if (JSON.stringify(now) !== JSON.stringify(theme)) { applyTheme(); renderAll(); }
   },
   // The enabled packs' fonts (host: right after each plugin list; the preview: /_fonts.json):
-  // [{plugin, family: "<pluginId> <Family>", data: a data: URL}], as @font-face rules in one
+  // [{plugin, family: "axp-<pluginId>-<Family>", data: a data: URL}], as @font-face rules in one
   // <style id="pack-fonts">, replaced each time. The theme is applied again with them.
   packFonts(fonts) {
     packFontList = axidpsThemes.checkFonts(fonts);

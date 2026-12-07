@@ -842,9 +842,9 @@ test("storeModel filters by name, author and description, ignoring case", () => 
 test("storeModel: offline with no cached list says so; with one, the list stays", () => {
   const offline = ph.storeModel(storePayload([], { state: "offline", fetched: null }), "");
   assert.strictEqual(offline.state, "offline");
-  assert.strictEqual(offline.message, "Can't reach the plugin store. Installed plugins still work.");
+  assert.strictEqual(offline.message, "Can't reach the Marketplace. Installed plugins still work.");
   assert.deepStrictEqual(offline.cards, []);
-  assert.strictEqual(ph.storeModel(null, "").message, "Can't reach the plugin store. Installed plugins still work.");
+  assert.strictEqual(ph.storeModel(null, "").message, "Can't reach the Marketplace. Installed plugins still work.");
   const cached = ph.storeModel(storePayload([listing("a.one")], { state: "offline" }), "");
   assert.strictEqual(cached.cards.length, 1);
   assert.match(cached.message, /last/);
@@ -2666,7 +2666,7 @@ test("window.toggle with a hub page's id opens the hub on the plugin's page", ()
 // fonts from /_fonts.json; the page gets those as the host would send them (axidps.packFonts).
 test("fetchList: the preview's plugin list keeps themes, and its fonts go to packFonts", async () => {
   const list = [plugin("kappa.forge", { windows: [], themes: [{ format: 1, id: "forge" }] })];
-  const fonts = [{ plugin: "kappa.forge", family: "kappa.forge Grenze-Bold", data: "data:font/woff2;base64,AAAA" }];
+  const fonts = [{ plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" }];
   const got = [];
   const was = global.fetch;
   global.fetch = url => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/plugins.json" ? list : url === "/_fonts.json" ? fonts : null) });

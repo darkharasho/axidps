@@ -396,10 +396,10 @@
     return out;
   }
 
-  const OFFLINE = "Can't reach the plugin store. Installed plugins still work.";
+  const OFFLINE = "Can't reach the Marketplace. Installed plugins still work.";
   const STORE_TEXT = {
-    loading: "Loading the plugin store…",
-    offline: "Can't reach the plugin store right now. This is the list from last time.",
+    loading: "Loading the Marketplace…",
+    offline: "Can't reach the Marketplace right now. This is the list from last time.",
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
   // Permissions that need verification (`fight`, `squad` and `game` are basic): marked in the Store.

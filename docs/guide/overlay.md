@@ -382,10 +382,10 @@ Plugins add windows, or settings pages in the hub. axidps comes with three:
 
 The **Marketplace** has three sections: **Plugins**, **Cursors** and **Themes**. Plugins are
 windows and settings that run code. Cursors and Themes are packs of cursor images and looks.
-A pack with only cursors or themes shows **No code: themes only** (or cursors), because it runs nothing. A plugin
+A pack with only cursors or themes shows **No code** (themes only, cursors only, or both), because it runs nothing. A plugin
 that brings themes or cursors as well as code shows under Plugins too, with its trust label.
 Each section has three views. **Discover** shows the newest item you don't have at
-the top, then every item in the section as cards. **Installed** lists the plugins you have,
+the top, then every item in the section as cards. **Installed** lists what you have in that section,
 including the ones that come with axidps, and whether each is on. **Updates** lists the ones
 with a new version, with **Update all**. Search the section by name, author, description or tag;
 the round-arrow button checks the store for new plugins and versions. Click a plugin for its

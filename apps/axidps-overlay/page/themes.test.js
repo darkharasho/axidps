@@ -159,9 +159,9 @@ test("edgeGlow and titleSeam with fewer colours", () => {
 
 test("pack fonts take their scoped family; unknown fonts fall back to IBM Plex Sans", () => {
   const base = byId("midnight");
-  const c = Th.compile({...base, font: "Grenze-Bold", titleFont: "Grenze-Bold"}, {"Grenze-Bold": "kappa.forge Grenze-Bold"});
-  assert.strictEqual(c.s.font, '"kappa.forge Grenze-Bold", ' + SYS);
-  assert.strictEqual(c.s.tfont, '"kappa.forge Grenze-Bold", ' + SYS);
+  const c = Th.compile({...base, font: "Grenze-Bold", titleFont: "Grenze-Bold"}, {"Grenze-Bold": "axp-kappa.forge-Grenze-Bold"});
+  assert.strictEqual(c.s.font, '"axp-kappa.forge-Grenze-Bold", ' + SYS);
+  assert.strictEqual(c.s.tfont, '"axp-kappa.forge-Grenze-Bold", ' + SYS);
   assert.strictEqual(Th.compile({...base, font: "Nope"}).s.font, '"IBM Plex Sans", ' + SYS);
   assert.strictEqual(Th.compile({...base, titleFont: "Cinzel"}).s.tfont, "Cinzel, Georgia, serif");
 });
@@ -247,7 +247,7 @@ const forgeFile = (extra) => Object.assign({}, byId("midnight"), {id: "forge", l
   colours: Object.assign({}, byId("midnight").colours, {bg: "#ff0000"})}, extra);
 const forgePack = (extra) => Object.assign({id: "kappa.forge", name: "Kappa's Forge", version: "1.0.0", windows: [],
   themes: [forgeFile()]}, extra);
-const FORGE_FONTS = [{plugin: "kappa.forge", family: "kappa.forge Grenze-Bold", data: "data:font/woff2;base64,AAAA"}];
+const FORGE_FONTS = [{plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"}];
 
 test("allThemes: built-ins first, then each pack's themes with its id and name", () => {
   const all = Th.allThemes([{id: "x.plain", name: "Plain", themes: []}, forgePack()], FORGE_FONTS);
@@ -256,7 +256,7 @@ test("allThemes: built-ins first, then each pack's themes with its id and name",
   assert.deepStrictEqual(all[9].pack, {id: "kappa.forge", name: "Kappa's Forge"});
   assert.strictEqual(all[9].theme.label, "Forge");
   assert.strictEqual(all[9].theme.t[0], "#ff0000");
-  assert.strictEqual(all[9].theme.s.font, '"kappa.forge Grenze-Bold", ' + SYS);
+  assert.strictEqual(all[9].theme.s.font, '"axp-kappa.forge-Grenze-Bold", ' + SYS);
   // A pack with an error, a bad entry or no themes adds nothing; a bad file is skipped, not Midnight.
   const odd = Th.allThemes([null, {id: "a.b", error: "broken", themes: [forgeFile()]}, {id: "c.d", themes: "no"},
     {id: "e.f", themes: [{id: "Bad Id"}, forgeFile({id: "ok"})]}], []);
@@ -301,25 +301,25 @@ test("rowBars is keyed by the theme's full id", () => {
 
 test("fontFaceCss: one rule per font, family names kept to safe characters", () => {
   const css = Th.fontFaceCss([
-    {plugin: "kappa.forge", family: "kappa.forge Grenze-Bold", data: "data:font/woff2;base64,AAAA"},
-    {plugin: "kappa.forge", family: 'kappa.forge Evil"}body{x', data: "data:font/ttf;base64,QUJD"},
-    {plugin: "kappa.forge", family: "kappa.forge Bad", data: "data:text/css;base64,AAAA"},
-    {plugin: "kappa.forge", family: "kappa.forge Worse", data: "data:font/ttf;base64,AA)AA"},
+    {plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"},
+    {plugin: "kappa.forge", family: 'axp-kappa.forge-Evil"}body{x', data: "data:font/ttf;base64,QUJD"},
+    {plugin: "kappa.forge", family: "axp-kappa.forge-Bad", data: "data:text/css;base64,AAAA"},
+    {plugin: "kappa.forge", family: "axp-kappa.forge-Worse", data: "data:font/ttf;base64,AA)AA"},
     null,
   ]);
   assert.strictEqual(css,
-    '@font-face { font-family: "kappa.forge Grenze-Bold"; src: url(data:font/woff2;base64,AAAA) format("woff2"); }\n' +
-    '@font-face { font-family: "kappa.forge Evilbodyx"; src: url(data:font/ttf;base64,QUJD) format("truetype"); }');
+    '@font-face { font-family: "axp-kappa.forge-Grenze-Bold"; src: url(data:font/woff2;base64,AAAA) format("woff2"); }\n' +
+    '@font-face { font-family: "axp-kappa.forge-Evilbodyx"; src: url(data:font/ttf;base64,QUJD) format("truetype"); }');
   assert.strictEqual(Th.fontFaceCss(undefined), "");
 });
 
 test("themeFonts: only the fonts the theme uses, for plugin frames' look", () => {
-  const fonts = FORGE_FONTS.concat({plugin: "kappa.forge", family: "kappa.forge Other", data: "data:font/ttf;base64,QQ=="},
+  const fonts = FORGE_FONTS.concat({plugin: "kappa.forge", family: "axp-kappa.forge-Other", data: "data:font/ttf;base64,QQ=="},
     {plugin: "x.y", family: "x.y Grenze-Bold", data: "data:font/ttf;base64,QQ=="});
   const t = Th.resolveTheme("kappa.forge/forge", [forgePack()], fonts);
-  assert.deepStrictEqual(Th.themeFonts(t, fonts), [{family: "kappa.forge Grenze-Bold", data: "data:font/woff2;base64,AAAA"}]);
+  assert.deepStrictEqual(Th.themeFonts(t, fonts), [{family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"}]);
   const t2 = Th.resolveTheme("kappa.forge/forge", [forgePack({themes: [forgeFile({font: "Lato", titleFont: "Other"})]})], fonts);
-  assert.deepStrictEqual(Th.themeFonts(t2, fonts).map(f => f.family), ["kappa.forge Other"]);
+  assert.deepStrictEqual(Th.themeFonts(t2, fonts).map(f => f.family), ["axp-kappa.forge-Other"]);
   assert.deepStrictEqual(Th.themeFonts(compiled("break"), fonts), []);
   // A pack can't use another pack's font.
   const t3 = Th.resolveTheme("x.z/forge", [{id: "x.z", name: "Z", themes: [forgeFile()]}], fonts);
@@ -332,7 +332,7 @@ const STACK_PLEX = '"IBM Plex Sans", ' + SYS;
 test("hub isolation: a pack theme's bg and font don't reach the hub", () => {
   const t = Th.resolveTheme("kappa.forge/forge", [forgePack()], FORGE_FONTS);
   assert.strictEqual(t.t[0], "#ff0000");
-  assert.match(t.s.font, /kappa\.forge Grenze-Bold/);
+  assert.match(t.s.font, /axp-kappa\.forge-Grenze-Bold/);
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const hub = /\.win\[data-id="hub"\] \{([^}]*)\}/.exec(html);
   assert.ok(hub, "the hub's own rule");
@@ -340,6 +340,10 @@ test("hub isolation: a pack theme's bg and font don't reach the hub", () => {
   assert.match(hub[1], /--font: "IBM Plex Sans"/);
   assert.match(hub[1], /--bg-modal: #12151b;/);
   assert.match(hub[1], /--nav-modal: #161a21;/);
+  assert.match(hub[1], /--tip: #0b0d11;/);
+  // Every theme variable a hub element reads is pinned by the hub rule: .tip reads --tip.
+  for (const v of ["bg", "bar", "raise", "line", "line-hi", "text", "title", "dim", "accent", "tip"])
+    assert.match(hub[1], new RegExp("--" + v + ":"), "--" + v + " pinned");
   const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
   for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
     const sel = m[1].replace(/\/\*[\s\S]*?\*\//g, "").trim();
@@ -352,12 +356,12 @@ test("hub isolation: a pack theme's bg and font don't reach the hub", () => {
 // theme's fonts are a lookup after that: lookOf runs on every render (each feed tick).
 test("pack fonts are checked once per list; themeFonts is cached per (theme, list)", () => {
   let reads = 0;
-  const font = {plugin: "kappa.forge", family: "kappa.forge Grenze-Bold"};
+  const font = {plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold"};
   Object.defineProperty(font, "data", {enumerable: true, get() { reads++; return "data:font/woff2;base64,AAAA"; }});
   const list = [font];
   const t = Th.resolveTheme("kappa.forge/forge", [forgePack()], list);
   const first = Th.themeFonts(t, list);
-  assert.deepStrictEqual(first, [{family: "kappa.forge Grenze-Bold", data: "data:font/woff2;base64,AAAA"}]);
+  assert.deepStrictEqual(first, [{family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"}]);
   const n = reads;
   assert.ok(n > 0);
   assert.strictEqual(Th.themeFonts(t, list), first, "the same array: no work the second time");

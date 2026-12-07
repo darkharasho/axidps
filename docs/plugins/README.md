@@ -307,8 +307,8 @@ give it `"windows": []`, no permissions and no network, and the Marketplace mark
   512 KB each and 1 MB together). Both need `"api": 2`.
 - While the plugin is on, its themes show on the Appearance page under its name. Nothing changes
   until the player picks one; the choice remembers which plugin it came from.
-- If the plugin is turned off or removed while its theme is in use, the windows fall back to
-  Midnight. The choice is kept, and the theme comes back when the pack does.
+- If the plugin is turned off or removed while its theme (or font) is in use, the windows fall back to
+  Midnight. This applies to pack fonts only: a bundled font is always there. The choice is kept, and the theme comes back when the pack does.
 - A pack theme styles the overlay windows only. The hub always keeps its own colours and font.
 - A pack may also have windows and permissions, and may bring cursors too. It then shows under
   Plugins in the Marketplace as well, with its trust label.
@@ -321,7 +321,7 @@ One theme per file, at most 8 KB, as JSON. Colours are `#rrggbb`; `accent-soft` 
 | Key | Required | Rules |
 | --- | --- | --- |
 | `format` | yes | `1`. A newer number makes the theme "need a newer AxiDPS". |
-| `id` | yes | 1–32 characters of `a-z 0-9 -`. |
+| `id` | yes | 1–32 characters of `a-z 0-9 -`. Unique within the pack: a second theme file with the same `id` is refused. |
 | `label` | yes | The name players see: 1–32 characters, no `<` or `>`. Sentence case. |
 | `colours` | yes | All 19 colours below. |
 | `font` | yes | A bundled font (`IBM Plex Sans`, `Fira Code`, `Lato`, `Cinzel`, or `system` for the platform's UI font) or one of the pack's own fonts, by file name without the extension. |
@@ -339,7 +339,7 @@ One theme per file, at most 8 KB, as JSON. Colours are `#rrggbb`; `accent-soft` 
 | `bars` | no | `plain`, `glass` or `blood`. |
 | `blood` | with `bars: "blood"` only | The six bar stops `from`, `to`, `end`, `meFrom`, `meTo`, `meEnd`, each `#rrggbb`. Left out, they come from `accent` and `accent-line`. Only allowed with `"bars": "blood"`. |
 | `caps` | no | `true` for uppercase titles and headers. |
-| `nameEdge` | no | `true` to draw an edge behind names. |
+| `nameEdge` | no | `false` hides the class-colour edge on names (shown by default). |
 | `meName` | no | A colour name from the list below: the colour of your own name. |
 | `effects` | no | `windowLight` (`#rrggbb`), `edgeGlow` (1–3 colours), `titleSeam` (1 or 2 colours: the seam, then the title bar's bottom border) and `icons` (`colour` or `bleach`). |
 | `look` | no | `opacity` (0.2–1) and `blur` (0, 1, 2 or 3): the see-through level and blur the theme starts with. |
@@ -368,5 +368,5 @@ uses IBM Plex Sans instead.
 `axidps plugin check <folder>` checks the manifest, every theme and every font. It prints a
 `problem:` line for each thing that stops the pack from loading (a missing key, a colour that is
 too dim) and a `warning:` line for what is ignored or adjusted (an unknown key, a number out of
-range), then `ok: <id> <version>`. `axidps plugin preview <folder>` shows the theme in the
-sample overlay.
+range). `ok: <id> <version>` prints only when there are no problems, and the command exits 0.
+`axidps plugin preview <folder>` shows the theme in the sample overlay.

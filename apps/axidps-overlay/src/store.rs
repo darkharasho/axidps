@@ -873,9 +873,9 @@ fn load_media(fetch: &dyn Fetch, dir: &Path, job: &MediaJob) -> Result<Vec<u8>, 
     Ok(bytes)
 }
 
-/// The page call answering `job`: a `data:` URL for an image, the text for a README, or why not.
 const CUR_ERROR: &str = "it isn't a cursor AxiDPS can show";
 
+/// The page call answering `job`: a `data:` URL for an image, the text for a README, or why not.
 fn media_call(job: &MediaJob, got: Result<Vec<u8>, String>) -> String {
     let mut v = json!({"id": job.id, "key": job.key});
     match got {

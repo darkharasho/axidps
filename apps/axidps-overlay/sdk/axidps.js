@@ -191,7 +191,7 @@ b, strong { font-weight: 600; }
         fontStyle = doc.createElement("style");
         (doc.head || doc.documentElement).appendChild(fontStyle);
       }
-      fontStyle.textContent = css;
+      if (fontStyle.textContent !== css) fontStyle.textContent = css;
     }
     let inPage = false; // a page in the hub's Options (the `frame` event): the hub's own text size
     function applyLook(l) {
