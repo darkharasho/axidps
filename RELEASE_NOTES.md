@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.1 — December 6, 2026
+
+Players who leave the squad before a fight ends keep their stats in the log.
+
+## Fixed
+
+- **Squad leavers lost their stats.** If someone joined the squad during a fight and left before the log was saved, the log treated them as an outside ally, and log tools such as Elite Insights dropped everything they did, kills and downs included. They now keep their place in the squad and all their stats. (#153)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.0 — December 6, 2026
 
 The plugin store is now the Marketplace, with sections for plugins, cursors and themes.
