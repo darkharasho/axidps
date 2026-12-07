@@ -4268,6 +4268,21 @@ function hubPageEl(root, fullId) {
   hubPageEls.set(fullId, el);
   return el;
 }
+// Show or hide an Options page. Servo can keep a stale style for a page that was hidden when it
+// was added (computed display "block" under an inline "display: none"), and setting the same
+// value again changes nothing, so the next plugin's page showed under the current one. When the
+// computed display disagrees, clear the value and set it again; that makes Servo restyle it.
+let stalePageWarned = false;
+function showPage(el, on) {
+  const want = on ? "" : "none";
+  el.style.display = want;
+  if ((getComputedStyle(el).display === "none") === on) {
+    if (!stalePageWarned) { stalePageWarned = true; console.warn(`hub page ${el.dataset.op}: stale style, restyled`); }
+    el.style.display = on ? "none" : "";
+    void el.offsetHeight;
+    el.style.display = want;
+  }
+}
 const putHtml = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };
 // The Options tab: the left list (axidpsHub.optionNav) and the chosen page. A plugin page's header
 // has its title, what it does and asks for, and its on/off switch (the card's Turn on / Turn off);
@@ -4310,7 +4325,7 @@ function renderOptions(w) {
   putHtml(w.body.querySelector(".plugbot"), pp.bot);
   w.body.querySelector('section[data-tab="options"] .optpage').classList.toggle("plugmode", !!mine);
   w.body.querySelectorAll('section[data-tab="options"] .opage').forEach(el => {
-    el.style.display = (mine ? mine.has(el.dataset.op) : el.dataset.op === nav.sel) ? "" : "none";
+    showPage(el, mine ? mine.has(el.dataset.op) : el.dataset.op === nav.sel);
   });
   // Notifications: each plugin's own switches, a link to its page.
   const rows = (w.storeRows || []).filter(r => r.installed && r.toggle === "disable");
