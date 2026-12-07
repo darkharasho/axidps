@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.3 — December 7, 2026
+
+Find the AxiDPS Discord from the hub.
+
+## New
+
+- **Join our Discord.** Software update has a new **Discord** row next to Welcome tour. **Join** opens the AxiDPS Discord in your browser, where you can ask questions, report bugs and hear about new versions first. Settings search finds it too. (#156)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.2 — December 6, 2026
 
 The Marketplace now lists what other players use most first.
