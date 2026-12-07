@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.6 — December 7, 2026
+
+A fix for the Obsidian theme in merged windows.
+
+## Fixed
+
+- **Obsidian lava line in merged windows.** The Obsidian theme drew its lava line under every pane of a merged window. It now draws one line along the bottom of the whole window. (#159)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.5 — December 7, 2026
 
 A smoother overlay, especially the hub.
