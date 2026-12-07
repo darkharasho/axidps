@@ -276,6 +276,7 @@ store and they update and uninstall like any other plugin. List the files in `cu
 }
 ```
 
+- The Marketplace shows up to 6 of the pack's cursors (`.cur` or `.png`) as previews.
 - Use `.cur` files with an image for each size you care about (32, 48, 64, 96 and 128) and the
   hotspot on the tip. A `.png` has one image and its hotspot at the top left.
 - While the plugin is on, the Cursors page lists its files under its name. Nothing changes until

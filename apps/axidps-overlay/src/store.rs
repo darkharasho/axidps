@@ -874,11 +874,29 @@ fn load_media(fetch: &dyn Fetch, dir: &Path, job: &MediaJob) -> Result<Vec<u8>, 
 }
 
 /// The page call answering `job`: a `data:` URL for an image, the text for a README, or why not.
+const CUR_ERROR: &str = "it isn't a cursor AxiDPS can show";
+
 fn media_call(job: &MediaJob, got: Result<Vec<u8>, String>) -> String {
     let mut v = json!({"id": job.id, "key": job.key});
     match got {
         Err(e) => v["error"] = e.into(),
         Ok(b) if job.item.readme => v["text"] = String::from_utf8_lossy(&b).into_owned().into(),
+        Ok(b) if index::extension(&job.item.media.url).as_deref() == Some("cur") => {
+            // A page can't draw a .cur: answer its best image near 32 px as a PNG.
+            match axidps_cursors::image::decode(&b, "cur") {
+                Ok(images) => {
+                    let img = axidps_cursors::image::pick(&images, 32).or_else(|| images.iter().max_by_key(|i| i.w * i.h));
+                    match img {
+                        Some(img) => v["data"] = axidps_cursors::image::png_data_url(img).into(),
+                        None => v["error"] = CUR_ERROR.into(),
+                    }
+                }
+                Err(e) => {
+                    println!("store: media {} {}: {}", crate::log_id(&job.id), clean(&job.key), clean(&e));
+                    v["error"] = CUR_ERROR.into();
+                }
+            }
+        }
         Ok(b) => {
             use base64::Engine;
             let mime = match index::extension(&job.item.media.url).as_deref() {
@@ -1839,6 +1857,53 @@ mod tests {
         assert_eq!(card(&p)["media"]["cursors"], json!(["cursor0"]));
         let r = ask_media(&mut s, "cursor0");
         assert_eq!(r["data"], format!("data:image/png;base64,{}", STANDARD.encode(b"cur0")));
+    }
+
+    /// A one-image 32 bpp 1x1 `.cur`.
+    fn tiny_cur() -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend(40u32.to_le_bytes());
+        d.extend(1i32.to_le_bytes());
+        d.extend(2i32.to_le_bytes());
+        d.extend(1u16.to_le_bytes());
+        d.extend(32u16.to_le_bytes());
+        d.extend([0u8; 24]);
+        d.extend([10, 20, 30, 255]);
+        d.extend([0u8; 4]);
+        let mut out = vec![0, 0, 2, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0];
+        out.extend((d.len() as u32).to_le_bytes());
+        out.extend(22u32.to_le_bytes());
+        out.extend(d);
+        out
+    }
+
+    #[test]
+    fn cursor_media_cur_answers_png() {
+        let t = t();
+        let cur = tiny_cur();
+        let v = t.publish("1.0.0", &[]);
+        let fields = json!({"repo": "someone/card", "cursor_media": [media(&t, "c0.cur", &cur)]});
+        t.serve_with(vec![v], fields, json!({}));
+        let mut s = t.store();
+        ask(&mut s, json!("refresh"));
+        let r = ask_media(&mut s, "cursor0");
+        assert!(r["data"].as_str().unwrap().starts_with("data:image/png;base64,"), "{r}");
+        // The cache keeps the raw .cur.
+        let cached = t.config.join("store/media").join(install::sha256_hex(&cur));
+        assert_eq!(std::fs::read(cached).unwrap(), cur);
+    }
+
+    #[test]
+    fn cursor_media_bad_cur_errors() {
+        let t = t();
+        let v = t.publish("1.0.0", &[]);
+        let fields = json!({"repo": "someone/card", "cursor_media": [media(&t, "c0.cur", b"garbage bytes")]});
+        t.serve_with(vec![v], fields, json!({}));
+        let mut s = t.store();
+        ask(&mut s, json!("refresh"));
+        let r = ask_media(&mut s, "cursor0");
+        assert_eq!(r["error"], "it isn't a cursor AxiDPS can show");
+        assert!(r.get("data").is_none());
     }
 
     #[test]

@@ -288,7 +288,7 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
     let mut bad = |what: &str, e: String| skipped.push(clean(&format!("{id} {what} skipped: {e}")));
     let thumbnail = match o.get("thumbnail") {
         None | Some(Value::Null) => None,
-        Some(m) => media(m, &repo, MAX_IMAGE, true).map_err(|e| bad("thumbnail", e)).ok(),
+        Some(m) => media(m, &repo, MAX_IMAGE, true, false).map_err(|e| bad("thumbnail", e)).ok(),
     };
     let mut screenshots = Vec::new();
     match o.get("screenshots") {
@@ -299,7 +299,7 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
                     bad(&format!("screenshot {i}"), format!("more than {MAX_SCREENSHOTS}"));
                     continue;
                 }
-                match media(m, &repo, MAX_IMAGE, true) {
+                match media(m, &repo, MAX_IMAGE, true, false) {
                     Ok(m) => screenshots.push(m),
                     Err(e) => bad(&format!("screenshot {i}"), e),
                 }
@@ -316,7 +316,7 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
                     bad(&format!("cursor image {i}"), format!("more than {MAX_CURSOR_MEDIA}"));
                     continue;
                 }
-                match media(m, &repo, MAX_IMAGE, true) {
+                match media(m, &repo, MAX_IMAGE, true, true) {
                     Ok(m) => cursor_media.push(m),
                     Err(e) => bad(&format!("cursor image {i}"), e),
                 }
@@ -326,7 +326,7 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
     }
     let readme = match o.get("readme") {
         None | Some(Value::Null) => None,
-        Some(r) => match media(r, &repo, MAX_README, false) {
+        Some(r) => match media(r, &repo, MAX_README, false, false) {
             Err(e) => {
                 bad("readme", e);
                 None
@@ -341,7 +341,7 @@ fn listing(v: &Value, hidden: bool, skipped: &mut Vec<String>) -> Result<Listing
                                 bad("readme image", format!("{src}: more than {MAX_README_IMAGES}"));
                                 continue;
                             }
-                            match media(img, &repo, MAX_IMAGE, true) {
+                            match media(img, &repo, MAX_IMAGE, true, false) {
                                 Ok(i) => images.push((src.clone(), i)),
                                 Err(e) => bad("readme image", format!("{src}: {e}")),
                             }
@@ -436,15 +436,15 @@ fn contents(v: Option<&Value>) -> Option<Contents> {
 }
 
 /// One `{"url", "sha256", "size"}` under `repo`, at most `cap` bytes; `image` when it must be
-/// one of [`IMAGE_TYPES`].
-fn media(v: &Value, repo: &str, cap: u64, image: bool) -> Result<Media, String> {
+/// one of [`IMAGE_TYPES`] or, with `cur`, a `.cur` too.
+fn media(v: &Value, repo: &str, cap: u64, image: bool, cur: bool) -> Result<Media, String> {
     let o = v.as_object().ok_or("not an object")?;
     let url = str_of(o, "url")?;
     if !media_url_ok(&url, repo) {
         return Err(format!("url: must be {MEDIA_HOST}<repo>/... for the listing's repo"));
     }
-    if image && !extension(&url).is_some_and(|e| IMAGE_TYPES.contains(&e.as_str())) {
-        return Err("url: not a png, jpg, webp or gif".into());
+    if image && !extension(&url).is_some_and(|e| IMAGE_TYPES.contains(&e.as_str()) || (cur && e == "cur")) {
+        return Err(if cur { "url: not a cur, png, jpg, webp or gif" } else { "url: not a png, jpg, webp or gif" }.into());
     }
     let sha256 = str_of(o, "sha256")?;
     if !is_hash(&sha256) {
@@ -739,6 +739,25 @@ pub(crate) mod tests {
         let bytes = serde_json::to_vec(&v).unwrap();
         let idx = parse(&bytes, &sign_index(&bytes), &keys()).unwrap();
         assert_eq!(idx.plugins[0].cursor_media.len(), MAX_CURSOR_MEDIA);
+    }
+
+    #[test]
+    fn cursor_media_accepts_cur() {
+        let url = |p: &str| format!("https://raw.githubusercontent.com/someone/card/v1/{p}");
+        let e = |p: &str| json!({"url": url(p), "sha256": h('e'), "size": 3});
+        let v = json!({"plugins": [{"id": "someone.card", "repo": "someone/card",
+                                    "cursor_media": [e("a.cur"), e("b.png")],
+                                    "screenshots": [e("s.cur"), e("t.png")],
+                                    "thumbnail": e("th.cur"),
+                                    "versions": [ver("1.0.0", 'b')]}]});
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let idx = parse(&bytes, &sign_index(&bytes), &keys()).unwrap();
+        let p = &idx.plugins[0];
+        assert_eq!(p.cursor_media.len(), 2);
+        assert!(p.cursor_media[0].url.ends_with("a.cur"));
+        assert_eq!(p.screenshots.len(), 1, "a .cur screenshot is dropped");
+        assert!(p.thumbnail.is_none(), "a .cur thumbnail is dropped");
+        assert!(idx.skipped.iter().any(|s| s.contains("screenshot 0")), "{:?}", idx.skipped);
     }
 
     #[test]
