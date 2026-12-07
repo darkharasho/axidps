@@ -11,6 +11,7 @@ pub mod manifest;
 pub mod scan;
 pub mod serve;
 pub mod sign;
+pub mod theme;
 pub mod tree;
 pub mod trust;
 pub mod watch;
@@ -21,7 +22,7 @@ pub const MANIFEST_FILE: &str = "axidps-plugin.json";
 /// least one release of a newer one (docs/plugins/README.md, "API versions").
 pub const MIN_API: u32 = 1;
 /// The newest `api` this build loads. A newer axidps may add an api without dropping this one.
-pub const MAX_API: u32 = 1;
+pub const MAX_API: u32 = 2;
 
 /// Shown for a plugin whose `api` is newer than [`MAX_API`].
 pub const NEEDS_NEWER: &str = "needs a newer axidps";

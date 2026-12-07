@@ -1,5 +1,6 @@
 //! `axidps-plugin.json`: parsing and validation. `problems` reports every problem at once.
 
+use crate::theme::{MAX_FONTS, MAX_THEMES};
 use crate::{MAX_API, NEEDS_NEWER};
 use serde_json::Value;
 use std::path::Path;
@@ -94,6 +95,12 @@ pub struct Manifest {
     /// Cursor files the plugin brings (`.cur`/`.png` paths inside its folder): the Cursors page
     /// lists them beside the player's own. No permission: the player still picks each one.
     pub cursors: Vec<String>,
+    /// Theme files the plugin brings (`.json` paths inside its folder, at most
+    /// [`MAX_THEMES`]). Needs `api` 2. No permission: the player still picks each one.
+    pub themes: Vec<String>,
+    /// Font files the themes use (`.woff2`/`.ttf` paths inside its folder, at most
+    /// [`MAX_FONTS`]). Needs `api` 2.
+    pub fonts: Vec<String>,
 }
 
 /// A hotkey a plugin offers: the player binds a key to it in the hub, and the plugin's windows
@@ -382,11 +389,13 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
     }
 
     let cursors = parse_cursors(o, &mut out);
+    let themes = parse_themes(o, api, &mut out);
+    let fonts = parse_fonts(o, api, &mut out);
     let mut windows = Vec::new();
     match o.get("windows") {
         Some(Value::Array(a)) => {
-            // A cursor pack may have no window of its own.
-            if (a.is_empty() && cursors.is_empty()) || a.len() > 4 {
+            // A cursor or theme pack may have no window of its own.
+            if (a.is_empty() && cursors.is_empty() && themes.is_empty()) || a.len() > 4 {
                 let limit = if a.is_empty() {
                     "at least 1"
                 } else {
@@ -464,6 +473,8 @@ pub fn problems(bytes: &[u8], folder: &Path) -> Result<Manifest, Vec<String>> {
             channels,
             gw2api,
             cursors,
+            themes,
+            fonts,
         }),
         _ => Err(out),
     }
@@ -483,6 +494,49 @@ fn parse_cursors(o: &serde_json::Map<String, Value>, out: &mut Vec<String>) -> V
             out.push(format!("cursors: \"{c}\" must be a .cur or .png file"));
         } else if list[..i].contains(c) {
             out.push(format!("cursors: \"{c}\" is listed twice"));
+        }
+    }
+    list
+}
+
+/// The `themes` list: `.json` paths inside the plugin folder, each once. Needs `api` 2.
+fn parse_themes(o: &serde_json::Map<String, Value>, api: u32, out: &mut Vec<String>) -> Vec<String> {
+    let list = str_list(o, "themes", out);
+    if !list.is_empty() && api == 1 {
+        out.push("themes: a theme pack needs \"api\": 2".into());
+    }
+    if list.len() > MAX_THEMES {
+        out.push(format!("themes: {} given, at most {MAX_THEMES}", list.len()));
+    }
+    for (i, t) in list.iter().enumerate() {
+        if !valid_entry(t) {
+            out.push(format!("themes: \"{t}\" must be a path inside the plugin folder"));
+        } else if !t.to_ascii_lowercase().ends_with(".json") {
+            out.push(format!("themes: \"{t}\" must be a .json file"));
+        } else if list[..i].contains(t) {
+            out.push(format!("themes: \"{t}\" is listed twice"));
+        }
+    }
+    list
+}
+
+/// The `fonts` list: `.woff2` or `.ttf` paths inside the plugin folder, each once. Needs `api` 2.
+fn parse_fonts(o: &serde_json::Map<String, Value>, api: u32, out: &mut Vec<String>) -> Vec<String> {
+    let list = str_list(o, "fonts", out);
+    if !list.is_empty() && api == 1 {
+        out.push("fonts: a theme pack needs \"api\": 2".into());
+    }
+    if list.len() > MAX_FONTS {
+        out.push(format!("fonts: {} given, at most {MAX_FONTS}", list.len()));
+    }
+    for (i, f) in list.iter().enumerate() {
+        let lower = f.to_ascii_lowercase();
+        if !valid_entry(f) {
+            out.push(format!("fonts: \"{f}\" must be a path inside the plugin folder"));
+        } else if !lower.ends_with(".woff2") && !lower.ends_with(".ttf") {
+            out.push(format!("fonts: \"{f}\" must be a .woff2 or .ttf file"));
+        } else if list[..i].contains(f) {
+            out.push(format!("fonts: \"{f}\" is listed twice"));
         }
     }
     list
@@ -842,6 +896,7 @@ mod tests {
             error: None,
             trust: Default::default(),
             store: false,
+            themes: Vec::new(),
         }
     }
 
@@ -1198,8 +1253,8 @@ mod tests {
     }
 
     #[test]
-    fn api_2_listed_not_loaded() {
-        let m = parse(&with(|v| v["api"] = 2.into()), &tmp()).unwrap();
+    fn api_3_listed_not_loaded() {
+        let m = parse(&with(|v| v["api"] = 3.into()), &tmp()).unwrap();
         let p = plugin(m);
         assert_eq!(
             to_page_json(std::slice::from_ref(&p))[0]["error"],
@@ -1218,7 +1273,7 @@ mod tests {
     fn newer_api_with_other_errors_says_so_first() {
         let e = problems(
             &with(|v| {
-                v["api"] = 2.into();
+                v["api"] = 3.into();
                 v["id"] = "X".into();
             }),
             &tmp(),
@@ -1249,6 +1304,86 @@ mod tests {
         let many: Vec<String> = (0..=MAX_CURSORS).map(|i| format!("c{i}.cur")).collect();
         let e = parse(&with(|v| v["cursors"] = serde_json::json!(many)), &tmp()).unwrap_err();
         assert!(e.contains(&format!("at most {MAX_CURSORS}")), "{e}");
+    }
+
+    fn theme_pack(v: &mut Value, api: u32) {
+        v["api"] = api.into();
+        v["windows"] = serde_json::json!([]);
+        v["themes"] = serde_json::json!(["t.json"]);
+    }
+
+    #[test]
+    fn theme_pack_has_no_windows() {
+        let m = parse(&with(|v| theme_pack(v, 2)), &tmp()).unwrap();
+        assert!(m.windows.is_empty());
+        assert_eq!(m.themes, ["t.json"]);
+        assert!(parse(EXAMPLE.as_bytes(), &tmp()).unwrap().themes.is_empty(), "none unless listed");
+    }
+
+    #[test]
+    fn themes_need_api_2() {
+        let e = parse(&with(|v| theme_pack(v, 1)), &tmp()).unwrap_err();
+        assert!(e.contains("themes: a theme pack needs \"api\": 2"), "{e}");
+        let e = parse(&with(|v| {
+            v["api"] = 1.into();
+            v["fonts"] = serde_json::json!(["f.ttf"]);
+        }), &tmp()).unwrap_err();
+        assert!(e.contains("fonts: a theme pack needs \"api\": 2"), "{e}");
+    }
+
+    #[test]
+    fn fonts_rules() {
+        let ok = parse(&with(|v| {
+            theme_pack(v, 2);
+            v["fonts"] = serde_json::json!(["fonts/a.woff2", "B.TTF"]);
+        }), &tmp()).unwrap();
+        assert_eq!(ok.fonts, ["fonts/a.woff2", "B.TTF"]);
+        for (bad, why) in [
+            (serde_json::json!(["f.otf"]), "\"f.otf\" must be a .woff2 or .ttf file"),
+            (serde_json::json!(["../f.ttf"]), "inside the plugin folder"),
+            (serde_json::json!(["a.ttf", "a.ttf"]), "listed twice"),
+            (serde_json::json!(["a.ttf", "b.ttf", "c.ttf", "d.ttf", "e.ttf"]), "5 given, at most 4"),
+        ] {
+            let e = parse(&with(|v| {
+                theme_pack(v, 2);
+                v["fonts"] = bad.clone();
+            }), &tmp()).unwrap_err();
+            assert!(e.contains("fonts: ") && e.contains(why), "{bad}: {e}");
+        }
+        // Fonts alone don't make a pack.
+        let e = parse(&with(|v| {
+            v["api"] = 2.into();
+            v["windows"] = serde_json::json!([]);
+            v["fonts"] = serde_json::json!(["a.ttf"]);
+        }), &tmp()).unwrap_err();
+        assert!(e.contains("at least 1"), "{e}");
+    }
+
+    #[test]
+    fn themes_rules() {
+        let nine: Vec<String> = (0..9).map(|i| format!("t{i}.json")).collect();
+        let e = parse(&with(|v| {
+            theme_pack(v, 2);
+            v["themes"] = serde_json::json!(nine);
+        }), &tmp()).unwrap_err();
+        assert!(e.contains("themes: 9 given, at most 8"), "{e}");
+        for (bad, why) in [
+            (serde_json::json!(["t.txt"]), "\"t.txt\" must be a .json file"),
+            (serde_json::json!(["/t.json"]), "inside the plugin folder"),
+            (serde_json::json!(["t.json", "t.json"]), "listed twice"),
+        ] {
+            let e = parse(&with(|v| {
+                theme_pack(v, 2);
+                v["themes"] = bad.clone();
+            }), &tmp()).unwrap_err();
+            assert!(e.contains("themes: ") && e.contains(why), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn api_2_loads() {
+        assert!(crate::api_supported(2));
+        assert!(!crate::api_supported(3));
     }
 
     #[test]

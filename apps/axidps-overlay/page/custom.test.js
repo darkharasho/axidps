@@ -983,16 +983,12 @@ test("pctFrac: boon uptime and generation, and share columns; never stacks, tota
   assert.strictEqual(C.pctFrac("nope", "share", 5), null);
 });
 
-// Every theme's bad, good and window background, read from ui.js's THEMES.
+// Every theme's bad, good and window background: the built-in themes (themes.js, the THEMES ui.js
+// compiles).
 function themeInks() {
-  const fs = require("fs"), path = require("path");
-  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
-  const tokens = JSON.parse("[" + /const TOKENS = \[([^\]]*)\]/.exec(ui)[1].replace(/\s+/g, " ") + "]");
   const out = {};
-  for (const m of ui.matchAll(/\{id: "(\w+)", label: "[^"]*", t: \[([^\]]*)\]/g)) {
-    const t = JSON.parse("[" + m[2].replace(/\s+/g, " ") + "]");
-    out[m[1]] = {bad: t[tokens.indexOf("bad")], good: t[tokens.indexOf("good")], bg: t[tokens.indexOf("bg")]};
-  }
+  for (const f of require("./themes.js").BUILTIN)
+    out[f.id] = {bad: f.colours.bad, good: f.colours.good, bg: f.colours.bg};
   return out;
 }
 
@@ -1121,17 +1117,22 @@ test("icon header columns stay wide enough for the icon", () => {
 test("row bars follow the Row bars setting, in the windows and the sample alike", () => {
   const fs = require("fs"), path = require("path");
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
-  assert.match(ui, /function rowBar\(col, frac\) \{\n  if \(rowStyle\(\) === "line"\)/);
+  // rowBar draws in the player's theme and Row bars unless given another's (a Marketplace sample).
+  assert.match(ui, /function rowBar\(col, frac, th = theme, style = rowStyle\(\)\) \{\n  if \(style === "line"\)/);
   assert.match(ui, /const rowStyle = \(\) => saved\.rowBars\[theme\.id\] \|\| theme\.s\.rows;/);
   assert.doesNotMatch(ui.replace(/const rowStyle[^\n]*/, ""), /theme\.s\.rows/, "only rowStyle reads the theme's row style");
-  const sample = ui.slice(ui.indexOf("function lookSample("), ui.indexOf("function lookSample(") + 1600);
-  assert.match(sample, /rowStyle\(\) === "line" \? " rl" : ""/);
+  // The sample: lookSample hands the Row bars choice to hub-model's themeSampleHtml, which draws it.
+  const look = ui.slice(ui.indexOf("function lookSample("), ui.indexOf("function lookSample(") + 400);
+  assert.match(look, /rows: rowStyle\(\)/);
+  const hm = fs.readFileSync(path.join(__dirname, "hub-model.js"), "utf8");
+  const sample = hm.slice(hm.indexOf("function themeSampleHtml("), hm.indexOf("function themeSampleHtml(") + 2000);
+  assert.match(sample, /style === "line" \? " rl" : ""/);
   // Whole row: the bar goes on the table row (every cell), the name cell stays bare; the sample too.
   assert.match(ui, /const ROW_BARS = \[\["fill", "Full"\], \["line", "Line"\], \["row", "Whole row"\]\];/);
   assert.match(ui, /const rowAttr = \(col, frac\) => rowStyle\(\) === "row" \? ` style="background:\$\{rowBar\(col, frac\)\}"` : "";/);
   assert.equal((ui.match(/<tr class="p\$\{[^\n]*\$\{rowAttr\(/g) || []).length, 3, "every player/skill table row carries rowAttr");
   assert.doesNotMatch(ui, /<td class="l name"[^\n]*background:\$\{rowBar\(/, "name cells use nameBar, not rowBar");
-  assert.match(sample, /const whole = rowStyle\(\) === "row";/);
+  assert.match(sample, /whole = style === "row";/);
   assert.match(ui, /if \(sg\.dataset\.look === "rowBars"\) saved\.rowBars = \{\.\.\.saved\.rowBars, \[theme\.id\]: b\.dataset\.v\};/);
   assert.match(ui, /rowBars: \{\}, width: \{\}/);
 });

@@ -137,7 +137,7 @@ test("pluginRows carries the thumbnail, media, tags and page details", () => {
   const r2 = H.pluginRows([sc("c.d", "install")], [inst("mine")], "all", "").rows;
   for (const r of r2) {
     assert.strictEqual(r.thumbnail, null);
-    assert.deepStrictEqual(r.media, {thumbnail: null, screenshots: [], readme: null, readmeImages: {}});
+    assert.deepStrictEqual(r.media, {thumbnail: null, screenshots: [], cursors: [], readme: null, readmeImages: {}});
     assert.deepStrictEqual(r.tags, []);
     assert.strictEqual(r.icon, "plug");
   }
@@ -800,8 +800,8 @@ test("searchSettings matches all words and ranks label hits first", () => {
 test("searchSettings finds plugins by their store words", () => {
   const all = H.searchEntries({storeOnly: [{id: "b", title: "Objectives", description: "Righteous Indignation timers", tags: ["WvW"]}]});
   assert.deepStrictEqual(H.searchSettings("indignation", all).map(e => e.page), ["store:b"]);
-  // The setting named Install… first, then the store plugin found by its "install" word.
-  assert.deepStrictEqual(H.searchSettings("install", all).map(e => e.page), ["updates", "store:b"]);
+  // The setting named Install… first, then the Marketplace and the store plugin, by their "install" word.
+  assert.deepStrictEqual(H.searchSettings("install", all).map(e => e.page), ["updates", "store", "store:b"]);
 });
 
 test("search finds column header alignment and each window's own size settings", () => {
@@ -860,4 +860,114 @@ test("homePage: the sidebar page to open on next time (a window's or plugin's pa
   assert.strictEqual(H.homePage("store:a.b"), "store");
   assert.strictEqual(H.homePage("nope"), "windows");
   assert.strictEqual(H.homePage(undefined), "windows");
+});
+
+test("search finds Get more themes on Appearance", () => {
+  const hit = H.searchSettings("more themes", H.searchEntries({}))[0];
+  assert.deepStrictEqual([hit.label, hit.page, hit.anchor], ["Get more themes", "appearance", "more-themes"]);
+});
+
+// ---- the Marketplace ----
+
+test("the store page is the Marketplace", () => {
+  assert.deepStrictEqual(H.TOP_PAGES.find(p => p[0] === "store"), ["store", "Marketplace"]);
+  assert.strictEqual(H.PAGE_TITLE.store, "Marketplace");
+  assert.ok(H.sidebar({})[0].items.some(i => i.id === "store" && i.label === "Marketplace"));
+});
+
+test("an old saved page \"store\" still opens the Marketplace", () => {
+  assert.deepStrictEqual(H.pageKind("store"), {kind: "page", id: "store"});
+  assert.strictEqual(H.homePage("store"), "store");
+  assert.strictEqual(H.pageFallback("store", {windows: [], plugins: [], store: []}), "store");
+});
+
+test("search finds the Marketplace by themes, cursors and plugins", () => {
+  for (const q of ["themes", "cursors", "plugins", "marketplace", "store"]) {
+    const hits = H.searchSettings(q, H.searchEntries({}));
+    assert.ok(hits.some(e => e.page === "store" && e.label === "Marketplace"), q);
+  }
+  // Store-only listings say where they are.
+  const e = H.searchEntries({storeOnly: [{id: "a.b", title: "Forge", description: "", tags: [], sections: ["themes"]}]});
+  const hit = H.searchSettings("forge", e)[0];
+  assert.deepStrictEqual([hit.where, hit.page], ["Marketplace", "store:a.b"]);
+  assert.ok(H.searchSettings("themes", e).some(x => x.page === "store:a.b"), "a theme pack is found by 'themes'");
+});
+
+test("search finds Get more cursors: the Marketplace's Cursors section", () => {
+  const hit = H.searchSettings("more cursors", H.searchEntries({}))[0];
+  assert.deepStrictEqual([hit.label, hit.where, hit.page, hit.sec], ["Get more cursors", "Marketplace", "store", "cursors"]);
+  // Get more themes stays on Appearance, beside the themes.
+  assert.strictEqual(H.searchSettings("more themes", H.searchEntries({}))[0].page, "appearance");
+});
+
+test("pluginRows carries the Marketplace's fields", () => {
+  const c = {id: "t.p", title: "T", author: "a", description: "", version: "1.0.0", trust: "verified", uses: [], action: "install",
+    note: "", bad: false, busy: false, sections: ["themes", "cursors"], noCode: true, themes: [{id: "x"}],
+    trustLabel: "No code: themes and cursors", media: {thumbnail: null, screenshots: [], cursors: ["cursor0"], readme: null, readmeImages: {}}};
+  const r = H.pluginRows([c], [], "all", "").rows[0];
+  assert.deepStrictEqual([r.sections, r.noCode, r.themes, r.trustLabel], [["themes", "cursors"], true, [{id: "x"}], "No code: themes and cursors"]);
+  // Installed only on this computer: Plugins.
+  const local = H.pluginRows([], [{id: "m", card: {title: "M", lines: []}, bundled: false}], "all", "").rows[0];
+  assert.deepStrictEqual([local.sections, local.noCode, local.themes], [["plugins"], false, []]);
+});
+
+// A Marketplace theme card: the pack's first theme drawn as a small meter, scoped to the card.
+const Th = require("./themes.js");
+const card = extra => Object.assign({id: "kappa.forge", title: "Forge", author: "kappa", noCode: true,
+  trustLabel: "No code: themes only", themes: [Object.assign({}, Th.BUILTIN[0], {id: "forge", label: "Forge"})]}, extra);
+const bar = (c, f) => `linear-gradient(to right, ${c} ${f}%, transparent ${f}%)`;
+
+test("theme card: name, author, how many themes, and the action", () => {
+  const html = H.marketThemeCard(card(), {compile: Th.compile, bar, action: "<button>GET</button>"});
+  assert.match(html, /^<div class="mkcard"/);
+  assert.match(html, /data-s="kappa\.forge"/);
+  assert.match(html, /<b>Forge<\/b>/);
+  assert.match(html, /kappa · 1 theme</);
+  assert.match(html, /<button>GET<\/button>/);
+  // The theme's colours, set on the card's own sample only.
+  assert.match(html, /class="mkpv" style="--bg:#12151b;/);
+  const two = H.marketThemeCard(card({themes: [card().themes[0], Object.assign({}, card().themes[0], {id: "b"})]}), {compile: Th.compile, bar});
+  assert.match(two, /kappa · 2 themes</);
+});
+
+test("theme card escapes the pack's name, author and theme labels", () => {
+  const html = H.marketThemeCard(card({title: "<i>T</i>", author: "<u>a</u>",
+    themes: [Object.assign({}, Th.BUILTIN[0], {id: "forge", label: "<b>x</b>"})]}), {compile: Th.compile, bar});
+  assert.ok(!html.includes("<b>x</b>"), "the label isn't markup");
+  assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;"));
+  assert.ok(!html.includes("<i>T</i>") && !html.includes("<u>a</u>"));
+  // A big sample on the pack page, too.
+  const big = H.themeSampleHtml(Th.compile(Object.assign({}, Th.BUILTIN[0], {id: "forge", label: "<b>x</b>"})), {bar});
+  assert.ok(!big.includes("<b>x</b>") && big.includes("&lt;b&gt;x&lt;/b&gt;"));
+});
+
+test("theme card: a pack font the page doesn't have falls back to IBM Plex Sans", () => {
+  const t = Object.assign({}, Th.BUILTIN[0], {id: "forge", label: "Forge", font: "Grenze-Bold", titleFont: "Grenze-Bold"});
+  const html = H.marketThemeCard(card({themes: [t]}), {compile: Th.compile, bar});
+  const style = /class="mkpv" style="([^"]*)"/.exec(html)[1];
+  assert.match(style, /--font:&quot;IBM Plex Sans&quot;/);
+  assert.match(style, /--tfont:&quot;IBM Plex Sans&quot;/);
+  assert.ok(!/Grenze/.test(html));
+  // Installed and on, the pack's own font (its scoped family) is used.
+  const fams = {"Grenze-Bold": "axp-kappa.forge-Grenze-Bold"};
+  const mine = H.marketThemeCard(card({themes: [t]}), {compile: Th.compile, bar, fontFamilies: fams});
+  assert.match(mine, /--font:&quot;axp-kappa\.forge-Grenze-Bold&quot;/);
+});
+
+test("theme card: a theme file compile can't use still draws (as Midnight), with no throw", () => {
+  const html = H.marketThemeCard(card({themes: [{id: "x", colours: {bg: "url(x)"}}]}), {compile: Th.compile, bar});
+  assert.match(html, /--bg:#12151b/);
+  assert.ok(!html.includes("url("));
+  // No themes at all: the card still shows (no sample).
+  assert.match(H.marketThemeCard(card({themes: []}), {compile: Th.compile, bar}), /mkcard/);
+});
+
+// Fix round 1: a theme card for code (not No code) says how far it is trusted, quietly; a No code
+// pack's card doesn't (its page has the badge).
+test("theme card: code shows its trust label; No code doesn't", () => {
+  const code = H.marketThemeCard(card({noCode: false, trustLabel: "Unverified"}), {compile: Th.compile, bar});
+  assert.match(code, /<small>kappa · 1 theme · <span class="mktrust">Unverified<\/span><\/small>/);
+  const esc = H.marketThemeCard(card({noCode: false, trustLabel: "<i>x</i>"}), {compile: Th.compile, bar});
+  assert.ok(!esc.includes("<i>x</i>"));
+  assert.doesNotMatch(H.marketThemeCard(card(), {compile: Th.compile, bar}), /mktrust/);
 });

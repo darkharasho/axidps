@@ -842,9 +842,9 @@ test("storeModel filters by name, author and description, ignoring case", () => 
 test("storeModel: offline with no cached list says so; with one, the list stays", () => {
   const offline = ph.storeModel(storePayload([], { state: "offline", fetched: null }), "");
   assert.strictEqual(offline.state, "offline");
-  assert.strictEqual(offline.message, "Can't reach the plugin store. Installed plugins still work.");
+  assert.strictEqual(offline.message, "Can't reach the Marketplace. Installed plugins still work.");
   assert.deepStrictEqual(offline.cards, []);
-  assert.strictEqual(ph.storeModel(null, "").message, "Can't reach the plugin store. Installed plugins still work.");
+  assert.strictEqual(ph.storeModel(null, "").message, "Can't reach the Marketplace. Installed plugins still work.");
   const cached = ph.storeModel(storePayload([listing("a.one")], { state: "offline" }), "");
   assert.strictEqual(cached.cards.length, 1);
   assert.match(cached.message, /last/);
@@ -915,14 +915,14 @@ test("storeModel filters: All, Installed and Updates, with counts", () => {
     listing("i.old", { name: "Old", installed: "1.0.0", update: "1.1.0" }),
   ]);
   const ids = (f, q = "") => ph.storeModel(s, q, [], f).cards.map(c => c.id);
-  assert.deepStrictEqual(ph.storeModel(s, "").counts, { all: 4, installed: 2, updates: 1 });
+  assert.deepStrictEqual(ph.storeModel(s, "").counts, { all: 4, installed: 2, updates: 1, sections: { plugins: 4, cursors: 0, themes: 0 } });
   assert.strictEqual(ph.storeModel(s, "").filter, "all");
   assert.deepStrictEqual(ids("all"), ["a.new", "h.mine", "i.have", "i.old"]);
   assert.deepStrictEqual(ids("installed"), ["i.have", "i.old"]);
   assert.deepStrictEqual(ids("updates"), ["i.old"]);
   assert.deepStrictEqual(ids("nonsense"), ids("all"), "unknown filter: all");
   // Counts follow the search.
-  assert.deepStrictEqual(ph.storeModel(s, "old").counts, { all: 1, installed: 1, updates: 1 });
+  assert.deepStrictEqual(ph.storeModel(s, "old").counts, { all: 1, installed: 1, updates: 1, sections: { plugins: 1, cursors: 0, themes: 0 } });
   assert.deepStrictEqual(ids("installed", "have"), ["i.have"]);
 });
 
@@ -1143,7 +1143,7 @@ test("storeModel carries a listing's icon, tags, repo and cleaned media keys", (
   assert.strictEqual(a.icon, "shield");
   assert.strictEqual(a.repo, "o/one");
   assert.deepStrictEqual(a.tags, ["boons", "squad"]);
-  assert.deepStrictEqual(a.media, { thumbnail: "thumb", screenshots: ["shot0", "shot1"], readme: "readme",
+  assert.deepStrictEqual(a.media, { thumbnail: "thumb", screenshots: ["shot0", "shot1"], cursors: [], readme: "readme",
     readmeImages: { "docs/a.png": "img0" } });
   assert.deepStrictEqual(a.network, ["x.example"]);
   assert.ok(a.uses.some(u => u.text.startsWith("Talks to")));
@@ -1152,7 +1152,7 @@ test("storeModel carries a listing's icon, tags, repo and cleaned media keys", (
   assert.strictEqual(b.icon, "plug", "not an icon name");
   // A Lucide name the plugin picked goes through (the hub shows a plug for one it doesn't have).
   assert.strictEqual(ph.storeModel(s, "").cards.find(c => c.id === "a.three").icon, "alarm-clock");
-  assert.deepStrictEqual(b.media, { thumbnail: null, screenshots: [], readme: null, readmeImages: {} });
+  assert.deepStrictEqual(b.media, { thumbnail: null, screenshots: [], cursors: [], readme: null, readmeImages: {} });
   assert.deepStrictEqual(b.tags, []);
 });
 
@@ -1184,7 +1184,7 @@ test("a revoked install: action revoked, counted as installed, and it can still 
   const s = storePayload([listing("r.gone", { installed: "1.0.0" }), listing("a.new")]);
   const m = ph.storeModel(s, "", list, "installed");
   assert.deepStrictEqual(m.cards.map(c => [c.id, c.action]), [["r.gone", "revoked"]]);
-  assert.deepStrictEqual(m.counts, { all: 2, installed: 1, updates: 0 });
+  assert.deepStrictEqual(m.counts, { all: 2, installed: 1, updates: 0, sections: { plugins: 2, cursors: 0, themes: 0 } });
   const saved = { plugins: {}, pos: {}, open: {}, cfg: {} };
   const { h, sent, asked } = storeHost(s, saved, true);
   h.list = list;
@@ -2661,3 +2661,139 @@ test("window.toggle with a hub page's id opens the hub on the plugin's page", ()
   h.handle(hubEnt, { type: "toggle", window: "s" });
   assert.deepStrictEqual(opened, ["x.y"]);
 }));
+
+// R4: the browser preview (`axidps plugin preview`) lists plugins from /plugins.json and the pack
+// fonts from /_fonts.json; the page gets those as the host would send them (axidps.packFonts).
+test("fetchList: the preview's plugin list keeps themes, and its fonts go to packFonts", async () => {
+  const list = [plugin("kappa.forge", { windows: [], themes: [{ format: 1, id: "forge" }] })];
+  const fonts = [{ plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" }];
+  const got = [];
+  const was = global.fetch;
+  global.fetch = url => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/plugins.json" ? list : url === "/_fonts.json" ? fonts : null) });
+  try {
+    const h = Object.assign(Object.create(ph.host), { list: [], demoExtra: [], refresh() {},
+      env: { hosted: false, packFonts: f => got.push(f) } });
+    assert.strictEqual(await h.fetchList(), true);
+    assert.deepStrictEqual(h.list[0].themes, [{ format: 1, id: "forge" }]);
+    assert.deepStrictEqual(got, [fonts]);
+    // No fonts route (an older preview): an empty list, the plugins still load.
+    global.fetch = url => url === "/plugins.json" ? Promise.resolve({ ok: true, json: () => Promise.resolve(list) })
+      : Promise.resolve({ ok: false, json: () => Promise.resolve(null) });
+    got.length = 0;
+    assert.strictEqual(await h.fetchList(), true);
+    assert.deepStrictEqual(got, [[]]);
+  } finally { global.fetch = was; }
+});
+
+// ---- the Marketplace: Plugins, Cursors and Themes ----
+
+const mkTheme = (id, extra) => Object.assign({}, require("./themes.js").BUILTIN[0], { id, label: id }, extra);
+const pack = (id, contents, extra) => listing(id, Object.assign({ permissions: [], contents, noCode: true }, extra));
+
+test("storeModel sections: a row is in every section it qualifies for", () => {
+  const s = storePayload([
+    pack("t.only", { windows: 0, cursors: 0, fonts: 1, themes: [mkTheme("a"), mkTheme("b")] }),
+    listing("p.cur", { contents: { windows: 2, cursors: 3, fonts: 0, themes: [] }, noCode: false }),
+    pack("c.only", { windows: 0, cursors: 4, fonts: 0, themes: [] }),
+    pack("both", { windows: 0, cursors: 1, fonts: 0, themes: [mkTheme("c")] }),
+  ]);
+  const ids = sec => ph.storeModel(s, "", [], "all", sec).cards.map(c => c.id);
+  assert.deepStrictEqual(ids("plugins"), ["p.cur"]);
+  assert.deepStrictEqual(ids("cursors"), ["p.cur", "c.only", "both"]);
+  assert.deepStrictEqual(ids("themes"), ["t.only", "both"]);
+  assert.deepStrictEqual(ids("nonsense"), ids("plugins"), "anything else is Plugins");
+  assert.deepStrictEqual(ids(undefined), ids("plugins"));
+  const m = ph.storeModel(s, "", [], "all", "themes");
+  assert.strictEqual(m.section, "themes");
+  assert.deepStrictEqual(m.counts.sections, { plugins: 1, cursors: 3, themes: 2 });
+  // Every row, whatever the section: the hub's own lists (its sidebar and pages) need them all.
+  assert.deepStrictEqual(m.listed.map(c => c.id), ["t.only", "p.cur", "c.only", "both"]);
+  const t = m.cards[0];
+  assert.deepStrictEqual(t.sections, ["themes"]);
+  assert.strictEqual(t.noCode, true);
+  assert.deepStrictEqual(t.themes.map(x => x.id), ["a", "b"]);
+  assert.deepStrictEqual(ph.storeModel(s, "", [], "all", "cursors").cards[0].sections, ["plugins", "cursors"]);
+});
+
+test("storeModel: a row without contents (an old index) shows in Plugins", () => {
+  const s = storePayload([listing("old.one"), listing("bad.one", { contents: "lots" }),
+    listing("empty.one", { contents: { windows: 0, cursors: 0, fonts: 0, themes: [] } })]);
+  for (const id of ["old.one", "bad.one", "empty.one"]) {
+    const c = ph.storeModel(s, "", [], "all", "plugins").cards.find(x => x.id === id);
+    assert.ok(c, id);
+    assert.deepStrictEqual(c.sections, ["plugins"]);
+    assert.deepStrictEqual(c.themes, []);
+    assert.strictEqual(c.noCode, false);
+  }
+  assert.deepStrictEqual(ph.storeModel(s, "", [], "all", "themes").cards, []);
+  assert.deepStrictEqual(ph.storeModel(s, "", [], "all", "cursors").cards, []);
+});
+
+test("noCode changes the trust label", () => {
+  const s = storePayload([
+    pack("t.only", { windows: 0, cursors: 0, fonts: 0, themes: [mkTheme("a")] }, { trust: "verified" }),
+    pack("c.only", { windows: 0, cursors: 2, fonts: 0, themes: [] }),
+    pack("both", { windows: 0, cursors: 2, fonts: 0, themes: [mkTheme("a")] }),
+    listing("code", { trust: "verified", contents: { windows: 1, cursors: 0, fonts: 0, themes: [] } }),
+  ]);
+  const c = Object.fromEntries(ph.storeModel(s, "", [], "all", "plugins").listed.map(x => [x.id, x]));
+  assert.strictEqual(c["t.only"].trustLabel, "No code: themes only");
+  assert.strictEqual(c["c.only"].trustLabel, "No code: cursors only");
+  assert.strictEqual(c.both.trustLabel, "No code: themes and cursors");
+  assert.strictEqual(c.code.trustLabel, "Verified");
+  assert.strictEqual(ph.trustLabel({ trust: "verified", noCode: true, contents: { cursors: 1, themes: [] } }), "No code: cursors only");
+  assert.strictEqual(ph.trustLabel({ trust: "verified", noCode: false, contents: { cursors: 1, themes: [] } }), "Verified");
+  // A revoked pack says so whatever it is.
+  assert.strictEqual(ph.trustLabel({ trust: "revoked", noCode: true, contents: { cursors: 1, themes: [] } }), "Revoked");
+});
+
+test("storeModel carries a listing's cursor media keys", () => {
+  const s = storePayload([listing("c.one", { media: { cursors: ["cursor0", "bad key", "cursor1", 3, "c2", "c3", "c4", "c5", "c6"] } })]);
+  assert.deepStrictEqual(ph.storeModel(s, "").cards[0].media.cursors, ["cursor0", "cursor1", "c2", "c3", "c4", "c5"]);
+  assert.deepStrictEqual(ph.storeModel(storePayload([listing("x.y")]), "").cards[0].media.cursors, []);
+});
+
+test("sampleStore has plugins, cursor packs and theme packs, with their media", () => {
+  const m = sec => ph.storeModel(ph.sampleStore(), "", ph.sampleStoreList(), "all", sec);
+  for (const sec of ["plugins", "cursors", "themes"]) assert.ok(m(sec).cards.length >= 2, sec);
+  const all = m("plugins").listed;
+  assert.ok(all.some(c => c.noCode && c.sections.includes("themes") && c.sections.includes("cursors")));
+  for (const c of all) for (const k of c.media.cursors) {
+    const r = ph.sampleMedia(c.id, k);
+    assert.ok(r && r.draw, c.id + " " + k);
+  }
+});
+
+// Fix round 1: Installed and Updates count the section shown, so the numbers match the list.
+test("storeModel counts Installed and Updates in the section shown", () => {
+  const s = storePayload([
+    listing("p.log", { installed: "1.0.0", update: "1.1.0" }),
+    pack("c.only", { windows: 0, cursors: 4, fonts: 0, themes: [] }),
+    pack("c.have", { windows: 0, cursors: 2, fonts: 0, themes: [] }, { installed: "1.0.0" }),
+  ]);
+  const c = sec => ph.storeModel(s, "", [], "all", sec).counts;
+  assert.deepStrictEqual([c("plugins").all, c("plugins").installed, c("plugins").updates], [1, 1, 1]);
+  assert.deepStrictEqual([c("cursors").all, c("cursors").installed, c("cursors").updates], [2, 1, 0], "the plugin's update isn't a cursor update");
+  assert.deepStrictEqual(ph.storeModel(s, "", [], "updates", "cursors").cards, []);
+  // The sections' own counts are over everything.
+  assert.deepStrictEqual(c("cursors").sections, { plugins: 1, cursors: 2, themes: 0 });
+});
+
+// Fix round 1: a row that runs code is always under Plugins too, whatever its window count.
+test("storeModel: code stays under Plugins; a No code pack only in its content sections", () => {
+  const s = storePayload([
+    listing("h.cur", { contents: { windows: 0, cursors: 2, fonts: 0, themes: [] }, noCode: false }),
+    pack("t.pack", { windows: 0, cursors: 0, fonts: 0, themes: [mkTheme("a")] }),
+    listing("h.thm", { contents: { windows: 0, cursors: 0, fonts: 0, themes: [mkTheme("b")] }, noCode: false }),
+  ]);
+  const secs = Object.fromEntries(ph.storeModel(s, "").listed.map(c => [c.id, c.sections]));
+  assert.deepStrictEqual(secs["h.cur"], ["plugins", "cursors"]);
+  assert.deepStrictEqual(secs["t.pack"], ["themes"]);
+  assert.deepStrictEqual(secs["h.thm"], ["plugins", "themes"]);
+  const ids = sec => ph.storeModel(s, "", [], "all", sec).cards.map(c => c.id);
+  assert.deepStrictEqual(ids("plugins"), ["h.cur", "h.thm"]);
+  assert.deepStrictEqual(ids("cursors"), ["h.cur"]);
+  assert.deepStrictEqual(ids("themes"), ["t.pack", "h.thm"]);
+  // The code one carries its usual trust label.
+  assert.strictEqual(ph.storeModel(s, "").listed.find(c => c.id === "h.thm").trustLabel, "Unverified");
+});

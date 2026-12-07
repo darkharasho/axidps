@@ -265,6 +265,10 @@ fn route(state: &State, path: &str, host: &str) -> Reply {
             }
             Reply::Json(json.to_string())
         }
+        "/_fonts.json" => {
+            let (plugins, _) = state.plugins();
+            Reply::Json(serde_json::Value::Array(scan::pack_fonts(&plugins)).to_string())
+        }
         "/_events" => Reply::Events,
         "/_servo.json" => Reply::Json(serde_json::json!({"on": state.servo.is_some()}).to_string()),
         "/_mock.html" => match &state.mock {
@@ -566,6 +570,34 @@ mod tests {
         let head = String::from_utf8(raw[..at].to_vec()).unwrap();
         let status = head.split(' ').nth(1).unwrap().parse().unwrap();
         (status, head.to_lowercase(), raw[at + 4..].to_vec())
+    }
+
+    #[test]
+    fn preview_serves_pack_fonts() {
+        let f = fixture();
+        let dir = f.root.join("mine/x.y");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            r#"{"id":"x.y","name":"n","version":"1.0.0","api":2,"windows":[],"themes":["t.json"],"fonts":["Grenze-Bold.woff2"]}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("Grenze-Bold.woff2"), b"wOF2abcd").unwrap();
+        let theme = r##"{"format":1,"id":"t","label":"T","colours":{},"font":"x"}"##;
+        fs::write(dir.join("t.json"), theme).unwrap();
+        let (s, h, b) = get(f.port, "/_fonts.json");
+        assert_eq!(s, 200);
+        assert!(h.contains("application/json"), "{h}");
+        let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
+        let list = v.as_array().unwrap();
+        assert!(list.iter().all(|e| e["plugin"] != "b.one"), "{v}");
+        // The theme is invalid, so the pack doesn't load and sends no fonts.
+        assert!(list.is_empty(), "{v}");
+        fs::write(dir.join("t.json"), include_str!("../../../docs/plugins/theme-example/themes/ash.json")).unwrap();
+        let (_, _, b) = get(f.port, "/_fonts.json");
+        let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!(v[0]["plugin"], "x.y", "{v}");
+        assert_eq!(v[0]["family"], "axp-x.y-Grenze-Bold");
+        assert!(v[0]["data"].as_str().unwrap().starts_with("data:font/woff2;base64,"));
     }
 
     #[test]

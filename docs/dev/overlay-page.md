@@ -51,7 +51,7 @@ preview's SDK).
 | `sample` | Squad Timer, a sample plugin that is on and uses everything a plugin page can show: settings, a hub frame, Pop out, hotkeys, an update and a notice. Its files are `page/demo-plugin/`. |
 | `plugson` | Every listed plugin on. |
 | `popped` | The first plugin page that can pop out, popped out. |
-| `store` | The Plugin store with a canned list. |
+| `store` | The Marketplace with a canned list. |
 | `clash` | An addon clash (Other addons' note and the sidebar's dot). |
 | `custom` | Three custom windows; with `many`, eight. `custom=boons`, `custom=dmgshare` and `custom=boontable` add those windows too. |
 | `toasts` | Plugin notices. |

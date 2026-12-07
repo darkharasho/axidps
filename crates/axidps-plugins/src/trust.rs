@@ -548,6 +548,7 @@ mod tests {
             error: None,
             trust: Decision::default(),
             store: false,
+            themes: Vec::new(),
         }
     }
 

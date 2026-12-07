@@ -85,28 +85,35 @@
   body.caps .bar b { text-transform: uppercase; letter-spacing: .1em; font-size: calc(.88em * var(--title-scale, 1)); }
   /* The window names' font (a theme's s.tfont, else its own font). */
   .win:not(.bare) > .bar > b { font-family: var(--tfont, inherit); }
-  /* Theme touches past the colour tokens (ui.js THEMES: s.fx draws the row bars). The class-colour
-     edge on names steps aside: the bar and the spec icon carry the class. */
-  body.theme-obsidian td.name, body.theme-obsidian .bl,
-  body.theme-break td.name, body.theme-break .bl { border-left-color: transparent !important; }
-  /* Obsidian: volcanic glass, lit from above, with a lava seam along the bottom edge. */
-  body.theme-obsidian .win:not(.bare) {
-    background-image: radial-gradient(ellipse at 30% -10%, rgba(140, 105, 160, .2), rgba(0, 0, 0, 0) 65%);
+  /* Theme effects (themes.js compile turns a theme's effects into these body classes and the
+     variables they read; s.bars draws the row bars, rowBar). */
+  /* nameEdge false: the class-colour edge on names steps aside, the bar and the spec icon carry the class. */
+  body.fx-noedge td.name, body.fx-noedge .bl { border-left-color: transparent !important; }
+  /* windowLight: a soft light from the top-left of each window (Obsidian's volcanic glass). */
+  body.fx-light .win:not(.bare) {
+    background-image: radial-gradient(ellipse at 30% -10%, var(--fx-light), rgba(0, 0, 0, 0) 65%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
-  body.theme-obsidian .win:not(.bare)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
+  /* edgeGlow: a short gradient seam along each window's bottom edge (Obsidian's lava). */
+  body.fx-edge .win:not(.bare)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
     height: 2px; pointer-events: none;
-    background: linear-gradient(to right, rgba(255, 61, 0, 0), #ff3d00 25%, #ffb300 50%, #ff3d00 75%, rgba(255, 61, 0, 0)); }
-  body.theme-obsidian tr.me td.name, body.theme-obsidian .bl.me .n { color: var(--accent-hi); }
-  /* Break: black metal. A bone serif name over a red-hot seam, bleached spec icons, blood bars
-     (rowBar) that burn brighter on your own row, where the text turns bold white to read on them. */
-  body.theme-break { --blood-a: #1a0000; --blood-b: #5a0000; --blood-end: #c00000; }
-  body.theme-break tr.me, body.theme-break .bl.me { --blood-a: #2a0000; --blood-b: #7a0000; --blood-end: #ff2020; }
-  body.theme-break .win:not(.bare) > .bar { border-bottom-color: #3a0000;
-    background: linear-gradient(to right, rgba(224, 0, 0, 0) 30%, #e00000 30%, #e00000 70%, rgba(224, 0, 0, 0) 70%) left bottom / 100% 1px no-repeat; }
-  body.theme-break .win:not(.bare) > .bar > b { letter-spacing: .28em; font-size: calc(1.1em * var(--title-scale, 1)); }
-  body.theme-break td.name img, body.theme-break .bl .n img { filter: grayscale(1) brightness(1.4); opacity: .85; }
-  body.theme-break tr.me td, body.theme-break .bl.me { color: #ffffff; font-weight: 600; }
-  body.theme-break tr.me td.name img, body.theme-break .bl.me .n img { filter: grayscale(1) brightness(2); opacity: 1; }
+    background: var(--fx-edge); }
+  /* meName: your own name in another colour token. */
+  body.fx-mename tr.me td.name, body.fx-mename .bl.me .n { color: var(--me-name); }
+  /* bars "blood": the stops (--blood-*) burn brighter on your own row, where the text turns bold
+     white to read on them. */
+  body.fx-blood tr.me, body.fx-blood .bl.me { --blood-a: var(--blood-me-a); --blood-b: var(--blood-me-b); --blood-end: var(--blood-me-end); }
+  /* titleSeam: a short line under the window name, over the title bar's bottom border. */
+  /* Longhands, not the background shorthand: a "fill" title bar keeps its colour under the seam. */
+  body.fx-seam .win:not(.bare) > .bar { border-bottom-color: var(--fx-seam-line);
+    background-image: var(--fx-seam); background-position: left bottom; background-size: 100% 1px;
+    background-repeat: no-repeat; }
+  /* titleSpacing and titleScale: the window names' letter spacing and size. */
+  body.fx-tsp .win:not(.bare) > .bar > b { letter-spacing: var(--tsp); }
+  body.fx-tscale .win:not(.bare) > .bar > b { font-size: calc(var(--tscale) * 1em * var(--title-scale, 1)); }
+  /* icons "bleach": grey spec icons, brighter on your own row (Break). */
+  body.fx-bleach td.name img, body.fx-bleach .bl .n img { filter: grayscale(1) brightness(1.4); opacity: .85; }
+  body.fx-blood tr.me td, body.fx-blood .bl.me { color: #ffffff; font-weight: 600; }
+  body.fx-bleach tr.me td.name img, body.fx-bleach .bl.me .n img { filter: grayscale(1) brightness(2); opacity: 1; }
   /* Fight state: a small chip after the title. */
   .bar .state { flex: 1; white-space: nowrap; overflow: hidden; color: var(--faint); font-size: calc(11px * var(--ts, 1)); }
   .bar .state.live { color: var(--good); }
@@ -287,7 +294,7 @@
   .win[data-id="hub"] { --bg: #12151b; --bar: #12151b; --raise: #1b1f28; --raise-hi: #222833; --btn: #2a313d;
     --btn-hi: #333b49; --line: #262c37; --line-hi: #343c49; --text: #e8eaee; --title: #f4f6f9; --dim: #8d96a5;
     --faint: #646d7a; --accent: #7aa2f7; --accent-hi: #90b2f9; --accent-line: #34456a; --accent-soft: rgba(122,162,247,.14);
-    --good: #9ece6a; --bad: #f7768e; --font: "IBM Plex Sans", system-ui, sans-serif; --fs: 13px; --r: 10px; --rs: 7px;
+    --good: #9ece6a; --bad: #f7768e; --tip: #0b0d11; --font: "IBM Plex Sans", system-ui, sans-serif; --fs: 13px; --r: 10px; --rs: 7px;
     --bw: 1px; --bg-modal: #12151b; --nav-modal: #161a21;
     border: 1px solid var(--h-frame); border-radius: var(--h-r-hub); background: var(--h-bg); overflow: hidden;
     --h-frame: #2a303b; --h-r-hub: 14px; --h-bg: #12151b; }
@@ -1307,7 +1314,7 @@
   .hub .lookpv .pvwin.rl .pvr i { opacity: 1; }
   .hub .lookpv .pvwin .pvr i.fx { opacity: 1; border-radius: 2px; }
   .pvwin .bar b { font-family: var(--tfont, inherit); }
-  body.theme-break .pvwin .bar b { letter-spacing: .28em; }
+  body.fx-tsp .pvwin .bar b { letter-spacing: var(--tsp); }
   .hub .themes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
   .hub .th { height: auto; cursor: pointer; text-align: center; font-size: var(--h-fs-sm); color: var(--h-dim); border: 0;
     background: none; display: block; overflow: visible; box-shadow: none; }
@@ -1352,7 +1359,7 @@
   .hub .plugbot > .gh:first-child { margin-top: 22px; }
   .si.on.off .sl { color: var(--h-on-acc); }
 
-  /* ---- the Plugin store, as the design mockup draws it ---- */
+  /* ---- the Marketplace (Plugins, Cursors, Themes), as the design mockup draws the store ---- */
   .hub section.psec .pfcol { display: none; }
   .hub .pmain { padding: var(--h-pad); }
   .hub .spage { max-width: var(--h-page-wide); margin: 0 auto; }
@@ -1379,6 +1386,52 @@
   .hub .scard p { margin: 2px 0 0; color: var(--h-dim); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2;
     -webkit-box-orient: vertical; overflow: hidden; }
   .hub .scard .ctl { flex: none; }
+  /* Plugins | Cursors | Themes, over the search */
+  .hub .mksecs { display: flex; justify-content: center; margin-bottom: 14px; }
+  .hub .mksecs .seg button { padding: 0 22px; }
+  /* Pack cards: a preview over the name, author, count and action */
+  .hub .mkgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .hub .mkcard { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border-radius: 12px; background: var(--h-grp);
+    border: 1px solid var(--h-line); cursor: pointer; }
+  .hub .mkcard:hover { background: var(--h-grp-hi); }
+  .hub .mkinfo { display: flex; gap: 10px; align-items: center; padding: 10px 12px; }
+  .hub .mkinfo .lab { flex: 1; min-width: 0; }
+  .hub .mkinfo b { display: block; color: var(--h-title); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hub .mkinfo small { display: block; margin-top: 1px; color: var(--h-dim); font-size: 12px; }
+  .hub .mkinfo .ctl { flex: none; }
+  .hub .mkdots { display: flex; gap: 4px; margin-top: 6px; }
+  .hub .mkdots i { width: 9px; height: 9px; border-radius: 5px; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+  /* A theme's sample: the Appearance scene, the meter in the theme's own look (its variables are set on
+     .mkpv itself, so they stop at its edge). Title bar style and capitals come as classes, not from
+     the page's body classes, which are the player's theme's. */
+  .hub .mkpv { position: relative; height: 150px; display: flex; align-items: center; justify-content: center; overflow: hidden;
+    background: linear-gradient(135deg, #3f5a3a, #24331f 40%, #5b4a2c 70%, #2b2a24); border-bottom: 1px solid var(--h-line); }
+  .hub .mkpv.none { background: var(--h-well); }
+  .hub .mkpv .pvwin { flex: none; width: 250px; transform: scale(.8); }
+  .hub .mkpv.big { height: 220px; border: 1px solid var(--h-line); border-radius: var(--h-r-card); }
+  .hub .mkpv.big .pvwin { width: 270px; transform: none; }
+  .hub .mkpv .pvwin .bar { background: var(--bar); border-bottom: 1px solid var(--line); background-image: none; }
+  .hub .mkpv .pvwin.tb-flat .bar { background: transparent; }
+  .hub .mkpv .pvwin.tb-line .bar { background: transparent; border-bottom: 2px solid var(--accent-line); }
+  .hub .mkpv .pvwin .bar b { color: var(--title); text-transform: none; letter-spacing: .01em; font-size: 1em; }
+  .hub .mkpv .pvwin.tb-line .bar b { color: var(--accent); }
+  .hub .mkpv .pvwin.caps .bar b { text-transform: uppercase; letter-spacing: .1em; font-size: .88em; }
+  .hub .mkpv .pvwin .pvr i { opacity: .28; }
+  .hub .mkpv .pvwin.rl .pvr i, .hub .mkpv .pvwin .pvr i.fx { opacity: 1; }
+  .hub .mkpv .pvwin .pvr i.fx { border-radius: 2px; }
+  .hub .mkthemes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .hub .mkth > span { display: block; margin-top: 6px; text-align: center; color: var(--h-text); font-size: var(--h-fs-sm); }
+  /* A cursor pack's cursors */
+  .hub .mkcurs { height: 150px; box-sizing: border-box; padding: 14px 18px; display: grid; grid-template-columns: repeat(3, 1fr);
+    align-items: center; justify-items: center; background: var(--h-well); border-bottom: 1px solid var(--h-line); }
+  .hub .mkcurs.none { display: flex; justify-content: center; }
+  .hub .mkcurs .ct { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 8px; }
+  .hub .mkcurs .ct.wait { background: var(--h-grp); }
+  .hub .mkcurs .ct img { width: 40px; height: 40px; object-fit: contain; display: block; }
+  .hub .mkcurs.big { height: auto; grid-template-columns: repeat(6, 1fr); padding: 16px; border: 1px solid var(--h-line);
+    border-radius: var(--h-r-card); }
+  .hub .mkcurs.big .ct { width: 64px; height: 64px; }
+  .hub .mkcurs.big .ct img { width: 56px; height: 56px; }
   .hub .gpill { height: 26px; padding: 0 14px; border-radius: 13px; background: var(--h-btn); color: var(--h-acc); font-weight: 600;
     font-size: 12px; letter-spacing: .02em; }
   .hub .gpill:hover { background: var(--h-btn-hi); }
@@ -1439,6 +1492,7 @@
 <script src="merge.js"></script>
 <script src="atlas.js"></script>
 <script src="hub-model.js"></script>
+<script src="themes.js"></script>
 <script src="icons-lucide.js"></script>
 <script src="readme.js"></script>
 <script src="sharing.js"></script>

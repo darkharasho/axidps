@@ -99,6 +99,13 @@ impl PluginState {
         self.recompute();
     }
 
+    /// The plugins of the last scan that the player has on (`scan::enabled`).
+    pub fn enabled_plugins(&self) -> Vec<Plugin> {
+        let saved = self.saved.read().unwrap();
+        let plugins = self.plugins.read().unwrap();
+        plugins.iter().filter(|p| enabled(p, &saved)).cloned().collect()
+    }
+
     /// Enabled plugin `id`'s manifest, or None.
     pub fn manifest(&self, id: &str) -> Option<Manifest> {
         self.map.read().unwrap().get(id).map(|(_, m)| m.clone())

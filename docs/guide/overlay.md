@@ -48,8 +48,8 @@ The hub keeps its own dark look whatever theme you pick; themes style your windo
 
 The sidebar has three parts:
 
-- At the top: **Windows**, **Appearance**, **Profiles** and the **Plugin store**. A number on
-  the Plugin store is how many of your plugins have an update.
+- At the top: **Windows**, **Appearance**, **Profiles** and the **Marketplace**. A number on
+  the Marketplace is how many of your plugins have an update.
 - **Plugins**: each plugin you have, with a short line on what it does. A plugin that is off
   says **Off**. Click one for its page (see [A plugin's page](#a-plugins-page)).
 - **General**: **Hotkeys**, **Combat & logs**, **Notifications**, **Accounts**, **Other
@@ -240,7 +240,10 @@ look as you change it.
 ### Themes
 
 Click a theme to use it. Each theme brings its own see-through level and blur, which you can
-change afterwards.
+change afterwards. Themes from a theme pack show under the pack's name; **Get more themes**
+opens the Marketplace's Themes section. A pack theme styles your windows only: the hub keeps
+its own look. If the pack is turned off or removed while you use its theme, the windows go back
+to Midnight, and the theme returns when the pack does.
 
 | Theme | Font | Notes |
 | --- | --- | --- |
@@ -375,12 +378,16 @@ Plugins add windows, or settings pages in the hub. axidps comes with three:
 | Cursors | Your own mouse cursors. See [Cursors](cursors.md). | Yes |
 | Character Outline | Outlines your character so you can find it in a crowd | No |
 
-### The Plugin store
+### The Marketplace
 
-The **Plugin store** has three views. **Discover** shows the newest plugin you don't have at
-the top, then every plugin in the store as cards. **Installed** lists the plugins you have,
+The **Marketplace** has three sections: **Plugins**, **Cursors** and **Themes**. Plugins are
+windows and settings that run code. Cursors and Themes are packs of cursor images and looks.
+A pack with only cursors or themes shows **No code** (themes only, cursors only, or both), because it runs nothing. A plugin
+that brings themes or cursors as well as code shows under Plugins too, with its trust label.
+Each section has three views. **Discover** shows the newest item you don't have at
+the top, then every item in the section as cards. **Installed** lists what you have in that section,
 including the ones that come with axidps, and whether each is on. **Updates** lists the ones
-with a new version, with **Update all**. Search the store by name, author, description or tag;
+with a new version, with **Update all**. Search the section by name, author, description or tag;
 the round-arrow button checks the store for new plugins and versions. Click a plugin for its
 store page: pictures, what it does, what it can see (**Basic**, **Reviewed access** and the
 servers it **Connects to**) and how far it is trusted (**Reviewed** or **Not reviewed yet**).
@@ -413,7 +420,7 @@ Each plugin you have has a page, from the sidebar's **Plugins**. From the top:
   plugin may show notices and play sounds.
 - **What it can see**: what it asked for, and any sites it connects to. Highlighted lines are
   access the plugin registry reviewed.
-- **View in Plugin store**, its version, and **Remove plugin…**, which uninstalls it with its
+- **View in Marketplace**, its version, and **Remove plugin…**, which uninstalls it with its
   windows and settings.
 
 Some plugins have **Pop out** at the top: the hub shrinks to just that plugin's settings page,

@@ -742,3 +742,30 @@ test("sdk typing: a focused field says so and takes forwarded keys", async () =>
   key("z");
   assert.strictEqual(input.value, "bX123", "no field, no typing");
 });
+
+test("a pack theme's fonts reach the frame from look, as @font-face rules (safe names, data: fonts only)", () => {
+  const w = fakeWin();
+  const { vars } = lookDoc(w);
+  const styles = [];
+  const sdk = makeSdk(w);
+  // (Added after makeSdk: the test document has no body to start the tooltips in.)
+  w.document.createElement = () => ({ textContent: "" });
+  w.document.head = { appendChild: el => styles.push(el) };
+  let got = null;
+  sdk.on("look", l => { got = l; });
+  const fonts = [{ family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" },
+    { family: 'x"}body{', data: "data:font/ttf;base64,QQ==" }, { family: "bad", data: "https://evil/f.ttf" }];
+  w.fromPage(Object.assign({}, LOOK, { style: { fs: 12, font: '"axp-kappa.forge-Grenze-Bold", system-ui' }, fonts }));
+  assert.deepStrictEqual(got.fonts, fonts.slice(0, 2));
+  assert.strictEqual(vars["--font"], '"axp-kappa.forge-Grenze-Bold", system-ui');
+  const css = styles.map(s => s.textContent).join("\n");
+  assert.match(css, /@font-face \{ font-family: "axp-kappa\.forge-Grenze-Bold"; src: url\(data:font\/woff2;base64,AAAA\) format\("woff2"\); \}/);
+  assert.match(css, /@font-face \{ font-family: "xbody"; src: url\(data:font\/ttf;base64,QQ==\) format\("truetype"\); \}/);
+  assert.doesNotMatch(css, /evil/);
+  // The next look replaces them (one style element).
+  const n = styles.length;
+  w.fromPage(Object.assign({}, LOOK, { fonts: [] }));
+  assert.strictEqual(styles.length, n);
+  assert.deepStrictEqual(got.fonts, []);
+  assert.doesNotMatch(styles[styles.length - 1].textContent, /font-face/);
+});

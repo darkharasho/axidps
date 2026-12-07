@@ -15,7 +15,7 @@ through the plugin SDK, `axidps.js`. Through it you get the live fight data (if 
 the player's theme, and a small settings store, and you can set the window's title and status.
 
 The player installs a plugin by putting its folder in their plugins folder, then turns it on
-from the hub: it shows in the Plugin store and in the sidebar's Plugins. Its page there shows
+from the hub: it shows in the Marketplace and in the sidebar's Plugins. Its page there shows
 what the plugin asks for, and nothing loads until the player turns it on.
 
 ## Developing
@@ -173,11 +173,13 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `accent` | no | Your plugin's colour in the hub, as `"#rrggbb"`: its tile in the sidebar and on its page. Without it the hub picks one from your plugin's id. Older versions of axidps ignore it. |
 | `version` | yes | A semantic version, like `1.0.0`. |
 | `author` | no | Shown on the plugin's page in the hub. |
-| `api` | yes | The plugin API version it's written for: `1`. A number newer than this axidps loads lists the plugin as "needs a newer axidps"; one it no longer loads, as "made for an older axidps". Neither loads. See [API versions](#api-versions). |
+| `api` | yes | The plugin API version it's written for: `1`, or `2` for a pack with `themes` or `fonts`. A number newer than this axidps loads lists the plugin as "needs a newer axidps"; one it no longer loads, as "made for an older axidps". Neither loads. See [API versions](#api-versions). |
 | `permissions` | no | A list from `fight`, `squad`, `game`, `gw2api`, `wvw` (basic) and `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build`, `files` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
 | `network` | no | Host names your plugin may reach over HTTPS on port 443, like `api.example.com`, or `*.example.com` for any subdomain (not the bare domain). No scheme, port or path. Public names only: no IP addresses, no single-label names like `localhost`, no `*.com`, and nothing under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. |
-| `windows` | yes | 1 to 4 windows. A cursor pack (with `cursors`) may give `[]`. |
+| `windows` | yes | 1 to 4 windows. A cursor pack (with `cursors`) or a theme pack (with `themes`) may give `[]`. |
 | `cursors` | no | Up to 64 cursor files your plugin brings: paths inside the plugin folder, each a `.cur` or `.png`, like `"cursors/Cutlass Steel.cur"`. The Cursors page lists them under your plugin's name, after the player's own files, and the player picks each one. Needs no permission. `axidps plugin check` reports a listed file that is missing or can't be read. Versions before 1.2.12 ignore it, and refuse a plugin with no windows. See [Cursor packs](#cursor-packs). |
+| `themes` | no | Up to 8 theme files your plugin brings: paths inside the plugin folder, each a `.json` file, like `"themes/ash.json"`. They show on the Appearance page under your plugin's name, and the player picks one like a built-in theme. Needs `"api": 2` and no permission. See [Theme packs](#theme-packs). |
+| `fonts` | no | Up to 4 font files your themes use: paths inside the plugin folder, each a `.woff2` or `.ttf`, like `"fonts/Grenze-Bold.woff2"`. A theme names one by its file name without the extension. Needs `"api": 2`. See [Theme packs](#theme-packs). |
 | `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api/hotkeys-channels-gw2api.md#channels). Shown on the plugin's page in the hub. |
 | `gw2api` | with the `gw2api` permission | The GW2 API permissions your tokens may use: any of `account`, `builds`, `characters`, `guilds`, `inventories`, `progression`, `pvp`, `tradingpost`, `unlocks`, `wallet`, `wvw`. See [The GW2 API](api/hotkeys-channels-gw2api.md#the-gw2-api). |
 | `hotkeys` | no | Up to 8 keys the player can bind for your plugin, each `{"id", "name", "default", "passThrough"}`: `id` is `a-z 0-9 -` (at most 32), `name` says what it does in the hub's Hotkeys page, `default` (optional) is the key it starts on, like `"Ctrl+Shift+K"` or `"F7"`, when no other plugin has that key, and `passThrough` (optional, `true` or `false`) lets the game get the key too. The game sees a bound key only when its hotkey is `passThrough`. Your windows get a [`hotkey` event](api/hotkeys-channels-gw2api.md#hotkeys) when it's pressed. Needs no permission. |
@@ -203,7 +205,11 @@ Text the page shows (titles, names, statuses) is cut to 80 characters.
 
 ### API versions
 
-`api` says which version of the plugin API your plugin is written for. Today that's `1`.
+`api` says which version of the plugin API your plugin is written for. Today that's `1` or `2`.
+
+- **`api: 2` is `api: 1` plus content packs.** Everything an api 1 plugin can do still works. A
+  plugin that brings `themes` or `fonts` must say `"api": 2`; older versions of axidps list it
+  as "needs a newer axidps" and don't load it. Plugins without them can stay on `1`.
 
 - **Within an api, changes only add.** New events, feeds, fields, calls, permissions and
   manifest keys may appear in any release; nothing is renamed, removed or changes meaning. Check
@@ -253,7 +259,7 @@ Copy the plugin folder into the player plugins folder:
 - **Linux:** `~/.config/axidps/plugins/` (`$XDG_CONFIG_HOME/axidps/plugins/` if that is set)
 
 The overlay reads the folder when it starts (in developer mode, also whenever it changes). Then
-open the plugin's page in the hub (it is in the sidebar's Plugins and in the Plugin store) and
+open the plugin's page in the hub (it is in the sidebar's Plugins and in the Marketplace) and
 turn it on. Its windows are listed on that page and on the hub's Windows page.
 
 ## Cursor packs
@@ -270,6 +276,7 @@ store and they update and uninstall like any other plugin. List the files in `cu
 }
 ```
 
+- The Marketplace shows up to 6 of the pack's cursors (`.cur` or `.png`) as previews.
 - Use `.cur` files with an image for each size you care about (32, 48, 64, 96 and 128) and the
   hotspot on the tip. A `.png` has one image and its hotspot at the top left.
 - While the plugin is on, the Cursors page lists its files under its name. Nothing changes until
@@ -279,3 +286,87 @@ store and they update and uninstall like any other plugin. List the files in `cu
   game's own cursor comes back.
 - A pack needs no window, but it may have one (a page to try the cursors on, say).
 
+## Theme packs
+
+A plugin can bring themes for the Appearance page, so players get them from the Marketplace and
+they update and uninstall like any other plugin. A pack that only brings themes has no code:
+give it `"windows": []`, no permissions and no network, and the Marketplace marks it
+**No code: themes only**. A complete sample is in [`theme-example/`](theme-example/) (Ash).
+
+```json
+{
+  "id": "example.ash-themes", "name": "Ash themes", "version": "1.0.0",
+  "author": "you", "api": 2,
+  "windows": [],
+  "themes": ["themes/ash.json"],
+  "fonts": ["fonts/Grenze-Bold.woff2"]
+}
+```
+
+- `themes` lists up to 8 theme files, `fonts` up to 4 font files (`.woff2` or `.ttf`, at most
+  512 KB each and 1 MB together). Both need `"api": 2`.
+- While the plugin is on, its themes show on the Appearance page under its name. Nothing changes
+  until the player picks one; the choice remembers which plugin it came from.
+- If the plugin is turned off or removed while its theme (or font) is in use, the windows fall back to
+  Midnight. This applies to pack fonts only: a bundled font is always there. The choice is kept, and the theme comes back when the pack does.
+- A pack theme styles the overlay windows only. The hub always keeps its own colours and font.
+- A pack may also have windows and permissions, and may bring cursors too. It then shows under
+  Plugins in the Marketplace as well, with its trust label.
+
+### A theme file
+
+One theme per file, at most 8 KB, as JSON. Colours are `#rrggbb`; `accent-soft` may also be
+`rgba(r,g,b,a)`. No `url(...)`, `var(...)` or other CSS is accepted.
+
+| Key | Required | Rules |
+| --- | --- | --- |
+| `format` | yes | `1`. A newer number makes the theme "need a newer AxiDPS". |
+| `id` | yes | 1–32 characters of `a-z 0-9 -`. Unique within the pack: a second theme file with the same `id` is refused. |
+| `label` | yes | The name players see: 1–32 characters, no `<` or `>`. Sentence case. |
+| `colours` | yes | All 19 colours below. |
+| `font` | yes | A bundled font (`IBM Plex Sans`, `Fira Code`, `Lato`, `Cinzel`, or `system` for the platform's UI font) or one of the pack's own fonts, by file name without the extension. |
+| `titleFont` | no | The same choices, for title bars. |
+| `size` | no | Text size in px, 10–15. |
+| `corners` | no | Window corner radius, 0–16. |
+| `controlCorners` | no | Control corner radius, 0–10. |
+| `border` | no | Border width, 0–2. |
+| `rowHeight` | no | Table row height, 16–26. |
+| `titleHeight` | no | Title bar height, 22–40. |
+| `titleSpacing` | no | Title letter spacing in em, 0–0.4. |
+| `titleScale` | no | Title text size as a factor, 0.8–1.4. |
+| `titleBar` | no | `fill`, `flat` or `line`. |
+| `rows` | no | `fill`, `line` or `row`: how row bars draw by default. |
+| `bars` | no | `plain`, `glass` or `blood`. |
+| `blood` | with `bars: "blood"` only | The six bar stops `from`, `to`, `end`, `meFrom`, `meTo`, `meEnd`, each `#rrggbb`. Left out, they come from `accent` and `accent-line`. Only allowed with `"bars": "blood"`. |
+| `caps` | no | `true` for uppercase titles and headers. |
+| `nameEdge` | no | `false` hides the class-colour edge on names (shown by default). |
+| `meName` | no | A colour name from the list below: the colour of your own name. |
+| `effects` | no | `windowLight` (`#rrggbb`), `edgeGlow` (1–3 colours), `titleSeam` (1 or 2 colours: the seam, then the title bar's bottom border) and `icons` (`colour` or `bleach`). |
+| `look` | no | `opacity` (0.2–1) and `blur` (0, 1, 2 or 3): the see-through level and blur the theme starts with. |
+
+The 19 colours, all required: `bg`, `bar`, `raise`, `raise-hi`, `btn`, `btn-hi`, `line`,
+`line-hi`, `text`, `title`, `dim`, `faint`, `accent`, `accent-hi`, `accent-line`, `accent-soft`,
+`good`, `bad`, `tip`. They are the same names as the [theming variables](api/theming.md).
+
+Numbers outside their range are clamped to it, and unknown keys are ignored. Both only warn.
+
+Contrast is checked so every theme is readable. `text`, `dim` and `title` must reach 4.5:1
+against `bg`, `bar` and `raise`; `faint` must reach 3:1 against `bg`. With blood bars, white must
+reach 4.5:1 against `meFrom` and `meTo`, and `text` against `from` and `to`. A theme below these
+is refused.
+
+### Fonts
+
+Put the files in your folder and list them in `fonts`. A font's name is its file name without
+the extension (`fonts/Grenze-Bold.woff2` is `Grenze-Bold`), and a theme uses it as `font` or
+`titleFont`. A file must really be a `.woff2` or `.ttf` (its first bytes are checked, not just
+its name). Fonts load with the pack, so on a theme's Marketplace card before install the preview
+uses IBM Plex Sans instead.
+
+### Check it
+
+`axidps plugin check <folder>` checks the manifest, every theme and every font. It prints a
+`problem:` line for each thing that stops the pack from loading (a missing key, a colour that is
+too dim) and a `warning:` line for what is ignored or adjusted (an unknown key, a number out of
+range). `ok: <id> <version>` prints only when there are no problems, and the command exits 0.
+`axidps plugin preview <folder>` shows the theme in the sample overlay.

@@ -1,6 +1,7 @@
 //! Finding plugins: the bundled and player folders, validated, never panicking.
 
 use crate::manifest::{MAX_MANIFEST_BYTES, Manifest, problems};
+use crate::theme::{MAX_FONT_BYTES, MAX_FONTS_BYTES, MAX_THEME_BYTES, check_theme, font_family, sniff_font};
 use crate::trust::{Ctx, Decision, Trust, decide};
 use crate::{MANIFEST_FILE, api_problem, api_supported};
 use serde_json::{Value, json};
@@ -21,6 +22,9 @@ pub struct Plugin {
     pub trust: Decision,
     /// Installed by the store.
     pub store: bool,
+    /// The pack's theme files, each as `theme::check_theme` normalized it. Empty for a plugin
+    /// with none, and for one whose themes or fonts failed (that sets `error`).
+    pub themes: Vec<Value>,
 }
 
 pub fn scan(bundled: &Path, player: &Path) -> Vec<Plugin> {
@@ -147,7 +151,7 @@ fn scan_dir(dir: &Path, bundled: bool, log: &mut Vec<String>) -> Vec<Plugin> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
-        let (manifest, error) = match read_manifest(&canon.join(MANIFEST_FILE)) {
+        let (manifest, mut error) = match read_manifest(&canon.join(MANIFEST_FILE)) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 (None, Some(format!("no {MANIFEST_FILE}")))
             }
@@ -157,6 +161,13 @@ fn scan_dir(dir: &Path, bundled: bool, log: &mut Vec<String>) -> Vec<Plugin> {
                 Err(mut p) => (None, Some(p.remove(0))),
             },
         };
+        let mut themes = Vec::new();
+        if let Some(m) = &manifest {
+            match load_content(&canon, m) {
+                Ok(t) => themes = t,
+                Err(e) => error = Some(e),
+            }
+        }
         if let Some(e) = &error {
             log.push(format!("plugin folder {folder}: {e}"));
         }
@@ -168,7 +179,180 @@ fn scan_dir(dir: &Path, bundled: bool, log: &mut Vec<String>) -> Vec<Plugin> {
             error,
             trust: Decision::default(),
             store: false,
+            themes,
         });
+    }
+    out
+}
+
+/// A pack font as read from disk: its path in the plugin, the family name it's registered under
+/// (before the plugin id is put in front), what it really is, and its bytes.
+struct Font {
+    family: String,
+    kind: &'static str,
+    bytes: Vec<u8>,
+}
+
+/// The manifest's font files, checked: each a file inside the folder, at most `MAX_FONT_BYTES`,
+/// all together at most `MAX_FONTS_BYTES`, and a font by its first bytes (never by its name).
+fn read_fonts(dir: &Path, m: &Manifest) -> Result<Vec<Font>, String> {
+    let mut files = Vec::new();
+    let mut total = 0u64;
+    for f in &m.fonts {
+        let path = crate::serve::resolve(dir, f)
+            .ok_or_else(|| format!("fonts: \"{f}\" is not a file in the plugin"))?;
+        let len = std::fs::metadata(&path)
+            .map_err(|e| format!("fonts: \"{f}\": {e}"))?
+            .len();
+        total += len;
+        files.push((f, path, len));
+    }
+    if total > MAX_FONTS_BYTES as u64 {
+        return Err(format!(
+            "fonts: {:.1} MB in all, at most {} MB",
+            total as f64 / (1024.0 * 1024.0),
+            MAX_FONTS_BYTES / (1024 * 1024)
+        ));
+    }
+    let mut out = Vec::new();
+    for (f, path, len) in files {
+        if len > MAX_FONT_BYTES as u64 {
+            return Err(format!(
+                "fonts: \"{f}\" is {} KB, at most {} KB",
+                len.div_ceil(1024),
+                MAX_FONT_BYTES / 1024
+            ));
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(&path)
+            .and_then(|h| h.take(MAX_FONT_BYTES as u64 + 1).read_to_end(&mut bytes))
+            .map_err(|e| format!("fonts: \"{f}\": {e}"))?;
+        let kind =
+            sniff_font(&bytes).ok_or_else(|| format!("fonts: \"{f}\" is not a font file"))?;
+        out.push(Font {
+            family: font_family(f),
+            kind,
+            bytes,
+        });
+    }
+    Ok(out)
+}
+
+/// One theme file of a pack, read (at most `MAX_THEME_BYTES` + 1 bytes) and checked against the
+/// pack's own font families. Problems come back one per line, each `themes: "<path>": <problem>`.
+fn check_theme_file(
+    dir: &Path,
+    t: &str,
+    families: &[String],
+) -> Result<crate::theme::Checked, Vec<String>> {
+    let line = |p: &str| format!("themes: \"{t}\": {p}");
+    let path = crate::serve::resolve(dir, t)
+        .ok_or_else(|| vec![format!("themes: \"{t}\" is not a file in the plugin")])?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path)
+        .and_then(|h| h.take(MAX_THEME_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|e| vec![line(&e.to_string())])?;
+    check_theme(&bytes, families).map_err(|p| p.iter().map(|p| line(p)).collect())
+}
+
+/// Note theme file `t`'s id in `seen`; the problem line if an earlier file of the pack has it.
+fn duplicate_id<'a>(seen: &mut Vec<(String, &'a str)>, t: &'a str, theme: &Value) -> Option<String> {
+    let id = theme["id"].as_str().unwrap_or_default().to_owned();
+    if let Some((_, other)) = seen.iter().find(|(i, _)| *i == id) {
+        return Some(format!("themes: \"{t}\": id: \"{id}\" is used by \"{other}\""));
+    }
+    seen.push((id, t));
+    None
+}
+
+/// A pack's checked themes (fonts are checked first, so a theme can name them). The error is the
+/// plugin's `error`.
+fn load_content(dir: &Path, m: &Manifest) -> Result<Vec<Value>, String> {
+    if m.themes.is_empty() && m.fonts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let families: Vec<String> = read_fonts(dir, m)?.into_iter().map(|f| f.family).collect();
+    let mut out = Vec::new();
+    let mut seen: Vec<(String, &str)> = Vec::new();
+    for t in &m.themes {
+        match check_theme_file(dir, t, &families) {
+            Ok(c) => {
+                if let Some(e) = duplicate_id(&mut seen, t, &c.theme) {
+                    return Err(e);
+                }
+                out.push(c.theme)
+            }
+            Err(lines) => {
+                let prefix = format!("themes: \"{t}\": ");
+                let joined: Vec<&str> = lines
+                    .iter()
+                    .map(|l| l.strip_prefix(&prefix).unwrap_or(l))
+                    .collect();
+                return Err(format!("{prefix}{}", joined.join("; ")));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// What `plugin check` says about a pack's fonts and themes: one line per problem, and the
+/// warnings (`themes: "<path>": <warning>`). The same checks the scan makes.
+pub fn check_content(dir: &Path, m: &Manifest) -> (Vec<String>, Vec<String>) {
+    let (mut problems, mut warnings) = (Vec::new(), Vec::new());
+    if m.themes.is_empty() && m.fonts.is_empty() {
+        return (problems, warnings);
+    }
+    let families: Vec<String> = match read_fonts(dir, m) {
+        Ok(f) => f.into_iter().map(|f| f.family).collect(),
+        Err(e) => {
+            problems.push(e);
+            m.fonts.iter().map(|f| font_family(f)).collect()
+        }
+    };
+    let mut seen: Vec<(String, &str)> = Vec::new();
+    for t in &m.themes {
+        match check_theme_file(dir, t, &families) {
+            Ok(c) => {
+                if let Some(e) = duplicate_id(&mut seen, t, &c.theme) {
+                    problems.push(e);
+                }
+                warnings.extend(c.warnings.iter().map(|w| format!("themes: \"{t}\": {w}")))
+            }
+            Err(lines) => problems.extend(lines),
+        }
+    }
+    (problems, warnings)
+}
+
+/// The fonts of every plugin in `plugins` that loads (`loadable`), as the `{plugin, family, data}`
+/// list the page registers: `family` is `"axp-<id>-<Family>"` so two packs can't clash, and no bundled family can be matched, `data` a
+/// `data:` URL. The caller passes the plugins it wants (the host: the enabled ones). A font that
+/// can no longer be read is left out.
+pub fn pack_fonts(plugins: &[Plugin]) -> Vec<Value> {
+    use base64::Engine as _;
+    let mut out = Vec::new();
+    for p in plugins {
+        let Some(m) = p
+            .manifest
+            .as_ref()
+            .filter(|m| !m.fonts.is_empty() && loadable(p))
+        else {
+            continue;
+        };
+        let Ok(fonts) = read_fonts(&p.dir, m) else {
+            continue;
+        };
+        for f in fonts {
+            out.push(json!({
+                "plugin": m.id,
+                "family": format!("axp-{}-{}", m.id, f.family),
+                "data": format!(
+                    "data:font/{};base64,{}",
+                    f.kind,
+                    base64::engine::general_purpose::STANDARD.encode(&f.bytes)
+                ),
+            }));
+        }
     }
     out
 }
@@ -286,6 +470,12 @@ fn one(p: &Plugin) -> Value {
     v["granted"] = json!(p.trust.granted);
     v["reason"] = json!(p.trust.reason);
     v["store"] = p.store.into();
+    // Only a pack that loads brings themes (the page decides whether it's switched on).
+    v["themes"] = if loadable(p) {
+        json!(p.themes)
+    } else {
+        json!([])
+    };
     let error = match (&p.error, &p.manifest) {
         (Some(e), _) => Some(e.clone()),
         _ if p.trust.level == Trust::Revoked => Some(format!(
@@ -418,6 +608,142 @@ mod tests {
         assert!(r[0].error.as_deref().unwrap().contains("at most"), "{:?}", r[0].error);
     }
 
+    /// A theme pack in `dir/<folder>`: api 2, one theme `t.json`, the given fonts (name, bytes).
+    fn theme_pack(dir: &Path, folder: &str, theme: &Value, fonts: &[(&str, Vec<u8>)]) -> PathBuf {
+        let d = dir.join(folder);
+        fs::create_dir_all(&d).unwrap();
+        let names: Vec<&str> = fonts.iter().map(|f| f.0).collect();
+        let m = json!({"id": folder, "name": "n", "version": "1.0.0", "api": 2, "windows": [],
+            "themes": ["t.json"], "fonts": names});
+        fs::write(d.join(MANIFEST_FILE), m.to_string()).unwrap();
+        fs::write(d.join("t.json"), serde_json::to_vec(theme).unwrap()).unwrap();
+        for (n, b) in fonts {
+            fs::create_dir_all(d.join(n).parent().unwrap()).unwrap();
+            fs::write(d.join(n), b).unwrap();
+        }
+        d
+    }
+
+    fn forge() -> Value {
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../tests/theme-fixtures.json")).unwrap();
+        let mut t = cases[0]["theme"].clone();
+        t["id"] = "forge".into();
+        t
+    }
+
+    fn woff2(len: usize) -> Vec<u8> {
+        let mut b = b"wOF2".to_vec();
+        b.resize(len, 7);
+        b
+    }
+
+    #[test]
+    fn page_json_carries_themes() {
+        let t = tempfile::tempdir().unwrap();
+        theme_pack(t.path(), "forge.pack", &forge(), &[("F.woff2", woff2(64))]);
+        let (r, log) = scan_logged(&t.path().join("none"), t.path());
+        assert!(r[0].error.is_none(), "{:?} {log:?}", r[0].error);
+        let j = to_page_json(&r);
+        assert_eq!(j[0]["themes"][0]["id"], "forge");
+        assert_eq!(j[0]["themes"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn bad_theme_is_a_plugin_error() {
+        let t = tempfile::tempdir().unwrap();
+        let mut th = forge();
+        th["colours"].as_object_mut().unwrap().remove("tip");
+        theme_pack(t.path(), "bad.pack", &th, &[]);
+        let r = scan(&t.path().join("none"), t.path());
+        assert_eq!(
+            r[0].error.as_deref(),
+            Some("themes: \"t.json\": colours: missing \"tip\"")
+        );
+        let j = to_page_json(&r);
+        assert_eq!(j[0]["themes"], json!([]));
+        assert!(j[0]["error"].is_string());
+        assert!(!loadable(&r[0]));
+    }
+
+    #[test]
+    fn duplicate_theme_id_is_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let d = theme_pack(t.path(), "dup.pack", &forge(), &[]);
+        fs::write(d.join("u.json"), serde_json::to_vec(&forge()).unwrap()).unwrap();
+        let m = json!({"id": "dup.pack", "name": "n", "version": "1.0.0", "api": 2, "windows": [],
+            "themes": ["t.json", "u.json"]});
+        fs::write(d.join(MANIFEST_FILE), m.to_string()).unwrap();
+        let r = scan(&t.path().join("none"), t.path());
+        assert_eq!(
+            r[0].error.as_deref(),
+            Some("themes: \"u.json\": id: \"forge\" is used by \"t.json\"")
+        );
+        let (problems, _) = check_content(&d, r[0].manifest.as_ref().unwrap());
+        assert_eq!(problems, vec!["themes: \"u.json\": id: \"forge\" is used by \"t.json\"".to_string()]);
+    }
+
+    #[test]
+    fn pack_font_family_cannot_clash_with_a_bundled_one() {
+        let t = tempfile::tempdir().unwrap();
+        theme_pack(t.path(), "fira", &forge(), &[("Code.ttf", vec![0, 1, 0, 0, 1])]);
+        theme_pack(t.path(), "ibm", &forge(), &[("Plex Sans.ttf", vec![0, 1, 0, 0, 1])]);
+        let r = scan(&t.path().join("none"), t.path());
+        let f = pack_fonts(&r);
+        assert_eq!(f.len(), 2, "{f:?}");
+        for x in &f {
+            let fam = x["family"].as_str().unwrap().to_lowercase();
+            for b in ["fira code", "ibm plex sans", "lato", "cinzel"] {
+                assert_ne!(fam, b);
+            }
+        }
+    }
+
+    #[test]
+    fn font_sniffed_not_trusted_by_name() {
+        let t = tempfile::tempdir().unwrap();
+        theme_pack(t.path(), "png.pack", &forge(), &[("f.ttf", b"\x89PNG\r\n\x1a\n".to_vec())]);
+        let r = scan(&t.path().join("none"), t.path());
+        assert_eq!(r[0].error.as_deref(), Some("fonts: \"f.ttf\" is not a font file"));
+    }
+
+    #[test]
+    fn fonts_over_budget() {
+        let t = tempfile::tempdir().unwrap();
+        let mut big = vec![0u8, 1, 0, 0];
+        big.resize(600 * 1024, 0);
+        theme_pack(t.path(), "big.pack", &forge(), &[("a.ttf", big.clone()), ("b.ttf", big)]);
+        let r = scan(&t.path().join("none"), t.path());
+        assert_eq!(r[0].error.as_deref(), Some("fonts: 1.2 MB in all, at most 1 MB"));
+    }
+
+    #[test]
+    fn one_font_over_its_limit() {
+        let t = tempfile::tempdir().unwrap();
+        theme_pack(t.path(), "one.pack", &forge(), &[("a.woff2", woff2(520 * 1024))]);
+        let r = scan(&t.path().join("none"), t.path());
+        assert_eq!(r[0].error.as_deref(), Some("fonts: \"a.woff2\" is 520 KB, at most 512 KB"));
+    }
+
+    #[test]
+    fn pack_fonts_lists_loadable_packs() {
+        let t = tempfile::tempdir().unwrap();
+        theme_pack(t.path(), "forge.pack", &forge(), &[("fonts/G-Bold.woff2", woff2(8))]);
+        theme_pack(t.path(), "plain.pack", &forge(), &[("L.ttf", vec![0, 1, 0, 0, 1])]);
+        theme_pack(t.path(), "broken.pack", &forge(), &[("x.ttf", b"nope".to_vec())]);
+        let r = scan(&t.path().join("none"), t.path());
+        assert_eq!(r.len(), 3);
+        let f = pack_fonts(&r);
+        assert_eq!(f.len(), 2, "{f:?}");
+        let g = f.iter().find(|x| x["plugin"] == "forge.pack").unwrap();
+        assert_eq!(g["family"], "axp-forge.pack-G-Bold");
+        assert_eq!(g["data"], "data:font/woff2;base64,d09GMgcHBwc=");
+        let l = f.iter().find(|x| x["plugin"] == "plain.pack").unwrap();
+        assert_eq!(l["family"], "axp-plain.pack-L");
+        assert!(l["data"].as_str().unwrap().starts_with("data:font/ttf;base64,"));
+        assert!(pack_fonts(&[]).is_empty());
+    }
+
     fn plugin(id: &str, bundled: bool, permissions: &[&str], network: &[&str]) -> Plugin {
         let mut m = crate::manifest::problems(manifest(id).as_bytes(), Path::new("/nonexistent-axidps-test")).unwrap();
         m.permissions = permissions.iter().map(|s| s.to_string()).collect();
@@ -430,6 +756,7 @@ mod tests {
             error: None,
             trust: Decision::default(),
             store: false,
+            themes: Vec::new(),
         }
     }
 

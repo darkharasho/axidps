@@ -17,7 +17,7 @@ the hotspot at the top left). Click **Open folder** on the Cursors page to open 
 
 ## Cursor packs
 
-Plugins from the plugin store can bring cursors too. While such a plugin is on, the file grid
+Plugins from the Marketplace can bring cursors too. **Get more cursors**, below the cursor list, opens the Marketplace's Cursors section, which lists packs that bring only cursors. While such a plugin is on, the file grid
 lists its cursors under the plugin's name, after your own files. Its page in the hub says
 "Adds *N* cursors". Turn the plugin off or remove it and any cursor you picked from it shows
 "file missing", and the game's own cursor comes back.

@@ -61,7 +61,7 @@ pub fn csp(m: &Manifest) -> String {
     };
     format!(
         "default-src 'none'; script-src {own} 'unsafe-inline'; style-src {own} 'unsafe-inline'; \
-         font-src {own}; {img}; {connect}; worker-src 'none'"
+         font-src {own} data:; {img}; {connect}; worker-src 'none'"
     )
 }
 
@@ -177,6 +177,8 @@ mod tests {
             channels: Vec::new(),
             gw2api: Vec::new(),
             cursors: Vec::new(),
+            themes: Vec::new(),
+            fonts: Vec::new(),
             windows: vec![WindowDef {
                 id: "w".into(),
                 title: "t".into(),
@@ -200,7 +202,7 @@ mod tests {
             csp(&m(&["api.example.com"])),
             "default-src 'none'; script-src axidps-plugin://example.dps-card 'unsafe-inline'; \
              style-src axidps-plugin://example.dps-card 'unsafe-inline'; \
-             font-src axidps-plugin://example.dps-card; \
+             font-src axidps-plugin://example.dps-card data:; \
              img-src axidps-plugin://example.dps-card data: https://api.example.com; \
              connect-src https://api.example.com; worker-src 'none'"
         );

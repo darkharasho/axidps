@@ -123,6 +123,15 @@ Manifest rules that `axidps plugin check` enforces:
 - `cursors` (optional, at most 64): `.cur`/`.png` paths inside the folder; the Cursors page lists
   them under the plugin's name for the player to pick (a cursor pack). No permission needed. A
   plugin with `cursors` may have `"windows": []`. axidps 1.2.12+.
+- `themes` (optional, at most 8) and `fonts` (optional, at most 4): a theme pack. `themes` are
+  `.json` theme files, `fonts` are `.woff2`/`.ttf` files a theme can name as its `font` (by file
+  name without the extension). Both need `"api": 2`, not `1`, and no permission. A theme-only
+  pack has `"windows": []`, no permissions and no network, so it runs no code (the Marketplace
+  says "No code: themes only"). To scaffold one, copy `docs/plugins/theme-example/`, change the
+  manifest `id` and the theme's `id` and `label`, and edit the colours; the theme file keys,
+  ranges and the contrast floor are in the Theme packs section of `docs/plugins/README.md`.
+  `axidps plugin check` prints a `problem:` for each thing that stops the pack loading (a
+  colour that is too dim, a missing key) and a `warning:` for what is ignored or adjusted.
 - A setting is `{key, type, label, default}`, plus `options` for `choice` and `min`/`max`
   (and optional `step`) for `number`. Keys are `a-z 0-9 -`.
 - The manifest is at most 64 KB. The folder may not have a top-level `_sdk` folder (`_logs` and `_files` are served by axidps too).
