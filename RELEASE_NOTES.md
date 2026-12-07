@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.5 — December 7, 2026
+
+A smoother overlay, especially the hub.
+
+## Fixed
+
+- **Hub lag.** Hovering the hub's sidebar and switching pages could lag, most of all while moving with Tag Compass on. The overlay now skips frames where nothing changed and no longer waits on the graphics card for each frame. Fight updates no longer redraw every hub page. (#158)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.5-rc.1 — December 7, 2026
 
 Test build: smoother overlay, especially the hub.
