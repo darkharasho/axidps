@@ -286,13 +286,24 @@ const axidpsHub = (() => {
 
   // The Marketplace hero: kind "newest" or "popular". A row you don't have and that isn't busy,
   // with a listing date (newest) or some installs (popular); reviewed ones first. null if none.
+  // One Marketplace visit for the hero: coming into the store from elsewhere (or opening the hub
+  // onto it) starts one; a plugin's page reached from the store, and Back from it, stay in it.
+  // st: {seen, in}; returns the next state and whether the hero kind flips (not on the first visit).
+  function heroStep(st, page, opened) {
+    const s = st || {};
+    const inStore = page === "store" || /^store:/.test(page || "");
+    const into = opened ? false : !!s.in;
+    if (inStore) return {seen: true, in: true, flip: !into && !!s.seen};
+    return {seen: !!s.seen, in: /^plugin:/.test(page || "") ? into : false, flip: false};
+  }
+
   function heroPick(rows, kind) {
     const newest = kind === "newest";
     const ok = (Array.isArray(rows) ? rows : []).filter(r => !r.installed && !r.busy
       && (newest ? !!r.listed : r.popularity > 0));
     const best = list => list.slice().sort((a, b) => {
       const x = newest ? a.listed : a.popularity, y = newest ? b.listed : b.popularity;
-      return x === y ? String(a.title || "").localeCompare(String(b.title || "")) : x < y ? 1 : -1;
+      return x === y ? String(a.title || "").localeCompare(String(b.title || "")) || String(a.id || "").localeCompare(String(b.id || "")) : x < y ? 1 : -1;
     })[0] || null;
     return best(ok.filter(r => r.trust === "verified" || r.trust === "approved")) || best(ok);
   }
@@ -564,7 +575,7 @@ const axidpsHub = (() => {
     // straight away (sec: the section it opens on, saved.storeSection), the Cursors page or not.
     ["Get more cursors", "store", "", "marketplace store cursor packs mouse pointer download new", "cursors"],
     ["Marketplace", "store", "", "marketplace store plugins themes cursors packs install get download add new"],
-    ["Sort the Marketplace", "store", "store-sort", "sort order popular popularity most used installs newest new recent"],
+    ["Sort the Marketplace", "store", "store-sort", "sort order popular popularity most used newest new recent"],
     ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
     ["Blur behind", "appearance", "blur", "background soften"],
     ["Corners", "appearance", "corners", "round radius square"],
@@ -771,7 +782,7 @@ const axidpsHub = (() => {
       `<div class="ctl">${o.action || ""}</div></div></div>`;
   }
 
-  return {TABS, tabFor, addonRows, addonName, themeSampleHtml, scopedSample, marketThemeCard,
+  return {TABS, tabFor, addonRows, addonName, heroStep, themeSampleHtml, scopedSample, marketThemeCard,
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, homePage, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, sortRows, heroPick, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,

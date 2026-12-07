@@ -686,7 +686,7 @@ function setOpen(w, on, how = "player") {
   // Closed, the hub drops an open menu: it would keep taking the player's keys. Opened, it asks
   // again for what its page shows (as arriving there does).
   if (w === hub && !on) { ui.popout = null; hub.popOpen = null; }
-  if (w === hub && on && !isOpen(w) && w.nav) hubPageAsk(w.nav.page);
+  if (w === hub && on && !isOpen(w) && w.nav) { hubPageAsk(w.nav.page); heroVisit(w.nav.page, true); }
   if (w.def.session) ui.session[w.id] = on;
   else { saved.open[w.key] = on; save(); }
   // Closed (by hand too): a plugin window opened beside another lets go of it first.
@@ -5021,13 +5021,15 @@ function hubPageAsk(p) {
 // The Marketplace's hero alternates (session only): the first visit shows the newest plugin, the
 // next the most popular, and so on. A visit is coming into the Marketplace from elsewhere; going
 // to a plugin's page and back, or between sections, is the same visit.
-let heroKind = "newest", heroNext = "popular", heroPrev = null;
+let heroKind = "newest", heroNext = "popular", heroState = null;
+function heroVisit(p, opened) {
+  heroState = axidpsHub.heroStep(heroState, p, opened);
+  if (heroState.flip) { heroKind = heroNext; heroNext = heroNext === "newest" ? "popular" : "newest"; }
+}
 function hubArrive(w, back) {
   if (pluginHost.binding) pluginHost.bindStart(null);
   const p = w.nav.page;
-  const inMarket = x => x === "store" || /^store:/.test(x || "");
-  if (inMarket(p) && !inMarket(heroPrev) && heroPrev !== null) { heroKind = heroNext; heroNext = heroNext === "newest" ? "popular" : "newest"; }
-  heroPrev = p;
+  heroVisit(p, false);
   demoSync({page: p});
   const home = axidpsHub.homePage(p);
   if (saved.hubPage !== home) { saved.hubPage = home; save(); }

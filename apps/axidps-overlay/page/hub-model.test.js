@@ -800,8 +800,8 @@ test("searchSettings matches all words and ranks label hits first", () => {
 test("searchSettings finds plugins by their store words", () => {
   const all = H.searchEntries({storeOnly: [{id: "b", title: "Objectives", description: "Righteous Indignation timers", tags: ["WvW"]}]});
   assert.deepStrictEqual(H.searchSettings("indignation", all).map(e => e.page), ["store:b"]);
-  // The setting named Install… first, then the Marketplace, "Sort the Marketplace" (its "installs" word) and the store plugin.
-  assert.deepStrictEqual(H.searchSettings("install", all).map(e => e.page), ["updates", "store", "store", "store:b"]);
+  // The setting named Install… first, then the Marketplace and the store plugin.
+  assert.deepStrictEqual(H.searchSettings("install", all).map(e => e.page), ["updates", "store", "store:b"]);
 });
 
 test("search finds column header alignment and each window's own size settings", () => {
@@ -1004,6 +1004,33 @@ test("heroPick_prefers_reviewed_newest", () => {
     srow("c", "C", {listed: "2026-12-06T00:00:00Z", trust: "verified", installed: true})];
   assert.strictEqual(H.heroPick(rows, "newest").id, "b");
   assert.strictEqual(H.heroPick(rows.slice(0, 1), "newest").id, "a");
+});
+
+test("heroPick_popular_reviewed_first_and_skips_busy_installed", () => {
+  const rows = [srow("a", "A", {popularity: 50}), srow("b", "B", {popularity: 5, trust: "approved"}),
+    srow("c", "C", {popularity: 90, trust: "verified", installed: true}), srow("d", "D", {popularity: 80, trust: "verified", busy: true})];
+  assert.strictEqual(H.heroPick(rows, "popular").id, "b");
+  assert.strictEqual(H.heroPick(rows.filter(r => r.id !== "b"), "popular").id, "a");
+});
+
+test("heroPick_ties_go_by_title_then_id", () => {
+  const rows = [srow("z", "Same", {popularity: 4}), srow("y", "Same", {popularity: 4})];
+  assert.strictEqual(H.heroPick(rows, "popular").id, "y");
+  assert.strictEqual(H.heroPick(rows.slice().reverse(), "popular").id, "y");
+});
+
+test("heroStep_counts_a_visit_once", () => {
+  let st = null;
+  const go = (page, opened) => { const r = H.heroStep(st, page, opened); st = r; return r.flip; };
+  assert.strictEqual(go("store"), false);        // first visit: newest, no flip
+  assert.strictEqual(go("plugin:a"), false);     // into a plugin from the store
+  assert.strictEqual(go("store"), false);        // Back: the same visit
+  assert.strictEqual(go("store:cursors"), false);
+  assert.strictEqual(go("look"), false);
+  assert.strictEqual(go("store"), true);         // from elsewhere: a new visit
+  assert.strictEqual(go("store", true), true);   // the hub opened onto it again
+  assert.strictEqual(go("plugin:a", true), false);
+  assert.strictEqual(go("store"), true);         // plugin page opened from outside the store is not in a visit
 });
 
 test("heroPick_popular_picks_highest", () => {
