@@ -3,6 +3,24 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.0 — December 6, 2026
+
+The plugin store is now the Marketplace, with sections for plugins, cursors and themes.
+
+## New
+
+- **Marketplace.** The hub's plugin store is now the **Marketplace**, with three sections: **Plugins**, **Cursors** and **Themes**. Packs that only hold themes or cursors carry a **No code** badge, because they can't run anything. Cursor packs show a few of their cursors as previews. (#152)
+- **Theme packs.** Themes can now come as packs from the Marketplace, some with their own fonts. They show up under Appearance → Theme next to the built-in themes, and **Get more themes** and **Get more cursors** take you straight to the right section. The hub itself always keeps its own look; a theme changes your overlay windows. If you switch a pack off, its windows go back to Midnight until you switch it on again. (#152)
+- **For plugin authors:** theme packs are plugins with `api: 2`, `themes` and optional `fonts` (`.woff2` or `.ttf`) in the manifest. Every theme is checked for valid colours and readable text contrast, in `axidps plugin check` and in the registry alike. See Theme packs in the plugin docs and the sample in `docs/plugins/theme-example`. (#152)
+
+## Fixed
+
+- **Hub tooltips under Frost.** Tooltips in the hub were hard to read with the Frost theme. They now always use the hub's own colours. (#152)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.2.14 — December 6, 2026
 
 Two new themes: Obsidian and Break.
