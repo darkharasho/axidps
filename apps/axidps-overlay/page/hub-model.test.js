@@ -800,8 +800,8 @@ test("searchSettings matches all words and ranks label hits first", () => {
 test("searchSettings finds plugins by their store words", () => {
   const all = H.searchEntries({storeOnly: [{id: "b", title: "Objectives", description: "Righteous Indignation timers", tags: ["WvW"]}]});
   assert.deepStrictEqual(H.searchSettings("indignation", all).map(e => e.page), ["store:b"]);
-  // The setting named Install… first, then the Marketplace and the store plugin, by their "install" word.
-  assert.deepStrictEqual(H.searchSettings("install", all).map(e => e.page), ["updates", "store", "store:b"]);
+  // The setting named Install… first, then the Marketplace, "Sort the Marketplace" (its "installs" word) and the store plugin.
+  assert.deepStrictEqual(H.searchSettings("install", all).map(e => e.page), ["updates", "store", "store", "store:b"]);
 });
 
 test("search finds column header alignment and each window's own size settings", () => {
@@ -970,4 +970,49 @@ test("theme card: code shows its trust label; No code doesn't", () => {
   const esc = H.marketThemeCard(card({noCode: false, trustLabel: "<i>x</i>"}), {compile: Th.compile, bar});
   assert.ok(!esc.includes("<i>x</i>"));
   assert.doesNotMatch(H.marketThemeCard(card(), {compile: Th.compile, bar}), /mktrust/);
+});
+
+test("pluginRows_passes_popularity_and_listed", () => {
+  const {rows} = H.pluginRows([sc("a.b", "install", {popularity: 4, listed: "2026-12-01T10:00:00Z"})], [inst("mine")], "all", "");
+  assert.strictEqual(rows[0].popularity, 4);
+  assert.strictEqual(rows[0].listed, "2026-12-01T10:00:00Z");
+  assert.strictEqual(rows[1].popularity, 0);
+  assert.strictEqual(rows[1].listed, "");
+});
+
+const srow = (id, title, extra) => Object.assign({id, title, store: "install", installed: false, busy: false, trust: "unverified", popularity: 0, listed: ""}, extra);
+
+test("sortRows_popular", () => {
+  const rows = [srow("c", "C", {popularity: 3}), srow("b", "B", {popularity: 9}), srow("a", "A", {popularity: 9})];
+  const copy = rows.slice();
+  assert.deepStrictEqual(H.sortRows(rows, "popular").map(r => r.title), ["A", "B", "C"]);
+  assert.deepStrictEqual(rows, copy);
+});
+
+test("sortRows_newest", () => {
+  const rows = [srow("a", "A", {listed: "2026-12-02T00:00:00Z"}), srow("b", "B"), srow("c", "C", {listed: "2026-12-05T00:00:00Z"})];
+  assert.deepStrictEqual(H.sortRows(rows, "newest").map(r => r.title), ["C", "A", "B"]);
+});
+
+test("sortRows_ties_by_title", () => {
+  const rows = [srow("l", "Local", {store: null}), srow("c", "C"), srow("a", "A"), srow("b", "B")];
+  assert.deepStrictEqual(H.sortRows(rows, "popular").map(r => r.title), ["A", "B", "C", "Local"]);
+});
+
+test("heroPick_prefers_reviewed_newest", () => {
+  const rows = [srow("a", "A", {listed: "2026-12-05T00:00:00Z"}), srow("b", "B", {listed: "2026-12-02T00:00:00Z", trust: "approved"}),
+    srow("c", "C", {listed: "2026-12-06T00:00:00Z", trust: "verified", installed: true})];
+  assert.strictEqual(H.heroPick(rows, "newest").id, "b");
+  assert.strictEqual(H.heroPick(rows.slice(0, 1), "newest").id, "a");
+});
+
+test("heroPick_popular_picks_highest", () => {
+  const rows = [srow("a", "A", {popularity: 5, trust: "verified"}), srow("b", "B", {popularity: 9, trust: "approved"})];
+  assert.strictEqual(H.heroPick(rows, "popular").id, "b");
+});
+
+test("heroPick_none_without_data", () => {
+  const rows = [srow("a", "A"), srow("b", "B")];
+  assert.strictEqual(H.heroPick(rows, "newest"), null);
+  assert.strictEqual(H.heroPick(rows, "popular"), null);
 });

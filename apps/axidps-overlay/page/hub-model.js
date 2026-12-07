@@ -236,6 +236,7 @@ const axidpsHub = (() => {
         icon: c.icon || "plug", media: c.media || NO_MEDIA, thumbnail: (c.media && c.media.thumbnail) || null,
         tags: c.tags || [], repo: c.repo || "", can: c.can || c.uses, network: c.network || [], have: c.have || "",
         hidden: c.hidden === true, preview: c.preview === true,
+        popularity: c.popularity > 0 ? Math.floor(c.popularity) : 0, listed: typeof c.listed === "string" ? c.listed : "",
         // The Marketplace's: its sections, No code, its theme files and the trust label.
         sections: Array.isArray(c.sections) && c.sections.length ? c.sections : ["plugins"], noCode: c.noCode === true,
         themes: Array.isArray(c.themes) ? c.themes : [], trustLabel: c.trustLabel || null, contents: c.contents || null}, base,
@@ -248,7 +249,7 @@ const axidpsHub = (() => {
         version: k.version, trust: "", uses, store: null,
         remove: false, note: "", bad: false, busy: false, unchecked: false, installed: true,
         icon: "plug", media: NO_MEDIA, thumbnail: null, tags: [], repo: "", can: uses, network: [], have: k.version || "",
-        sections: ["plugins"], noCode: false, themes: [], trustLabel: null, contents: null}, base,
+        popularity: 0, listed: "", sections: ["plugins"], noCode: false, themes: [], trustLabel: null, contents: null}, base,
       {toggle: k.action, reason: k.reason, reload: k.reload, dev: k.label === "DEV"});
     }).filter(r => !q || [r.title, r.author].some(v => String(v || "").toLowerCase().includes(q)));
     const all = fromStore.concat(locals);
@@ -267,6 +268,33 @@ const axidpsHub = (() => {
       : filter === "updates" ? all.filter(r => r.store === "update") : all)
       .filter(r => !tk || (r.tags || []).some(t => String(t).toLowerCase() === tk));
     return {rows, counts, tags, tag: tk ? (byTag.has(tk) ? byTag.get(tk).tag : String(tag).trim()) : ""};
+  }
+
+  // Marketplace order: by "newest" (listed, latest first, unlisted last) or else popularity (most first);
+  // ties by title, then id. Returns a new array; local rows (store === null) follow, in their order.
+  function sortRows(rows, by) {
+    const list = Array.isArray(rows) ? rows : [];
+    const key = by === "newest" ? r => String(r.listed || "") : r => Number(r.popularity) || 0;
+    const byTitle = (a, b) => String(a.title || "").localeCompare(String(b.title || "")) || String(a.id || "").localeCompare(String(b.id || ""));
+    const cmp = (a, b) => {
+      const x = key(a), y = key(b);
+      if (x !== y) return by === "newest" ? (x === "" ? 1 : y === "" ? -1 : x < y ? 1 : -1) : y - x;
+      return byTitle(a, b);
+    };
+    return list.filter(r => r.store !== null).sort(cmp).concat(list.filter(r => r.store === null));
+  }
+
+  // The Marketplace hero: kind "newest" or "popular". A row you don't have and that isn't busy,
+  // with a listing date (newest) or some installs (popular); reviewed ones first. null if none.
+  function heroPick(rows, kind) {
+    const newest = kind === "newest";
+    const ok = (Array.isArray(rows) ? rows : []).filter(r => !r.installed && !r.busy
+      && (newest ? !!r.listed : r.popularity > 0));
+    const best = list => list.slice().sort((a, b) => {
+      const x = newest ? a.listed : a.popularity, y = newest ? b.listed : b.popularity;
+      return x === y ? String(a.title || "").localeCompare(String(b.title || "")) : x < y ? 1 : -1;
+    })[0] || null;
+    return best(ok.filter(r => r.trust === "verified" || r.trust === "approved")) || best(ok);
   }
 
   // The Options tab's left list: the built-in pages, then one per plugin hub page (hubPages) under
@@ -536,6 +564,7 @@ const axidpsHub = (() => {
     // straight away (sec: the section it opens on, saved.storeSection), the Cursors page or not.
     ["Get more cursors", "store", "", "marketplace store cursor packs mouse pointer download new", "cursors"],
     ["Marketplace", "store", "", "marketplace store plugins themes cursors packs install get download add new"],
+    ["Sort the Marketplace", "store", "store-sort", "sort order popular popularity most used installs newest new recent"],
     ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
     ["Blur behind", "appearance", "blur", "background soften"],
     ["Corners", "appearance", "corners", "round radius square"],
@@ -745,7 +774,7 @@ const axidpsHub = (() => {
   return {TABS, tabFor, addonRows, addonName, themeSampleHtml, scopedSample, marketThemeCard,
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, homePage, pageFallback, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
-    pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,
+    pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, sortRows, heroPick, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,
     minEnemies, minEnemiesStep, minEnemiesText, enemyGap, enemyGapStep, enemyGapText, shortPath};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsHub;

@@ -519,6 +519,9 @@
         uses, action, note, bad: !!(revoked || err), busy: x.busy === true,
         // For the store's testers only: the whole listing (hidden), or this version (preview).
         hidden: x.hidden === true, preview: x.preview === true,
+        // How many installs, and when it was listed (both from the store; 0 and "" when unknown).
+        popularity: typeof x.popularity === "number" && Number.isFinite(x.popularity) && x.popularity >= 0 ? Math.floor(x.popularity) : 0,
+        listed: typeof x.listed === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(x.listed) ? x.listed : "",
         // The plugin page's: its glyph, repo, tags and media keys; what it can do without the
         // network line (`can`), and the hosts it talks to.
         // A glyph name, or a Lucide name the plugin picked (the hub shows a plug for one it lacks).
