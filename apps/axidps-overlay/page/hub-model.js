@@ -284,8 +284,6 @@ const axidpsHub = (() => {
     return list.filter(r => r.store !== null).sort(cmp).concat(list.filter(r => r.store === null));
   }
 
-  // The Marketplace hero: kind "newest" or "popular". A row you don't have and that isn't busy,
-  // with a listing date (newest) or some installs (popular); reviewed ones first. null if none.
   // One Marketplace visit for the hero: coming into the store from elsewhere (or opening the hub
   // onto it) starts one; a plugin's page reached from the store, and Back from it, stay in it.
   // st: {seen, in}; returns the next state and whether the hero kind flips (not on the first visit).
@@ -297,6 +295,8 @@ const axidpsHub = (() => {
     return {seen: !!s.seen, in: /^plugin:/.test(page || "") ? into : false, flip: false};
   }
 
+  // The Marketplace hero: kind "newest" or "popular". A row you don't have and that isn't busy,
+  // with a listing date (newest) or some installs (popular); reviewed ones first. null if none.
   function heroPick(rows, kind) {
     const newest = kind === "newest";
     const ok = (Array.isArray(rows) ? rows : []).filter(r => !r.installed && !r.busy
