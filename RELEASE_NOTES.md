@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.2 — December 6, 2026
+
+The Marketplace now lists what other players use most first.
+
+## New
+
+- **Sort the Marketplace.** Plugins, cursors and themes are now listed by **Popular** by default, so what other players use most comes first. Switch **Sort** to **Newest** to see the latest additions first. The banner at the top takes turns showing the newest plugin and a popular one each time you open the Marketplace. Popularity comes from how often each plugin is downloaded from the store; AxiDPS sends nothing about you. (#154)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.1 — December 6, 2026
 
 Players who leave the squad before a fight ends keep their stats in the log.
