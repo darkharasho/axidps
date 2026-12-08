@@ -139,6 +139,7 @@ const header = active => `<a class="skip" href="#main">Skip to content</a>
     <a href="/docs/guide/"${active === "User guide" ? ' aria-current="true"' : ""}>Guide</a>
     <a href="/docs/plugins/"${active === "Plugins" ? ' aria-current="true"' : ""}>Plugins</a>
     <a href="/docs/plugins/api/">API</a>
+    <a href="/theme-editor/"${active === "Theme editor" ? ' aria-current="true"' : ""}>Theme editor</a>
     <a href="${REPO}">GitHub</a>
     <a href="${DISCORD}">Discord</a>
   </nav>
@@ -147,7 +148,7 @@ const header = active => `<a class="skip" href="#main">Skip to content</a>
 
 const footer = `<footer class="foot">
   <p><svg class="mark" viewBox="30 34 216 216" width="20" height="20" aria-hidden="true"><mask id="axidps-cut-foot" maskUnits="userSpaceOnUse" x="-50" y="-50" width="356" height="356"><rect x="-50" y="-50" width="356" height="356" fill="white"/><g transform="translate(256 104) scale(-0.62,0.62)"><path d="M216,32H152a8,8,0,0,0-6.34,3.12l-64,83.21L72,108.69a16,16,0,0,0-22.64,0l-12.69,12.7a16,16,0,0,0,0,22.63l20,20-28,28a16,16,0,0,0,0,22.63l12.69,12.68a16,16,0,0,0,22.62,0l28-28,20,20a16,16,0,0,0,22.64,0l12.69-12.7a16,16,0,0,0,0-22.63l-9.64-9.64,83.21-64A8,8,0,0,0,224,104V40A8,8,0,0,0,216,32ZM52.69,216,40,203.32l28-28L80.68,188Zm70.61-8L48,132.71,60.7,120,136,195.31ZM208,100.06l-81.74,62.88L115.32,152l50.34-50.34a8,8,0,0,0-11.32-11.31L104,140.68,93.07,129.74,155.94,48H208Z" fill="black" stroke="black" stroke-width="36" stroke-linejoin="round"/><path d="M141.66,201,129,213.66a8,8,0,0,1-11.32,0L92,188,58.35,221.66a8,8,0,0,1-11.32,0L34.34,209a8,8,0,0,1,0-11.31L68,164,42.34,138.36a8,8,0,0,1,0-11.32L55,114.34a8,8,0,0,1,11.32,0l75.3,75.3A8,8,0,0,1,141.66,201Z" fill="black" stroke="black" stroke-width="36"/></g></mask><g mask="url(#axidps-cut-foot)"><path d="M224,104v48H48V104Z" class="mark-accent" opacity="0.45"/><path fill="currentColor" d="M224,96H184V56a8,8,0,0,0-8-8H56V40a8,8,0,0,0-16,0V216a8,8,0,0,0,16,0v-8h88a8,8,0,0,0,8-8V160h72a8,8,0,0,0,8-8V104A8,8,0,0,0,224,96ZM168,64V96H56V64ZM136,192H56V160h80Zm80-48H56V112H216Z"/></g><g transform="translate(256 104) scale(-0.62,0.62)"><path d="M141.66,201,129,213.66a8,8,0,0,1-11.32,0L92,188,58.35,221.66a8,8,0,0,1-11.32,0L34.34,209a8,8,0,0,1,0-11.31L68,164,42.34,138.36a8,8,0,0,1,0-11.32L55,114.34a8,8,0,0,1,11.32,0l75.3,75.3A8,8,0,0,1,141.66,201Z" class="mark-accent" opacity="0.45"/><path fill="currentColor" d="M216,32H152a8,8,0,0,0-6.34,3.12l-64,83.21L72,108.69a16,16,0,0,0-22.64,0l-12.69,12.7a16,16,0,0,0,0,22.63l20,20-28,28a16,16,0,0,0,0,22.63l12.69,12.68a16,16,0,0,0,22.62,0l28-28,20,20a16,16,0,0,0,22.64,0l12.69-12.7a16,16,0,0,0,0-22.63l-9.64-9.64,83.21-64A8,8,0,0,0,224,104V40A8,8,0,0,0,216,32ZM52.69,216,40,203.32l28-28L80.68,188Zm70.61-8L48,132.71,60.7,120,136,195.31ZM208,100.06l-81.74,62.88L115.32,152l50.34-50.34a8,8,0,0,0-11.32-11.31L104,140.68,93.07,129.74,155.94,48H208Z"/></g></svg> axidps is free software under the MIT license.</p>
-  <nav aria-label="Footer"><a href="/">Home</a><a href="/docs/guide/">User guide</a><a href="/docs/plugins/">Plugins</a><a href="${REPO}/releases">Releases</a><a href="${REPO}">Source</a><a href="${DISCORD}">Discord</a></nav>
+  <nav aria-label="Footer"><a href="/">Home</a><a href="/docs/guide/">User guide</a><a href="/docs/plugins/">Plugins</a><a href="/theme-editor/">Theme editor</a><a href="${REPO}/releases">Releases</a><a href="${REPO}">Source</a><a href="${DISCORD}">Discord</a></nav>
   <p class="fine">Not affiliated with ArenaNet. Guild Wars 2 is a trademark of ArenaNet, LLC.</p>
 </footer>`;
 
@@ -256,7 +257,8 @@ for (const f of ["index.html", "site.css", "docs.css", "theme.js", "landing.js",
   const lucide = readFileSync(join(ROOT, "apps/axidps-overlay/page/icons-lucide.js"), "utf8");
   const licence = lucide.match(/\/\/ ISC License[\s\S]*?\n(?!\/\/)/)[0];
   const set = new Map([...lucide.matchAll(/^\s*"([a-z0-9-]+)": (\[.*\]),/gm)].map(m => [m[1], m[2]]));
-  const hub = readFileSync(join(SRC, "hub.js"), "utf8");
+  // The theme editor page draws the hub's controls with the same icons (its G's icon("…") calls).
+  const hub = readFileSync(join(SRC, "hub.js"), "utf8") + readFileSync(join(SRC, "theme-editor-page.js"), "utf8").replace(/\bicon\("/g, 'i("');
   for (const [, name] of hub.matchAll(/\bi\("([a-z0-9-]+)"/g)) {
     if (!set.has(name)) throw new Error(`hub.js uses icon "${name}", which icons-lucide.js doesn't have (tools/lucide-icons adds one)`);
   }
@@ -274,6 +276,51 @@ const icons = join(ROOT, "node_modules/gw2-class-icons/wiki/40px");
 for (const spec of ["Firebrand", "Berserker", "Scourge", "Spellbreaker", "Herald", "Tempest", "Chronomancer", "Druid",
   "Deadeye", "Scrapper", "Reaper", "Virtuoso", "Untamed", "Willbender", "Vindicator"]) {
   cpSync(join(icons, `${spec}.png`), join(OUT, `assets/spec/${spec}.png`));
+}
+// The theme editor (/theme-editor/): the overlay's own files, copied, never forked, so the site and the
+// in-game hub run the same editor. A missing file fails the build. The editor's styles are inline in the
+// overlay's index.html, between theme-editor-css:start and :end comments; every block goes to editor.css.
+{
+  const PAGE = join(ROOT, "apps/axidps-overlay/page"), TED = join(OUT, "theme-editor");
+  mkdirSync(join(TED, "icons"), {recursive: true});
+  mkdirSync(join(TED, "fonts"), {recursive: true});
+  for (const f of ["themes.js", "themecheck.js", "theme-edit.js", "theme-editor.js"]) {
+    if (!existsSync(join(PAGE, f))) throw new Error(`theme editor: apps/axidps-overlay/page/${f} is missing`);
+    cpSync(join(PAGE, f), join(TED, f));
+  }
+  const html = readFileSync(join(PAGE, "index.html"), "utf8");
+  const blocks = [];
+  for (let at = 0;;) {
+    const a = html.indexOf("/* theme-editor-css:start */", at);
+    if (a < 0) break;
+    const b = html.indexOf("/* theme-editor-css:end */", a);
+    if (b < 0) throw new Error("theme editor: a theme-editor-css:start in index.html has no :end");
+    blocks.push(html.slice(a + "/* theme-editor-css:start */".length, b).replace(/^\n/, "").replace(/\s+$/, ""));
+    at = b;
+  }
+  if (!blocks.length) throw new Error("theme editor: no theme-editor-css blocks in apps/axidps-overlay/page/index.html");
+  // The theme tokens the hub's rules read, as the hub window sets them (.win[data-id="hub"]), for the page's .tedpage.
+  const hubWin = /\.win\[data-id="hub"\]\s*\{([^}]*)\}/.exec(html);
+  const tokens = hubWin && hubWin[1].match(/--[\w-]+:[^;]+;/g);
+  if (!tokens) throw new Error("theme editor: no .win[data-id=\"hub\"] token rule in apps/axidps-overlay/page/index.html");
+  blocks.push(`  /* The hub window's theme tokens (.win[data-id="hub"]). */\n  .tedpage { ${tokens.join(" ")} }`);
+  // The site already serves IBM Plex Sans (Google's woff2, the same weights); the overlay's TTF
+  // @font-face rules would take it over for the whole page, so they stay out, and so do the files.
+  const css = blocks.join("\n").split("\n").filter(l => !/^\s*@font-face\s*\{\s*font-family:\s*"IBM Plex Sans"/.test(l)).join("\n");
+  if (!/@font-face/.test(css)) throw new Error("theme editor: editor.css lost its other @font-face rules");
+  writeFileSync(join(TED, "editor.css"), `/* The theme editor's styles, cut from the overlay's index.html by build.mjs. */\n${css}\n`);
+  // The sample's spec icons (theme-editor.js ROWS, loaded as icons/<spec>.png) and the fonts the overlay ships.
+  for (const spec of ["Firebrand", "Deadeye", "Chronomancer", "Berserker", "Reaper", "Soulbeast", "Scrapper", "Tempest", "Herald"]) {
+    cpSync(join(icons, `${spec}.png`), join(TED, `icons/${spec}.png`));
+  }
+  cpSync(join(PAGE, "fonts"), join(TED, "fonts"), {recursive: true, filter: f => !f.endsWith("README.md") && !/IBMPlexSans/.test(f)});
+  // The website's own part: the host (theme-editor-page.js) and its load rules, in the site's page.
+  for (const f of ["theme-editor-load.js", "theme-editor-page.js"]) cpSync(join(SRC, f), join(TED, f));
+  const [extra, body] = readFileSync(join(SRC, "theme-editor.html"), "utf8").split("<!-- body -->");
+  if (body === undefined) throw new Error("theme editor: site/src/theme-editor.html has no <!-- body --> marker");
+  writeFileSync(join(TED, "index.html"), head("Theme editor: axidps", "Make an AxiDPS theme in your browser and import it in the game.")
+    .replace("</head>", extra.replace(/^<!--[\s\S]*?-->\s*/, "").trim() + "\n</head>") +
+    `\n<body class="docs">\n${header("Theme editor")}\n${body.trim()}\n${footer}\n</body>\n</html>\n`);
 }
 for (const page of PAGES) {
   const dir = join(OUT, page.url);

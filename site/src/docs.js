@@ -1,6 +1,6 @@
 // Docs pages: the theme dots in the sidebar, the Contents button on small screens, and the
 // "On this page" list following the section you're reading.
-const {THEMES, apply, current} = window.axidpsThemes;
+const {THEMES, apply, current} = window.axidpsSiteTheme;
 
 const mini = document.querySelector(".theme-mini");
 if (mini) {

@@ -54,6 +54,7 @@
   }
   let saved = "midnight";
   try { saved = localStorage.getItem("axidps-theme") || saved; } catch (_) {}
-  window.axidpsThemes = {THEMES, apply, current: () => document.documentElement.dataset.theme};
+  // The site's own colour themes (not the overlay's axidpsThemes, which the theme editor page also loads).
+  window.axidpsSiteTheme = {THEMES, apply, current: () => document.documentElement.dataset.theme};
   apply(saved);
 })();
