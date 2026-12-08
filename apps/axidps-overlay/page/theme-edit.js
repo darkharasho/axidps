@@ -223,29 +223,38 @@ const axidpsThemeEdit = (() => {
   }
   // A problem's identity: a contrast line without its ratio, anything else as it is.
   const keyOf = q => { const m = PROBLEM.exec(q); return m ? `contrast: ${m[1]} on ${m[2]} is ` : q; };
-  // Fix one problem without adding any: the new file, or null when it can't be. `deep`: when no
-  // single move does it, a move that fixes it but adds problems, then a strict pass over those,
-  // counts as one step if together they add none.
+  // A contrast problem's ratio (Infinity for other problems).
+  const ratioOf = q => { const m = PROBLEM.exec(q); return m ? Number(m[3]) : Infinity; };
+  // Fix one problem without adding any or making any harder to read: the new file, or null when it
+  // can't be. `deep`: when no single move does it, a move that fixes it but adds problems, then a
+  // strict pass over those, counts as one step if together they add none.
   function fixOne(f, problem, deep) {
-    const key = keyOf(problem), had = new Set(problems(f).map(keyOf));
-    const clean = g => { const ks = problems(g).map(keyOf); return !ks.includes(key) && ks.every(k => had.has(k)); };
+    const key = keyOf(problem), had = new Map(problems(f).map(q => [keyOf(q), ratioOf(q)]));
+    const clean = g => problems(g).every(q => { const k = keyOf(q); return k !== key && had.has(k) && ratioOf(q) >= had.get(k); });
     const strict = tryFix(f, problem, clean);
     if (strict || !deep) return strict;
     const loose = tryFix(f, problem, g => !problems(g).some(q => keyOf(q) === key));
-    const after = loose && run(loose, false, k => !had.has(k));
+    const after = loose && run(loose, false, q => !had.has(keyOf(q)) || ratioOf(q) < had.get(keyOf(q)));
     return after && clean(after) ? after : null;
   }
   function tryFix(f, problem, gone) {
     const [, fg, on] = PROBLEM.exec(problem);
     const weaker = onBar(on) ? lowerStrength(f, gone) : null;
     if (weaker) return weaker;
-    // Then the colour, at the strength the file had; failing that, at the floor (a class name on its
-    // own bar at full strength needs both).
+    // Then the colour, at the strength the file had; failing that, at the first strength 0.05 lower
+    // where a colour move works (a class name on its own bar at full strength needs both).
     const moved = moveColour(f, fg, on, gone);
-    if (moved || !weakest(f, on)) return moved;
-    return moveColour(weakest(f, on), fg, on, gone);
+    if (moved || !onBar(on) || f.format !== 2 || strengthOf(f) <= 0.2) return moved;
+    // Nothing works at the floor: don't try the steps between.
+    const floor = moveColour(set(f, "barStrength", 0.2), fg, on, gone);
+    if (!floor) return null;
+    for (let s = strengthOf(f); s > 0.25;) {
+      s = Math.max(0.2, round((s - 0.05) * 100) / 100);
+      const g = moveColour(set(f, "barStrength", s), fg, on, gone);
+      if (g) return g;
+    }
+    return floor;
   }
-  const weakest = (f, on) => (onBar(on) && f.format === 2 && strengthOf(f) > 0.2 ? set(f, "barStrength", 0.2) : null);
   function moveColour(f, fg, on, gone) {
     // The derived gradient stops and default class colours become the file's own to move.
     if (/^blood\./.test(on) || on === "blood") f = set(f, "blood", blood6(f));
@@ -255,20 +264,21 @@ const axidpsThemeEdit = (() => {
   }
   // The file with its contrast problems fixed by moving only the colours the check names (first
   // lowering the bar strength for problems on bars). Each step fixes one problem and adds none; a
-  // problem no step fixes is left as it is. Never returns a file with more problems than it got.
+  // problem no step fixes is left as it is. Never returns a file with a new problem or a worse ratio.
   function fixIt(file) {
     memo = new Map();
     try {
-      const f = run(clone(file), true);
-      return problems(f).length > problems(file).length ? clone(file) : f;
+      const f = run(clone(file), true), was = new Map(problems(file).map(q => [keyOf(q), ratioOf(q)]));
+      const worse = problems(f).some(q => !was.has(keyOf(q)) || ratioOf(q) < was.get(keyOf(q)));
+      return worse ? clone(file) : f;
     } finally { memo = null; }
   }
-  // Fix problems one at a time (only those `want` picks by key), skipping any that can't be.
+  // Fix problems one at a time (only those `want` picks), skipping any that can't be.
   function run(f, deep, want) {
     const skipped = new Set();
     for (let i = 0; i < 200; i++) {
       // Problems on bars first: lowering the strength makes room for the colour moves after.
-      const open = problems(f).filter(q => PROBLEM.test(q) && !skipped.has(keyOf(q)) && (!want || want(keyOf(q))));
+      const open = problems(f).filter(q => PROBLEM.test(q) && !skipped.has(keyOf(q)) && (!want || want(q)));
       const p = open.find(q => onBar(PROBLEM.exec(q)[2])) || open[0];
       if (!p) break;
       const next = fixOne(f, p, deep);

@@ -315,9 +315,16 @@ test("fixIt on random format 2 themes: never more problems", () => {
       meBar: any(["own", "bright", "same"])});
     if (f.barColour === "one") f.barOne = colour();
     if (f.meBar === "own") f.meBarColour = colour();
-    const before = ok(f).ok ? 0 : ok(f).problems.length;
-    const g = E.fixIt(f), after = ok(g).ok ? 0 : ok(g).problems.length;
+    const list = x => (ok(x).ok ? [] : ok(x).problems);
+    const g = E.fixIt(f), was = list(f), now = list(g), before = was.length, after = now.length;
     assert.ok(after <= before, i + " " + before + " -> " + after);
+    // Every problem left was there before, and is no harder to read.
+    const ratio = q => Number((/ is ([\d.]+):1/.exec(q) || [0, Infinity])[1]), key = q => q.replace(/ is [\d.]+:1.*/, "");
+    for (const q of now) {
+      const old = was.find(w => key(w) === key(q));
+      assert.ok(old, i + " new: " + q);
+      assert.ok(ratio(q) >= ratio(old), i + " worse: " + old + " -> " + q);
+    }
     if (after < before) improved++;
   }
   assert.ok(improved > 100, String(improved));
