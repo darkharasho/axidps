@@ -4465,9 +4465,6 @@ function pluginPageHtml(w, id, pages) {
     if (mineHub.length) top += `<h4 class="gh"><span>${sec.length ? "More settings" : "Settings"}</span></h4>`;
   }
   let bot = "";
-  // The Cursors page: more cursors come in packs from the store (its Cursors section).
-  if (on && id === "axidps.cursors") bot += G.group("", [G.row("Get more cursors", "", {go: true,
-    attrs: `data-page="store" data-storesec="cursors"`, anchor: "more-cursors"})]);
   if (on) {
     const hm = axidpsHub.hotkeyRows(pluginHost.bindings(), pluginHost.binding, pluginHost.canHotkeys === true, pluginHost.canOwnKeys === true);
     const g = hm.groups.find(x => x.plugin === p.id);
@@ -6706,7 +6703,8 @@ renderAll();
 
 // index.html?demo: sample data, for working on the page without a game (?demo&edit: edit mode).
 const DEMO = window.AXIDPS_DEMO || location.search;
-// ?demo: a made-up Cursors state (shapes drawn here; no real cursor images).
+// ?demo: a made-up Cursors state (shapes drawn here; no real cursor images): eleven sets, the
+// chosen one a full pack with three pointer colours.
 function sampleCursors() {
   const draw = (fn, fill) => {
     const c = document.createElement("canvas");
@@ -6724,18 +6722,33 @@ function sampleCursors() {
   const arrow = g => { g.moveTo(3, 3); g.lineTo(3, 26); g.lineTo(10, 20); g.lineTo(18, 28); g.lineTo(22, 25); g.lineTo(15, 17); g.lineTo(24, 17); g.closePath(); };
   const ring = g => { g.arc(16, 16, 10, 0, Math.PI * 2); };
   const box = g => { g.rect(6, 6, 20, 20); };
-  return {
-    files: [{name: "Arrow Gold.cur", thumb: draw(arrow, "#e2b84a"), error: null},
-      {name: "Crosshair Teal.cur", thumb: draw(ring, "#3fc1b0"), error: null},
-      {name: "Broken.cur", thumb: null, error: "not a valid .cur file"}],
-    game: [{id: "0f5a70cd968590c8", thumb: draw(arrow, "#ffffff")},
-      {id: "1f432632a79cb891", thumb: draw(box, "#d0d0d0")},
-      {id: "2243550f0a206bc6", thumb: draw(ring, "#ff6060")}],
-    packs: [{id: "example.cutlass", name: "Cutlass cursors", files: [
-      {name: "cursors/Cutlass Steel.cur", thumb: draw(arrow, "#b8c4d0"), error: null},
-      {name: "cursors/Cutlass Gold.cur", thumb: draw(arrow, "#e2b84a"), error: null}]}],
-    problems: {}, cc: {found: true, enabled: true}, report: null,
-  };
+  const sword = g => { g.moveTo(4, 4); g.lineTo(10, 4); g.lineTo(26, 20); g.lineTo(20, 26); g.lineTo(4, 10); g.closePath(); };
+  const bubble = g => { g.ellipse(16, 13, 12, 9, 0, 0, Math.PI * 2); g.moveTo(10, 20); g.lineTo(8, 29); g.lineTo(16, 21); };
+  const names = ["Pointer", "Attack", "Interact", "Talk", "Inspect", "Spirit", "Friendly", "Interact off", "Text",
+    "Resize left-right", "Resize up-down", "Resize diagonal NE-SW", "Resize diagonal NW-SE", "Hand", "Grab", "Grab off",
+    "Target", "Target off", "Spirit blue", "Rotate", "Rotate friendly", "Split", "Brush", "Dropper"];
+  const shapeOf = n => n === "Pointer" ? arrow : n === "Attack" ? sword : n === "Talk" ? bubble : /Resize|Text|Split/.test(n) ? box : ring;
+  // The game's own: grey, three not seen yet on this install.
+  const game = names.map((n, i) => i >= 21 ? null : draw(shapeOf(n), "#d0d0d0"));
+  const card = col => [draw(arrow, col), draw(sword, col), draw(bubble, col)];
+  const pack = (id, name, col, covers, colours) => ({id, name, kind: "pack", covers, pointerOnly: false, colours, card: card(col)});
+  const sets = [
+    {id: "game", name: "Game's own", kind: "game", covers: 0, pointerOnly: false, colours: 0, card: [game[0], game[1], game[3]]},
+    pack("example.tyria-cursors", "Tyria cursors", "#e2b84a", 24, 3),
+    {id: "example.ring-cursors", name: "Ring cursors", kind: "pack", covers: 1, pointerOnly: true, colours: 4,
+      card: [draw(ring, "#3fc1b0"), game[1], game[3]]},
+    {id: "folder:My cursors", name: "My cursors", kind: "folder", covers: 9, pointerOnly: false, colours: 0, card: card("#c07de0")},
+    pack("example.ember", "Ember", "#e06c4a", 24, 0), pack("example.frost", "Frost", "#7ac8f0", 24, 0),
+    pack("example.jade", "Jade", "#5fcf86", 20, 0), pack("example.mono", "Mono", "#f0f0f0", 24, 0),
+    pack("example.night", "Night", "#6a78c8", 18, 0), pack("example.royal", "Royal", "#9a6cf0", 22, 2),
+    pack("example.sunset", "Sunset", "#f09a5a", 12, 0)];
+  const gold = "#e2b84a";
+  const colours = [["standard", "Standard", gold], ["white", "White", "#f4f4f4"], ["blue", "Blue", "#5a9af0"]]
+    .map(([key, label, c]) => ({key, label, thumb: draw(arrow, c)}));
+  // The demo has no host: picking another card changes only the page's settings, not `chosen`.
+  const cursors = names.map(n => ({name: n, thumb: n === "Pointer" ? colours[0].thumb : draw(shapeOf(n), gold), own: true}));
+  return {sets, chosen: {id: "example.tyria-cursors", colours, colour: "standard", cursors}, game,
+    problems: {Brush: "file missing"}, cc: {found: true, enabled: false}, report: null};
 }
 
 if (DEMO.includes("demo")) {
@@ -6840,6 +6853,11 @@ if (DEMO.includes("demo")) {
     syncToasts();
   }
   axidps.cursors(sampleCursors());
+  // The Cursors page's picks, matching the sample's chosen set (unless the demo has saved its own).
+  if (!saved.cfg || typeof saved.cfg !== "object") saved.cfg = {};
+  if (!saved.cfg["axidps.cursors/settings"]) saved.cfg["axidps.cursors/settings"] = {set: "example.tyria-cursors",
+    colours: {"example.tyria-cursors": "standard"}, size: 48, imported: true,
+    recent: ["example.tyria-cursors", "folder:My cursors", "example.ring-cursors", "example.frost", "example.mono"]};
   for (const k of ["support", "defense", "fight", "timeline", "healing"]) {
     saved.open[k] = true;
   }

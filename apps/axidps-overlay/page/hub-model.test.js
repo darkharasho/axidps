@@ -683,8 +683,17 @@ test("navGo keeps at most 50 pages back", () => {
 
 test("SETTINGS entries all point at a known page with its title", () => {
   for (const e of H.SETTINGS) {
+    // The Cursors plugin's page is built in, so its settings are found too.
+    if (e.page === "plugin:axidps.cursors") { assert.strictEqual(e.where, "Cursors", e.label); continue; }
     assert.strictEqual(H.pageKind(e.page).kind, "page", e.label);
     assert.strictEqual(e.where, H.PAGE_TITLE[e.page]);
+  }
+});
+
+test("search finds the cursor set, pointer colour and cursor size on the Cursors page", () => {
+  for (const [q, label] of [["cursor set", "Cursor set"], ["pointer colour", "Pointer colour"], ["cursor size", "Cursor size"]]) {
+    const hit = H.searchSettings(q, H.searchEntries({}))[0];
+    assert.deepStrictEqual([hit.label, hit.where, hit.page], [label, "Cursors", "plugin:axidps.cursors"], q);
   }
 });
 

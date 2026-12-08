@@ -568,6 +568,8 @@ const axidpsHub = (() => {
   // ---- settings search: every setting the hub has, by name, where it is and other words for it.
   // anchor: the row the page scrolls to and lights up. Plugins' and windows' entries come from
   // searchEntries, as they change.
+  // Built-in plugins' pages that SETTINGS points at, by title.
+  const BUILTIN_PLUGIN_TITLE = {"plugin:axidps.cursors": "Cursors"};
   const SETTINGS = [
     ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast obsidian break colour color"],
     ["Get more themes", "appearance", "more-themes", "marketplace store theme packs download new"],
@@ -575,6 +577,10 @@ const axidpsHub = (() => {
     // straight away (sec: the section it opens on, saved.storeSection), the Cursors page or not.
     ["Get more cursors", "store", "", "marketplace store cursor packs mouse pointer download new", "cursors"],
     ["Marketplace", "store", "", "marketplace store plugins themes cursors packs install get download add new"],
+    // The Cursors plugin's page (built in): its settings live in its own frame, so no row to light.
+    ["Cursor set", "plugin:axidps.cursors", "", "cursor set pack mouse pointer theme change"],
+    ["Pointer colour", "plugin:axidps.cursors", "", "cursor mouse pointer color colour white gold"],
+    ["Cursor size", "plugin:axidps.cursors", "", "cursor mouse pointer size bigger smaller large small px"],
     ["Sort the Marketplace", "store", "store-sort", "sort order popular popularity most used newest new recent"],
     ["Transparency", "appearance", "opacity", "see-through opacity alpha"],
     ["Blur behind", "appearance", "blur", "background soften"],
@@ -624,7 +630,8 @@ const axidpsHub = (() => {
     // Developer tools sits under it, shown only in developer mode: its words land here.
     ["Developer mode", "updates", "dev-mode", "sideload developer pass tools devtools debugger"],
     ["Install AxiDPS updates", "updates", "check", "automatically check version new update"],
-  ].map(([label, page, anchor, kw, sec]) => Object.assign({label, where: PAGE_TITLE[page], page, anchor, kw}, sec ? {sec} : {}));
+  ].map(([label, page, anchor, kw, sec]) => Object.assign({label, where: PAGE_TITLE[page] || BUILTIN_PLUGIN_TITLE[page], page, anchor, kw},
+    sec ? {sec} : {}));
   // The settings each window has on its own page (searchEntries' windows[].sets): label, anchor, words.
   const WINDOW_SETTINGS = {
     wvw: ["Only in WvW", "wvw", "world vs world borderlands eternal armistice bastion hide pve map"],

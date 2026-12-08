@@ -1,12 +1,12 @@
 {
   "id": "axidps.cursors",
   "name": "Cursors",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "axidps",
   "api": 1,
   "permissions": ["cursors"],
   "windows": [
     {"id": "settings", "title": "Cursors", "entry": "cursors.html",
-     "description": "use your own mouse cursors", "icon": "sliders", "in": "hub", "popout": true}
+     "description": "pick a cursor set", "icon": "sliders", "in": "hub", "popout": true}
   ]
 }

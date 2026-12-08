@@ -1,123 +1,240 @@
-// Cursors: lists the game's cursors with the file chosen for each, saves each change and hands
-// the choices to axidps, which swaps the cursors in game.
+// Cursors: pick a cursor set (its pointer colour and one size for every cursor), save it and hand
+// the pick to axidps, which swaps the game's cursors.
 (function () {
   "use strict";
   const M = window.cursorsModel;
   const $ = id => document.getElementById(id);
   const esc = axidps.esc;
-  let settings = null; // {choices, imported}, once the saved settings arrive
-  let state = null;    // the host's state
-  let open = null;     // the game cursor id whose file grid is open
-  let importing = false;
+  // The game's cursors in the host's order (`game` is a picture per name, in this order).
+  const NAMES = ["Pointer", "Attack", "Interact", "Talk", "Inspect", "Spirit", "Friendly", "Interact off", "Text",
+    "Resize left-right", "Resize up-down", "Resize diagonal NE-SW", "Resize diagonal NW-SE", "Hand", "Grab", "Grab off",
+    "Target", "Target off", "Spirit blue", "Rotate", "Rotate friendly", "Split", "Brush", "Dropper"];
+  const TRY = ["Pointer", "Attack", "Interact", "Talk", "Hand", "Text"];
+  const TOAST_MS = 6000;
+  // The chosen card's check (Lucide's check, drawn here: the page has no icon font).
+  const CHECK = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" ` +
+    `stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
+  // The answer each request waits for, and the words before its error.
+  const WANTS = {migrate: "migrated", import: "imported", add: "added"};
+  const FAILED = {migrate: "Couldn't move your cursors over: ", import: "Couldn't import: ", add: "Couldn't add that folder: "};
 
+  let settings = null;    // cursorsModel.settingsOf(saved), once the saved settings arrive
+  let shownRecent = null; // settings.recent as it was on arrival: cards don't move while the page is open
+  let state = null;       // the host's state
+  let all = false, query = "", gridOpen = false;
+  let pending = null;     // "migrate" | "import" | "add": what was last asked of the host
+  let undo = null, toastTimer = 0;
+
+  const setId = () => settings.set || "game";
+  function pick() {
+    axidps.cursors.pick({set: setId(), colour: settings.colours[setId()] || null, size: settings.size});
+  }
   function save(next) {
-    settings = Object.assign({}, settings, next);
+    settings = next;
     axidps.settings.set(settings);
-    axidps.cursors.set(settings.choices || {});
+    pick();
     render();
   }
+  const img = (src, cls) => src ? `<img class="${cls || ""}" src="${esc(src)}" alt="">` : `<span class="q ${cls || ""}">?</span>`;
 
-  function thumb(src, alt) {
-    return src ? `<img src="${esc(src)}" alt="">` : esc(alt);
+  // The chosen set's cursors by name; the game's own when the set isn't there.
+  function cursorsNow() {
+    const ch = state && state.chosen;
+    if (ch && Array.isArray(ch.cursors)) return ch.cursors;
+    const game = (state && state.game) || [];
+    return NAMES.map((name, i) => ({name, thumb: game[i] || null, own: false}));
+  }
+  const thumbOf = name => (cursorsNow().find(c => c.name === name) || {}).thumb || null;
+  // The chosen set with the colour just picked (the host's answer may not be back yet).
+  function chosenNow() {
+    const ch = state && state.chosen;
+    if (!ch) return {id: "game", colours: [], colour: null, cursors: cursorsNow()};
+    return Object.assign({}, ch, {colour: settings.colours[ch.id] || ch.colour});
+  }
+
+  function renderSets() {
+    const sets = (state && state.sets) || [];
+    const cards = M.gallery(sets, shownRecent, setId(), {all, query});
+    let h = cards.map(s => {
+      const c = s.card || [];
+      return `<div class="set${s.id === setId() ? " on" : ""}" data-set="${esc(s.id)}">` +
+        `<div class="art">${img(c[0])}${img(c[1], "big")}${img(c[2])}</div>` +
+        (s.id === setId() ? `<div class="ck">${CHECK}</div>` : "") +
+        `<div class="nm">${esc(s.name)}</div><div class="sub">${esc(M.cardLine(s))}</div></div>`;
+    }).join("");
+    const q = query.trim();
+    if (q && !cards.length) h = `<div class="empty">No set called "${esc(q)}". <a class="link" data-more>Look in the Marketplace</a></div>`;
+    if (!q && sets.length > M.MAX_CARDS) h += `<div class="showall"><button class="link" data-all>${all ? "Show fewer" : `Show all ${sets.length} sets`}</button></div>`;
+    $("sets").innerHTML = h;
   }
 
   function render() {
+    if (!settings) return;
     const s = state || {};
     const cc = s.cc || {};
     $("note").hidden = !cc.enabled;
-    $("import").hidden = !cc.found;
-    const choices = (settings && settings.choices) || {};
-    const rows = M.rows(state, choices);
-    $("empty").hidden = rows.length > 0;
-    const groups = M.groups(state);
-    const any = groups.some(g => g.files.length);
-    $("rows").innerHTML = rows.map(r => {
-      const sub = r.problem ? `<small class="bad">${esc(r.problem)}</small>`
-        : `<small>${esc(r.file ? r.fileLabel + (r.packName ? " · " + r.packName : "") : "game's own")}</small>`;
-      const sizes = r.file ? `<div class="sizes">${M.SIZES.map(z =>
-        `<button data-size="${z}" data-id="${esc(r.id)}" class="${z === r.size ? "on" : ""}">${z}</button>`).join("")}</div>` : "<div></div>";
-      const row = `<div class="row">
-        <div class="thumb" data-tip="the game's cursor">${thumb(r.gameThumb, "?")}</div>
-        <div class="arrow">→</div>
-        <div class="thumb" data-pick="${esc(r.id)}" data-tip="pick a file">${r.file ? thumb(r.fileThumb, "?") : "game"}</div>
-        <div class="name">${esc(r.label)}${sub}</div>
-        ${sizes}
-      </div>`;
-      if (open !== r.id) return row;
-      // The player's own files, then each plugin's pack under its name (only once there is one).
-      const pick = (f, plugin) => {
-        const on = f.name === r.file && plugin === r.plugin;
-        return `<div class="pick ${on ? "on" : ""}" data-id="${esc(r.id)}" data-file="${esc(f.name)}" data-plugin="${esc(plugin || "")}">
-          <div class="thumb">${thumb(f.thumb, "?")}</div><span>${esc(M.fileLabel(f.name))}</span></div>`;
-      };
-      const picks = [`<div class="pick ${r.file ? "" : "on"}" data-id="${esc(r.id)}" data-file=""><div class="thumb">game</div><span>Game's own</span></div>`];
-      for (const g of groups) {
-        if (!g.files.length) continue;
-        if (groups.length > 1) picks.push(`<div class="ghead">${esc(g.name || "Your files")}</div>`);
-        for (const f of g.files) picks.push(pick(f, g.plugin));
-      }
-      const none = any ? "" : `<div class="info">No cursor files yet. Put .cur or .png files in the folder (Open folder), or get a cursor pack from the plugin store.</div>`;
-      return row + `<div class="grid">${picks.join("")}${none}</div>`;
+    $("ccrow").hidden = !cc.found;
+    renderSets();
+
+    const size = settings.size;
+    $("spots").innerHTML = TRY.map(n => {
+      const t = thumbOf(n);
+      return `<div class="spot" data-spot>${t ? `<img class="pic" src="${esc(t)}" alt="">` : `<span class="q">?</span>`}<span>${esc(n)}</span>` +
+        (t ? `<img class="follow" src="${esc(t)}" alt="" style="width:${size}px;height:${size}px">` : "") + `</div>`;
     }).join("");
+
+    const ch = chosenNow();
+    const cols = Array.isArray(ch.colours) ? ch.colours : [];
+    const curCol = (cols.find(c => c.key === ch.colour) || cols[0] || {}).key;
+    $("colsub").textContent = M.colourLine(ch);
+    $("swatches").innerHTML = cols.length >= 2 ? cols.map(c => `<button class="swc${c.key === curCol ? " on" : ""}" ` +
+      `data-col="${esc(c.key)}" title="${esc(c.label)}">${img(c.thumb)}</button>`).join("") : "";
+
+    const ptr = thumbOf("Pointer");
+    $("size").value = String(Math.max(0, M.SIZES.indexOf(size)));
+    $("sizev").textContent = size + " px";
+    $("sm").innerHTML = ptr ? `<img class="sm" src="${esc(ptr)}" alt="">` : "";
+    $("well").innerHTML = ptr ? `<img src="${esc(ptr)}" alt="" style="width:${size}px;height:${size}px">` : `<span class="q">?</span>`;
+
+    // In this set: no count for the game's own (everything is the game's).
+    const entry = (s.sets || []).find(x => x.id === ch.id);
+    $("badge").hidden = ch.id === "game" || !entry;
+    if (entry) $("badge").textContent = M.badge(entry);
+    $("disc").classList.toggle("open", gridOpen);
+    $("grid").hidden = !gridOpen;
+    const from = entry ? entry.name : "";
+    const problems = s.problems || {};
+    $("grid").innerHTML = gridOpen ? cursorsNow().map(c => {
+      const bad = problems[c.name];
+      return `<div class="cell${c.own ? "" : " dim"}"><div class="im">${img(c.thumb)}</div>` +
+        `<div class="t"><div title="${esc(c.name)}">${esc(c.name)}</div>${bad ? `<small class="bad">${esc(bad)}</small>`
+          : `<small>${esc(c.own ? from : "Game's own")}</small>`}</div></div>`;
+    }).join("") : "";
   }
 
-  function showReport(r) {
+  function showReport(text, bad) {
     const el = $("report");
     el.hidden = false;
-    if (r.error) { el.textContent = "Couldn't import: " + r.error; return; }
-    const n = Object.keys(r.choices || {}).length;
-    const skipped = (r.skipped || []).map(x => `<div>Skipped ${esc(x)}</div>`).join("");
-    el.innerHTML = `Imported ${n} cursor${n === 1 ? "" : "s"}.${skipped}`;
+    el.className = "info" + (bad ? " bad" : "");
+    el.innerHTML = text;
+  }
+
+  function toast(text, undoFn) {
+    undo = undoFn;
+    $("tmsg").textContent = text;
+    $("toast").hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $("toast").hidden = true; undo = null; }, TOAST_MS);
+  }
+
+  function ask(what) {
+    pending = what;
+    if (what === "import") axidps.cursors.import(); else axidps.cursors.add();
+  }
+
+  // The host's answer to a migrate, import or add: pick the set it made, or say what went wrong.
+  function onReport(r) {
+    const what = pending;
+    if (!what || !r || (!r.error && !r[WANTS[what]])) return;
+    pending = null;
+    if (r.error) {
+      showReport(esc(FAILED[what] + r.error), true);
+      // Don't try again on every load.
+      if (what === "migrate") save(Object.assign({}, settings, {set: "game"}));
+      else if (what === "import" && !settings.imported) save(Object.assign({}, settings, {imported: true}));
+      return;
+    }
+    $("report").hidden = true;
+    const rep = r.migrated || r.imported;
+    const id = rep ? rep.set : r.added;
+    if (typeof id !== "string") return;
+    let next = M.withPick(settings, id);
+    if (rep && M.SIZES.includes(rep.size)) next.size = rep.size;
+    if (r.migrated && typeof r.migrated.colour === "string") next = M.withColour(next, r.migrated.colour);
+    if (r.imported) {
+      next.imported = true;
+      const n = (r.imported.copied || []).length;
+      showReport(`Imported ${n} cursor${n === 1 ? "" : "s"}.` +
+        (r.imported.skipped || []).map(x => `<div>Skipped ${esc(x)}</div>`).join(""), false);
+    }
+    save(next);
+  }
+
+  function maybeAutoImport() {
+    if (!settings || !state || pending || !M.shouldAutoImport(settings, state)) return;
+    ask("import");
   }
 
   document.addEventListener("click", e => {
-    const t = e.target.closest("[data-pick], [data-file], [data-size], button");
-    if (!t || !settings) return;
-    const choices = settings.choices || {};
-    if (t.dataset.pick) { open = open === t.dataset.pick ? null : t.dataset.pick; render(); return; }
-    if (t.dataset.file !== undefined) {
-      const id = t.dataset.id, was = choices[id];
-      open = null;
-      save({choices: M.withChoice(choices, id, t.dataset.file || null, was ? was.size : 48, t.dataset.plugin || null)});
+    if (!settings) return;
+    const t = e.target.closest("[data-set], [data-col], [data-all], [data-more], #disc, button");
+    if (!t) return;
+    if (t.dataset.set !== undefined) {
+      const id = t.dataset.set;
+      if (id === setId()) return;
+      const before = settings;
+      const set = ((state && state.sets) || []).find(x => x.id === id);
+      save(M.withPick(settings, id));
+      toast(`Switched to ${set ? set.name : id}.`, () => save(before));
       return;
     }
-    if (t.dataset.size) {
-      const id = t.dataset.id, was = choices[id];
-      if (was) save({choices: M.withChoice(choices, id, was.file, Number(t.dataset.size), was.plugin || null)});
+    if (t.dataset.col !== undefined) {
+      if (settings.set) save(M.withColour(settings, t.dataset.col));
       return;
     }
+    if (t.dataset.all !== undefined) { all = !all; renderSets(); return; }
+    if (t.dataset.more !== undefined) { axidps.cursors.more(); return; }
+    if (t.id === "disc") { gridOpen = !gridOpen; render(); return; }
     switch (t.id) {
+      case "undo":
+        if (undo) undo();
+        undo = null; clearTimeout(toastTimer); $("toast").hidden = true;
+        break;
+      case "add": ask("add"); break;
+      case "more": axidps.cursors.more(); break;
       case "open": axidps.cursors.openFolder(); break;
-      case "refresh": axidps.cursors.refresh(); break;
-      case "import":
-        if (Object.keys(choices).length) { $("ask").hidden = false; break; }
-        importing = true; axidps.cursors.import(); break;
-      case "yes": $("ask").hidden = true; importing = true; axidps.cursors.import(); break;
-      case "no": $("ask").hidden = true; break;
+      case "import": ask("import"); break;
     }
   });
 
-  axidps.on("settings", s => {
+  document.addEventListener("input", e => {
+    if (!settings) return;
+    if (e.target.id === "q") { query = e.target.value; renderSets(); return; }
+    if (e.target.id === "size") {
+      const size = M.SIZES[Number(e.target.value)];
+      if (size && size !== settings.size) save(Object.assign({}, settings, {size}));
+    }
+  });
+
+  // Try it: the cursor follows the mouse inside a spot, at the chosen size.
+  document.addEventListener("mousemove", e => {
+    for (const sp of document.querySelectorAll("[data-spot]")) {
+      const r = sp.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+      const f = sp.querySelector(".follow");
+      sp.classList.toggle("over", inside && !!f);
+      if (inside && f) { f.style.left = (e.clientX - r.left) + "px"; f.style.top = (e.clientY - r.top) + "px"; }
+    }
+  });
+  document.addEventListener("mouseleave", () => {
+    for (const sp of document.querySelectorAll("[data-spot]")) sp.classList.remove("over");
+  });
+
+  axidps.on("settings", raw => {
     const first = settings === null;
-    settings = {choices: (s && s.choices) || {}, imported: !!(s && s.imported)};
-    if (first) axidps.cursors.set(settings.choices);
+    settings = M.settingsOf(raw);
+    if (first) {
+      shownRecent = settings.recent.slice();
+      if (M.needsMigration(settings)) { pending = "migrate"; axidps.cursors.migrate(settings.choices); }
+      else pick();
+    }
     maybeAutoImport();
     render();
   });
   axidps.on("cursors", s => {
-    state = s;
-    if (s && s.report && importing) {
-      importing = false;
-      showReport(s.report);
-      if (!s.report.error) save({choices: s.report.choices || {}, imported: true});
-    }
+    state = s && typeof s === "object" ? s : null;
+    if (state && state.report && settings) onReport(state.report);
     maybeAutoImport();
     render();
   });
-
-  function maybeAutoImport() {
-    if (!settings || !state || importing || !M.shouldAutoImport(settings, state)) return;
-    importing = true;
-    axidps.cursors.import();
-  }
 })();
