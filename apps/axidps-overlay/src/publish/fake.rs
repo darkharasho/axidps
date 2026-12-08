@@ -101,6 +101,8 @@ pub struct State {
     pub no_digest: bool,
     /// GitHub makes forks in the background: this many GETs of a fork answer 404 first.
     pub fork_pending: u32,
+    /// commit sha → the registry `check` run's status ("queued", "in_progress", "completed").
+    pub checks: BTreeMap<String, String>,
     next: u64,
 }
 
@@ -163,6 +165,17 @@ impl FakeGitHub {
         let b = s.repos[&k].default_branch.clone();
         s.repos.get_mut(&k).unwrap().refs.insert(b, sha.clone());
         sha
+    }
+
+    /// The head commit of pull request `i` (its branch on the author's fork).
+    pub fn pull_head(&self, i: usize) -> String {
+        self.s.lock().unwrap().pull_head(i).unwrap_or_default()
+    }
+
+    /// The registry check finished on pull request `i`'s head commit.
+    pub fn check_done(&self, i: usize) {
+        let sha = self.pull_head(i);
+        self.s.lock().unwrap().checks.insert(sha, "completed".into());
     }
 
     pub fn fault(&self, f: Fault) {
@@ -239,12 +252,25 @@ impl State {
             "upload_url": format!("https://uploads.github.com/repos/{}/releases/{}/assets{{?name,label}}", r.repo, r.id)})
     }
 
+    /// (fork key, branch) of a pull request's head `owner:branch`.
+    fn pull_branch(&self, i: usize) -> (String, String) {
+        let p = &self.pulls[i];
+        let (owner, branch) = p.head.split_once(':').unwrap_or(("", ""));
+        let name = &self.repos[&p.repo].name;
+        (key(owner, name), branch.to_string())
+    }
+
+    fn pull_head(&self, i: usize) -> Option<String> {
+        let (fk, b) = self.pull_branch(i);
+        self.repos.get(&fk)?.refs.get(&b).cloned()
+    }
+
     fn pull_json(&self, i: usize) -> Value {
         let p = &self.pulls[i];
         json!({"number": p.number, "state": p.state, "merged": p.merged,
             "merged_at": if p.merged { json!("2026-12-08T00:00:00Z") } else { Value::Null },
             "mergeable_state": p.mergeable_state, "title": p.title, "body": p.body,
-            "user": {"login": p.author}, "head": {"label": p.head}, "base": {"ref": p.base}})
+            "user": {"login": p.author}, "head": {"label": p.head, "sha": self.pull_head(i)}, "base": {"ref": p.base}})
     }
 
     fn route(&mut self, method: &str, host: &str, segs: &[&str], query: &BTreeMap<String, String>, who: Option<&str>, body: &[u8]) -> Resp {
@@ -435,8 +461,9 @@ impl State {
                     None => not_found(),
                 }
             }
-            ("PATCH", ["git", "refs", "tags", name @ ..]) => {
+            ("PATCH", ["git", "refs", kind @ ("heads" | "tags"), name @ ..]) => {
                 let name = name.join("/");
+                let heads = *kind == "heads";
                 let sha = s("sha");
                 if !self.commits.contains_key(&sha) {
                     return resp(422, json!({"message": "Object does not exist"}));
@@ -444,10 +471,11 @@ impl State {
                 if !j["force"].as_bool().unwrap_or(false) {
                     return resp(422, json!({"message": "Update is not a fast forward"}));
                 }
-                match self.repos.get_mut(&k).unwrap().tags.get_mut(&name) {
+                let r = self.repos.get_mut(&k).unwrap();
+                match if heads { r.refs.get_mut(&name) } else { r.tags.get_mut(&name) } {
                     Some(t) => {
                         *t = sha.clone();
-                        resp(200, json!({"ref": format!("refs/tags/{name}"), "object": {"sha": sha}}))
+                        resp(200, json!({"ref": format!("refs/{kind}/{name}"), "object": {"sha": sha}}))
                     }
                     None => resp(422, json!({"message": "Reference does not exist"})),
                 }
@@ -498,13 +526,26 @@ impl State {
                 Some(i) => resp(200, self.pull_json(i)),
                 None => not_found(),
             },
-            ("PUT", ["pulls", n, "update-branch"]) => match self.pulls.iter_mut().find(|p| p.repo == k && p.number.to_string() == *n) {
-                Some(p) => {
-                    p.mergeable_state = "clean".into();
+            ("PUT", ["pulls", n, "update-branch"]) => match self.pulls.iter().position(|p| p.repo == k && p.number.to_string() == *n) {
+                Some(i) => {
+                    // Merges main into the branch: a new head commit.
+                    self.pulls[i].mergeable_state = "clean".into();
+                    let (fk, b) = self.pull_branch(i);
+                    let mut files = self.files(&k, None);
+                    files.extend(self.files(&fk, Some(&b)));
+                    let c = self.commit(files);
+                    if let Some(f) = self.repos.get_mut(&fk) {
+                        f.refs.insert(b, c);
+                    }
                     resp(202, json!({"message": "Updating pull request branch."}))
                 }
                 None => not_found(),
             },
+            ("GET", ["commits", sha, "check-runs"]) => {
+                let runs: Vec<Value> = self.checks.get(*sha).filter(|_| query.get("check_name").is_none_or(|n| n == "check"))
+                    .map(|st| json!({"name": "check", "head_sha": sha, "status": st})).into_iter().collect();
+                resp(200, json!({"total_count": runs.len(), "check_runs": runs}))
+            }
             ("GET", ["issues", n, "comments"]) => match self.pulls.iter().find(|p| p.repo == k && p.number.to_string() == *n) {
                 Some(p) => resp(200, Value::Array(p.comments.iter().map(|(u, c)| json!({"body": c, "user": {"login": u}})).collect())),
                 None => not_found(),

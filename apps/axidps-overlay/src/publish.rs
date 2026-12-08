@@ -55,9 +55,10 @@ pub enum Outcome {
 /// A registry pull request as `check_pr` sees it.
 #[derive(Debug, PartialEq)]
 pub enum PrState {
-    /// `behind`: main moved on and the branch was asked to catch up. `problems`: the registry
-    /// check's problems, in plain text.
-    Open { behind: bool, problems: Vec<String> },
+    /// `behind`: main moved on and the branch was asked to catch up. `checked`: the registry
+    /// check has finished on the newest commit and left its comment (false: being checked).
+    /// `problems`: the check comment's problems, in plain text.
+    Open { behind: bool, checked: bool, problems: Vec<String> },
     Merged,
     Closed,
 }
@@ -93,6 +94,7 @@ fn read_pr(api: &Api, pr: u64) -> Result<PrState, Stop> {
         return Ok(PrState::Closed);
     }
     let behind = v.get("mergeable_state").and_then(Value::as_str) == Some("behind");
+    let head = v.pointer("/head/sha").and_then(Value::as_str).unwrap_or("").to_string();
     if behind {
         let u = api.api("PUT", &format!("/repos/{REGISTRY}/pulls/{pr}/update-branch"), None)?;
         // 422: it's being updated already, or is up to date by now.
@@ -111,7 +113,19 @@ fn read_pr(api: &Api, pr: u64) -> Result<PrState, Stop> {
         let by_bot = c.pointer("/user/login").and_then(Value::as_str) == Some(CHECK_BOT);
         (by_bot && body.starts_with(CHECK_MARKER)).then_some(body)
     });
-    Ok(PrState::Open { behind, problems: check.map(check_problems).unwrap_or_default() })
+    // The comment is kept up to date by the `check` job, so it speaks for the newest commit
+    // once that commit's `check` run has finished. Catching up makes a new commit to check.
+    let mut checked = check.is_some() && !behind && !head.is_empty();
+    if checked {
+        let r = api.api("GET", &format!("/repos/{REGISTRY}/commits/{head}/check-runs?check_name=check"), None)?;
+        if r.status != 200 {
+            return Err(refused("show the Marketplace check", &r));
+        }
+        checked = parse(&r)?.get("check_runs").and_then(Value::as_array).into_iter().flatten().any(|c| {
+            c.get("name").and_then(Value::as_str) == Some("check") && c.get("status").and_then(Value::as_str) == Some("completed")
+        });
+    }
+    Ok(PrState::Open { behind, checked, problems: check.map(check_problems).unwrap_or_default() })
 }
 
 /// The problems in a registry check comment (tools/registry/pr_check.py `comment()`): the
@@ -436,8 +450,13 @@ fn get_file(api: &Api, base: &str, path: &str, branch: Option<&str>) -> Result<F
 /// Commits `bytes` at `path` (on `branch`, else the default branch) unless they're there
 /// already (`now`: what's there).
 fn put_file(api: &Api, base: &str, path: &str, bytes: &[u8], now: File, message: &str, branch: Option<&str>) -> Result<(), Stop> {
+    try_put(api, base, path, bytes, now, message, branch)?.map_err(|r| refused(&format!("save {path}"), &r))
+}
+
+/// `put_file`, with GitHub's refusal given back as the answer (Ok(Err)) for the caller to judge.
+fn try_put(api: &Api, base: &str, path: &str, bytes: &[u8], now: File, message: &str, branch: Option<&str>) -> Result<Result<(), Resp>, Stop> {
     if now.as_ref().is_some_and(|(b, _)| b == bytes) {
-        return Ok(());
+        return Ok(Ok(()));
     }
     let mut now = now;
     for attempt in 0..2 {
@@ -451,16 +470,16 @@ fn put_file(api: &Api, base: &str, path: &str, bytes: &[u8], now: File, message:
         }
         let r = api.api("PUT", &format!("{base}/contents/{path}"), Some(&body))?;
         match r.status {
-            200 | 201 => return Ok(()),
+            200 | 201 => return Ok(Ok(())),
             // The file changed under us (or a retried PUT went through already): look again,
             // and if it still isn't right, try once more with its current sha.
             409 | 422 if attempt == 0 => {
                 now = get_file(api, base, path, branch)?;
                 if now.as_ref().is_some_and(|(b, _)| b == bytes) {
-                    return Ok(());
+                    return Ok(Ok(()));
                 }
             }
-            _ => return Err(refused(&format!("save {path}"), &r)),
+            _ => return Ok(Err(r)),
         }
     }
     unreachable!("the second try returns")
@@ -570,7 +589,8 @@ enum Listing {
 /// at the end, keys in its usual order).
 fn entry_json(e: &Entry) -> String {
     let s = |v: &str| Value::from(v).to_string();
-    let label = e.label.split_whitespace().collect::<Vec<_>>().join(" ");
+    let label: String = e.label.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).filter(|c| !c.is_control()).collect();
+    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
     let tail = ", a theme made with the AxiDPS theme editor.";
     // The registry takes at most 300 characters.
     let label: String = label.chars().take(300 - tail.len()).collect();
@@ -608,7 +628,10 @@ fn marketplace(api: &Api, e: &Entry) -> Result<Listing, Stop> {
         return Ok(if listed { Listing::Listed } else { Listing::Entry });
     }
 
-    let fork = fork(api, e.login)?;
+    // A new fork answers before its git data is ready: making the branch or the entry can
+    // fail for a while. All the waiting shares one minute.
+    let mut waited = 0;
+    let fork = fork(api, e.login, &mut waited)?;
     let owner = fork.split('/').next().unwrap_or(e.login).to_string();
     let fbase = format!("/repos/{fork}");
     let branch = e.repo;
@@ -620,59 +643,104 @@ fn marketplace(api: &Api, e: &Entry) -> Result<Listing, Stop> {
         return Err(refused("show the Marketplace list", &r));
     }
     let main = parse(&r)?.pointer("/object/sha").and_then(Value::as_str).unwrap_or("").to_string();
-    let by_name = format!("{fbase}/git/ref/heads/{branch}");
-    let r = api.api("GET", &by_name, None)?;
-    if r.status == 404 {
-        // Catching the fork up isn't needed for the branch (it's made from upstream's commit),
-        // so a refusal here (409: the fork's main has its own commits) is fine.
-        api.api("POST", &format!("{fbase}/merge-upstream"), Some(&json!({"branch": "main"})))?;
-        let body = json!({"ref": format!("refs/heads/{branch}"), "sha": main});
-        let r = api.api("POST", &format!("{fbase}/git/refs"), Some(&body))?;
-        if r.status != 201 {
-            // 422: made by a try whose answer was lost.
-            let again = api.api("GET", &by_name, None)?;
-            if r.status != 422 || again.status != 200 {
-                return Err(refused("make a branch for the Marketplace entry", &r));
-            }
-        }
-    } else if r.status != 200 {
-        return Err(refused("show your copy of the Marketplace list", &r));
-    }
-
-    let bytes = entry_json(e).into_bytes();
-    let now = get_file(api, &fbase, &path, Some(branch))?;
-    put_file(api, &fbase, &path, &bytes, now, &format!("Add {}", e.plugin), Some(branch))?;
 
     let head = format!("{owner}:{branch}");
     let list = format!("{upstream}/pulls?head={head}&state=all");
-    let find = |r: &Resp| -> Result<Option<u64>, Stop> {
+    // (number, open): an open pull request first, else a merged one.
+    let find = |r: &Resp| -> Result<Option<(u64, bool)>, Stop> {
         if r.status != 200 {
             return Err(refused("show the Marketplace pull requests", r));
         }
         let pulls = parse(r)?;
         let pulls = pulls.as_array().cloned().unwrap_or_default();
-        let open = pulls.iter().find(|p| p.get("state").and_then(Value::as_str) == Some("open"));
-        let merged = pulls.iter().find(|p| p.get("merged_at").is_some_and(|m| !m.is_null()));
-        Ok(open.or(merged).and_then(|p| p.get("number")).and_then(Value::as_u64))
+        let number = |p: &Value| p.get("number").and_then(Value::as_u64);
+        let open = pulls.iter().find(|p| p.get("state").and_then(Value::as_str) == Some("open")).and_then(number);
+        let merged = pulls.iter().find(|p| p.get("merged_at").is_some_and(|m| !m.is_null())).and_then(number);
+        Ok(open.map(|n| (n, true)).or(merged.map(|n| (n, false))))
     };
-    if let Some(n) = find(&api.api("GET", &list, None)?)? {
+    let found = find(&api.api("GET", &list, None)?)?;
+    if let Some((n, false)) = found {
         return Ok(Listing::Pr(n));
     }
-    let body = json!({"title": format!("Add {}", e.plugin), "head": head, "base": "main",
+
+    let bytes = entry_json(e).into_bytes();
+    let message = format!("Add {}", e.plugin);
+    if found.is_none() {
+        // No pull request yet: the branch starts at upstream main as it is now, whether it's
+        // new or left by an earlier run that stopped before the pull request.
+        let by_name = format!("{fbase}/git/ref/heads/{branch}");
+        let r = api.api("GET", &by_name, None)?;
+        if r.status == 200 {
+            if parse(&r)?.pointer("/object/sha").and_then(Value::as_str) != Some(&main) {
+                let body = json!({"sha": main, "force": true});
+                let m = api.api("PATCH", &format!("{fbase}/git/refs/heads/{branch}"), Some(&body))?;
+                if m.status != 200 {
+                    return Err(refused("bring the Marketplace entry's branch up to date", &m));
+                }
+            }
+        } else if r.status == 404 {
+            // Catching the fork up isn't needed for the branch (it's made from upstream's
+            // commit), so a refusal here (409: the fork's main has its own commits) is fine.
+            api.api("POST", &format!("{fbase}/merge-upstream"), Some(&json!({"branch": "main"})))?;
+            let body = json!({"ref": format!("refs/heads/{branch}"), "sha": main});
+            loop {
+                let r = api.api("POST", &format!("{fbase}/git/refs"), Some(&body))?;
+                if r.status == 201 {
+                    break;
+                }
+                // 422 may be "made by a try whose answer was lost".
+                if r.status == 422 && api.api("GET", &by_name, None)?.status == 200 {
+                    break;
+                }
+                if !matches!(r.status, 404 | 409 | 422) {
+                    return Err(refused("make a branch for the Marketplace entry", &r));
+                }
+                fork_not_ready(api, &mut waited)?;
+            }
+        } else {
+            return Err(refused("show your copy of the Marketplace list", &r));
+        }
+    }
+    loop {
+        let now = get_file(api, &fbase, &path, Some(branch))?;
+        match try_put(api, &fbase, &path, &bytes, now, &message, Some(branch))? {
+            Ok(()) => break,
+            Err(r) if matches!(r.status, 404 | 409 | 422) => fork_not_ready(api, &mut waited)?,
+            Err(r) => return Err(refused(&format!("save {path}"), &r)),
+        }
+    }
+    if let Some((n, _)) = found {
+        return Ok(Listing::Pr(n));
+    }
+
+    let body = json!({"title": message, "head": head, "base": "main",
         "body": "A theme made with the AxiDPS theme editor.", "maintainer_can_modify": true});
     let r = api.api("POST", &format!("{upstream}/pulls"), Some(&body))?;
     match r.status {
         201 => parse(&r)?.get("number").and_then(Value::as_u64).map(Listing::Pr)
             .ok_or_else(|| Stop::Fail("GitHub sent a pull request without a number.".into())),
         // Opened already by a try whose answer was lost.
-        422 => find(&api.api("GET", &list, None)?)?.map(Listing::Pr).ok_or_else(|| refused("open the Marketplace pull request", &r)),
+        422 => find(&api.api("GET", &list, None)?)?.map(|(n, _)| Listing::Pr(n)).ok_or_else(|| refused("open the Marketplace pull request", &r)),
         _ => Err(refused("open the Marketplace pull request", &r)),
     }
 }
 
+/// Waits 2 s for a new fork to be ready, or stops once a minute has gone by in all.
+fn fork_not_ready(api: &Api, waited: &mut u64) -> Result<(), Stop> {
+    if *waited >= 60 {
+        return Err(Stop::Fail("GitHub is still making your copy of the Marketplace list. Wait a minute, then try again.".into()));
+    }
+    (api.sleep)(Duration::from_secs(2));
+    *waited += 2;
+    if api.cancel.load(Ordering::Relaxed) {
+        return Err(Stop::Cancelled);
+    }
+    Ok(())
+}
+
 /// The player's fork of the registry (`owner/name`), made if they have none. GitHub makes a
 /// fork in the background, so this waits (2 s at a time, up to a minute) until it's there.
-fn fork(api: &Api, login: &str) -> Result<String, Stop> {
+fn fork(api: &Api, login: &str, waited: &mut u64) -> Result<String, Stop> {
     let is_ours = |v: &Value| v.pointer("/parent/full_name").and_then(Value::as_str).is_some_and(|p| p.eq_ignore_ascii_case(REGISTRY));
     let name = |v: &Value| v.get("full_name").and_then(Value::as_str).unwrap_or("").to_string();
     let r = api.api("GET", &format!("/repos/{login}/axidps-plugins"), None)?;
@@ -696,20 +764,11 @@ fn fork(api: &Api, login: &str) -> Result<String, Stop> {
         ));
     }
     let full = name(&v);
-    let mut waited = 0;
     loop {
         let r = api.api("GET", &format!("/repos/{full}"), None)?;
         match r.status {
             200 => return Ok(full),
-            404 if waited < 60 => {
-                (api.sleep)(Duration::from_secs(2));
-                waited += 2;
-            }
-            404 => {
-                return Err(Stop::Fail(
-                    "GitHub is still making your copy of the Marketplace list. Wait a minute, then try again.".into(),
-                ))
-            }
+            404 => fork_not_ready(api, waited)?,
             _ => return Err(refused("show your copy of the Marketplace list", &r)),
         }
     }
@@ -1278,6 +1337,8 @@ mod tests {
         w.gh.clear_calls();
         assert_eq!(go(&w, &j).0.unwrap(), opened(&w, "1.0.0"));
         assert!(!w.gh.writes().iter().any(|l| l.ends_with("/pulls")));
+        // An open pull request's branch is never moved.
+        assert!(!w.gh.writes().iter().any(|l| l.starts_with("PATCH ")));
 
         // A closed, unmerged one doesn't count: a new one is opened.
         w.gh.s.lock().unwrap().pulls[0].state = "closed".into();
@@ -1359,7 +1420,8 @@ mod tests {
     fn check_pr_reads_problems() {
         let w = world();
         let n = opened_pr(&w);
-        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, problems: vec![] });
+        // Not checked yet: no comment and no finished check.
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, checked: false, problems: vec![] });
 
         let body = check_comment(&["plugins/larvy42.night-theme.json: description: must be text of at most 300 characters"],
             &["release v1.0.0 wasn't published by the owner or a maintainer", "the zip has `backticks`"]);
@@ -1370,7 +1432,8 @@ mod tests {
             // Anyone can comment on a pull request; only the check's own comment counts.
             s.pulls[0].comments.push(("mallory".into(), forged));
         }
-        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, problems: vec![
+        w.gh.check_done(0);
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, checked: true, problems: vec![
             "plugins/larvy42.night-theme.json: description: must be text of at most 300 characters".into(),
             "release v1.0.0 wasn't published by the owner or a maintainer".into(),
             "the zip has 'backticks'".into(),
@@ -1379,7 +1442,22 @@ mod tests {
 
         // A passing check.
         w.gh.s.lock().unwrap().pulls[0].comments = vec![(BOT.into(), check_comment(&[], &[]))];
-        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, problems: vec![] });
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, checked: true, problems: vec![] });
+
+        // The check finished but its comment is only someone else's: not checked.
+        w.gh.s.lock().unwrap().pulls[0].comments = vec![("mallory".into(), check_comment(&[], &[]))];
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, checked: false, problems: vec![] });
+
+        // A new head commit (the comment is the old one's) is being checked again.
+        w.gh.s.lock().unwrap().pulls[0].comments = vec![(BOT.into(), check_comment(&["old"], &[]))];
+        w.gh.push(LOGIN, REG, &[]);
+        let fork = super::fake::key(LOGIN, REG);
+        {
+            let mut s = w.gh.s.lock().unwrap();
+            let c = s.repos[&fork].refs["main"].clone();
+            s.repos.get_mut(&fork).unwrap().refs.insert(BRANCH.into(), c);
+        }
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, checked: false, problems: vec!["old".into()] });
 
         w.gh.s.lock().unwrap().pulls[0].merged = true;
         w.gh.s.lock().unwrap().pulls[0].state = "closed".into();
@@ -1389,11 +1467,81 @@ mod tests {
     }
 
     #[test]
+    fn new_fork_not_ready_is_retried() {
+        let w = world();
+        // The fork answers 200 before its git data is there.
+        w.gh.fault(Fault { method: "POST", path: "/git/refs", status: Some(409), apply: false, times: 1 });
+        w.gh.fault(Fault { method: "POST", path: "/git/refs", status: Some(422), apply: false, times: 1 });
+        w.gh.fault(Fault { method: "PUT", path: "/contents/plugins/", status: Some(404), apply: false, times: 1 });
+        let slept = RefCell::new(vec![]);
+        let r = run(&w.gh, w.dir.path(), &job(night(), "1.0.0", true), &mut |_| {}, &AtomicBool::new(false),
+            &|d| slept.borrow_mut().push(d.as_secs()));
+        assert_eq!(r.unwrap(), opened(&w, "1.0.0"));
+        assert_eq!(*slept.borrow(), vec![2, 2, 2]);
+        assert_eq!(String::from_utf8(w.gh.files(LOGIN, REG, Some(BRANCH))[ENTRY].clone()).unwrap(), entry("1.0.0"));
+
+        // One minute in all, shared with waiting for the fork itself.
+        let w = world();
+        w.gh.s.lock().unwrap().fork_pending = 20;
+        w.gh.fault(Fault { method: "POST", path: "/git/refs", status: Some(409), apply: false, times: 100 });
+        let slept = RefCell::new(vec![]);
+        let cancel = AtomicBool::new(false);
+        let r = run(&w.gh, w.dir.path(), &job(night(), "1.0.0", true), &mut |_| {}, &cancel,
+            &|d| slept.borrow_mut().push(d.as_secs()));
+        assert!(r.unwrap_err().contains("try again"));
+        assert_eq!(slept.borrow().iter().sum::<u64>(), 60);
+
+        // Cancel is looked at between tries.
+        let w = world();
+        w.gh.fault(Fault { method: "POST", path: "/git/refs", status: Some(409), apply: false, times: 100 });
+        let r = run(&w.gh, w.dir.path(), &job(night(), "1.0.0", true), &mut |_| {}, &cancel,
+            &|_| cancel.store(true, Ordering::Relaxed));
+        assert_eq!(r.unwrap_err(), CANCELLED);
+    }
+
+    #[test]
+    fn stale_branch_moved_to_upstream_main() {
+        // A run made the branch and the entry, then stopped before the pull request.
+        let w = world();
+        w.gh.fault(Fault { method: "POST", path: "/pulls", status: Some(403), apply: false, times: 1 });
+        assert!(go(&w, &job(night(), "1.0.0", true)).0.is_err());
+        let new = w.gh.push(UP, REG, &[("plugins/someone.new.json", b"{}\n")]);
+        w.gh.clear_calls();
+        assert_eq!(go(&w, &job(night(), "1.0.0", true)).0.unwrap(), opened(&w, "1.0.0"));
+        let fork = format!("/repos/{LOGIN}/{REG}");
+        let writes: Vec<String> = w.gh.writes().into_iter().filter(|l| l.contains(REG)).collect();
+        assert_eq!(writes, vec![
+            format!("PATCH {fork}/git/refs/heads/{BRANCH}"),
+            format!("PUT {fork}/contents/{ENTRY}"),
+            format!("POST /repos/{UP}/{REG}/pulls"),
+        ]);
+        assert_eq!(body_of(&w, &format!("PATCH {fork}/git/refs/heads/{BRANCH}")), json!({"sha": new, "force": true}));
+        let files = w.gh.files(LOGIN, REG, Some(BRANCH));
+        assert!(files.contains_key("plugins/someone.new.json") && files.contains_key(ENTRY));
+    }
+
+    #[test]
+    fn description_drops_control_characters() {
+        let e = Entry { login: LOGIN, plugin: PLUGIN, repo: REPO, label: "Mid\u{7}night\n\tBlue\u{1b}", version: "1.0.0",
+            asset: "night-theme.zip", cut: false };
+        let v: Value = serde_json::from_str(&entry_json(&e)).unwrap();
+        assert_eq!(v["description"], "Midnight Blue, a theme made with the AxiDPS theme editor.");
+        let long = "x".repeat(400);
+        let v: Value = serde_json::from_str(&entry_json(&Entry { label: &long, ..e })).unwrap();
+        assert_eq!(v["description"].as_str().unwrap().chars().count(), 300);
+    }
+
+    #[test]
     fn behind_pr_updated() {
         let w = world();
         let n = opened_pr(&w);
         w.gh.s.lock().unwrap().pulls[0].mergeable_state = "behind".into();
-        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: true, problems: vec![] });
+        w.gh.check_done(0);
+        w.gh.s.lock().unwrap().pulls[0].comments.push((BOT.into(), check_comment(&[], &[])));
+        let old = w.gh.pull_head(0);
+        // Brought up to date: a new head commit that the check hasn't seen.
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: true, checked: false, problems: vec![] });
+        assert_ne!(w.gh.pull_head(0), old);
         assert_eq!(w.gh.writes(), vec![format!("PUT /repos/{UP}/{REG}/pulls/{n}/update-branch")]);
         assert!(w.gh.calls().iter().all(|c| c.token.as_deref() == Some(TOKEN)));
     }
