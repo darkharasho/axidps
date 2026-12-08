@@ -153,6 +153,8 @@ jobs:
       # The same packages as release.yml installs before it builds the app.
       - if: steps.check.outputs.cache-hit != 'true'
         run: |
+          # Azure's mirror: the runners' own mirror list can pick an EC2 one that ran at a minute a package (v1.3.10).
+          sudo sed -i -e 's#mirror+file:/etc/apt/apt-mirrors.txt#http://azure.archive.ubuntu.com/ubuntu/#' -e 's#http://[a-z0-9-]*\.ec2\.archive\.ubuntu\.com#http://azure.archive.ubuntu.com#' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends \
             build-essential ca-certificates ccache clang cmake curl g++ git gperf \
@@ -203,6 +205,8 @@ jobs:
 
       - if: steps.check.outputs.cache-hit != 'true'
         run: |
+          # Azure's mirror: the runners' own mirror list can pick an EC2 one that ran at a minute a package (v1.3.10).
+          sudo sed -i -e 's#mirror+file:/etc/apt/apt-mirrors.txt#http://azure.archive.ubuntu.com/ubuntu/#' -e 's#http://[a-z0-9-]*\.ec2\.archive\.ubuntu\.com#http://azure.archive.ubuntu.com#' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends \
             build-essential ca-certificates ccache clang cmake curl g++ git gperf \
