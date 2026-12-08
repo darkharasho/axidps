@@ -86,15 +86,20 @@ impl Set {
     }
 }
 
+/// The file `set` gives for the `names::NAMES` entry `name_index`: a pointer takes the colour's
+/// file (`colour`, else the first), every other name its own. None when the set has none.
+pub fn file_for<'a>(set: &'a Set, colour: Option<&str>, name_index: usize) -> Option<&'a (String, PathBuf)> {
+    let file = if name_index == 0 { set.colour(colour).map(|c| c.file) } else { set.read.cursors[name_index] };
+    file.and_then(|i| set.files.get(i))
+}
+
 /// The DLL entries for `set` at `size`: every game id gets the file for its name, pointer ids the
 /// chosen colour's file. Names with no file are left out; unreadable files go in the map by id.
 pub fn entries(set: &Set, colour: Option<&str>, size: u32) -> (Vec<Entry>, BTreeMap<u64, String>) {
     let mut out = Vec::new();
     let mut problems = BTreeMap::new();
-    let pointer = set.colour(colour).map(|c| c.file);
     for &(id, n) in names::TABLE.iter() {
-        let file = if n == 0 { pointer } else { set.read.cursors[n] };
-        let Some(path) = file.and_then(|i| set.files.get(i)).map(|f| &f.1) else { continue };
+        let Some(path) = file_for(set, colour, n).map(|f| &f.1) else { continue };
         match crate::choice::entry(id, path, size, None) {
             Ok(e) => out.push(e),
             Err(err) => {

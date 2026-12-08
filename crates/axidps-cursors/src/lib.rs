@@ -9,6 +9,7 @@ pub mod import;
 pub mod pack;
 pub mod names;
 pub mod sets;
+pub mod migrate;
 
 /// The sizes a player can pick, in pixels.
 pub const SIZES: [u32; 5] = [32, 48, 64, 96, 128];
