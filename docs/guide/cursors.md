@@ -124,8 +124,9 @@ cursor AxiDPS doesn't know yet, a missing or damaged saved picture, a file that 
 
 ## Coming from older versions
 
-If you picked cursors one at a time in an earlier version, AxiDPS moves your setup over the
-first time the page opens, so your game looks the same:
+If you picked cursors one at a time in an earlier version, AxiDPS moves your setup over when it
+starts, so your game looks almost the same. The one difference: the plain white system arrow and
+the white resize cursors now follow your set too.
 
 - If one pack gives you exactly the cursors you have now, that pack becomes your set.
 - Otherwise your cursors are copied into a set called "My cursors".
