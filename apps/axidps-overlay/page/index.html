@@ -1447,6 +1447,45 @@
   .hub .mkpv .pvwin .pvr i { opacity: .28; }
   .hub .mkpv .pvwin.rl .pvr i, .hub .mkpv .pvwin .pvr i.fx { opacity: 1; }
   .hub .mkpv .pvwin .pvr i.fx { border-radius: 2px; }
+  /* The theme editor (theme-editor.js): the tabs on the left, the sample and check on the right. Only the
+     two columns, the swatches and the sample's copies of the body.fx-* rules are new; the rest is hub classes. */
+  .ted .tedbar { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 12px; }
+  .ted .tedcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 330px); gap: 18px; align-items: start; }
+  .ted .tedleft { min-width: 0; }
+  .ted .tedright { position: sticky; top: 0; min-width: 0; }
+  .ted .ttabs { display: flex; flex-wrap: wrap; margin-bottom: 8px; }
+  .ted .tedact { margin: 8px 14px 0; }
+  .ted .tsw { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+  .ted .tsw input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .ted .tsw i { width: 24px; height: 18px; border-radius: 5px; box-shadow: 0 0 0 1px rgba(255,255,255,.25), 0 0 0 2px rgba(0,0,0,.4); }
+  .ted .tsw code { font-size: 11.5px; color: var(--h-dim, var(--dim)); }
+  .ted .tsl { display: inline-flex; align-items: center; gap: 8px; }
+  .ted .tsl input { width: 120px; }
+  .ted .tsl b { min-width: 46px; text-align: right; font-weight: 500; }
+  .ted .tedcheck { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--h-grp, var(--raise)); }
+  .ted .tedcheck ul { margin: 0 0 8px; padding-left: 18px; }
+  .ted .tedpv { height: auto; padding: 16px 0; }
+  .ted .tedpv .pvwin { width: 270px; }
+  .ted .tsrows td { padding: 0 6px; height: var(--m-rh, 21px); white-space: nowrap; overflow: hidden; }
+  .ted .tsrows td.r { text-align: right; width: 18%; }
+  .ted .tsrows td.r:first-child { width: 8%; text-align: left; color: var(--dim); }
+  .ted .tsrows td.name { padding-left: 8px; border-left: 3px solid #888; }
+  .ted .tsrows td.name img { width: 14px; height: 14px; vertical-align: -3px; margin-right: 5px; }
+  /* body.fx-* rules, for the sample's window (it is not the page's body). */
+  .tsamp.fx-noedge td.name { border-left-color: transparent !important; }
+  .tsamp.fx-names td.name { color: var(--pc); }
+  .tsamp.fx-noicons td.name img.spec { display: none; }
+  .tsamp.fx-mename tr.me td.name { color: var(--me-name); }
+  .tsamp.fx-bleach td.name img { filter: grayscale(1) brightness(1.4); opacity: .85; }
+  .tsamp.fx-bleach tr.me td.name img { filter: grayscale(1) brightness(2); opacity: 1; }
+  .tsamp.fx-blood tr.me { --blood-a: var(--blood-me-a); --blood-b: var(--blood-me-b); --blood-end: var(--blood-me-end); }
+  .tsamp.fx-blood:not(.fx-mesame) tr.me td, .tsamp.fx-meown tr.me td { color: #ffffff; font-weight: 600; }
+  .tsamp.fx-light { background-image: radial-gradient(ellipse at 30% -10%, var(--fx-light), rgba(0, 0, 0, 0) 65%); }
+  .tsamp.fx-edge { background-image: var(--fx-edge); background-position: left bottom; background-size: 100% 2px; background-repeat: no-repeat; }
+  .tsamp.fx-seam > .bar { border-bottom-color: var(--fx-seam-line); background-image: var(--fx-seam); background-position: left bottom;
+    background-size: 100% 1px; background-repeat: no-repeat; }
+  .tsamp.fx-tsp > .bar > b { letter-spacing: var(--tsp); }
+  .tsamp.fx-tscale > .bar > b { font-size: calc(var(--tscale) * 1em); }
   .hub .mkthemes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .hub .mkth > span { display: block; margin-top: 6px; text-align: center; color: var(--h-text); font-size: var(--h-fs-sm); }
   /* A cursor pack's cursors */
@@ -1523,6 +1562,7 @@
 <script src="themes.js"></script>
 <script src="themecheck.js"></script>
 <script src="theme-edit.js"></script>
+<script src="theme-editor.js"></script>
 <script src="icons-lucide.js"></script>
 <script src="readme.js"></script>
 <script src="sharing.js"></script>
