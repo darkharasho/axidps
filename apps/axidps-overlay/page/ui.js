@@ -3623,7 +3623,7 @@ function themesHtml(all, w) {
     const acts = packMenuActs(w, p.id), id = "pk:" + p.id, open = w.popOpen === id;
     if (!acts.length) return "";
     return `<div class="seg pop pkmenu"><button class="popbtn${open ? " on" : ""}" data-popopen="${esc(id)}" ` +
-      `data-tip="update or remove ${esc(p.name)}">${icon("lucide:more-horizontal", 15, "dim")}</button>` +
+      `data-tip="update or remove ${esc(p.name)}">${icon("lucide:more-horizontal", 15, "text")}</button>` +
       (open ? `<div class="gmenu">${acts.map(a => `<button data-packact="${a}" data-pk="${esc(p.id)}"${a === "remove" ? ' class="danger"' : ""}>` +
         `<span class="ck"></span>${a === "update" ? "Update" : "Remove"}</button>`).join("")}</div>` : "") + `</div>`;
   };
