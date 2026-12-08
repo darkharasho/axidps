@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use axidps_plugins::pack::theme_pack;
 use base64::Engine;
+use sha2::{Digest, Sha256};
 use serde_json::{json, Value};
 
 use crate::github::{self, with_retries, GitHub, Poll, Resp, Saved};
@@ -176,6 +177,11 @@ fn steps(
 
     let theme_id = job.theme.get("id").and_then(Value::as_str).unwrap_or("");
     let label = job.theme.get("label").and_then(Value::as_str).unwrap_or(theme_id);
+    if theme_id.is_empty() || !theme_id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        return Err(Stop::Fail(
+            "This theme can't be published yet: its id must be lowercase letters, digits and dashes.".into(),
+        ));
+    }
     let plugin = plugin_id(&saved.login, theme_id)?;
     let pack = theme_pack(&job.theme, &plugin, &job.version, &saved.login).map_err(|e| {
         let first = e.first().map(String::as_str).unwrap_or("it didn't pass the check");
@@ -330,18 +336,28 @@ fn put_file(api: &Api, base: &str, path: &str, bytes: &[u8], now: File, version:
     if now.as_ref().is_some_and(|(b, _)| b == bytes) {
         return Ok(());
     }
-    let mut body = json!({"message": format!("Version {version}"),
-        "content": base64::engine::general_purpose::STANDARD.encode(bytes)});
-    if let Some((_, sha)) = now {
-        body["sha"] = json!(sha);
+    let mut now = now;
+    for attempt in 0..2 {
+        let mut body = json!({"message": format!("Version {version}"),
+            "content": base64::engine::general_purpose::STANDARD.encode(bytes)});
+        if let Some((_, sha)) = &now {
+            body["sha"] = json!(sha);
+        }
+        let r = api.api("PUT", &format!("{base}/contents/{path}"), Some(&body))?;
+        match r.status {
+            200 | 201 => return Ok(()),
+            // The file changed under us (or a retried PUT went through already): look again,
+            // and if it still isn't right, try once more with its current sha.
+            409 | 422 if attempt == 0 => {
+                now = get_file(api, base, path)?;
+                if now.as_ref().is_some_and(|(b, _)| b == bytes) {
+                    return Ok(());
+                }
+            }
+            _ => return Err(refused(&format!("save {path}"), &r)),
+        }
     }
-    let r = api.api("PUT", &format!("{base}/contents/{path}"), Some(&body))?;
-    match r.status {
-        200 | 201 => Ok(()),
-        // A retried PUT that had gone through already: fine if the file is now right.
-        409 | 422 if get_file(api, base, path)?.is_some_and(|(b, _)| b == bytes) => Ok(()),
-        _ => Err(refused(&format!("save {path}"), &r)),
-    }
+    unreachable!("the second try returns")
 }
 
 /// Makes release `v<version>` if it's missing and makes sure it carries the zip.
@@ -361,22 +377,30 @@ fn upload(api: &Api, login: &str, repo: &str, version: &str, branch: &str, asset
     if r.status != 200 && r.status != 201 {
         return Err(refused(&format!("make version {version}"), &r));
     }
+    let made_now = r.status == 201;
     let rel = parse(&r)?;
     let id = rel.get("id").and_then(Value::as_u64).ok_or_else(|| Stop::Fail("GitHub sent a version without an id.".into()))?;
+    // An asset is this zip only when GitHub's digest says so; no digest counts as different.
+    let want = format!("sha256:{:x}", Sha256::digest(zip));
     let find = |assets: &Value| {
         assets.as_array().into_iter().flatten().find(|a| a.get("name").and_then(Value::as_str) == Some(asset)).map(|a| {
-            (a.get("id").and_then(Value::as_u64).unwrap_or(0), a.get("size").and_then(Value::as_u64).unwrap_or(0))
+            (a.get("id").and_then(Value::as_u64).unwrap_or(0), a.get("digest").and_then(Value::as_str) == Some(&want))
         })
     };
     match find(&rel["assets"]) {
-        Some((_, size)) if size == zip.len() as u64 => return Ok(()),
-        Some((aid, _)) => {
+        Some((_, true)) => return Ok(()),
+        Some((aid, false)) => {
             let r = api.api("DELETE", &format!("{base}/releases/assets/{aid}"), None)?;
             if r.status != 204 && r.status != 404 {
                 return Err(refused("replace the old zip", &r));
             }
         }
         None => {}
+    }
+    // A release made by an earlier run may tag older files (the theme was edited since). Move
+    // the tag before uploading: once the new zip is up, a later run would skip this step.
+    if !made_now {
+        tag_at_head(api, &base, &tag, branch)?;
     }
     let url = format!("{UPLOADS}{base}/releases/{id}/assets?name={asset}");
     let r = api.send("POST", &url, Some("application/zip"), Some(zip))?;
@@ -386,11 +410,32 @@ fn upload(api: &Api, login: &str, repo: &str, version: &str, branch: &str, asset
     if r.status == 422 {
         // Uploaded already by a try whose answer was lost.
         let l = api.api("GET", &format!("{base}/releases/{id}/assets"), None)?;
-        if l.status == 200 && find(&parse(&l)?).is_some_and(|(_, size)| size == zip.len() as u64) {
+        if l.status == 200 && find(&parse(&l)?).is_some_and(|(_, same)| same) {
             return Ok(());
         }
     }
     Err(refused("take the theme's zip", &r))
+}
+
+/// Points tag `tag` at the branch's newest commit, if it isn't there already.
+fn tag_at_head(api: &Api, base: &str, tag: &str, branch: &str) -> Result<(), Stop> {
+    let sha = |r: &Resp| -> Result<String, Stop> {
+        Ok(parse(r)?.pointer("/object/sha").and_then(Value::as_str).unwrap_or("").to_string())
+    };
+    let h = api.api("GET", &format!("{base}/git/ref/heads/{branch}"), None)?;
+    if h.status != 200 {
+        return Err(refused("show the theme's newest files", &h));
+    }
+    let head = sha(&h)?;
+    let t = api.api("GET", &format!("{base}/git/ref/tags/{tag}"), None)?;
+    if t.status == 200 && sha(&t)? == head {
+        return Ok(());
+    }
+    let r = api.api("PATCH", &format!("{base}/git/refs/tags/{tag}"), Some(&json!({"sha": head, "force": true})))?;
+    if r.status != 200 {
+        return Err(refused(&format!("move {tag} to the new files"), &r));
+    }
+    Ok(())
 }
 
 /// The registry pull request for a first version: Task 4 fills this in (fork, branch, entry,
@@ -519,6 +564,7 @@ mod tests {
         assert_eq!(rel.assets.len(), 1);
         assert_eq!(rel.assets[0].name, "night-theme.zip");
         assert_eq!(rel.assets[0].bytes, p.zip);
+        assert_eq!(rel.assets[0].content_type, "application/zip");
         drop(s);
 
         let steps: Vec<Step> = seen.iter().map(|p| p.step).collect();
@@ -558,18 +604,100 @@ mod tests {
         assert_eq!(s.releases[0].assets[0].bytes, pack(&night(), "1.0.0").zip);
     }
 
+    fn tag(w: &World, t: &str) -> String {
+        w.gh.s.lock().unwrap().repos[&super::fake::key(LOGIN, REPO)].tags[t].clone()
+    }
+
+    fn head(w: &World) -> String {
+        w.gh.s.lock().unwrap().repos[&super::fake::key(LOGIN, REPO)].refs["main"].clone()
+    }
+
     #[test]
-    fn asset_of_another_size_is_replaced() {
+    fn same_size_other_bytes_is_replaced() {
         let w = world();
         let j = job(night(), "1.0.0", true);
         go(&w, &j).0.unwrap();
-        w.gh.s.lock().unwrap().releases[0].assets[0].bytes = b"half".to_vec();
+        {
+            let mut s = w.gh.s.lock().unwrap();
+            let b = &mut s.releases[0].assets[0].bytes;
+            b.reverse();
+        }
         w.gh.clear_calls();
         go(&w, &j).0.unwrap();
         let writes = w.gh.writes();
         assert_eq!(writes.len(), 2, "{writes:?}");
         assert!(writes[0].starts_with("DELETE ") && writes[1].contains("/assets?name="));
         assert_eq!(w.gh.s.lock().unwrap().releases[0].assets[0].bytes, pack(&night(), "1.0.0").zip);
+        assert_eq!(tag(&w, "v1.0.0"), head(&w));
+    }
+
+    #[test]
+    fn edited_after_release_moves_tag_and_replaces_zip() {
+        // Stopped after the release, the theme edited, Publish pressed again at the same version.
+        let w = world();
+        w.gh.fault(Fault { method: "POST", path: "/assets", status: None, apply: false, times: 3 });
+        assert!(go(&w, &job(night(), "1.0.0", true)).0.is_err());
+        let old_tag = tag(&w, "v1.0.0");
+        let mut t = night();
+        t["colours"]["accent"] = json!("#7aa2f8");
+        w.gh.clear_calls();
+        go(&w, &job(t.clone(), "1.0.0", true)).0.unwrap();
+        let base = format!("/repos/{LOGIN}/{REPO}");
+        assert!(w.gh.writes().contains(&format!("PATCH {base}/git/refs/tags/v1.0.0")), "{:?}", w.gh.writes());
+        assert_ne!(tag(&w, "v1.0.0"), old_tag);
+        assert_eq!(tag(&w, "v1.0.0"), head(&w));
+        let s = w.gh.s.lock().unwrap();
+        assert_eq!(s.releases.len(), 1);
+        assert_eq!(s.releases[0].assets[0].bytes, pack(&t, "1.0.0").zip);
+        drop(s);
+
+        // With the asset there but stale, the same happens.
+        let w = world();
+        go(&w, &job(night(), "1.0.0", true)).0.unwrap();
+        w.gh.clear_calls();
+        go(&w, &job(t.clone(), "1.0.0", true)).0.unwrap();
+        let writes = w.gh.writes();
+        let at = |p: &str| writes.iter().position(|l| l.starts_with(p)).unwrap();
+        assert!(at("DELETE ") < at("PATCH ") && at("PATCH ") < at("POST "), "{writes:?}");
+        assert_eq!(tag(&w, "v1.0.0"), head(&w));
+        assert_eq!(w.gh.s.lock().unwrap().releases[0].assets[0].bytes, pack(&t, "1.0.0").zip);
+    }
+
+    #[test]
+    fn no_digest_counts_as_different() {
+        let w = world();
+        let j = job(night(), "1.0.0", true);
+        go(&w, &j).0.unwrap();
+        w.gh.s.lock().unwrap().no_digest = true;
+        w.gh.clear_calls();
+        go(&w, &j).0.unwrap();
+        let writes = w.gh.writes();
+        assert_eq!(writes.len(), 2, "{writes:?}");
+        assert!(writes[0].starts_with("DELETE ") && writes[1].contains("/assets?name="));
+    }
+
+    #[test]
+    fn file_changed_under_us_is_retried_once() {
+        let w = world();
+        w.gh.fault(Fault { method: "PUT", path: "/themes/night.json", status: Some(409), apply: false, times: 1 });
+        go(&w, &job(night(), "1.0.0", true)).0.unwrap();
+        let puts = w.gh.writes().iter().filter(|l| l.ends_with("/themes/night.json")).count();
+        assert_eq!(puts, 2);
+        assert_eq!(w.gh.files(LOGIN, REPO, None)["themes/night.json"], pack(&night(), "1.0.0").theme);
+
+        let w = world();
+        w.gh.fault(Fault { method: "PUT", path: "/themes/night.json", status: Some(409), apply: false, times: 2 });
+        let e = go(&w, &job(night(), "1.0.0", true)).0.unwrap_err();
+        assert!(e.contains("save themes/night.json"), "{e}");
+    }
+
+    #[test]
+    fn bad_theme_id_named_as_the_theme() {
+        let w = world();
+        let mut t = night();
+        t["id"] = json!("Night");
+        let e = go(&w, &job(t, "1.0.0", true)).0.unwrap_err();
+        assert!(e.starts_with("This theme can't be published yet: its id"), "{e}");
     }
 
     #[test]

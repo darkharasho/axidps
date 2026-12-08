@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use base64::Engine;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::github::{GitHub, Resp};
 
@@ -30,6 +31,8 @@ pub struct Repo {
     pub name: String,
     pub default_branch: String,
     pub refs: BTreeMap<String, String>,
+    /// tag name → commit sha
+    pub tags: BTreeMap<String, String>,
     /// `owner/name` (lowercased) of the repo this is a fork of.
     pub parent: Option<String>,
 }
@@ -93,6 +96,8 @@ pub struct State {
     pub pulls: Vec<Pull>,
     pub calls: Vec<Call>,
     pub faults: Vec<Fault>,
+    /// Answer release assets without their `digest` (as older releases do).
+    pub no_digest: bool,
     next: u64,
 }
 
@@ -141,7 +146,7 @@ impl FakeGitHub {
             let sha = s.commit(f);
             refs.insert("main".to_string(), sha);
         }
-        let r = Repo { owner: owner.into(), name: name.into(), default_branch: "main".into(), refs, parent: None };
+        let r = Repo { owner: owner.into(), name: name.into(), default_branch: "main".into(), refs, tags: BTreeMap::new(), parent: None };
         s.repos.insert(key(owner, name), r);
     }
 
@@ -207,7 +212,13 @@ impl State {
 
     fn release_json(&self, i: usize) -> Value {
         let r = &self.releases[i];
-        let assets: Vec<Value> = r.assets.iter().map(|a| json!({"id": a.id, "name": a.name, "size": a.bytes.len()})).collect();
+        let assets: Vec<Value> = r.assets.iter().map(|a| {
+            let mut v = json!({"id": a.id, "name": a.name, "size": a.bytes.len()});
+            if !self.no_digest {
+                v["digest"] = json!(format!("sha256:{:x}", Sha256::digest(&a.bytes)));
+            }
+            v
+        }).collect();
         json!({"id": r.id, "tag_name": r.tag, "name": r.name, "draft": r.draft, "prerelease": r.prerelease,
             "target_commitish": r.target, "body": r.body, "author": {"login": r.author}, "assets": assets,
             "upload_url": format!("https://uploads.github.com/repos/{}/releases/{}/assets{{?name,label}}", r.repo, r.id)})
@@ -274,7 +285,7 @@ impl State {
             if self.repos.contains_key(&k) {
                 return resp(422, json!({"message": "Repository creation failed.", "errors": [{"message": "name already exists on this account"}]}));
             }
-            let r = Repo { owner: l.into(), name, default_branch: "main".into(), refs: BTreeMap::new(), parent: None };
+            let r = Repo { owner: l.into(), name, default_branch: "main".into(), refs: BTreeMap::new(), tags: BTreeMap::new(), parent: None };
             self.repos.insert(k.clone(), r);
             return resp(201, self.repo_json(&k));
         }
@@ -354,6 +365,12 @@ impl State {
                 if self.repos[&k].refs.is_empty() {
                     return resp(422, json!({"message": "Repository is empty."}));
                 }
+                // Publishing a release makes its tag at the target branch's head.
+                let target = j.get("target_commitish").and_then(Value::as_str).unwrap_or("main").to_string();
+                let Some(head) = self.repos[&k].refs.get(&target).cloned() else {
+                    return resp(422, json!({"message": "target_commitish is invalid"}));
+                };
+                self.repos.get_mut(&k).unwrap().tags.entry(tag.clone()).or_insert(head);
                 let id = self.id();
                 self.releases.push(Release { repo: k.clone(), id, tag, name: s("name"), author: who.unwrap().into(),
                     draft: j["draft"].as_bool().unwrap_or(false), prerelease: j["prerelease"].as_bool().unwrap_or(false),
@@ -379,15 +396,36 @@ impl State {
                 if !self.repos.contains_key(&fk) {
                     let up = &self.repos[&k];
                     let refs = up.refs.iter().filter(|(b, _)| **b == up.default_branch).map(|(b, s)| (b.clone(), s.clone())).collect();
-                    let f = Repo { owner: l, name: up.name.clone(), default_branch: up.default_branch.clone(), refs, parent: Some(k.clone()) };
+                    let f = Repo { owner: l, name: up.name.clone(), default_branch: up.default_branch.clone(), refs, tags: BTreeMap::new(), parent: Some(k.clone()) };
                     self.repos.insert(fk.clone(), f);
                 }
                 resp(202, self.repo_json(&fk))
             }
-            ("GET", ["git", "ref", "heads", branch @ ..]) => match self.repos[&k].refs.get(&branch.join("/")) {
-                Some(sha) => resp(200, json!({"ref": format!("refs/heads/{}", branch.join("/")), "object": {"sha": sha, "type": "commit"}})),
-                None => not_found(),
-            },
+            ("GET", ["git", "ref", kind @ ("heads" | "tags"), name @ ..]) => {
+                let r = &self.repos[&k];
+                let map = if *kind == "heads" { &r.refs } else { &r.tags };
+                match map.get(&name.join("/")) {
+                    Some(sha) => resp(200, json!({"ref": format!("refs/{kind}/{}", name.join("/")), "object": {"sha": sha, "type": "commit"}})),
+                    None => not_found(),
+                }
+            }
+            ("PATCH", ["git", "refs", "tags", name @ ..]) => {
+                let name = name.join("/");
+                let sha = s("sha");
+                if !self.commits.contains_key(&sha) {
+                    return resp(422, json!({"message": "Object does not exist"}));
+                }
+                if !j["force"].as_bool().unwrap_or(false) {
+                    return resp(422, json!({"message": "Update is not a fast forward"}));
+                }
+                match self.repos.get_mut(&k).unwrap().tags.get_mut(&name) {
+                    Some(t) => {
+                        *t = sha.clone();
+                        resp(200, json!({"ref": format!("refs/tags/{name}"), "object": {"sha": sha}}))
+                    }
+                    None => resp(422, json!({"message": "Reference does not exist"})),
+                }
+            }
             ("POST", ["git", "refs"]) => {
                 let name = s("ref");
                 let Some(b) = name.strip_prefix("refs/heads/") else { return resp(422, json!({"message": "Reference name is invalid"})) };

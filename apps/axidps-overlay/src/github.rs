@@ -100,8 +100,9 @@ impl GitHub for UreqGitHub {
     }
 }
 
-/// Three tries; network errors, 5xx and 429 are tried again after 1 s then 3 s (a 429's
-/// `Retry-After` wins, up to 60 s). Any other status is an answer for the caller.
+/// Three tries; network errors, 5xx, 429 and a 403 with `Retry-After` (GitHub's secondary rate
+/// limit) are tried again after 1 s then 3 s (`Retry-After` wins, up to 60 s). Any other status
+/// is an answer for the caller.
 pub fn with_retries(
     gh: &dyn GitHub,
     method: &str,
@@ -117,7 +118,9 @@ pub fn with_retries(
     for attempt in 0..3 {
         let mut wait = BACKOFF.get(attempt).copied();
         match gh.call(method, url, token, content_type, body) {
-            Ok(r) if r.status < 500 && r.status != 429 => return Ok(r),
+            Ok(r) if r.status < 500 && r.status != 429 && !(r.status == 403 && r.retry_after.is_some()) => {
+                return Ok(r);
+            }
             Ok(r) => {
                 last = format!("GitHub answered {}", r.status);
                 if let Some(s) = r.retry_after {
@@ -376,6 +379,22 @@ mod tests {
         let (r, s) = sleeps(|sl| with_retries(&gh, "GET", "u", None, None, None, sl));
         assert!(r.is_ok());
         assert_eq!(s, vec![7]);
+    }
+
+    #[test]
+    fn secondary_rate_limit_waits() {
+        let gh = Fake::new(vec![
+            Ok(Resp { status: 403, body: vec![], retry_after: Some(30) }),
+            ok(200, "{}"),
+        ]);
+        let (r, s) = sleeps(|sl| with_retries(&gh, "POST", "u", None, None, None, sl));
+        assert_eq!(r.unwrap().status, 200);
+        assert_eq!(s, vec![30]);
+        // A plain 403 is an answer.
+        let gh = Fake::new(vec![ok(403, "{}")]);
+        let (r, s) = sleeps(|sl| with_retries(&gh, "GET", "u", None, None, None, sl));
+        assert_eq!(r.unwrap().status, 403);
+        assert!(s.is_empty());
     }
 
     #[test]

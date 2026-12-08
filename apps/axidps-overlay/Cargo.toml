@@ -36,6 +36,8 @@ arboard = { version = "3", default-features = false }
 png = "0.18"
 # Store media sent to the page as data: URLs.
 base64 = "0.22"
+# Release asset digests (GitHub's `sha256:` field), to tell an out-of-date zip from the new one.
+sha2 = "0.10"
 # The file picker for importing plugin files (the portal on Linux, the system dialog on Windows).
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 
