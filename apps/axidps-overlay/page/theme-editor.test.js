@@ -427,3 +427,110 @@ test("state.problems from the host are used as they are (no check on each draw)"
   const h = page(m, "colours", {problems: ["contrast: text on the background is 1.2:1, needs 4.5:1"]});
   assert.ok(!h.includes("✓ Easy to read"));
 });
+
+// ---- Publish ------------------------------------------------------------------------------------
+const pub = extra => Object.assign({theme: "ember", label: "Ember", version: "1.0.0", first: true, phase: "run",
+  step: "signIn", done: [], code: null, error: null, check: null}, extra);
+const li = (h, label) => {
+  const m = h.match(new RegExp(`<li class="(\\w+)"><span class="k">[^<]*</span>${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</li>`));
+  return m ? m[1] : null;
+};
+
+test("publish sheet: asking first shows the four steps and Publish; an update asks for the version", () => {
+  const a = T.publishSheet(pub({phase: "ask"}));
+  assert.ok(a.includes("Publish “Ember”"), a);
+  assert.ok(a.includes("Puts Ember in the Marketplace for everyone. It shows under your GitHub name."));
+  for (const l of ["Sign in to GitHub", "Make the theme&#39;s page on GitHub", "Upload version 1.0.0", "Add it to the Marketplace"])
+    assert.strictEqual(li(a, l), "todo", l);
+  assert.ok(/<button class="primary" data-pub="go">Publish<\/button>/.test(a));
+  assert.ok(a.includes('data-pub="close">Cancel</button>'));
+  const u = T.publishSheet(pub({phase: "ask", version: "1.0.1", first: false}));
+  assert.ok(u.includes("Publish version 1.0.1?"));
+  assert.ok(u.includes("Upload version 1.0.1") && !u.includes("Add it to the Marketplace"));
+});
+
+test("publish sheet: steps tick off as the host reports them", () => {
+  const h = T.publishSheet(pub({step: "upload", done: ["signIn", "repo"]}));
+  assert.strictEqual(li(h, "Sign in to GitHub"), "done");
+  assert.strictEqual(li(h, "Make the theme&#39;s page on GitHub"), "done");
+  assert.strictEqual(li(h, "Upload version 1.0.0"), "now");
+  assert.strictEqual(li(h, "Add it to the Marketplace"), "todo");
+  assert.ok(h.includes('data-pub="cancel">Cancel</button>'));
+  assert.ok(!h.includes('data-pub="go"'));
+});
+
+test("publish sheet: sign-in shows the code big with Copy code and open GitHub", () => {
+  const h = T.publishSheet(pub({code: {user: "WDJB-MJHT", url: "https://github.com/login/device"}}));
+  assert.ok(h.includes('<div class="pubcode">WDJB-MJHT</div>'));
+  assert.ok(/<button class="primary" data-pub="code">Copy code and open GitHub<\/button>/.test(h));
+  assert.strictEqual(li(h, "Sign in to GitHub"), "now");
+  assert.ok(!T.publishSheet(pub({step: "repo", done: ["signIn"]})).includes("pubcode"));
+});
+
+test("publish sheet: an error is shown in plain words on its step, with Try again", () => {
+  const h = T.publishSheet(pub({phase: "error", step: "repo", done: ["signIn"], error: "GitHub wouldn't <make> it (500)."}));
+  assert.strictEqual(li(h, "Make the theme&#39;s page on GitHub"), "bad");
+  assert.ok(h.includes('<p class="puberr">GitHub wouldn&#39;t &lt;make&gt; it (500).</p>'));
+  assert.ok(/<button class="primary" data-pub="go">Try again<\/button>/.test(h));
+  assert.ok(h.includes('data-pub="close">Close</button>'));
+});
+
+test("publish sheet: waiting, the Marketplace's check, and Live", () => {
+  const all = ["signIn", "repo", "upload", "marketplace"];
+  const w = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all}));
+  assert.ok(w.includes("Waiting for the Marketplace") && w.includes("Usually live within an hour."));
+  for (const l of ["Sign in to GitHub", "Upload version 1.0.0", "Add it to the Marketplace"]) assert.strictEqual(li(w, l), "done", l);
+  const checking = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all, check: {state: "open", checked: false, problems: ["x"]}}));
+  assert.ok(checking.includes("The Marketplace is checking the theme.") && !checking.includes("<li>x</li>"));
+  const bad = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all,
+    check: {state: "open", checked: true, problems: ["the zip's manifest isn't valid"]}}));
+  assert.ok(bad.includes("<li>the zip&#39;s manifest isn&#39;t valid</li>"));
+  const closed = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all, check: {state: "closed", problems: []}}));
+  assert.ok(closed.includes("Publish again"));
+  const live = T.publishSheet(pub({phase: "live", step: "live", done: all}));
+  assert.ok(live.includes("<h3>Live</h3>") && live.includes("Ember version 1.0.0 is in the Marketplace."));
+  assert.ok(/<button class="primary" data-pub="show">Show in Marketplace<\/button>/.test(live));
+});
+
+test("publishUpdate: the host's reports move the sheet on; another theme's are ignored", () => {
+  const p = pub();
+  assert.strictEqual(T.publishUpdate(p, {theme: "other", step: "repo", done: ["signIn"]}), p);
+  const r = T.publishUpdate(p, {theme: "ember", step: "repo", done: ["signIn"], code: null, error: null});
+  assert.deepStrictEqual([r.phase, r.step, r.done], ["run", "repo", ["signIn"]]);
+  assert.strictEqual(T.publishUpdate(p, {theme: "ember", step: "repo", done: [], error: "No."}).phase, "error");
+  assert.strictEqual(T.publishUpdate(p, {theme: "ember", step: "waiting", done: []}).phase, "waiting");
+  assert.strictEqual(T.publishUpdate(p, {theme: "ember", step: "live", done: []}).phase, "live");
+  const c = T.publishUpdate(p, {theme: "ember", step: "signIn", done: [], code: {user: "AB-CD", url: "https://github.com/login/device"}});
+  assert.deepStrictEqual(c.code, {user: "AB-CD", url: "https://github.com/login/device"});
+});
+
+test("nextVersion: 1.0.0 first, the bumped patch after, the same one again after a stopped try", () => {
+  assert.strictEqual(T.nextVersion({}, "ember"), "1.0.0");
+  assert.strictEqual(T.nextVersion({myThemes: {}}, "ember"), "1.0.0");
+  assert.strictEqual(T.nextVersion({myThemes: {ember: {plugin: "p.ember-theme", version: "1.0.0", waiting: false}}}, "ember"), "1.0.1");
+  assert.strictEqual(T.nextVersion({myThemes: {ember: {plugin: "p.ember-theme", version: "1.0.9"}}}, "ember"), "1.0.10");
+  assert.strictEqual(T.nextVersion({myThemes: {ember: {plugin: "p.ember-theme", version: "1.0.1", next: "1.0.2"}}}, "ember"), "1.0.2");
+  assert.strictEqual(T.firstPublish({}, "ember"), true);
+  assert.strictEqual(T.firstPublish({myThemes: {ember: {plugin: "p.ember-theme", version: "1.0.0"}}}, "ember"), false);
+  // The Marketplace pull request isn't in yet: the next try updates it again.
+  assert.strictEqual(T.firstPublish({myThemes: {ember: {plugin: "p.ember-theme", version: "1.0.0", pr: 12, waiting: true}}}, "ember"), true);
+});
+
+test("liveIn: the store lists the plugin at that version or newer", () => {
+  const store = {state: "ok", plugins: [{id: "p.ember-theme", version: "1.0.10"}, {id: "x.y", version: "2.0.0"}]};
+  assert.ok(T.liveIn(store, "p.ember-theme", "1.0.10"));
+  assert.ok(T.liveIn(store, "p.ember-theme", "1.0.9"));
+  assert.ok(!T.liveIn(store, "p.ember-theme", "1.0.11"));
+  assert.ok(!T.liveIn(store, "p.other-theme", "1.0.0"));
+  assert.ok(!T.liveIn(null, "p.ember-theme", "1.0.0"));
+  assert.ok(!T.liveIn({plugins: [{id: "p.ember-theme", version: null}]}, "p.ember-theme", "1.0.0"));
+});
+
+test("toolbar: a published theme says where it is", () => {
+  const m = midnight();
+  const w = page(m, "colours", {host: {publish: true, online: true, status: {version: "1.0.0", waiting: true}}});
+  assert.ok(w.includes("Version 1.0.0 is waiting for the Marketplace."));
+  const l = page(m, "colours", {host: {publish: true, online: true, status: {version: "1.0.2", waiting: false}}});
+  assert.ok(l.includes("Version 1.0.2 is in the Marketplace."));
+  assert.ok(!page(m, "colours", {host: {publish: true, online: true}}).includes("Marketplace."));
+});

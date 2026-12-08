@@ -1309,16 +1309,39 @@
   .hub .chip.pick.on { background: var(--h-acc-soft); border-color: var(--h-acc-line); }
   .hub .step .field.num { min-width: 44px; width: 44px; border: 0; background: none; color: var(--h-text); font: 400 var(--h-fs) var(--h-font); }
   /* The New window choices: a sheet over the page */
-  .hub .addmenu .scrim { position: absolute; inset: 0; z-index: 20; display: flex; align-items: flex-start; justify-content: center;
+  .hub .addmenu .scrim, .hub .pubhost .scrim { position: absolute; inset: 0; z-index: 20; display: flex; align-items: flex-start; justify-content: center;
     background: var(--h-scrim); }
-  .hub .addmenu .sheet { margin-top: 70px; width: 360px; box-sizing: border-box; padding: 20px; text-align: center; background: var(--h-sheet);
+  .hub .addmenu .sheet, .hub .pubhost .sheet { margin-top: 70px; width: 360px; box-sizing: border-box; padding: 20px; text-align: center; background: var(--h-sheet);
     border: 1px solid var(--h-line-hi); border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
-  .hub .addmenu h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--h-title); text-transform: none; letter-spacing: 0; }
-  .hub .addmenu p { margin: 0 0 16px; color: var(--h-dim); }
+  .hub .addmenu h3, .hub .pubhost h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--h-title); text-transform: none; letter-spacing: 0; }
+  .hub .addmenu p, .hub .pubhost p { margin: 0 0 16px; color: var(--h-dim); }
   .hub .addmenu .choice { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; text-align: left; }
   .hub .addmenu .choice button { height: 34px; justify-content: flex-start; }
-  .hub .addmenu .acts { display: flex; gap: 8px; }
-  .hub .addmenu .acts button { flex: 1; justify-content: center; height: 32px; }
+  .hub .addmenu .acts, .hub .pubhost .acts { display: flex; gap: 8px; }
+  .hub .addmenu .acts button, .hub .pubhost .acts button { flex: 1; justify-content: center; height: 32px; }
+
+  /* The theme editor's Publish sheet: the steps tick off; the sign-in code big */
+  .hub .pubhost .sheet { width: 400px; text-align: left; }
+  .hub .pubhost h3, .hub .pubhost .sheet > p { text-align: center; }
+  .hub .pubsteps { list-style: none; margin: 0 0 16px; padding: 0; background: var(--h-grp); border-radius: var(--h-r-group); }
+  .hub .pubsteps li { display: flex; gap: 10px; align-items: center; min-height: 38px; padding: 0 12px; border-top: 1px solid var(--h-line); color: var(--h-text); }
+  .hub .pubsteps li:first-child { border-top: 0; }
+  .hub .pubsteps .k { width: 18px; height: 18px; border-radius: 9px; flex: none; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 600; box-sizing: border-box; }
+  .hub .pubsteps .done .k { background: var(--h-good); color: var(--h-on-acc); }
+  .hub .pubsteps .now .k { border: 2px solid var(--h-acc); border-top-color: transparent; animation: pubSpin .9s linear infinite; }
+  .hub .pubsteps .todo { color: var(--h-faint); }
+  .hub .pubsteps .todo .k { border: 1px solid var(--h-line-hi); }
+  .hub .pubsteps .bad .k { background: var(--h-bad); color: var(--h-on-acc); }
+  @keyframes pubSpin { to { transform: rotate(360deg); } }
+  .hub .pubhost .pubhow { margin: 0 0 8px; color: var(--h-dim); text-align: center; }
+  .hub .pubcode { font: 600 22px var(--h-mono); letter-spacing: .12em; color: var(--h-title); background: var(--h-well);
+    border-radius: var(--h-r-well); padding: 10px; text-align: center; margin-bottom: 8px; user-select: all; }
+  .hub .pubcopy { display: flex; justify-content: center; margin-bottom: 14px; }
+  .hub .pubhost .puberr { margin: 0 0 12px; color: var(--h-bad); line-height: 1.45; }
+  .hub .pubhost .puberr p { margin: 0 0 4px; color: var(--h-bad); }
+  .hub .pubhost .puberr ul { margin: 0; padding-left: 18px; color: var(--h-text); }
+  @media (prefers-reduced-motion: reduce) { .hub .pubsteps .now .k { animation: none; } }
 
   /* ---- Appearance, as the design mockup draws it ---- */
   .hub .lookpv { position: relative; height: 230px; margin: 0; border-radius: var(--h-r-card); overflow: hidden;

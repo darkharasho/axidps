@@ -346,6 +346,9 @@ const ui = {
   addons: null,        // arcdps, Nexus and arcdps's plugins in the game folder, and their switches (host; axidpsHub.addonRows)
   addonsAsked: false,  // the host has been asked for them
   capRefused: false,   // a Show was turned down at the cap (the note stays until there is room)
+  pub: null,           // the theme editor's Publish sheet while it's open (axidpsThemeEditor.publishSheet)
+  ghLogin: undefined,  // who is signed in to GitHub (host): a login, null, or undefined until it says
+  ghMsg: "",           // Accounts' note after signing out of GitHub
   text: null,          // the hub's focused name field: {id, value, caret, orig}; keys come from the DLL
   intro: null,         // the first-run intro while it runs: {timer, t0, at (held on that ms)}
 };
@@ -353,7 +356,8 @@ const ui = {
 // pos/open/cfg are keyed by window key (w.key: a plugin window's full id `<plugin>/<window>`,
 // else its id); plugins: {<plugin id>: {enabled, granted}}; dev: developer mode and devtools: its
 // developer-tools server (the host reads both at start); pwin: {<plugin window full id>: {bar,
-// clear}}, the host's own options for that window.
+// clear}}, the host's own options for that window. myThemes: {<My theme id>: {plugin, version, pr,
+// waiting, next}}, what Publish made of it (axidpsThemeEditor.nextVersion).
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, devtools: false, storeAutoUpdate: true, storeSort: "popular",
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", rowBars: {}, width: {}, noFight: {}, names: {},
@@ -700,6 +704,7 @@ function setOpen(w, on, how = "player") {
   // again for what its page shows (as arriving there does).
   if (w === hub && !on) { ui.popout = null; hub.popOpen = null; tedSave.flush(); }
   if (w === hub && on && !isOpen(w) && w.nav) { hubPageAsk(w.nav.page); heroVisit(w.nav.page, true); }
+  if (w === hub && on && !isOpen(w)) pubRefresh(true);
   if (w.def.session) ui.session[w.id] = on;
   else { saved.open[w.key] = on; save(); }
   // Closed (by hand too): a plugin window opened beside another lets go of it first.
@@ -1008,7 +1013,7 @@ function report() {
   if (anchored) save();
   const msg = JSON.stringify({windows, edit_seq: ui.editSeq, hide_zones: !!saved.hideZones,
     // A sheet or an open menu takes Enter and Esc too (hubKey), so the DLL hands them over.
-    text_focus: (!!ui.text || !!hub.ask || !!hub.popOpen || !!(ted && (ted.state.popOpen || ted.state.text || ted.state.pick))) && isOpen(hub), snap_gap: snapGap(), click_keys: saved.clickKeys || ""});
+    text_focus: (!!ui.text || !!hub.ask || !!ui.pub || !!hub.popOpen || !!(ted && (ted.state.popOpen || ted.state.text || ted.state.pick))) && isOpen(hub), snap_gap: snapGap(), click_keys: saved.clickKeys || ""});
   if (msg !== lastReport) { lastReport = msg; toHost(msg); }
 }
 
@@ -3285,6 +3290,11 @@ const DESTRUCTIVE = /^(remove|uninstall|replace|delete|reset)\b/i;
 // Enter and Esc for the hub's sheet (Enter: its main button, unless it loses something; Esc: Cancel) and an open pop-up
 // menu (either closes it). True when the key was the hub's.
 function hubKey(k) {
+  // The Publish sheet: Esc closes it (stopping a run); Enter does nothing (publishing is public).
+  if (ui.pub && !hub.ask) {
+    if (k === "Escape") pubClose();
+    return k === "Enter" || k === "Escape";
+  }
   if (hub.ask) {
     if (k !== "Enter" && k !== "Escape") return true;
     if (k === "Enter" && (DESTRUCTIVE.test(hub.ask.ok) || hub.ask.noEnter)) return true;
@@ -3833,7 +3843,7 @@ function tedAct(a, live) {
     return;
   }
   if (a.kind === "use") { tedSave.flush(); pickTheme("my/" + ted.id); return; }
-  if (a.kind === "publish") return;
+  if (a.kind === "publish") { openPublish(ted.id); return; }
   const r = TED.handle(ted.state, a);
   ted.state = r.state;
   ted.live = !!live;
@@ -3859,7 +3869,7 @@ function renderTed(w) {
   const k = axidpsHub.pageKind(w.nav.page);
   if (k.kind !== "theme" || ui.popout || !tedOpen(k.id)) { if (ted) tedLeave(); putHtml(el, ""); return; }
   const st = Object.assign({}, ted.state, {busy: ui.thBusy ? "save" : undefined, note: ui.thMsg || ted.state.note,
-    use: !tedInUse()});
+    use: !tedInUse(), host: {publish: HOSTED || !!demoHost, online: storeOnline(), status: pubStatus(ted.id)}});
   const html = TED.html(st, G);
   if (!ted.live || !el.firstElementChild) {
     putHtml(el, html);
@@ -3913,6 +3923,133 @@ function tedInput(e, done) {
   const i = e.target;
   if (!i.matches || !i.matches("input[data-ted]")) return;
   tedAct({kind: i.dataset.ted, path: i.dataset.path, value: i.hasAttribute("data-num") ? Number(i.value) : i.value}, !done);
+}
+
+// ---- Publish: the theme editor's Publish sheet ----------------------------------------------
+// ui.pub is the sheet (axidpsThemeEditor.publishSheet draws it); the host does the GitHub work
+// ({publish: ...}) and reports each step (axidps.publish). saved.myThemes keeps what each theme
+// was published as, and whether it's still waiting for the Marketplace: while one is, the store
+// list is fetched again every 10 minutes (and when the hub opens) until it lists that version,
+// and a first version's pull request is looked at every 2 minutes while the sheet shows it.
+const GITHUB_DEVICE = "https://github.com/login/device";
+const PUB_REFRESH_MS = 10 * 60000, PUB_CHECK_MS = 2 * 60000;
+let pubRefreshed = 0, pubLooked = 0;
+const pubSaved = id => (saved.myThemes && saved.myThemes[id] && typeof saved.myThemes[id] === "object" ? saved.myThemes[id] : null);
+function pubKeep(id, e) { saved.myThemes = Object.assign({}, saved.myThemes, {[id]: e}); save(); }
+function pubStatus(id) {
+  const e = pubSaved(id);
+  return e && e.plugin && e.version ? {version: e.version, waiting: !!e.waiting} : null;
+}
+const storeOnline = () => !(pluginHost.store && pluginHost.store.state === "offline");
+const pubFile = id => (ted && ted.id === id ? ted.state.file : (myThemeList.find(x => String(x.file.id) === id) || {}).file);
+// Publish…: a theme still waiting shows where it is; otherwise the sheet asks first.
+function openPublish(id) {
+  const f = pubFile(id);
+  if (!f) return;
+  const e = pubSaved(id), base = {theme: id, label: f.label || id, code: null, error: null, check: null};
+  if (e && e.waiting && e.plugin && typeof e.next !== "string") {
+    ui.pub = Object.assign(base, {version: e.version, first: !!e.pr, phase: "waiting", step: "waiting", done: []});
+    pubCheck();
+  } else pubAsk(base);
+  renderAll();
+}
+function pubAsk(base) {
+  ui.pub = Object.assign({}, base, {version: TED.nextVersion(saved, base.theme), first: TED.firstPublish(saved, base.theme),
+    phase: "ask", step: "signIn", done: [], code: null, error: null, check: null});
+}
+// Publish (and Try again): the version is kept as `next` until the run ends, so a try that stops
+// is finished by the next one under the same number.
+function pubGo() {
+  const p = ui.pub, f = p && pubFile(p.theme);
+  if (!f) return;
+  if (ted && ted.id === p.theme) tedSave.flush();
+  pubKeep(p.theme, Object.assign({}, pubSaved(p.theme), {next: p.version}));
+  ui.pub = Object.assign({}, p, {phase: "run", step: "signIn", done: [], code: null, error: null});
+  send({publish: {start: {file: f, version: p.version, first: p.first}}});
+  renderAll();
+}
+// Closing the sheet while it runs stops the run (Publish again carries on from where it got to).
+function pubClose() {
+  if (ui.pub && ui.pub.phase === "run") send({publish: "cancel"});
+  ui.pub = null;
+  renderAll();
+}
+function pubClick(e) {
+  const b = e.target.closest("[data-pub]");
+  if (!b || !ui.pub) return;
+  const act = b.dataset.pub;
+  if (act === "outside") { if (e.target === b) pubClose(); return; }
+  if (act === "close" || act === "cancel") { pubClose(); return; }
+  if (act === "go") { pubGo(); return; }
+  if (act === "again") { pubAsk(ui.pub); renderAll(); return; }
+  if (act === "code" && ui.pub.code) {
+    ui.copyFor = "publish";
+    send({copyText: String(ui.pub.code.user)});
+    send({openUrl: GITHUB_DEVICE});
+    return;
+  }
+  if (act === "show") {
+    const e2 = pubSaved(ui.pub.theme);
+    ui.pub = null;
+    if (e2 && e2.plugin) openPluginPage(hub, e2.plugin); else renderAll();
+  }
+}
+function pubReport(msg) {
+  if (!msg || typeof msg !== "object") return;
+  const id = String(msg.theme || ""), o = msg.outcome;
+  if (ui.pub) ui.pub = TED.publishUpdate(ui.pub, msg);
+  if (o && typeof o === "object" && typeof o.plugin === "string" && typeof o.version === "string" && pubSaved(id)) {
+    const e = Object.assign({}, pubSaved(id), {plugin: o.plugin, version: o.version, pr: typeof o.pr === "number" ? o.pr : null, waiting: true});
+    delete e.next;
+    pubKeep(id, e);
+    pubRefresh(true);
+    pubLive();
+  }
+  renderAll();
+}
+function pubChecked(r) {
+  if (!r || typeof r !== "object" || !ui.pub) return;
+  const e = pubSaved(ui.pub.theme);
+  if (!e || e.plugin !== r.plugin) return;
+  ui.pub = Object.assign({}, ui.pub, {check: r});
+  // In: the store list catches up with it within the hour.
+  if (r.state === "merged") pubKeep(ui.pub.theme, Object.assign({}, e, {pr: null}));
+  renderAll();
+}
+// The waiting themes the store list now has at their version are live.
+function pubLive() {
+  let any = false;
+  const all = Object.assign({}, saved.myThemes);
+  for (const [id, e] of Object.entries(all)) {
+    if (!e || !e.waiting || !e.plugin || !TED.liveIn(pluginHost.store, e.plugin, e.version)) continue;
+    all[id] = Object.assign({}, e, {waiting: false, pr: null});
+    any = true;
+    if (ui.pub && ui.pub.theme === id && ui.pub.phase === "waiting") ui.pub = Object.assign({}, ui.pub, {phase: "live", step: "live"});
+  }
+  if (any) { saved.myThemes = all; save(); }
+}
+const pubWaiting = () => Object.values(saved.myThemes || {}).some(e => e && e.waiting);
+// The store list again (at most every 10 minutes unless `now`) while a theme waits for it.
+function pubRefresh(now) {
+  if (!pubWaiting() || (!now && Date.now() - pubRefreshed < PUB_REFRESH_MS)) return;
+  pubRefreshed = Date.now();
+  send({store: "refresh"});
+}
+function pubCheck() {
+  const e = ui.pub && pubSaved(ui.pub.theme);
+  if (!e || !e.plugin || !e.pr) return;
+  pubLooked = Date.now();
+  send({publish: {check: {plugin: e.plugin, pr: e.pr}}});
+}
+setInterval(() => {
+  pubRefresh(false);
+  if (ui.pub && ui.pub.phase === "waiting" && Date.now() - pubLooked >= PUB_CHECK_MS) pubCheck();
+}, 30000);
+// Accounts' GitHub row: who publishing signs in as, and Sign out.
+function githubHtml() {
+  if (ui.ghLogin) return `<div class="gl">${G.row(`Signed in to GitHub as ${ui.ghLogin}`, `<button data-ghout>Sign out</button>`,
+    {sub: "Publishing your themes uses this account."})}</div>`;
+  return `<div class="gl">${G.row("Not signed in to GitHub", "", {sub: "Publishing a theme from the theme editor signs you in."})}</div>`;
 }
 
 // ---- the Custom windows tab (the builder): a card per window --------------------------------
@@ -5379,7 +5516,7 @@ function hubGo(w, page) {
 }
 // What a page asks the host for each time it is shown: Accounts their state, Other addons a fresh scan.
 function hubPageAsk(p) {
-  if (p === "accounts") { ui.gw2asked = true; send({gw2api: "state"}); }
+  if (p === "accounts") { ui.gw2asked = true; send({gw2api: "state"}); send({github: "status"}); }
   if (p === "addons") { ui.addonsAsked = true; send({addons: "scan"}); }
 }
 // back: it came by Back, so the page slides in from the other side.
@@ -5809,7 +5946,8 @@ const hub = defineWindow({
       `<p class="note gw2-msg"></p><div class="gw2keys" data-anchor="gw2api"></div>` +
       `<div class="wacts"><button data-gw2add>${icon("lucide:key-round", 15, "text")}Paste key</button></div>` +
       `<p class="gfoot">Plugins get the key for the account you're playing, never the key itself: just a one-hour key that ` +
-      `reads what their page says. A key needs the account permission.</p></div>` +
+      `reads what their page says. A key needs the account permission.</p>` +
+      `<h4 class="gh"><span>GitHub</span></h4><div class="ghacct" data-anchor="github"></div><p class="note gh-msg"></p></div>` +
       // Other addons: another addon stopping one of ours (axidpsHub.clashNotes), then the switches
       `<div class="opage" data-op="addons"><div class="clash"></div>` +
       `<p class="note addons-msg"></p><div class="addons"></div></div>` +
@@ -5861,7 +5999,7 @@ const hub = defineWindow({
       `<button class="sarrow next" data-svstep="1" data-tip="next screenshot">${icon("lucide:chevron-right", 24, "text")}</button>` +
       `<div class="svbar"><span class="svn"></span><button data-svclose data-tip="close (Esc)">${icon("lucide:x", 16, "text")}</button></div></div>` +
       `<div class="ask"><div><h3></h3><p></p><div class="acts"><button data-ask="no">Cancel</button>` +
-      `<button data-ask="yes" class="primary"></button></div></div></div>` +
+      `<button data-ask="yes" class="primary"></button></div></div></div><div class="pubhost"></div>` +
       `</main><div class="htoast">${icon("lucide:check-circle-2", 15, "good")}<span></span>` +
       `<button class="hundo" style="display:none">Undo</button></div></div>`;
     const q = sel => w.body.querySelector(sel);
@@ -5941,6 +6079,7 @@ const hub = defineWindow({
       w.shotView = false;
       renderAll();
     };
+    q(".pubhost").onclick = pubClick;
     q(".ask").onclick = e => {
       const b = e.target.closest("[data-ask]");
       if (!b && e.target.closest(".ask > div")) return;
@@ -6267,6 +6406,14 @@ const hub = defineWindow({
         const n = axidpsHub.enemyGapStep(axidpsHub.enemyGap(saved.core), Number(eg.dataset.enemygap));
         saved.core = Object.assign({}, saved.core, {enemy_gap_s: n}); save(); renderAll(); return;
       }
+      if (e.target.closest("[data-ghout]")) {
+        hubConfirm("Sign out of GitHub? Your published themes stay published.", "Sign out", () => {
+          ui.ghMsg = "Signed out. To take back AxiDPS's access on GitHub too, go to github.com/settings/applications.";
+          send({github: "signout"});
+          renderAll();
+        });
+        return;
+      }
       const gk = e.target.closest("[data-gw2new],[data-gw2name],[data-gw2add],[data-gw2del]");
       if (gk) {
         const d = gk.dataset;
@@ -6430,6 +6577,7 @@ const hub = defineWindow({
     devn.dataset.tip = "loaded with your developer pass (developer mode): not store builds";
     devn.style.display = w.devCount ? "" : "none";
     renderShotView(w);
+    putHtml(w.body.querySelector(".pubhost"), ui.pub ? TED.publishSheet(ui.pub) : "");
     const ask = w.body.querySelector(".ask");
     ask.classList.toggle("on", !!w.ask);
     if (w.ask) {
@@ -6511,6 +6659,10 @@ const hub = defineWindow({
     }).join("") + (none ? `<p class="gfoot">${esc(hm.msg)}</p>` : ""));
     if (w.opt === "gw2api" && !ui.gw2asked) { ui.gw2asked = true; send({gw2api: "state"}); }
     putHtml(w.body.querySelector(".gw2keys"), gw2KeysHtml());
+    putHtml(w.body.querySelector(".ghacct"), githubHtml());
+    const ghm = w.body.querySelector(".gh-msg");
+    ghm.textContent = ui.ghMsg;
+    ghm.style.display = ui.ghMsg ? "" : "none";
     const logDir = (saved.core || {}).log_dir || "", at = logDirAt();
     const ld = w.body.querySelector(".logdir-state");
     ld.textContent = at ? axidpsHub.shortPath(at) : "Guild Wars 2\\axidps\\logs";
@@ -6849,6 +7001,8 @@ window.axidps = {
         storeSection: ["plugins", "cursors", "themes"].includes(s.storeSection) ? s.storeSection : "plugins",
         // The Marketplace's order: the most popular first, or the newest.
         storeSort: s.storeSort === "newest" ? "newest" : "popular",
+        myThemes: s.myThemes && typeof s.myThemes === "object" && !Array.isArray(s.myThemes)
+          ? Object.fromEntries(Object.entries(s.myThemes).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v))) : {},
         // The first-run intro: the version of the tour the player last saw (0: none). The old
         // introSeen: true counts as version 1, so the current tour shows once.
         introVersion: Number.isFinite(s.introVersion) ? s.introVersion : s.introSeen === true ? 1 : 0,
@@ -6899,6 +7053,7 @@ window.axidps = {
   store(payload) {
     mediaSync(payload);
     pluginHost.setStore(payload);
+    pubLive();
     renderAll();
   },
   // One store media item the page asked for ({id, key, data | text | error}).
@@ -6999,6 +7154,7 @@ window.axidps = {
     if (ted && (ted.state.text || ted.state.pick)) { tedAct({kind: "blur"}); return; }
     if (hub.popOpen) { hub.popOpen = null; renderAll(); return; }
     if (hub.ask) { const a = hub.ask; hub.ask = null; renderAll(); if (a.cancel) a.cancel(); return; }
+    if (ui.pub) { pubClose(); return; }
     if (hub.shotView) { hub.shotView = false; renderAll(); return; }
     // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).
     if (hub.storeOpen && hub.nav && /^store:/.test(hub.nav.page) && !ui.popout && isOpen(hub)) { closePluginPage(hub); return; }
@@ -7044,6 +7200,8 @@ window.axidps = {
   // A theme's Copy code (ui.copyFor "theme") comes back here too.
   profileCopied(ok) {
     const fail = "Couldn't copy to the clipboard. Try again.";
+    // The Publish sheet's code: the player can still read it off the sheet.
+    if (ui.copyFor === "publish") { ui.copyFor = ""; return; }
     if (ui.copyFor === "theme") ui.thMsg = ok ? "Theme code copied." : fail;
     else ui.pfMsg = ok ? "Copied. Send it to someone, they press Import." : fail;
     ui.copyFor = "";
@@ -7106,6 +7264,17 @@ window.axidps = {
     importedTheme(TE.fromCode(text));
   },
   profilePasted(text) { importProfile(text); },
+  // Who is signed in to GitHub ({login} | null), at the Accounts page's ask, after a sign-out and
+  // after each publish run.
+  github(st) {
+    ui.ghLogin = st && typeof st.login === "string" ? st.login : null;
+    if (ui.ghLogin) ui.ghMsg = "";
+    renderAll();
+  },
+  // A publish run's progress ({theme, step, done, code, error, outcome}); the outcome comes last.
+  publish(msg) { pubReport(msg); },
+  // The Marketplace's look at a first version's pull request ({plugin, state, checked, problems}).
+  publishCheck(r) { pubChecked(r); },
   // The host's answer to a plugin's copy to the clipboard.
   copied(n, ok) { pluginHost.copied(n, ok); },
   // The host's answers to plugins' files asks (and download progress) and world layer sets.
@@ -7201,7 +7370,60 @@ if (DEMO.includes("demo")) {
         return true;
       }
       if (m.themeFile === "open") { later(() => axidps.themeFileOpened(fileText ? {text: fileText} : {cancelled: true})); return true; }
+      if (m.github || m.publish || m.openUrl) return demoPublish(m);
       return false;
+    };
+    // GitHub and publishing, made up: a sign-in code that's taken after a few seconds, steps that
+    // tick off, waiting, then live in the demo's store list. &pubfail: the first upload fails.
+    let login = null, timers = [], failed = !DEMO.includes("pubfail");
+    const stop = () => { timers.forEach(clearTimeout); timers = []; };
+    const at = (ms, fn) => timers.push(setTimeout(fn, ms));
+    const demoPublish = m => {
+      if (m.openUrl) return true;
+      if (m.github) {
+        if (m.github === "signout") login = null;
+        later(() => axidps.github(login ? {login} : null));
+        return true;
+      }
+      const p = m.publish;
+      if (p === "cancel") { stop(); return true; }
+      if (p && p.check) { later(() => axidps.publishCheck({plugin: p.check.plugin, state: "open", checked: false, problems: []})); return true; }
+      const job = p && p.start;
+      if (!job || !job.file) return true;
+      stop();
+      const theme = String(job.file.id), plugin = "playerone." + theme + "-theme", done = [];
+      const say = (step, extra) => axidps.publish(Object.assign({theme, step, done: done.slice(), code: null, error: null, outcome: null}, extra));
+      let t = 30;
+      if (!login) {
+        at(t, () => say("signIn", {code: {user: "WDJB-MJHT", url: "https://github.com/login/device"}}));
+        t += 4000;
+        at(t, () => { login = "PlayerOne"; });
+      }
+      const steps = ["repo", "upload"].concat(job.first ? ["marketplace"] : []);
+      at(t, () => { done.push("signIn"); say(steps[0]); });
+      steps.forEach((s, i) => at(t += 900, () => {
+        if (s === "upload" && !failed) {
+          failed = true;
+          say("upload", {error: "Couldn't reach GitHub (timed out). Check you're online and try again."});
+          stop();
+          axidps.github({login});
+          return;
+        }
+        done.push(s);
+        if (steps[i + 1]) { say(steps[i + 1]); return; }
+        const outcome = {plugin, version: job.version, pr: job.first ? 7 : null, listed: false};
+        say("waiting", {outcome});
+        axidps.github({login});
+        // Live a little later: the store list gains the theme at this version.
+        at(6000, () => {
+          const st = Object.assign({state: "ok", plugins: []}, pluginHost.store);
+          st.plugins = (st.plugins || []).filter(x => x.id !== plugin).concat({id: plugin, name: job.file.label || theme,
+            author: login, description: "A theme from the AxiDPS theme editor", version: job.version, trust: "unverified",
+            permissions: [], network: [], tags: ["theme"], contents: {windows: 0, cursors: 0, fonts: 0, themes: 1}, noCode: true});
+          axidps.store(st);
+        });
+      }));
+      return true;
     };
   }
   // &screen=2560x1440: the game's screen size (the windows' room and the hub's size follow it).
