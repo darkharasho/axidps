@@ -909,9 +909,10 @@ pub struct Zone {
     pub rect: Rect,
 }
 
-/// The game's menu bar at the top left at "normal" interface size: 11 icons of 32 px (the Hall of
-/// Monuments icon, added 2026-12-08, made it 11). Blish HUD and Nexus put their icons right after it.
-pub const MENU_BAR_W: f32 = 32.0 * 11.0;
+/// The game's menu bar at the top left at "normal" interface size: 11 icons, one every 30 px
+/// (measured in game; the Hall of Monuments icon, added 2026-12-08, made it 11). Blish HUD and
+/// Nexus put their icons right after it.
+pub const MENU_BAR_W: f32 = 30.0 * 11.0;
 
 /// The game's UI scale per interface size (small, normal, large, larger), relative to normal.
 const UI_SCALE: [f32; 4] = [0.9, 1.0, 1.11, 1.22];
@@ -1314,7 +1315,7 @@ mod tests {
         // The game's DPI scaling makes everything larger again: the menu bar at 150%.
         ui.uisz = 1;
         ui.dpi = 150;
-        assert_eq!(get(&zones(&ui, s), "menu").w, 528);
+        assert_eq!(get(&zones(&ui, s), "menu").w, 495);
         ui.dpi = 0;
         // Every zone lies on screen; none while the map is open or the link is unknown.
         assert!(
@@ -1352,14 +1353,14 @@ mod tests {
         let z = zones(&GameUi { blish: true, ..ui }, (3440, 1440));
         assert_eq!(
             z.iter().find(|z| z.id == "blish").unwrap().rect,
-            Rect::new(352, 0, 384, 42)
+            Rect::new(330, 0, 384, 42)
         );
         assert!(z.iter().all(|z| z.id != "nexus"));
         // Nexus's quick-access icons take the same slot.
         let z = zones(&GameUi { nexus: true, ..ui }, (3440, 1440));
         assert_eq!(
             z.iter().find(|z| z.id == "nexus").unwrap().rect,
-            Rect::new(352, 0, 384, 42)
+            Rect::new(330, 0, 384, 42)
         );
         assert!(z.iter().all(|z| z.id != "blish"));
         let z = zones(&GameUi { blish: true, nexus: true, ..ui }, (3440, 1440));
