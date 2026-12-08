@@ -1969,26 +1969,33 @@ impl App {
             // clipboard only right after a click.
             let asks = std::mem::take(&mut *st.delegate.my_theme.borrow_mut());
             if !asks.is_empty() {
-                if let Some(config) = axidps_protocol::paths::config_dir() {
-                    let dir = mythemes::dir(&config);
-                    for a in &asks {
-                        let done = if let Some(f) = a.get("save") {
-                            mythemes::save(&dir, f)
-                        } else if let Some(id) = a.get("remove").and_then(|x| x.as_str()) {
-                            mythemes::remove(&dir, id)
-                        } else {
-                            Ok(())
-                        };
-                        if let Err(e) = done {
-                            println!("my themes: {}", axidps_plugins::logline::clean(&e));
+                // A save that fails is told to the page (before the list, which still has the old file).
+                let dir = axidps_protocol::paths::config_dir().map(|c| mythemes::dir(&c));
+                for a in &asks {
+                    let done = match (&dir, a.get("save"), a.get("remove").and_then(|x| x.as_str())) {
+                        (Some(dir), Some(f), _) => mythemes::save(dir, f),
+                        (None, Some(_), _) => Err("cannot save: no config folder".to_string()),
+                        (Some(dir), None, Some(id)) => mythemes::remove(dir, id),
+                        _ => Ok(()),
+                    };
+                    if let Err(e) = done {
+                        println!("my themes: {}", axidps_plugins::logline::clean(&e));
+                        if let Some(f) = a.get("save") {
+                            Self::js(st, mythemes::save_failed_call(f, &e));
                         }
                     }
                 }
                 Self::js(st, Self::my_themes_call(&mut self.my_themes_logged));
             }
             if let Some(file) = st.delegate.theme_file_save.take() {
+                use mythemes::FileSaved;
                 let text = mythemes::file_text(&file);
-                let mut started = false;
+                // Not started: a file that can't be one says why; a dialog already open (or no
+                // click just before) is as if cancelled.
+                let mut answer = Some(match &text {
+                    Err(e) => FileSaved::Error(mythemes::file_text_words(e)),
+                    Ok(_) => FileSaved::Cancelled,
+                });
                 if self.theme_dialog.is_none()
                     && notify::copy_allowed(self.last_click, Instant::now())
                     && let Ok(text) = text
@@ -1996,23 +2003,27 @@ impl App {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let name = file.get("id").and_then(|x| x.as_str()).unwrap_or("theme").to_string();
                 let spawned = std::thread::Builder::new().name("theme-save".into()).spawn(move || {
-                    let ok = rfd::FileDialog::new()
+                    let r = match rfd::FileDialog::new()
                         .set_title("Save theme")
                         .set_file_name(format!("{name}.json"))
                         .add_filter("Theme", &["json"])
                         .save_file()
-                        .is_some_and(|p| std::fs::write(p, text).is_ok());
-                    let _ = tx.send(format!(
-                        "window.axidps && window.axidps.themeFileSaved && window.axidps.themeFileSaved({ok})"
-                    ));
+                    {
+                        None => FileSaved::Cancelled,
+                        Some(p) => match std::fs::write(p, text) {
+                            Ok(()) => FileSaved::Ok,
+                            Err(_) => FileSaved::Error(mythemes::WRITE_FAILED),
+                        },
+                    };
+                    let _ = tx.send(mythemes::file_saved_call(r));
                 });
                 if spawned.is_ok() {
                     self.theme_dialog = Some(rx);
-                    started = true;
+                    answer = None;
                 }
                 }
-                if !started {
-                    Self::js(st, "window.axidps && window.axidps.themeFileSaved && window.axidps.themeFileSaved(false)".into());
+                if let Some(r) = answer {
+                    Self::js(st, mythemes::file_saved_call(r));
                 }
             }
             if st.delegate.theme_file_open.take() {

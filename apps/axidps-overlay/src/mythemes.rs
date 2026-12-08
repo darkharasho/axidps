@@ -110,6 +110,43 @@ pub fn save(dir: &Path, file: &Value) -> Result<(), String> {
     })
 }
 
+/// The page call for a My theme that couldn't be written (`file` as the page sent it).
+pub fn save_failed_call(file: &Value, error: &str) -> String {
+    let id = file.get("id").and_then(Value::as_str).unwrap_or_default();
+    format!(
+        "window.axidps && window.axidps.myThemeSaveFailed && window.axidps.myThemeSaveFailed({}, {})",
+        Value::from(id),
+        Value::from(axidps_plugins::logline::clean(error))
+    )
+}
+
+/// How Save file… ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileSaved {
+    Ok,
+    Cancelled,
+    /// Plain words for the player.
+    Error(&'static str),
+}
+
+/// Plain words for why [`file_text`] refused a file.
+pub fn file_text_words(error: &str) -> &'static str {
+    if error.contains("bigger") { "That theme is too big to save." } else { "AxiDPS couldn't save that theme." }
+}
+
+/// The words for a file the dialog picked but couldn't be written.
+pub const WRITE_FAILED: &str = "AxiDPS couldn't write that file.";
+
+/// The page call that answers Save file….
+pub fn file_saved_call(r: FileSaved) -> String {
+    let arg = match r {
+        FileSaved::Ok => serde_json::json!({"ok": true}),
+        FileSaved::Cancelled => serde_json::json!({"cancelled": true}),
+        FileSaved::Error(e) => serde_json::json!({"error": e}),
+    };
+    format!("window.axidps && window.axidps.themeFileSaved && window.axidps.themeFileSaved({arg})")
+}
+
 /// Delete `<id>.json`.
 pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
     if !id_ok(id) {
@@ -206,6 +243,26 @@ mod tests {
         }
         assert!(save(d.path(), &json!([1])).is_err());
         assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn save_failed_call_names_the_id_as_json() {
+        let c = save_failed_call(&midnight("my-theme", "X"), "cannot save: disk \"full\"");
+        assert!(c.contains("myThemeSaveFailed(\"my-theme\", \"cannot save: disk \\\"full\\\"\")"), "{c}");
+        let none = save_failed_call(&json!([1]), "cannot save: not a JSON object");
+        assert!(none.contains("myThemeSaveFailed(\"\", "), "{none}");
+    }
+
+    #[test]
+    fn file_saved_call_says_ok_cancelled_or_why() {
+        assert!(file_saved_call(FileSaved::Ok).ends_with("themeFileSaved({\"ok\":true})"));
+        assert!(file_saved_call(FileSaved::Cancelled).ends_with("themeFileSaved({\"cancelled\":true})"));
+        let e = file_saved_call(FileSaved::Error(WRITE_FAILED));
+        assert!(e.ends_with("themeFileSaved({\"error\":\"AxiDPS couldn't write that file.\"})"), "{e}");
+        let mut big = midnight("big", "x");
+        big["pad"] = "x".repeat(9000).into();
+        assert_eq!(file_text_words(&file_text(&big).unwrap_err()), "That theme is too big to save.");
+        assert_eq!(file_text_words(&file_text(&midnight("Bad", "x")).unwrap_err()), "AxiDPS couldn't save that theme.");
     }
 
     #[test]
