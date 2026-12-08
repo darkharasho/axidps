@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.10 — December 8, 2026
+
+A fix for getting cursor and theme packs from the Marketplace.
+
+## Fixed
+
+- **Cursor and theme packs in the Marketplace.** Clicking GET on a pack in Cursors or Themes did nothing, and Update and Remove didn't work on those packs either. They work now. (#163)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.9 — December 7, 2026
 
 A fix for WvW logs that lost their squad when you changed maps.
