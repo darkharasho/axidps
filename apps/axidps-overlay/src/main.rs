@@ -19,6 +19,7 @@ mod github;
 mod gw2api;
 mod layers;
 mod mythemes;
+mod publish;
 mod notify;
 mod scheme;
 mod outline;
