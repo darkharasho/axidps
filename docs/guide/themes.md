@@ -11,6 +11,9 @@ the Appearance page in the hub. Changes save by themselves.
   **Delete…**. Delete asks first, and it can't be undone. If you delete the theme you're
   using, your windows go back to Midnight.
 
+You can also make a theme in your browser at
+[dps.axi.link/theme-editor](https://dps.axi.link/theme-editor/) and import it in AxiDPS.
+
 ## The editor
 
 The editor opens as **Appearance › your theme's name**. A sample beside the controls shows your

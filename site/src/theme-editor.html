@@ -1,10 +1,53 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Theme editor: axidps</title>
-</head>
-<body>
-<p>The theme editor is coming.</p>
-</body>
-</html>
+<!-- The theme editor page (/theme-editor/). build.mjs puts what is above the body marker in the site's
+     <head>, and wraps the rest in the site's header and footer. The editor's own files and editor.css
+     are the overlay's, copied by build.mjs. -->
+<link rel="stylesheet" href="/theme-editor/editor.css">
+<style>
+  /* The page around the hub's editor; everything inside it is the hub's own classes. */
+  .tedmain { max-width: 1100px; margin: 0 auto; padding: clamp(2rem, 5vw, 3.5rem) var(--pad) 4rem; display: grid; gap: 1.2rem; }
+  .tedmain > p { margin: 0; max-width: 46rem; }
+  .hub.tedpage { display: block; height: auto; max-width: 1040px; width: 100%; padding: 22px 28px 28px; overflow: visible; box-sizing: border-box; }
+  .tedpage img { display: inline; } /* site.css makes images blocks; the sample's spec icons sit in the name */
+  .tedpage .gdisc svg { transition: transform .15s; }
+  .tedpage .gdisc.open svg { transform: rotate(90deg); }
+  .tedpage .gsp:first-child { height: 0; }
+  .tedpage .tedright { top: 5rem; }
+  .tedpage .tedpub { margin: -6px 0 12px; text-align: right; }
+  .tedpage .tedpub a { color: var(--h-acc); text-decoration: none; }
+  .tedpage .tedpub a:hover { text-decoration: underline; }
+  .tedpage .tedcopy { margin: -4px 0 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .tedpage input.field { font: 12px var(--h-mono); outline: 0; cursor: text; user-select: text; }
+  .tedpage input.field:focus { border-color: var(--accent); }
+  .tedpage .tedcopy input.field { width: min(100%, 420px); }
+  .tedpage .tedpaste input.field { width: 260px; }
+  .tedpage .tedpaste { margin-bottom: 18px; }
+  .tedpage .htoast { position: fixed; }
+  @media (max-width: 820px) {
+    .hub.tedpage { padding: 16px; }
+    .tedpage .ted .tedcols { grid-template-columns: minmax(0, 1fr); }
+    .tedpage .tedright { position: static; }
+    .tedpage .tedpaste .gr { flex-wrap: wrap; }
+  }
+</style>
+<script src="/theme-editor/themes.js"></script>
+<script src="/theme-editor/themecheck.js"></script>
+<script src="/theme-editor/theme-edit.js"></script>
+<script src="/theme-editor/theme-editor.js"></script>
+<script src="/theme-editor/theme-editor-load.js"></script>
+<script src="/theme-editor/theme-editor-page.js" type="module"></script>
+<!-- body -->
+<main id="main" class="tedmain">
+  <h1>Theme editor</h1>
+  <p class="lede">Make a theme for AxiDPS's windows, the same way as in the game. Your work stays in this browser until you clear it.</p>
+  <div class="hub tedpage" data-tedpage>
+    <div class="tedpaste">
+      <div class="gl"><div class="gr"><div class="gla">Paste a theme code<small>From Copy code, in AxiDPS or here.</small></div>
+        <div class="gctl"><input class="field" data-tedcode placeholder="axidps-theme:1:…" aria-label="Paste a theme code" spellcheck="false" autocomplete="off">
+          <button data-tedimport>Import</button></div></div></div>
+      <p class="gfoot" data-tedcodemsg hidden></p>
+    </div>
+    <input type="file" accept=".json,application/json" data-tedopen hidden>
+    <div class="tedhost"><p class="gfoot">The theme editor needs JavaScript.</p></div>
+    <div class="htoast"><svg class="lu" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" style="color:var(--h-good)"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg><span></span><button class="hundo" style="display:none">Undo</button></div>
+  </div>
+</main>
