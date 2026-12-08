@@ -34,14 +34,35 @@ test("cardLine", () => {
     ["The standard cursors", "All 24 cursors · 6 colours", "Pointer only · 4 colours", "Your files · 9 of 24"]);
   assert.strictEqual(M.cardLine(sets[4]), "22 of 24 cursors");
 });
-test("gallery: collapsed is game then recent, chosen takes the last place", () => {
-  assert.deepStrictEqual(ids(M.gallery(sets, ["p.t", "gone"], "p.t", {})), ["game", "p.t"]);
+test("gallery: collapsed is game, recent, chosen (last place when full), then the rest by name", () => {
+  assert.deepStrictEqual(ids(M.gallery(sets, ["p.t", "gone"], "p.t", {})), ["game", "p.t", "folder:Mine", "p.0", "p.1", "p.2", "p.3", "p.4"]);
   const recent = ["p.0", "p.1", "p.2", "p.3", "p.4", "p.5", "p.6"];
   assert.deepStrictEqual(ids(M.gallery(sets, recent, "p.9", {})), ["game", "p.0", "p.1", "p.2", "p.3", "p.4", "p.5", "p.9"]);
-  assert.deepStrictEqual(ids(M.gallery(sets, ["p.t"], "folder:Mine", {})), ["game", "p.t", "folder:Mine"]);
+  assert.deepStrictEqual(ids(M.gallery(sets, ["p.t"], "folder:Mine", {})), ["game", "p.t", "folder:Mine", "p.0", "p.1", "p.2", "p.3", "p.4"]);
 });
 test("gallery: a missing chosen set is not shown", () => {
-  assert.deepStrictEqual(ids(M.gallery(sets, [], "p.gone", {})), ["game"]);
+  assert.deepStrictEqual(ids(M.gallery(sets, [], "p.gone", {})), ["game", "folder:Mine", "p.0", "p.1", "p.2", "p.3", "p.4", "p.5"]);
+});
+test("gallery: a few sets all show, so a new pack is never hidden", () => {
+  const few = [sets[0], sets[3], sets[1]];
+  assert.deepStrictEqual(ids(M.gallery(few, [], "folder:Mine", {})), ["game", "folder:Mine", "p.t"]);
+  assert.deepStrictEqual(ids(M.gallery(few, [], "game", {})), ["game", "folder:Mine", "p.t"]);
+});
+test("withRename moves the pick, its colour and its place in recent", () => {
+  const s = M.settingsOf({ set: "folder:A", colours: { "folder:A": "white", "p.t": "blue" }, recent: ["p.t", "folder:A"] });
+  const r = M.withRename(s, "folder:A", "folder:B");
+  assert.strictEqual(r.set, "folder:B");
+  assert.deepStrictEqual(r.colours, { "folder:B": "white", "p.t": "blue" });
+  assert.deepStrictEqual(r.recent, ["p.t", "folder:B"]);
+  assert.strictEqual(M.withRename(s, "folder:Z", "folder:Y").set, "folder:A");
+});
+test("nameProblem", () => {
+  assert.strictEqual(M.nameProblem("My gold set"), null);
+  assert.strictEqual(M.nameProblem("  "), "Give the set a name");
+  assert.ok(M.nameProblem("a/b"));
+  assert.ok(M.nameProblem("a:b"));
+  assert.ok(M.nameProblem(".hidden"));
+  assert.ok(M.nameProblem("x".repeat(61)));
 });
 test("gallery: all and search sort by name after game", () => {
   assert.deepStrictEqual(ids(M.gallery(sets, [], null, { all: true })).slice(0, 4), ["game", "folder:Mine", "p.0", "p.1"]);

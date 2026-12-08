@@ -525,6 +525,8 @@ test("cursors posts picks, migrations and actions, and the state reaches the plu
   for (const [fn, action] of [["import", "import"], ["openFolder", "open"], ["refresh", "refresh"], ["add", "add"], ["more", "more"]]) {
     sdk.cursors[fn](); assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", action });
   }
+  sdk.cursors.rename("folder:A", "B");
+  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", rename: { set: "folder:A", name: "B" } });
   assert.strictEqual(sdk.cursors.set, undefined);
   let got = null;
   sdk.on("cursors", s => { got = s; });

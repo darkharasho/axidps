@@ -15,8 +15,10 @@
   const CHECK = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" ` +
     `stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
   // The answer each request waits for, and the words before its error.
-  const WANTS = {migrate: "migrated", import: "imported", add: "added"};
-  const FAILED = {migrate: "Couldn't move your cursors over: ", import: "Couldn't import: ", add: "Couldn't add that folder: "};
+  const WANTS = {migrate: "migrated", import: "imported", add: "added", rename: "renamed"};
+  const FAILED = {migrate: "Couldn't move your cursors over: ", import: "Couldn't import: ", add: "Couldn't add that folder: ",
+    rename: "Couldn't rename it: "};
+  const NAME_SUB = "Your own set. Press Enter to rename it";
 
   let settings = null;    // cursorsModel.settingsOf(saved), once the saved settings arrive
   let shownRecent = null; // settings.recent as it was on arrival: cards don't move while the page is open
@@ -31,6 +33,8 @@
   }
   function save(next) {
     settings = next;
+    // A set picked while the page is open keeps its card after switching away.
+    if (shownRecent && settings.set && settings.set !== "game" && !shownRecent.includes(settings.set)) shownRecent.push(settings.set);
     axidps.settings.set(settings);
     pick();
     render();
@@ -60,6 +64,7 @@
       return `<div class="set${s.id === setId() ? " on" : ""}" data-set="${esc(s.id)}">` +
         `<div class="art">${img(c[0])}${img(c[1], "big")}${img(c[2])}</div>` +
         (s.id === setId() ? `<div class="ck">${CHECK}</div>` : "") +
+        (s.kind === "folder" ? `<div class="tag">Custom</div>` : "") +
         `<div class="nm">${esc(s.name)}</div><div class="sub">${esc(M.cardLine(s))}</div></div>`;
     }).join("");
     const q = query.trim();
@@ -101,6 +106,10 @@
 
     // In this set: no count for the game's own (everything is the game's).
     const entry = (s.sets || []).find(x => x.id === ch.id);
+    // Your own sets can be renamed; the field keeps what's being typed.
+    const own = !!entry && entry.kind === "folder";
+    $("namerow").hidden = !own;
+    if (own && document.activeElement !== $("name")) $("name").value = entry.name;
     $("badge").hidden = ch.id === "game" || !entry;
     if (entry) $("badge").textContent = M.badge(entry);
     $("disc").classList.toggle("open", gridOpen);
@@ -143,6 +152,11 @@
     if (r.cancelled === what) { pending = null; return; }
     if (!r.error && !r[WANTS[what]]) return;
     pending = null;
+    if (r.error && what === "rename") {
+      $("namesub").textContent = FAILED.rename + r.error;
+      $("namesub").className = "bad";
+      return;
+    }
     if (r.error) {
       showReport(esc(FAILED[what] + r.error), true);
       // Don't try again on every load.
@@ -151,6 +165,15 @@
       return;
     }
     $("report").hidden = true;
+    if (r.renamed) {
+      const {from, to} = r.renamed;
+      if (typeof from !== "string" || typeof to !== "string") return;
+      if (shownRecent) shownRecent = shownRecent.map(x => x === from ? to : x);
+      $("namesub").textContent = NAME_SUB;
+      $("namesub").className = "";
+      save(M.withRename(settings, from, to));
+      return;
+    }
     const rep = r.migrated || r.imported;
     const id = rep ? rep.set : r.added;
     if (typeof id !== "string") return;
@@ -202,6 +225,31 @@
       case "import": ask("import"); break;
     }
   });
+
+  function rename() {
+    const el = $("name");
+    const set = setId();
+    const entry = ((state && state.sets) || []).find(x => x.id === set);
+    if (!entry || entry.kind !== "folder" || pending) return;
+    const name = el.value.trim();
+    if (name === entry.name) { $("namesub").textContent = NAME_SUB; $("namesub").className = ""; return; }
+    const why = M.nameProblem(name);
+    $("namesub").textContent = why || NAME_SUB;
+    $("namesub").className = why ? "bad" : "";
+    if (why) return;
+    pending = "rename";
+    axidps.cursors.rename(set, name);
+  }
+  document.addEventListener("keydown", e => {
+    if (e.target.id !== "name") return;
+    if (e.key === "Enter") { e.preventDefault(); rename(); e.target.blur(); }
+    if (e.key === "Escape") {
+      const entry = ((state && state.sets) || []).find(x => x.id === setId());
+      if (entry) e.target.value = entry.name;
+      e.target.blur();
+    }
+  });
+  document.addEventListener("change", e => { if (e.target.id === "name") rename(); });
 
   document.addEventListener("input", e => {
     if (!settings) return;

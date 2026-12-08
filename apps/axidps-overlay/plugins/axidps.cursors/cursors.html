@@ -40,6 +40,8 @@
   .set .sub { margin: 1px 2px 1px; color: var(--dim); font-size: calc(var(--fs) * .92); }
   .set .ck { position: absolute; top: 11px; right: 11px; width: 16px; height: 16px; border-radius: 8px; background: var(--accent);
     color: var(--bg); display: flex; align-items: center; justify-content: center; }
+  .set .tag { position: absolute; top: 11px; left: 11px; font-size: calc(var(--fs) * .8); font-weight: 600;
+    color: var(--accent-hi); background: var(--accent-soft); border-radius: 8px; padding: 0 6px; line-height: 16px; }
   .showall { grid-column: 1 / -1; text-align: center; padding: 2px 0 0; }
   .empty { grid-column: 1 / -1; color: var(--dim); padding: 16px; text-align: center; background: var(--raise);
     border: var(--bw) dashed var(--line-hi); border-radius: var(--r); }
@@ -61,6 +63,8 @@
     justify-content: center; gap: 6px; color: rgba(255,255,255,.85); text-shadow: 0 1px 2px #000; }
   .spot:hover { background: rgba(0,0,0,.4); border-color: rgba(255,255,255,.2); }
   .spot .pic, .spot .q { width: 32px; height: 32px; line-height: 32px; }
+  /* The real cursor hides while the set's one follows the mouse. */
+  .spot.over { cursor: none; }
   .spot .follow { position: absolute; left: 0; top: 0; pointer-events: none; display: none; }
   .spot.over .follow { display: block; }
   .spot.over .pic, .spot.over .q, .spot.over span { visibility: hidden; }
@@ -99,6 +103,10 @@
   .cell.dim .im { opacity: .55; }
   .cell.dim .t small { color: var(--faint); }
   .cell .t small.bad { color: var(--bad); }
+  .name { width: 220px; background: var(--bg); color: var(--text); border: var(--bw) solid var(--line); border-radius: var(--rs);
+    padding: 4px 8px; font: inherit; outline: none; }
+  .name:focus { border-color: var(--accent-line); }
+  .row .l small.bad { color: var(--bad); }
 </style>
 </head>
 <body>
@@ -124,6 +132,7 @@
 
 <h4><span>In this set</span></h4>
 <div class="group">
+  <div id="namerow" class="row" hidden><div class="l">Name<small id="namesub">Your own set. Press Enter to rename it</small></div><input id="name" class="name" maxlength="60" spellcheck="false"></div>
   <div id="disc" class="row disc"><div class="l"><span id="chev" class="chev">›</span>See every cursor<small>Cursors the set doesn't have stay the game's own</small></div><span id="badge" class="badge"></span></div>
   <div id="grid" class="grid" hidden></div>
 </div>

@@ -52,6 +52,48 @@ pub fn add_folder(src: &Path, cursors_dir: &Path) -> Result<String, String> {
     Ok(dest.file_name().and_then(|n| n.to_str()).unwrap_or(&name).to_string())
 }
 
+/// Why `name` can't name a set folder, or None. The page checks the same.
+pub fn name_problem(name: &str) -> Option<&'static str> {
+    if name.is_empty() {
+        return Some("give the set a name");
+    }
+    if name.chars().count() > 60 {
+        return Some("that name is too long");
+    }
+    if name.chars().any(|c| c.is_control() || "\\/:*?\"<>|".contains(c)) {
+        return Some("a name can't have \\ / : * ? \" < > |");
+    }
+    if name.starts_with('.') {
+        return Some("a name can't start with a dot");
+    }
+    None
+}
+
+/// Renames the set folder `from` in `cursors_dir` to `to` (trimmed) and returns the new name.
+/// Another set already called that (in any case) is an error; a change of case alone is fine.
+pub fn rename_set(cursors_dir: &Path, from: &str, to: &str) -> Result<String, String> {
+    let to = to.trim();
+    if let Some(p) = name_problem(to) {
+        return Err(p.into());
+    }
+    let src = cursors_dir.join(from);
+    if name_problem(from).is_some() || !src.is_dir() {
+        return Err("that set isn't there any more".into());
+    }
+    if to == from {
+        return Ok(to.into());
+    }
+    let clash = std::fs::read_dir(cursors_dir).into_iter().flatten().flatten().any(|e| {
+        e.path().is_dir()
+            && e.file_name().to_str().is_some_and(|n| n != from && n.to_lowercase() == to.to_lowercase())
+    });
+    if clash {
+        return Err(format!("there's already a set called {to}"));
+    }
+    std::fs::rename(&src, cursors_dir.join(to)).map_err(|e| e.to_string())?;
+    Ok(to.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,5 +143,21 @@ mod tests {
         assert_eq!(add_folder(&cd.join("mine"), &cd).unwrap(), "mine");
         assert!(!cd.join("mine (3)").exists());
         assert_eq!(unique_dir(&cd, "mine"), cd.join("mine (3)"));
+    }
+
+    #[test]
+    fn rename_set_checks_the_name_and_clashes() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("My cursors")).unwrap();
+        std::fs::create_dir_all(d.path().join("Gold")).unwrap();
+        assert_eq!(rename_set(d.path(), "My cursors", "  Shiny  ").unwrap(), "Shiny");
+        assert!(d.path().join("Shiny").is_dir() && !d.path().join("My cursors").exists());
+        assert!(rename_set(d.path(), "Shiny", "gold").unwrap_err().contains("already"));
+        assert_eq!(rename_set(d.path(), "Shiny", "shiny").unwrap(), "shiny", "case only");
+        assert!(rename_set(d.path(), "shiny", "a/b").is_err());
+        assert!(rename_set(d.path(), "shiny", "").is_err());
+        assert!(rename_set(d.path(), "shiny", ".x").is_err());
+        assert!(rename_set(d.path(), "Nope", "Fine").unwrap_err().contains("isn't there"));
+        assert!(rename_set(d.path(), "../x", "Fine").is_err());
     }
 }

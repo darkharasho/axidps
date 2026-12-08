@@ -145,11 +145,21 @@ pub fn import(game_dir: &Path, cursors_dir: &Path) -> Result<Report, String> {
     Ok(Report { set: format!("folder:{SET}"), size: crate::migrate::common_size(&sizes), copied, skipped })
 }
 
-/// Custom Cursors is loaded: its DLL is in `addons/` under its own name (not renamed to disable it).
-pub fn cc_enabled(game_dir: &Path) -> bool {
-    std::fs::read_dir(game_dir.join("addons")).is_ok_and(|rd| {
-        rd.flatten().any(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case("Custom_Cursors.dll")))
-    })
+/// The loader axidps chain-loads in `game_dir`, if there is one (arcdps, Nexus or another).
+pub fn chain_dll(game_dir: &Path) -> Option<std::path::PathBuf> {
+    use axidps_protocol::paths::{CHAIN_DLL, LEGACY_CHAIN_DLL};
+    [CHAIN_DLL, LEGACY_CHAIN_DLL].iter().map(|n| game_dir.join(n)).find(|p| p.is_file())
+}
+
+/// Custom Cursors runs in the game: it's a Nexus addon, so its DLL is in `addons/` under its own
+/// name (not renamed to turn it off), the chain-loaded loader is Nexus (`chain_is_nexus`, from
+/// [`chain_dll`]'s bytes) and Nexus isn't switched off in the hub.
+pub fn cc_running(game_dir: &Path, chain_is_nexus: bool) -> bool {
+    chain_is_nexus
+        && !game_dir.join(axidps_protocol::addons::NEXUS_OFF).exists()
+        && std::fs::read_dir(game_dir.join("addons")).is_ok_and(|rd| {
+            rd.flatten().any(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case("Custom_Cursors.dll")))
+        })
 }
 
 /// A Custom Cursors setup exists to import.
@@ -255,14 +265,20 @@ mod tests {
     }
 
     #[test]
-    fn cc_enabled_and_found() {
+    fn cc_running_needs_its_dll_and_nexus_on() {
         let g = game();
         assert!(cc_found(g.path()));
-        assert!(!cc_enabled(g.path()));
+        assert!(!cc_running(g.path(), true), "no DLL");
         std::fs::write(g.path().join("addons/Custom_Cursors.dll.disabled"), b"").unwrap();
-        assert!(!cc_enabled(g.path()));
+        assert!(!cc_running(g.path(), true), "DLL renamed off");
         std::fs::write(g.path().join("addons/custom_cursors.DLL"), b"").unwrap();
-        assert!(cc_enabled(g.path()));
+        assert!(cc_running(g.path(), true));
+        assert!(!cc_running(g.path(), false), "the loader isn't Nexus (arcdps, or none)");
+        std::fs::write(g.path().join(axidps_protocol::addons::NEXUS_OFF), b"").unwrap();
+        assert!(!cc_running(g.path(), true), "Nexus switched off in the hub");
         assert!(!cc_found(&g.path().join("nope")));
+        assert!(chain_dll(g.path()).is_none());
+        std::fs::write(g.path().join(axidps_protocol::paths::LEGACY_CHAIN_DLL), b"MZ").unwrap();
+        assert!(chain_dll(g.path()).is_some());
     }
 }

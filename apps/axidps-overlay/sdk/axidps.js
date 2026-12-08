@@ -679,7 +679,8 @@ b, strong { font-weight: 600; }
       // Swapping the game's mouse cursors, a whole set at a time. Works only in plugins built into
       // axidps (the `cursors` permission and a bundled plugin). pick({set, colour, size}) applies a
       // set (colour null if it has no colours); migrate(choices) turns old per-cursor choices into a
-      // set; add() asks for a folder, more() opens the Marketplace's Cursors section. The state
+      // set; add() asks for a folder, rename(set, name) renames a folder set ("folder:<name>"),
+      // more() opens the Marketplace's Cursors section. The state
       // comes back as the "cursors" event.
       cursors: {
         pick(p) {
@@ -695,6 +696,7 @@ b, strong { font-weight: 600; }
           post("cursors", {migrate: copy});
         },
         add() { post("cursors", {action: "add"}); },
+        rename(set, name) { post("cursors", {rename: {set: String(set ?? ""), name: String(name ?? "")}}); },
         more() { post("cursors", {action: "more"}); },
         import() { post("cursors", {action: "import"}); },
         openFolder() { post("cursors", {action: "open"}); },

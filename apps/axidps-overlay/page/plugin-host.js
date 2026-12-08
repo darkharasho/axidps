@@ -905,8 +905,13 @@
         }
       }
       case "cursors": {
-        const kinds = ["pick", "migrate", "action"].filter(k => own(m, k));
+        const kinds = ["pick", "migrate", "action", "rename"].filter(k => own(m, k));
         if (kinds.length !== 1) return false;
+        if (kinds[0] === "rename") {
+          const r = m.rename;
+          return !!r && typeof r === "object" && typeof r.set === "string" && r.set.startsWith("folder:")
+            && r.set.length <= 200 && typeof r.name === "string" && r.name.length >= 1 && r.name.length <= 200;
+        }
         if (kinds[0] === "action") return ["import", "open", "refresh", "add", "more"].includes(m.action);
         if (kinds[0] === "pick") {
           const p = m.pick;
@@ -2155,7 +2160,9 @@
           if (own(m, "pick") || own(m, "migrate")) this.cursorsOwner = ent.plugin.id;
           // A pick goes on rebuilt: set, colour and size only.
           const pick = own(m, "pick") ? {set: m.pick.set, colour: m.pick.colour, size: m.pick.size} : null;
-          env.toHost(JSON.stringify({cursors: pick ? {pick} : own(m, "migrate") ? {migrate: m.migrate} : {action: m.action}}));
+          const rename = own(m, "rename") ? {set: m.rename.set, name: m.rename.name} : null;
+          env.toHost(JSON.stringify({cursors: pick ? {pick} : rename ? {rename}
+            : own(m, "migrate") ? {migrate: m.migrate} : {action: m.action}}));
           break;
         }
         case "outline": {

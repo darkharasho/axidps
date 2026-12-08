@@ -58,7 +58,8 @@ const cursorsModel = (() => {
   }
 
   // The cards to show: with a query, matches; with `all`, everything; else Game's own, the recent
-  // sets that still exist, and the chosen set (which takes the last place when full).
+  // sets that still exist and the chosen set (which takes the last place when full), then the
+  // rest by name while there's room. So a newly installed pack shows up when there's room for it.
   function gallery(sets, shownRecent, chosen, opts) {
     const o = opts || {};
     const game = sets.find(s => s.id === "game");
@@ -78,9 +79,35 @@ const cursorsModel = (() => {
     }
     const c = byId.get(chosen);
     if (c && !seen.has(c.id)) {
+      seen.add(c.id);
       if (out.length < MAX_CARDS) out.push(c); else out[out.length - 1] = c;
     }
+    for (const s of rest.slice().sort(byName)) {
+      if (out.length >= MAX_CARDS) break;
+      if (!seen.has(s.id)) { seen.add(s.id); out.push(s); }
+    }
     return out;
+  }
+
+  // A set renamed from `from` to `to`: the pick, its pointer colour and its place in recent follow.
+  function withRename(s, from, to) {
+    const colours = Object.assign({}, s.colours);
+    if (from in colours) { colours[to] = colours[from]; delete colours[from]; }
+    return Object.assign({}, s, {
+      set: s.set === from ? to : s.set,
+      colours,
+      recent: s.recent.map(x => x === from ? to : x),
+    });
+  }
+
+  // A set's name as typed, or why it can't be one (null when fine).
+  function nameProblem(name) {
+    const n = String(name || "").trim();
+    if (!n) return "Give the set a name";
+    if (n.length > 60) return "That name is too long";
+    if (/[\\/:*?"<>|]/.test(n) || /[\u0000-\u001f]/.test(n)) return 'A name can\'t have \\ / : * ? " < > |';
+    if (n.startsWith(".")) return "A name can't start with a dot";
+    return null;
   }
 
   function colourLine(chosen) {
@@ -96,7 +123,7 @@ const cursorsModel = (() => {
   }
 
   return {SIZES, DEFAULT_SIZE, MAX_CARDS, MAX_RECENT, settingsOf, needsMigration, shouldAutoImport,
-    withPick, withColour, cardLine, gallery, colourLine, badge};
+    withPick, withColour, withRename, nameProblem, cardLine, gallery, colourLine, badge};
 })();
 if (typeof window !== "undefined") window.cursorsModel = cursorsModel;
 if (typeof module !== "undefined" && module.exports) module.exports = cursorsModel;

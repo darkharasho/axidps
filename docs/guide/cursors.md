@@ -54,6 +54,9 @@ You can make a set from your own cursor files.
    clashes with another gets a name like `Name (2).cur`.
 3. The folder's name becomes the set's name, and AxiDPS picks the set.
 
+Your own sets have a **Custom** label on their card. To rename one, pick it, type a new name in
+**Name** under **In this set**, and press Enter. Renaming changes its folder's name too.
+
 Your cursors folder is here, and each folder inside it is a set. Click **Open folder** under
 **Your own sets** to open it.
 
@@ -135,8 +138,10 @@ Nothing is deleted. Your old choices stay saved.
 
 ## With Custom Cursors still installed
 
-If Custom Cursors is still loaded (its `Custom_Cursors.dll` is in the game folder's `addons`),
-the page says:
+Custom Cursors is a Nexus addon: it runs when its `Custom_Cursors.dll` is in the game folder's
+`addons` and AxiDPS loads Nexus (see
+[Switching arcdps, Nexus and plugins off](install.md#switching-arcdps-nexus-and-plugins-off)).
+While it runs, the page says:
 
 > Custom Cursors is also running. Turn one of them off, or both will change the same cursors.
 

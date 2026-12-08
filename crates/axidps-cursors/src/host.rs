@@ -50,6 +50,8 @@ pub fn game_dir_from_app_json(config: &Path) -> Option<PathBuf> {
 
 /// How often the folder is looked at for changes.
 const FOLDER_CHECK_MS: u64 = 1000;
+/// How often Custom Cursors is looked for (its setup, and whether Nexus loads it).
+const CC_CHECK_MS: u64 = 5000;
 /// Thumb sides: cards, colours and the game's pictures; the chosen set's 24 cursors.
 const SMALL: u32 = 32;
 const LARGE: u32 = 64;
@@ -85,6 +87,11 @@ pub struct Cursors {
     dirty: bool,
     /// An action's result, sent with the next state only.
     report: Option<Value>,
+    /// `{"found", "enabled"}` for Custom Cursors, checked every `CC_CHECK_MS`.
+    cc: Value,
+    last_cc_check: Option<u64>,
+    /// The chain-loaded loader as last read (path, modified, length) and whether it is Nexus.
+    chain: Option<(PathBuf, Option<SystemTime>, u64, bool)>,
 }
 
 impl Cursors {
@@ -112,7 +119,11 @@ impl Cursors {
             logged_unknown: HashSet::new(),
             dirty: true,
             report: None,
+            cc: json!({"found": false, "enabled": false}),
+            last_cc_check: None,
+            chain: None,
         };
+        c.cc = c.check_cc();
         c.load_remembered();
         c.game_pictures();
         c.sets = sets::list(&c.folder, &c.packs);
@@ -191,11 +202,23 @@ impl Cursors {
         self.dirty = true;
     }
 
-    fn cc(&self) -> Value {
-        let (found, enabled) = self.game_dir.as_deref().map_or((false, false), |g| {
-            (crate::import::cc_found(g), crate::import::cc_enabled(g))
+    /// Custom Cursors: a setup to import (`found`) and running in the game (`enabled`). The
+    /// loader is read again only when its file changes.
+    fn check_cc(&mut self) -> Value {
+        let Some(g) = self.game_dir.clone() else { return json!({"found": false, "enabled": false}) };
+        let chain = crate::import::chain_dll(&g).map(|p| {
+            let m = std::fs::metadata(&p).ok();
+            let key = (m.as_ref().and_then(|m| m.modified().ok()), m.as_ref().map_or(0, |m| m.len()));
+            match &self.chain {
+                Some((cp, t, l, n)) if *cp == p && (*t, *l) == key => *n,
+                _ => {
+                    let n = std::fs::read(&p).is_ok_and(|b| axidps_protocol::addons::is_nexus(&b));
+                    self.chain = Some((p, key.0, key.1, n));
+                    n
+                }
+            }
         });
-        json!({"found": found, "enabled": enabled})
+        json!({"found": crate::import::cc_found(&g), "enabled": crate::import::cc_running(&g, chain.unwrap_or(false))})
     }
 
     /// The thumb of `file` in set `set_id` at `side`, from the cache when it can be.
@@ -234,7 +257,7 @@ impl Cursors {
         }
         let chosen = self.chosen();
         json!({"sets": sets, "chosen": chosen, "game": self.game, "problems": self.problems,
-               "cc": self.cc(), "report": self.report.take()}).to_string()
+               "cc": self.cc.clone(), "report": self.report.take()}).to_string()
     }
 
     /// The picked set as the page shows it, or null when it doesn't exist.
@@ -309,6 +332,22 @@ impl Cursors {
             }
             return Some(self.state());
         }
+        if let Some(r) = v.get("rename").filter(|r| r.is_object()) {
+            let from = r.get("set").and_then(Value::as_str)?.strip_prefix("folder:")?.to_string();
+            let to = r.get("name").and_then(Value::as_str)?;
+            self.report = Some(match crate::folder::rename_set(&self.folder, &from, to) {
+                Ok(name) => {
+                    let (old, new) = (format!("folder:{from}"), format!("folder:{name}"));
+                    if let Some(p) = self.pick.as_mut().filter(|p| p.0 == old) {
+                        p.0 = new.clone();
+                    }
+                    json!({"renamed": {"from": old, "to": new}})
+                }
+                Err(e) => json!({"error": e}),
+            });
+            self.relist(now_ms);
+            return Some(self.state());
+        }
         if let Some(old) = v.get("migrate").filter(|c| c.is_object()) {
             self.report = Some(match crate::migrate::migrate(old, &self.sets, &self.folder) {
                 Ok(m) => json!({"migrated": {"set": m.set, "colour": m.colour, "size": m.size}}),
@@ -369,6 +408,14 @@ impl Cursors {
             self.last_folder_check = Some(now_ms);
             if sets::stamp(&self.folder) != self.folder_stamp {
                 self.relist(now_ms);
+            }
+        }
+        if self.last_cc_check.is_none_or(|t| now_ms.saturating_sub(t) >= CC_CHECK_MS) {
+            self.last_cc_check = Some(now_ms);
+            let cc = self.check_cc();
+            if cc != self.cc {
+                self.cc = cc;
+                self.dirty = true;
             }
         }
         self.dirty.then(|| self.state())
@@ -538,6 +585,20 @@ mod tests {
         let s = state(t.c.on_page(&json!({"pick": {"set": "folder:My cursors", "colour": null, "size": 64}}), 1));
         assert!(s["report"].is_null(), "the report goes once");
         assert_eq!(wire::read(&shm(&t), 1).unwrap().1.iter().map(|e| e.id).collect::<Vec<_>>(), [ATTACK]);
+    }
+
+    #[test]
+    fn rename_moves_the_set_and_the_pick() {
+        let mut t = setup(None);
+        put(t.c.folder(), "Neon/Pointer.cur", &file(32, 255));
+        t.c.on_page(&json!({"pick": {"set": "folder:Neon", "colour": null, "size": 48}}), 0);
+        let s: Value = serde_json::from_str(&t.c.on_page(&json!({"rename": {"set": "folder:Neon", "name": "Bright"}}), 1).unwrap()).unwrap();
+        assert_eq!(s["report"], json!({"renamed": {"from": "folder:Neon", "to": "folder:Bright"}}));
+        assert_eq!(ids(&s), ["game", "folder:Bright"]);
+        assert_eq!(s["chosen"]["id"], "folder:Bright");
+        let s: Value = serde_json::from_str(&t.c.on_page(&json!({"rename": {"set": "folder:Bright", "name": "a/b"}}), 2).unwrap()).unwrap();
+        assert!(s["report"]["error"].is_string());
+        assert!(t.c.on_page(&json!({"rename": {"set": "p.pack", "name": "x"}}), 3).is_none(), "only folder sets");
     }
 
     #[test]
