@@ -281,9 +281,11 @@ const axidpsThemeEditor = (() => {
       `<button data-ted="tab" data-v="${id}"${id === tab ? ' class="on"' : ""}>${esc(l)}</button>`).join("")}</div>`;
     const name = G.group("", [G.row("Name", field(state, "name", state.file.label || state.file.id || "",
       {cls: " tedname", tip: "click to rename"}))]);
-    return `<div class="ted">${toolbar(state, problems)}<div class="tedcols"><div class="tedleft">${name}${strip}` +
-      `${state.note ? `<p class="gfoot tednote">${esc(state.note)}</p>` : ""}${TAB_HTML[tab](state, G)}</div>` +
-      `<div class="tedright">${sample(state.file)}${use}${check(state, problems, G)}</div></div></div>`;
+    // Two panes: the form (tabs over a scrolling list) and the side (actions, the sample, the check).
+    return `<div class="ted"><div class="tedcols"><div class="tedleft">${strip}<div class="tedscroll">${name}` +
+      `${state.note ? `<p class="gfoot tednote">${esc(state.note)}</p>` : ""}${TAB_HTML[tab](state, G)}</div></div>` +
+      `<div class="tedside">${toolbar(state, problems)}` +
+      `<div class="tedright">${sample(state.file)}${use}${check(state, problems, G)}</div></div></div></div>`;
   }
 
   // ---- the reducer ----------------------------------------------------------------------------

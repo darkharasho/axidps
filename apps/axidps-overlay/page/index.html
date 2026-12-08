@@ -1129,6 +1129,9 @@
   .hub section.ssec.on { display: flex; padding: 0; overflow: hidden; }
   .hub .opane { padding: var(--h-pad); }
   .hub .optpage, .hub .optpage.plugmode { max-width: var(--h-page-w); margin: 0 auto; }
+  .hub .opane.tedmode { padding: 0; overflow: hidden; }
+  .hub .opane.tedmode .optpage { max-width: none; height: 100%; }
+  .hub .opane.tedmode .opage[data-op="theme"], .hub .opane.tedmode .tedhost { height: 100%; }
   .hub .gsp { height: 14px; }
   .hub .gsp:first-child { height: 0; }
   .hub .gh { display: flex; align-items: center; gap: 8px; margin: 22px 4px 7px; font-size: var(--h-fs-gh); font-weight: 600;
@@ -1520,13 +1523,25 @@
   .hub .mkpv .pvwin .pvr i { opacity: .28; }
   .hub .mkpv .pvwin.rl .pvr i, .hub .mkpv .pvwin .pvr i.fx { opacity: 1; }
   .hub .mkpv .pvwin .pvr i.fx { border-radius: 2px; }
-  /* The theme editor (theme-editor.js): the tabs on the left, the sample and check on the right. Only the
-     two columns, the swatches and the sample's copies of the body.fx-* rules are new; the rest is hub classes. */
-  .ted .tedbar { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 12px; }
-  .ted .tedcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 330px); gap: 18px; align-items: start; }
-  .ted .tedleft { min-width: 0; }
-  .ted .tedright { position: sticky; top: 0; min-width: 0; }
-  .ted .ttabs { display: flex; flex-wrap: wrap; margin-bottom: 8px; }
+  /* The theme editor (theme-editor.js): two panes, as in the hub's own pages. On the left the tabs over the
+     form (430px, scrolling on its own); on the right the actions, the sample on its stage, and the check. Only
+     the panes, the swatches and the sample's copies of the body.fx-* rules are new; the rest is hub classes. */
+  .ted { height: 100%; }
+  .ted .tedcols { display: flex; height: 100%; min-height: 0; }
+  .ted .tedleft { flex: 0 1 430px; min-width: 340px; display: flex; flex-direction: column; min-height: 0;
+    border-right: 1px solid var(--h-line, var(--line)); }
+  .ted .tedscroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 18px 30px; }
+  .ted .tedside { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; padding: 14px 20px 16px;
+    background: var(--h-well, var(--bg)); }
+  .ted .tedright { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .ted .tedbar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-bottom: 12px; }
+  /* The tabs: a strip along the top of the form, the one shown underlined. */
+  .hub .ted .ttabs.seg { display: flex; flex-wrap: wrap; flex: none; gap: 2px; padding: 8px 14px 0; margin: 0;
+    background: none; border: 0; border-bottom: 1px solid var(--h-line, var(--line)); border-radius: 0; }
+  .hub .ted .ttabs.seg button { height: auto; padding: 8px 8px 9px; border-radius: 0; background: none; color: var(--h-dim, var(--dim));
+    box-shadow: inset 0 -2px 0 transparent; }
+  .hub .ted .ttabs.seg button:hover { color: var(--h-text, var(--text)); }
+  .hub .ted .ttabs.seg button.on { color: var(--h-text, var(--text)); background: none; box-shadow: inset 0 -2px 0 var(--h-acc, var(--accent)); }
   .ted .tedact { margin: 8px 14px 0; }
   .ted .tedbar { flex-wrap: wrap; }
   .ted .tedbar .tedwhy { flex-basis: 100%; margin: 0; text-align: right; }
@@ -1558,10 +1573,11 @@
   .ted .tsl { display: inline-flex; align-items: center; gap: 8px; }
   .ted .tsl input { width: 120px; }
   .ted .tsl b { min-width: 46px; text-align: right; font-weight: 500; }
-  .ted .tedcheck { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--h-grp, var(--raise)); }
+  .ted .tedcheck { flex: none; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--h-grp, var(--raise)); }
   .ted .tedcheck ul { margin: 0 0 8px; padding-left: 18px; }
-  .ted .tedhint { margin: 10px 2px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .hub .mkpv.big.tedpv { height: auto; overflow: visible; padding: 16px 0; }
+  .ted .tedhint { flex: none; margin: 10px 2px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .hub .mkpv.big.tedpv { flex: 1; height: auto; min-height: 220px; overflow: visible; padding: 16px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center; }
   .ted .tedpv .pvwin { width: 270px; position: relative; }
   .ted .tsrows td { padding: 0 6px; height: var(--m-rh, 21px); white-space: nowrap; overflow: hidden; }
   .ted .tsrows td.r { text-align: right; width: 18%; }

@@ -4838,7 +4838,10 @@ function renderOptions(w) {
   const pp = w.plug ? pluginPageHtml(w, w.plug, pages) : {top: "", bot: ""};
   putHtml(w.body.querySelector(".plugtop"), pp.top);
   putHtml(w.body.querySelector(".plugbot"), pp.bot);
-  w.body.querySelector('section[data-tab="options"] .optpage').classList.toggle("plugmode", !!mine);
+  const optpage = w.body.querySelector('section[data-tab="options"] .optpage');
+  optpage.classList.toggle("plugmode", !!mine);
+  // The theme editor fills the page's whole width and height: its two panes scroll on their own.
+  optpage.parentElement.classList.toggle("tedmode", !mine && nav.sel === "theme");
   w.body.querySelectorAll('section[data-tab="options"] .opage').forEach(el => {
     showPage(el, mine ? mine.has(el.dataset.op) : el.dataset.op === nav.sel);
   });
