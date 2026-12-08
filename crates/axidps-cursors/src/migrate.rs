@@ -21,7 +21,7 @@ pub struct Migrated {
 /// setups over". The old choices are left alone; this only reads them.
 pub fn migrate(choices: &Value, sets: &[Set], cursors_dir: &Path) -> Result<Migrated, String> {
     let choices = choice::parse(choices);
-    let size = common_size(&choices);
+    let size = common_size(&choices.values().map(|c| c.size).collect::<Vec<_>>());
     if !TABLE.iter().any(|(id, _)| choices.contains_key(id)) {
         return Ok(Migrated { set: "game".into(), colour: None, size });
     }
@@ -32,8 +32,8 @@ pub fn migrate(choices: &Value, sets: &[Set], cursors_dir: &Path) -> Result<Migr
 }
 
 /// The most common size; a tie goes to the earliest in `SIZES`.
-fn common_size(choices: &std::collections::BTreeMap<u64, Choice>) -> u32 {
-    let count = |s: u32| choices.values().filter(|c| c.size == s).count();
+pub(crate) fn common_size(sizes: &[u32]) -> u32 {
+    let count = |s: u32| sizes.iter().filter(|&&x| x == s).count();
     let best = SIZES.iter().map(|&s| (count(s), s)).fold((0, DEFAULT_SIZE), |b, c| if c.0 > b.0 { c } else { b });
     best.1
 }

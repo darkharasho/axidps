@@ -62,8 +62,16 @@ pub const TABLE: [(u64, usize); 29] = [
     (0x65788bf3833ea81a, 23), // Dropper
 ];
 
+/// Extra (id, name index) pairs for tests that need ids we can compute (ids are one-way hashes).
+#[cfg(test)]
+pub(crate) static TEST_TABLE_EXTRA: std::sync::Mutex<Vec<(u64, usize)>> = std::sync::Mutex::new(Vec::new());
+
 /// The name for a game cursor id, or None for an id we don't know.
 pub fn name_of(id: u64) -> Option<&'static str> {
+    #[cfg(test)]
+    if let Some(&(_, n)) = TEST_TABLE_EXTRA.lock().unwrap().iter().find(|&&(i, _)| i == id) {
+        return Some(NAMES[n]);
+    }
     TABLE.iter().find(|&&(i, _)| i == id).map(|&(_, n)| NAMES[n])
 }
 

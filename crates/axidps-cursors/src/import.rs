@@ -1,17 +1,17 @@
 //! Importing a Custom Cursors setup: which file each game cursor uses, matched by the game
 //! cursor's own pixels (which Custom Cursors keeps in `appcache/previews.json`), so our ids come
-//! from `cursor_id` and never from Custom Cursors' own numbering. The files are copied into the
-//! player's cursors folder.
+//! from `cursor_id` and never from Custom Cursors' own numbering. The files become a set, the
+//! folder `Custom Cursors` in the player's cursors folder, one file per cursor name.
 
 use std::path::Path;
 
 use serde_json::Value;
 
-/// What an import did: the choices (in `choice::parse` form), the files copied, and what was
-/// skipped and why.
+/// What an import did: the set it made, its size, the files written, and what was skipped and why.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
-    pub choices: Value,
+    pub set: String,
+    pub size: u32,
     pub copied: Vec<String>,
     pub skipped: Vec<String>,
 }
@@ -30,39 +30,31 @@ fn snap(size: u64) -> u32 {
     *crate::SIZES.iter().min_by_key(|&&s| (s as i64 - size as i64).abs()).unwrap()
 }
 
-/// `name` copied into `into` (keeping an identical file already there, never replacing a
-/// different one: `Name (2).cur` and so on), returning the name it has there.
-fn copy_in(src: &Path, name: &str, into: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(src).map_err(|e| format!("{name}: {e}"))?;
-    std::fs::create_dir_all(into).map_err(|e| format!("can't make {}: {e}", into.display()))?;
-    let (stem, ext) = name.rsplit_once('.').map_or((name, ""), |(s, e)| (s, e));
-    for n in 1..1000 {
-        let candidate = if n == 1 { name.to_string() } else { format!("{stem} ({n}).{ext}") };
-        let dest = into.join(&candidate);
-        match std::fs::read(&dest) {
-            Ok(have) if have == bytes => return Ok(candidate),
-            Ok(_) => continue,
-            Err(_) => {
-                std::fs::write(&dest, &bytes).map_err(|e| format!("{candidate}: {e}"))?;
-                return Ok(candidate);
-            }
-        }
-    }
-    Err(format!("{name}: too many files with that name"))
-}
-
-/// Imports `<game_dir>/addons/CustomCursors` into the cursors folder `into`.
-pub fn import(game_dir: &Path, into: &Path) -> Result<Report, String> {
+/// Imports `<game_dir>/addons/CustomCursors` as the set `cursors_dir/Custom Cursors/`, replacing
+/// the `.cur` and `.png` files an earlier import left there.
+pub fn import(game_dir: &Path, cursors_dir: &Path) -> Result<Report, String> {
     use axidps_overlay_shm::cursors::{cc_pixels, cursor_id};
+    const SET: &str = "Custom Cursors";
     let cc = cc_dir(game_dir);
     let settings = read_json(&cc.join("settings.json"))?;
     let previews = read_json(&cc.join("appcache").join("previews.json"))?;
     let empty = Vec::new();
     let list = |v: &Value| v.get("cursors").and_then(Value::as_array).cloned().unwrap_or_default();
     let previews = list(&previews);
-    let mut choices = serde_json::Map::new();
+    let dir = cursors_dir.join(SET);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| crate::cursor_ext(n).is_some()) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
     let mut copied: Vec<String> = Vec::new();
     let mut skipped = Vec::new();
+    let mut sizes: Vec<u32> = Vec::new();
+    let mut seen: Vec<&'static str> = Vec::new();
     for s in list(&settings) {
         let path = s.get("file_path").and_then(Value::as_str).unwrap_or("");
         if path.is_empty() {
@@ -83,34 +75,60 @@ pub fn import(game_dir: &Path, into: &Path) -> Result<Report, String> {
             skipped.push(format!("{name}: the saved picture of the game cursor is damaged"));
             continue;
         }
-        if !crate::choice::bare_name(&name) || crate::cursor_ext(&name).is_none() {
-            skipped.push(format!("{name}: not a .cur or .png file"));
-            continue;
-        }
+        let ext = match crate::cursor_ext(&name) {
+            Some(e) if crate::choice::bare_name(&name) => e,
+            _ => {
+                skipped.push(format!("{name}: not a .cur or .png file"));
+                continue;
+            }
+        };
         let src = cc.join("cursors").join(&name);
         if !src.is_file() {
             skipped.push(format!("{name}: file missing"));
             continue;
         }
-        let file = match copy_in(&src, &name, into) {
-            Ok(f) => f,
-            Err(e) => {
-                skipped.push(e);
-                continue;
-            }
+        let Some(cname) = crate::names::name_of(cursor_id(w, h, &cc_pixels(&bits))) else {
+            skipped.push(format!("{name}: a cursor AxiDPS doesn't know yet"));
+            continue;
         };
-        if !copied.contains(&file) {
-            copied.push(file.clone());
+        if seen.contains(&cname) {
+            continue;
         }
-        let size = snap(s.get("width").and_then(Value::as_u64).unwrap_or(crate::DEFAULT_SIZE as u64));
+        let cc_width = s.get("width").and_then(Value::as_u64).unwrap_or(crate::DEFAULT_SIZE as u64);
+        let size = snap(cc_width);
         let hx = s.get("hotspot_x").and_then(Value::as_u64).unwrap_or(0);
         let hy = s.get("hotspot_y").and_then(Value::as_u64).unwrap_or(0);
-        // Custom Cursors writes 0,0 when the file's own hotspot is used.
-        let hotspot = if hx == 0 && hy == 0 { Value::Null } else { serde_json::json!([hx, hy]) };
-        let id = crate::id_hex(cursor_id(w, h, &cc_pixels(&bits)));
-        choices.insert(id, serde_json::json!({"file": file, "size": size, "hotspot": hotspot}));
+        let written = if hx == 0 && hy == 0 {
+            // Custom Cursors writes 0,0 when the file's own hotspot is used: copy it as it is.
+            let file = format!("{cname}.{ext}");
+            std::fs::read(&src).and_then(|b| std::fs::write(dir.join(&file), b)).map(|_| file)
+                .map_err(|e| format!("{name}: {e}"))
+        } else {
+            let file = format!("{cname}.cur");
+            std::fs::read(&src).map_err(|e| format!("{name}: {e}"))
+                .and_then(|b| crate::image::decode(&b, ext).map_err(|e| format!("{name}: {e}")))
+                .and_then(|imgs| {
+                    let mut img = crate::image::scale(
+                        crate::image::pick(&imgs, size).ok_or_else(|| format!("{name}: no image in it"))?,
+                        size,
+                    );
+                    let sc = |v: u64| ((v as f64 * size as f64 / cc_width.max(1) as f64).round() as u32).min(size - 1);
+                    img.hot_x = sc(hx);
+                    img.hot_y = sc(hy);
+                    std::fs::write(dir.join(&file), crate::image::encode_cur(&img)).map_err(|e| format!("{name}: {e}"))
+                })
+                .map(|_| file)
+        };
+        match written {
+            Ok(file) => {
+                seen.push(cname);
+                copied.push(file);
+                sizes.push(size);
+            }
+            Err(e) => skipped.push(e),
+        }
     }
-    Ok(Report { choices: Value::Object(choices), copied, skipped })
+    Ok(Report { set: format!("folder:{SET}"), size: crate::migrate::common_size(&sizes), copied, skipped })
 }
 
 /// Custom Cursors is loaded: its DLL is in `addons/` under its own name (not renamed to disable it).
@@ -128,11 +146,21 @@ pub fn cc_found(game_dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::image::decode;
     use crate::image::tests::{cur, dib32};
     use axidps_overlay_shm::cursors::{cc_pixels, cursor_id};
     use serde_json::json;
 
     fn game() -> tempfile::TempDir {
+        {
+            let mut extra = crate::names::TEST_TABLE_EXTRA.lock().unwrap();
+            for (bits, name) in [(&BITS_A, 1), (&BITS_B, 3)] {
+                let e = (cursor_id(2, 2, &cc_pixels(bits)), name); // Attack, Talk
+                if !extra.contains(&e) {
+                    extra.push(e);
+                }
+            }
+        }
         let g = tempfile::tempdir().unwrap();
         let cc = g.path().join("addons/CustomCursors");
         std::fs::create_dir_all(cc.join("cursors")).unwrap();
@@ -145,12 +173,14 @@ mod tests {
             {"cursor_id": 22, "file_format": 2, "file_path": "addons\\CustomCursors\\cursors\\Two.cur", "width": 50, "height": 50, "hotspot_x": 5, "hotspot_y": 6},
             {"cursor_id": 33, "file_format": 0, "file_path": "", "width": 0, "height": 0, "hotspot_x": 0, "hotspot_y": 0},
             {"cursor_id": 44, "file_format": 2, "file_path": "addons\\CustomCursors\\cursors\\Gone.cur", "width": 48, "height": 48, "hotspot_x": 0, "hotspot_y": 0},
+            {"cursor_id": 55, "file_format": 2, "file_path": "addons\\CustomCursors\\cursors\\One.cur", "width": 48, "height": 48, "hotspot_x": 0, "hotspot_y": 0},
         ]});
         let previews = json!({"cursors": [
             {"cursor_id": 11, "default_bits": BITS_A, "default_width": 2, "default_height": 2},
             {"cursor_id": 22, "default_bits": BITS_B, "default_width": 2, "default_height": 2},
             {"cursor_id": 33, "default_bits": BITS_A, "default_width": 2, "default_height": 2},
             {"cursor_id": 44, "default_bits": BITS_B, "default_width": 2, "default_height": 2},
+            {"cursor_id": 55, "default_bits": BITS_C, "default_width": 2, "default_height": 2},
         ]});
         std::fs::write(cc.join("settings.json"), settings.to_string()).unwrap();
         std::fs::write(cc.join("appcache/previews.json"), previews.to_string()).unwrap();
@@ -158,39 +188,36 @@ mod tests {
     }
     const BITS_A: [u32; 4] = [0xFF00_0000, 0xFFFF_FFFF, 0, 0x8011_2233]; // public-check:ok
     const BITS_B: [u32; 4] = [0xFFFF_0000, 0, 0, 0xFF00_00FF]; // public-check:ok
-    fn id(bits: &[u32]) -> String {
-        crate::id_hex(cursor_id(2, 2, &cc_pixels(bits)))
+    const BITS_C: [u32; 4] = [0xFF12_3456, 0xFF65_4321, 0, 0xFF00_FF00]; // public-check:ok
+
+    #[test]
+    fn import_makes_the_custom_cursors_set() {
+        let g = game();
+        let into = tempfile::tempdir().unwrap();
+        let dir = into.path();
+        let r = import(g.path(), dir).unwrap();
+        assert_eq!(r.set, "folder:Custom Cursors");
+        assert!(dir.join("Custom Cursors/Attack.cur").is_file());
+        let talk = &decode(&std::fs::read(dir.join("Custom Cursors/Talk.cur")).unwrap(), "cur").unwrap()[0];
+        assert_eq!((talk.w, talk.hot_x, talk.hot_y), (48, 5, 6)); // 50 px, hotspot 5,6 -> snapped 48
+        assert!(r.skipped.iter().any(|s| s.contains("doesn't know yet")), "{:?}", r.skipped);
+        assert!(r.skipped.iter().any(|s| s.contains("file missing")), "{:?}", r.skipped);
+        assert_eq!(r.copied, ["Attack.cur", "Talk.cur"]);
+        assert_eq!(r.size, 48);
     }
 
     #[test]
-    fn import_maps_by_pixels() {
+    fn import_twice_replaces_the_set() {
         let g = game();
         let into = tempfile::tempdir().unwrap();
-        let r = import(g.path(), into.path()).unwrap();
-        assert_eq!(r.choices[id(&BITS_A)], json!({"file": "One.cur", "size": 48, "hotspot": null}));
-        assert_eq!(r.choices[id(&BITS_B)], json!({"file": "Two.cur", "size": 48, "hotspot": [5, 6]}));
-        assert_eq!(r.choices.as_object().unwrap().len(), 2);
-        assert_eq!(r.copied, ["One.cur", "Two.cur"]);
-        assert_eq!(r.skipped.len(), 1, "{:?}", r.skipped);
-        assert!(r.skipped[0].contains("Gone.cur"));
-        assert!(into.path().join("One.cur").is_file());
-        // The choices it makes are ones the choices module reads back whole.
-        assert_eq!(crate::choice::parse(&r.choices).len(), 2);
-    }
-
-    #[test]
-    fn import_does_not_overwrite_other_file() {
-        let g = game();
-        let into = tempfile::tempdir().unwrap();
-        std::fs::write(into.path().join("One.cur"), b"mine").unwrap();
-        let r = import(g.path(), into.path()).unwrap();
-        assert_eq!(std::fs::read(into.path().join("One.cur")).unwrap(), b"mine");
-        assert_eq!(r.choices[id(&BITS_A)]["file"], "One (2).cur");
-        assert!(into.path().join("One (2).cur").is_file());
-        // Importing again reuses the identical copy instead of making another.
-        let r2 = import(g.path(), into.path()).unwrap();
-        assert_eq!(r2.choices[id(&BITS_A)]["file"], "One (2).cur");
-        assert!(!into.path().join("One (3).cur").exists());
+        let dir = into.path();
+        import(g.path(), dir).unwrap();
+        std::fs::write(dir.join("Custom Cursors/Old.cur"), b"x").unwrap();
+        std::fs::write(dir.join("Custom Cursors/notes.txt"), b"keep").unwrap();
+        import(g.path(), dir).unwrap();
+        assert!(!dir.join("Custom Cursors/Old.cur").exists());
+        assert!(dir.join("Custom Cursors/notes.txt").exists());
+        assert!(!dir.join("Custom Cursors (2)").exists());
     }
 
     #[test]
