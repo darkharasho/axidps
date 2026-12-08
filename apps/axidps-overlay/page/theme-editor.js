@@ -32,8 +32,7 @@ const axidpsThemeEditor = (() => {
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
   const TABS = [["colours", "Colours"], ["bars", "Bars"], ["names", "Names"], ["title", "Title bar"],
     ["shape", "Shape"], ["effects", "Effects"]];
-  const FONTS = [["IBM Plex Sans", "IBM Plex Sans"], ["Fira Code", "Fira Code"], ["Lato", "Lato"], ["Cinzel", "Cinzel"],
-    ["system", "System"]];
+  const FONTS = [["IBM Plex Sans", "Plex"], ["Lato", "Lato"], ["Cinzel", "Cinzel"], ["Fira Code", "Fira"], ["system", "System"]];
   // Numbers `set` turns into numbers; true/false keys (on value, off value).
   const NUMERIC = ["size", "rowHeight", "corners", "controlCorners", "border", "titleHeight", "titleSpacing",
     "titleScale", "look.opacity", "look.blur"];
@@ -89,10 +88,11 @@ const axidpsThemeEditor = (() => {
 
   // ---- controls -------------------------------------------------------------------------------
   // A colour: its swatch and hex; a click opens the picker under it.
-  const swatch = (state, kind, path, value, tip) => {
+  // bare: the colour alone, no hex (the class colours' chips).
+  const swatch = (state, kind, path, value, tip, bare) => {
     const h = hexOf(value), id = kind + "|" + path, open = !!state.pick && state.pick.path === id;
-    return `<span class="tswrap"><button class="tsw${open ? " on" : ""}" data-ted="pick" data-path="${esc(id)}" data-v="${h}"` +
-      `${tip ? ` data-tip="${esc(tip)}"` : ""}><i style="background:${h}"></i><code>${h}</code></button>${open ? picker(state) : ""}</span>`;
+    return `<span class="tswrap"><button class="tsw${open ? " on" : ""}${bare ? " bare" : ""}" data-ted="pick" data-path="${esc(id)}" data-v="${h}"` +
+      `${tip ? ` data-tip="${esc(tip)}"` : ""}><i style="background:${h}"></i>${bare ? "" : `<code>${h}</code>`}</button>${open ? picker(state) : ""}</span>`;
   };
   // A typed field: shown as text (a click types in it), or with the caret while state.text is it.
   function field(state, id, value, o = {}) {
@@ -117,14 +117,15 @@ const axidpsThemeEditor = (() => {
       sl("h", "Hue", 360, 1) + sl("s", "Saturation", 100, 0.5) + sl("l", "Lightness", 100, 0.5) +
       `<div class="tpkown">${own.map(c => `<button data-ted="pickHex" data-v="${c}" data-tip="${c}" style="background:${c}"></button>`).join("")}</div></div>`;
   }
-  const slide = (kind, path, min, max, step, value, label) =>
-    `<span class="tsl"><input type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-num ` +
-    `data-ted="${kind}" data-path="${esc(path)}"><b>${esc(label)}</b></span>`;
+  // A slider: the hub's look (a thin track filled with the accent and a white knob) drawn under the
+  // native slider, which stays on top, unseen, for the dragging and the keys. --f: how far along, 0-1.
+  const slide = (kind, path, min, max, step, value, label) => {
+    const f = max > min ? Math.max(0, Math.min(1, (Number(value) - min) / (max - min))) : 0;
+    return `<span class="tsl" style="--f:${+f.toFixed(3)}"><i class="tslt"><u></u></i><input type="range" min="${min}" max="${max}" ` +
+      `step="${step}" value="${value}" data-num data-ted="${kind}" data-path="${esc(path)}"><b>${esc(label)}</b></span>`;
+  };
   const btn = (act, label, o = {}) => `<button${o.primary ? ' class="primary"' : ""} data-ted="${act}"` +
     `${o.path ? ` data-path="${esc(o.path)}"` : ""}${o.value ? ` data-v="${esc(o.value)}"` : ""}${o.tip ? ` data-tip="${esc(o.tip)}"` : ""}${o.dis ? " disabled" : ""}>${esc(label)}</button>`;
-  // A long choice (the fonts) as the hub's pop-up menu, in a box the controls' handler reads.
-  const pop = (G, state, opts, v, path) => `<div class="seg pop" data-ted="set" data-path="${esc(path)}">` +
-    G.pop({popOpen: state.popOpen}, path, opts, v) + `</div>`;
   const seg = (G, opts, v, kind, path) => G.seg(opts, v, `data-ted="${kind}" data-path="${esc(path)}"`);
   const tog = (G, on, path) => G.tog(on, `data-ted="set" data-path="${esc(path)}" data-v="toggle"`);
   const pct = x => Math.round(x * 100) + "%";
@@ -135,10 +136,12 @@ const axidpsThemeEditor = (() => {
     const rows = ks => ks.map(c);
     const adv = G.disc({disc: state.advanced || {}}, "colours", "Advanced",
       G.group("Surfaces", rows(["bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi"])) +
-      G.group("Accent", rows(["accent-hi", "accent-line", "accent-soft"])) + G.group("Tooltip", rows(["tip"])));
-    return `<p class="gfoot">Pick a background and an accent, and AxiDPS fills in the other 17 so everything stays readable.</p>` +
-      `<div class="tedact">${btn("fill", "Fill in the rest", {primary: true})}</div>` +
-      G.group("", rows(["bg", "accent", "good", "bad"])) + G.group("Text", rows(["title", "text", "dim", "faint"])) + adv;
+      G.group("Accent", rows(["accent-hi", "accent-line", "accent-soft"])) + G.group("Other", rows(["tip"])),
+      "every colour by its own name");
+    const quick = `<div class="tquick"><p>Pick a background and an accent, and AxiDPS fills in the other 17 so everything ` +
+      `stays readable.</p>${btn("fill", "Fill in the rest")}</div>`;
+    return G.group("", [quick]) + G.group("Main", rows(["bg", "accent", "good", "bad"])) +
+      G.group("Text", rows(["title", "text", "dim", "faint"])) + adv;
   }
   function bars(state, G) {
     const f = state.file, m = E.barModel(f), s = T.compile(f).s;
@@ -147,59 +150,65 @@ const axidpsThemeEditor = (() => {
     const colourRows = m.colour === "one" ? [G.row("Bar colour", swatch(state, "bars", "barOne", m.barOne || accent))]
       : m.colour === "gradient" ? ["Start", "Middle", "Bright end"].map((l, i) => G.row(l, swatch(state, "bars", "stop." + i, m.stops[i]))) : [];
     const cc = s.prof;
-    const classRows = T.CLASSES.map((p, i) => G.row(cap(p), swatch(state, "set", "classColours." + p, cc[i + 1])));
+    // The nine class colours, three across.
+    const chips = `<div class="tchips">${T.CLASSES.map((p, i) =>
+      `<div class="tchip">${swatch(state, "set", "classColours." + p, cc[i + 1], cap(p), true)}<span>${esc(cap(p))}</span></div>`).join("")}</div>`;
     const adv = G.disc({disc: state.advanced || {}}, "bars", "Advanced",
-      G.group("Class colours", classRows, "", `<span class="tedhx">${btn("classReset", "Reset")}</span>`) +
-      G.group("", [G.row("Colour-blind friendly set", btn("colourBlind", "Use this set"),
-        {sub: "Nine colours that stay apart for red-green colour blindness."})]));
-    return G.group("", [
+      G.group("Class colours", [chips, G.row("Colour-blind friendly set", btn("colourBlind", "Use"),
+        {sub: "Swaps in colours that stay apart for red-green colour blindness"})],
+      "Class colours also tint names and the class edge, when those are on.", `<span class="tedhx">${btn("classReset", "Reset")}</span>`));
+    return G.group("Bar colour", [
       G.row("Colour by", seg(G, [["class", "Class"], ["one", "One colour"], ["gradient", "Gradient"]], m.colour, "bars", "colour")),
       ...colourRows,
       G.row("Finish", seg(G, [["flat", "Flat"], ["glass", "Glass"]], m.finish, "bars", "finish")),
       G.row("Strength", slide("bars", "strength", 0.2, 1, 0.01, Math.min(1, Math.max(0.2, s.strength)).toFixed(2), pct(s.strength)),
-        {sub: "How solid bars are behind text."}),
-      G.row("Shape", seg(G, [["fill", "Behind name"], ["line", "Line"], ["row", "Whole row"]], s.rows, "set", "rows")),
-      G.row("Your row", seg(G, [["same", "Like others"], ["bright", "Brighter"], ["own", "Own colour"]], me, "bars", "meBar") +
-        (me === "own" ? swatch(state, "bars", "meBarColour", m.meBarColour || colourOf(f, "accent-line")) : ""))]) + adv;
+        {sub: "How solid the bars are behind the text"}),
+      G.row("Shape", seg(G, [["fill", "Behind name"], ["line", "Line"], ["row", "Whole row"]], s.rows, "set", "rows"),
+        {sub: "What new windows start with. Players can still change it."})]) +
+      G.group("Your row", [
+        G.row("Your bar", seg(G, [["same", "Like others"], ["bright", "Brighter"], ["own", "Own colour"]], me, "bars", "meBar")),
+        me === "own" ? G.row("Your colour", swatch(state, "bars", "meBarColour", m.meBarColour || colourOf(f, "accent-line"))) : ""]) + adv;
   }
   function names(state, G) {
     const f = state.file, e = isObj(f.effects) ? f.effects : {};
-    return G.group("", [
+    return G.group("Names", [
       G.row("Name colour", seg(G, [["", "Text"], ["class", "Class"]], f.names === "class" ? "class" : "", "set", "names")),
       G.row("Your name", seg(G, [["", "Text"], ["accent", "Accent"], ["accent-hi", "Bright"], ["good", "Green"]],
         typeof f.meName === "string" ? f.meName : "", "set", "meName")),
-      G.row("Class edge", tog(G, f.nameEdge !== false, "nameEdge")),
-      G.row("Spec icons", seg(G, [["", "Colour"], ["bleach", "Grey"], ["hidden", "Hidden"]], e.icons || "", "set", "effects.icons"))]);
+      G.row("Class edge", tog(G, f.nameEdge !== false, "nameEdge"), {sub: "A thin class-colour line before each name"})]) +
+      G.group("Icons", [
+        G.row("Spec icons", seg(G, [["", "Colour"], ["bleach", "Grey"], ["hidden", "Hidden"]], e.icons || "", "set", "effects.icons"))]);
   }
   function title(state, G) {
     const f = state.file, s = T.compile(f).s;
     const seam = isObj(f.effects) && Array.isArray(f.effects.titleSeam) ? f.effects.titleSeam : null;
     return G.group("", [
       G.row("Style", seg(G, [["flat", "Flat"], ["fill", "Filled"], ["line", "Accent line"]], s.bar, "set", "titleBar")),
-      G.row("Font", pop(G, state, [["", "Same as text"]].concat(FONTS), f.titleFont || "", "titleFont")),
+      G.row("Font", seg(G, [["", "Same"]].concat(FONTS), f.titleFont || "", "set", "titleFont")),
       G.row("Capitals", tog(G, f.caps === true, "caps")),
       G.row("Letter spacing", slide("set", "titleSpacing", 0, 0.4, 0.02, typeof f.titleSpacing === "number" ? f.titleSpacing : 0,
         (typeof f.titleSpacing === "number" ? f.titleSpacing : 0).toFixed(2) + " em")),
       G.row("Size", slide("set", "titleScale", 0.8, 1.4, 0.05, typeof f.titleScale === "number" ? f.titleScale : 1,
         pct(typeof f.titleScale === "number" ? f.titleScale : 1))),
-      G.row("Height", slide("set", "titleHeight", 22, 40, 1, s.bh, s.bh + " px")),
-      G.row("Seam", tog(G, !!seam, "effects.titleSeam") + (seam ? swatch(state, "set", "effects.titleSeam.0", seam[0]) +
-        swatch(state, "set", "effects.titleSeam.1", seam[1] || colourOf(f, "line")) : ""),
-      {sub: "A short line under the window name."})]);
+      G.row("Height", slide("set", "titleHeight", 22, 40, 1, s.bh, s.bh + " px"))]) +
+      G.group("Seam", [G.row("Short line under the name", (seam ? swatch(state, "set", "effects.titleSeam.0", seam[0]) +
+        swatch(state, "set", "effects.titleSeam.1", seam[1] || colourOf(f, "line")) : "") + tog(G, !!seam, "effects.titleSeam"),
+      {sub: "Two colours: the line, and the bar's bottom border"})]);
   }
   function shape(state, G) {
     const f = state.file, s = T.compile(f).s, look = isObj(f.look) ? f.look : {};
     const op = typeof look.opacity === "number" ? look.opacity : 0.94, bl = typeof look.blur === "number" ? look.blur : 1;
     return G.group("", [
-      G.row("Font", pop(G, state, FONTS, f.font || "IBM Plex Sans", "font")),
+      G.row("Font", seg(G, FONTS, f.font || "IBM Plex Sans", "set", "font")),
       G.row("Text size", slide("set", "size", 10, 15, 0.5, s.fs, s.fs + " px")),
       G.row("Row height", slide("set", "rowHeight", 16, 26, 1, s.rh, s.rh + " px")),
       G.row("Window corners", slide("set", "corners", 0, 16, 1, s.r, s.r + " px")),
       G.row("Button corners", slide("set", "controlCorners", 0, 10, 1, s.rs, s.rs + " px")),
       G.row("Border", seg(G, [[0, "None"], [1, "Thin"], [2, "Thick"]], s.bw, "set", "border"))]) +
       G.group("Starting look", [
-        G.row("Transparency", slide("set", "look.opacity", 0.2, 1, 0.02, op, pct(op)), {sub: "Players can still change it."}),
-        G.row("Blur behind", slide("set", "look.blur", 0, 3, 1, bl, String(bl)))]);
+        G.row("Transparency", slide("set", "look.opacity", 0.2, 1, 0.02, op, pct(op))),
+        G.row("Blur behind", seg(G, [[0, "Off"], [1, "Soft"], [2, "Medium"], [3, "Strong"]], bl, "set", "look.blur"))], "",
+      `<small>Players can change these on Appearance</small>`);
   }
   // A list effect (window light, edge glow): a switch and its colours.
   function effects(state, G) {
@@ -207,12 +216,13 @@ const axidpsThemeEditor = (() => {
     const light = isHex(e.windowLight) ? e.windowLight : null;
     const glow = Array.isArray(e.edgeGlow) ? e.edgeGlow : null;
     return G.group("", [
-      G.row("Window light", tog(G, !!light, "effects.windowLight") + (light ? swatch(state, "set", "effects.windowLight", light) : ""),
-        {sub: "A soft glow at the top of each window."}),
-      G.row("Edge glow", tog(G, !!glow, "effects.edgeGlow") + (glow ? glow.map((c, i) => swatch(state, "set", "effects.edgeGlow." + i, c) +
+      G.row("Window light", (light ? swatch(state, "set", "effects.windowLight", light) : "") + tog(G, !!light, "effects.windowLight"),
+        {sub: "A soft glow from the top of each window"}),
+      G.row("Edge glow", (glow ? glow.map((c, i) => swatch(state, "set", "effects.edgeGlow." + i, c) +
         btn("set", "×", {path: "effects.edgeGlow." + i, value: "remove", tip: "Remove this colour"})).join("") +
-        (glow.length < 3 ? btn("set", "+", {path: "effects.edgeGlow", value: "add", tip: "Add a colour"}) : "") : ""),
-        {sub: "A glow along the bottom edge of each window."})]);
+        (glow.length < 3 ? btn("set", "+", {path: "effects.edgeGlow", value: "add", tip: "Add a colour"}) : "") : "") +
+        tog(G, !!glow, "effects.edgeGlow"),
+        {sub: "A short line along the bottom edge, up to 3 colours"})]);
   }
   const TAB_HTML = {colours, bars, names, title, shape, effects};
 
@@ -231,6 +241,7 @@ const axidpsThemeEditor = (() => {
   // mirror the body.fx-* ones).
   function sample(file) {
     const t = T.compile(file), s = t.s, style = s.rows, max = ROWS[0][3];
+    const total = ROWS.reduce((n, r) => n + r[3], 0);
     const rows = ROWS.map(([name, spec, prof, v, me], i) => {
       const col = s.prof[prof], frac = Math.round((v / max) * 100), bar = T.rowBar(s, col, frac, style, !!me);
       const tr = style === "row" ? ` style="background:${esc(bar)}"` : "";
@@ -241,51 +252,65 @@ const axidpsThemeEditor = (() => {
     }).join("");
     return `<div class="mkpv big tedpv" style="${esc(sampleVars(t))}"><div class="pvwin tsamp tb-${s.bar}${s.caps ? " caps" : ""}` +
       `${t.fx.classes.length ? " " + t.fx.classes.join(" ") : ""}">` +
-      `<div class="bar"><b>${esc(t.label)}</b></div><table class="tsrows"><tbody>${rows}</tbody></table></div></div>`;
+      `<div class="bar"><b>Damage</b><em>WvW · 1:42</em></div><table class="tsrows"><thead><tr><th class="r">#</th>` +
+      `<th class="l">Name</th><th class="r">Damage</th></tr></thead><tbody>${rows}</tbody></table>` +
+      `<div class="tsft"><span>Squad ${total.toFixed(2)}M</span><span class="good">+ 12 downs</span></div></div></div>`;
   }
 
   // ---- the page -------------------------------------------------------------------------------
   // A tick: the hub's Lucide check when G draws icons (G.icon), else the character.
   const tick = (G, ink) => (G && G.icon ? G.icon("check", 13, ink) : "✓");
   function check(state, problems, G) {
-    if (!problems.length) return `<div class="tedcheck"><span class="okay">${tick(G, "good")} Easy to read</span></div>`;
+    if (!problems.length) return `<div class="tedcheck ok"><i class="dot"></i><b>Readable everywhere</b>` +
+      `<small>${state.host && state.host.publish ? "Ready to publish." : "Ready to share."}</small></div>`;
     return `<div class="tedcheck bad"><ul>${problems.map(p => `<li>${esc(E.plain(p))}</li>`).join("")}</ul>` +
       (state.fixShort ? `<p class="gfoot tedshort">${esc("Fix it couldn't fix everything. Try a different background.")}</p>` : "") +
       btn("fix", "Fix it", {primary: true}) + `</div>`;
   }
-  function toolbar(state, problems) {
+  const problemsIn = state => (Array.isArray(state.problems) ? state.problems : problemsOf(state.file, state.packFonts));
+  const pubWhy = (state, problems) => {
     const h = state.host || {};
-    let pub = "";
-    if (h.publish) {
-      const tip = problems.length ? E.plain(problems[0]) : h.online === false ? "You're offline." : "";
-      // The reason is written out too: a disabled button shows no tip in every browser.
-      pub = btn("publish", "Publish…", {dis: !!tip, tip}) + (tip ? `<p class="gfoot tedwhy">${esc("Publish isn't available. " + tip)}</p>` : "");
-      // A theme published before: where its last version is.
-      const s = h.status;
-      if (s && s.version) {
-        const bad = s.waiting && Array.isArray(s.problems) && s.problems.length;
-        const say = bad ? `The Marketplace found a problem with version ${s.version}: ${s.problems[0]}`
-          : s.waiting && s.late ? "Not in the Marketplace yet after a day. Open the sheet to see why."
-          : `Version ${s.version} is ${s.waiting ? "waiting for" : "in"} the Marketplace.`;
-        pub += `<p class="gfoot tedpub">${esc(say)}</p>`;
-      }
-    }
+    return !h.publish ? "" : problems.length ? E.plain(problems[0]) : h.online === false ? "You're offline." : "";
+  };
+  // Copy code, Save file… and Publish… (when the host can). The hub puts them in its title bar
+  // (state.barOut), the website at the top of the side pane.
+  function toolbar(state, problems) {
+    const p = problems || problemsIn(state), h = state.host || {}, tip = pubWhy(state, p);
+    const pub = h.publish ? btn("publish", "Publish…", {primary: true, dis: !!tip, tip}) : "";
     return `<div class="tedbar">${btn("copy", "Copy code")}${btn("save", "Save file…", {dis: !!state.busy})}${pub}</div>`;
+  }
+  // Under the check: why Publish can't (a disabled button shows no tip in every browser), and where a
+  // theme published before is.
+  function barNotes(state, problems) {
+    const h = state.host || {}, tip = pubWhy(state, problems);
+    let out = tip ? `<p class="gfoot tedwhy">${esc("Publish isn't available. " + tip)}</p>` : "";
+    const s = h.publish && h.status;
+    if (s && s.version) {
+      const bad = s.waiting && Array.isArray(s.problems) && s.problems.length;
+      const say = bad ? `The Marketplace found a problem with version ${s.version}: ${s.problems[0]}`
+        : s.waiting && s.late ? "Not in the Marketplace yet after a day. Open the sheet to see why."
+        : `Version ${s.version} is ${s.waiting ? "waiting for" : "in"} the Marketplace.`;
+      out += `<p class="gfoot tedpub">${esc(say)}</p>`;
+    }
+    return out;
   }
   function html(state, G) {
     const tab = TAB_HTML[state.tab] ? state.tab : "colours";
-    const problems = Array.isArray(state.problems) ? state.problems : problemsOf(state.file, state.packFonts);
+    const problems = problemsIn(state);
     // state.use: the windows wear another theme, so only the sample shows the changes.
     const use = state.use ? `<p class="gfoot tedhint">Your windows use another theme. ${btn("use", "Use this theme")}</p>` : "";
     const strip = `<div class="seg ttabs" data-tabs>${TABS.map(([id, l]) =>
       `<button data-ted="tab" data-v="${id}"${id === tab ? ' class="on"' : ""}>${esc(l)}</button>`).join("")}</div>`;
     const name = G.group("", [G.row("Name", field(state, "name", state.file.label || state.file.id || "",
       {cls: " tedname", tip: "click to rename"}))]);
-    // Two panes: the form (tabs over a scrolling list) and the side (actions, the sample, the check).
+    // "your windows change too" only in the game, while the windows wear this theme (the website has none: use unset).
+    const caption = `<div class="tedcap"><b>Live sample</b>${state.use === false ? "<span>your windows change too</span>" : ""}</div>`;
+    // Two panes: the form (tabs over a scrolling list) and the side (the actions unless the host has
+    // them, the sample, the check).
     return `<div class="ted"><div class="tedcols"><div class="tedleft">${strip}<div class="tedscroll">${name}` +
       `${state.note ? `<p class="gfoot tednote">${esc(state.note)}</p>` : ""}${TAB_HTML[tab](state, G)}</div></div>` +
-      `<div class="tedside">${toolbar(state, problems)}` +
-      `<div class="tedright">${sample(state.file)}${use}${check(state, problems, G)}</div></div></div></div>`;
+      `<div class="tedside">${state.barOut ? "" : toolbar(state, problems)}` +
+      `<div class="tedright">${caption}${sample(state.file)}${use}${check(state, problems, G)}${barNotes(state, problems)}</div></div></div></div>`;
   }
 
   // ---- the reducer ----------------------------------------------------------------------------
@@ -541,7 +566,7 @@ const axidpsThemeEditor = (() => {
     return !!c && typeof c.version === "string" && verAtLeast(c.version, version);
   }
 
-  return {html, sample, handle, debounce, TABS, hexHsl, hslHex, parseHex, publishSheet, publishUpdate, nextVersion,
+  return {html, toolbar, sample, handle, debounce, TABS, hexHsl, hslHex, parseHex, publishSheet, publishUpdate, nextVersion,
     firstPublish, liveIn};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemeEditor;
