@@ -14,10 +14,14 @@
 //! world, and each colour's world (the GW2 API's 11001.. ids), so a plugin needs no API key for
 //! it. Nothing about other players: only your own team, never the deeper `enemies` feed's rows.
 //!
-//! Your own side only, as the game's own UI shows it to you: the supply you carry
+//! Your own side, as the game's own UI shows it to you: the supply you carry
 //! (`Event::WvwSupply`), and for the objectives your team owns, the upgrades slotted in them
-//! (guild tactics and improvements) with each slot's cooldown (`Event::WvwSlot`). The game may
-//! also hold slots of other teams' objectives; those never leave core.
+//! (guild tactics and improvements) with each slot's cooldown (`Event::WvwSlot`). Other teams'
+//! objectives list their slotted upgrades too (public in the GW2 API's matches), never their
+//! cooldowns; the overlay passes those on only to plugins with the `enemies` permission.
+//!
+//! The DLL sends every objective's state again with its re-push (owner op 2, progress op 3,
+//! slotted op 5), so an app that attached after the map load still gets every objective.
 
 use std::collections::BTreeMap;
 
@@ -30,9 +34,15 @@ use crate::replay::Step;
 /// Owner messages this soon after entering a map are the map's state, not flips.
 const SYNC_MS: u64 = 15_000;
 
+/// A recharge sent again within this of the end already known changes nothing (the DLL rounds
+/// what is left up to whole seconds).
+const READY_SLACK_MS: u64 = 2_000;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Slot {
-    /// The slotted upgrade's id, 0 = empty or not known.
+    /// Something is slotted.
+    filled: bool,
+    /// Its GW2 API upgrade id, 0 = not known.
     upgrade: u32,
     /// When its cooldown ends, on the event clock (ring ms); `None` = ready.
     ready_t: Option<u64>,
@@ -47,8 +57,11 @@ struct Entry {
     owner: u32,
     progress: Option<u32>,
     flipped_at: Option<u64>,
-    /// Upgrade slots by slot number, whoever owns the objective (shown only for your own team).
+    /// Upgrade slots by slot number, whoever owns the objective.
     slots: BTreeMap<u8, Slot>,
+    /// What is slotted is known: a slot or "every slot emptied" message came, or a flip
+    /// emptied it.
+    known: bool,
 }
 
 #[derive(Debug, Default)]
@@ -129,7 +142,8 @@ impl WvwFeed {
                 let e = self.entries.entry(guid).or_default();
                 let before = e.clone();
                 match op {
-                    0 => {
+                    // 3: progress sent again with the DLL's re-push.
+                    0 | 3 => {
                         if map_id != 0 {
                             e.map = map_id;
                         }
@@ -138,11 +152,12 @@ impl WvwFeed {
                         }
                         e.progress = Some(value);
                     }
-                    1 => {
+                    // 2: the owner sent again with the re-push, never a flip.
+                    1 | 2 => {
                         let known = e.owner != 0
                             || (self.entered_at != 0
                                 && unix_ms.saturating_sub(self.entered_at) > SYNC_MS);
-                        if live && known && value != e.owner {
+                        if live && op == 1 && known && value != e.owner {
                             e.flipped_at = Some(unix_ms);
                         }
                         if map_id != 0 && e.map == 0 {
@@ -154,6 +169,7 @@ impl WvwFeed {
                         // A new owner starts with nothing slotted.
                         if e.owner != 0 && value != e.owner {
                             e.slots.clear();
+                            e.known = true;
                         }
                         e.owner = value;
                     }
@@ -191,16 +207,35 @@ impl WvwFeed {
                     e.id = objective_id;
                 }
                 match op {
-                    0 => e.slots.entry(slot).or_default().upgrade = value,
+                    // 5: by GW2 API id. 0: by the game's content id (an older DLL, or the API id
+                    // was not found), named only when it is one of the known ones.
+                    0 | 5 => {
+                        e.known = true;
+                        let s = e.slots.entry(slot).or_default();
+                        s.filled = value != 0;
+                        s.upgrade = if op == 5 { value } else { api_upgrade(value) };
+                    }
                     1 => {
-                        e.slots.entry(slot).or_default().ready_t =
-                            (value != 0).then(|| t.saturating_add(u64::from(value) * 1000));
+                        let s = e.slots.entry(slot).or_default();
+                        let ready = (value != 0).then(|| t.saturating_add(u64::from(value) * 1000));
+                        let same = matches!((s.ready_t, ready), (Some(a), Some(b)) if a.abs_diff(b) <= READY_SLACK_MS);
+                        if !same {
+                            s.ready_t = ready;
+                        }
                     }
                     2 => e.slots.values_mut().for_each(|s| s.ready_t = None),
-                    3 => e.slots.values_mut().for_each(|s| s.upgrade = 0),
+                    3 => {
+                        e.known = true;
+                        e.slots.values_mut().for_each(|s| {
+                            *s = Slot {
+                                ready_t: s.ready_t,
+                                ..Slot::default()
+                            }
+                        });
+                    }
                     _ => {}
                 }
-                e.slots.retain(|_, s| s.upgrade != 0 || s.ready_t.is_some());
+                e.slots.retain(|_, s| s.filled || s.ready_t.is_some());
                 if *e != before {
                     self.generation += 1;
                 }
@@ -224,7 +259,7 @@ impl WvwFeed {
                     changed = true;
                 }
             }
-            e.slots.retain(|_, s| s.upgrade != 0 || s.ready_t.is_some());
+            e.slots.retain(|_, s| s.filled || s.ready_t.is_some());
         }
         if changed {
             self.generation += 1;
@@ -237,10 +272,14 @@ impl WvwFeed {
     /// known) and `team` the owner's team id. `you` is `{team, colour, world, supply}` for your
     /// own team (null before the game named it; colour, world and supply null until known),
     /// `worlds` the world id per colour (`{red, blue, green}`, each null until known). `tactics`
-    /// is there only on objectives your own team owns (and only once the DLL has sent any slot
-    /// data): `[{slot, upgrade, ready_at}]` by slot,
-    /// `upgrade` the slotted upgrade's id (null when not known), `ready_at` Unix ms when its
-    /// cooldown ends (null = ready). `null` off WvW maps or before a map.
+    /// is there once your own team is known and the DLL has sent any slot data, on objectives
+    /// with an owner: null while what is slotted there is not known yet, else `[{slot, kind,
+    /// upgrade, ready_at}]` by slot (`[]` = nothing slotted). `kind` is `"tactic"` (slots 0, 3,
+    /// 6) or `"improvement"` (15, 18, 21), as seen in game (null for any other slot); `upgrade`
+    /// the GW2 API upgrade id (`/v2/guild/upgrades`; null when something is slotted but its id
+    /// is not known, or the slot is only cooling down); `ready_at` Unix ms when its cooldown
+    /// ends (null = ready). On other teams' objectives only slots with something in them, and no
+    /// `ready_at`: their cooldowns never leave core. `null` off WvW maps or before a map.
     pub fn value(&self, p: &Processor) -> Value {
         let Some(map) = self.map else {
             return Value::Null;
@@ -262,20 +301,28 @@ impl WvwFeed {
                     "progress": e.progress,
                     "flipped_at": e.flipped_at,
                 });
-                // Your own team's objectives only: never another team's tactics or cooldowns.
-                if self.slots_seen && mine.is_some_and(|t| t == e.owner) {
-                    let tactics: Vec<Value> = e
-                        .slots
-                        .iter()
-                        .map(|(&n, s)| {
-                            json!({
-                                "slot": n,
-                                "upgrade": (s.upgrade != 0).then_some(s.upgrade),
-                                "ready_at": s.ready_t.and_then(unix),
+                // Other teams' objectives: what is slotted, never their cooldowns.
+                if let Some(me) = mine.filter(|_| self.slots_seen && e.owner != 0) {
+                    let own = me == e.owner;
+                    o["tactics"] = if e.known {
+                        e.slots
+                            .iter()
+                            .filter(|(_, s)| own || s.filled)
+                            .map(|(&n, s)| {
+                                let mut t = json!({
+                                    "slot": n,
+                                    "kind": slot_kind(n),
+                                    "upgrade": (s.filled && s.upgrade != 0).then_some(s.upgrade),
+                                });
+                                if own {
+                                    t["ready_at"] = json!(s.ready_t.and_then(unix));
+                                }
+                                t
                             })
-                        })
-                        .collect();
-                    o["tactics"] = Value::Array(tactics);
+                            .collect()
+                    } else {
+                        Value::Null
+                    };
                 }
                 o
             })
@@ -302,6 +349,43 @@ impl WvwFeed {
 }
 
 const COLOURS: [&str; 3] = ["red", "blue", "green"];
+
+/// What a slot holds, by its number, as seen in game: 0, 3 and 6 guild tactics, 15, 18 and 21
+/// improvements.
+fn slot_kind(slot: u8) -> Option<&'static str> {
+    match slot {
+        0 | 3 | 6 => Some("tactic"),
+        15 | 18 | 21 => Some("improvement"),
+        _ => None,
+    }
+}
+
+/// The GW2 API upgrade id of a game content id (`WvwSlot` op 0, which DLLs before op 5 sent for
+/// every slot), for the upgrades seen in game; 0 for any other.
+fn api_upgrade(content: u32) -> u32 {
+    const KNOWN: [(u32, u32); 16] = [
+        (74, 147),   // Iron Guards
+        (177, 178),  // Emergency Waypoint
+        (315, 222),  // Dune Roller
+        (548, 306),  // Sabotage Depot
+        (642, 329),  // Hardened Siege
+        (694, 345),  // Centaur Banner
+        (738, 365),  // Packed Dolyaks
+        (806, 383),  // Invulnerable Dolyaks
+        (821, 389),  // Hardened Gates
+        (906, 418),  // Presence of the Keep
+        (1124, 483), // Minor Supply Drop
+        (1225, 513), // Siege Dampener
+        (1362, 559), // Healing Mist
+        (1377, 562), // Speedy Dolyaks
+        (1437, 583), // Watchtower
+        (1459, 590), // Dragon Banner
+    ];
+    KNOWN
+        .iter()
+        .find(|&&(c, _)| c == content)
+        .map_or(0, |&(_, api)| api)
+}
 
 /// Your own WvW team id (the POV's team), when the game has said.
 fn own_team(p: &Processor) -> Option<u32> {
@@ -558,14 +642,15 @@ mod tests {
     }
 
     #[test]
-    fn tactics_show_only_on_your_own_objectives() {
+    fn tactics_by_api_id_and_enemy_upgrades_without_cooldowns() {
         let (mut p, mut f) = matchup();
         // The map's slots arrive for both teams.
         for ev in [
-            slot(0, 1, 0, 329),
-            slot(0, 1, 2, 583),
-            slot(0, 2, 0, 178),
+            slot(5, 1, 0, 329),
+            slot(5, 1, 15, 583),
+            slot(5, 2, 0, 178),
             slot(1, 2, 0, 600),
+            slot(1, 2, 3, 600),
         ] {
             at(&mut p, &mut f, ev, 1_200);
         }
@@ -573,26 +658,29 @@ mod tests {
         assert_eq!(
             find(&v, "38-11")["tactics"],
             json!([
-                {"slot": 0, "upgrade": 329, "ready_at": null},
-                {"slot": 2, "upgrade": 583, "ready_at": null},
+                {"slot": 0, "kind": "tactic", "upgrade": 329, "ready_at": null},
+                {"slot": 15, "kind": "improvement", "upgrade": 583, "ready_at": null},
             ])
         );
-        let red = find(&v, "38-12");
-        assert!(red.get("tactics").is_none(), "never another team's: {red}");
-        assert!(
-            !v.to_string().contains("178"),
-            "red's upgrade id never shows"
+        // Red's: what is slotted, never a cooldown (nor a slot only cooling down).
+        assert_eq!(
+            find(&v, "38-12")["tactics"],
+            json!([{"slot": 0, "kind": "tactic", "upgrade": 178}])
         );
 
         // A tactic used: its cooldown ends 10 minutes on, in Unix ms.
         let g = f.generation();
-        at(&mut p, &mut f, slot(1, 1, 2, 600), 5_000);
+        at(&mut p, &mut f, slot(1, 1, 15, 600), 5_000);
         assert!(f.generation() > g);
         let v = f.value(&p);
         assert_eq!(
             find(&v, "38-11")["tactics"][1]["ready_at"],
             5_000 + 600_000 + 1_000_000
         );
+        // The re-push says the same, rounded to whole seconds: no change.
+        let g = f.generation();
+        at(&mut p, &mut f, slot(1, 1, 15, 571), 35_000);
+        assert_eq!(f.generation(), g);
 
         // It is ready again once the time passes, with no message.
         tick(&p, &mut f, 600_000);
@@ -604,7 +692,7 @@ mod tests {
 
         // The server says a cooldown ended (0), or all of them.
         at(&mut p, &mut f, slot(1, 1, 0, 300), 700_000);
-        at(&mut p, &mut f, slot(1, 1, 2, 300), 700_000);
+        at(&mut p, &mut f, slot(1, 1, 15, 300), 700_000);
         at(&mut p, &mut f, slot(1, 1, 0, 0), 701_000);
         let v = f.value(&p);
         assert!(find(&v, "38-11")["tactics"][0]["ready_at"].is_null());
@@ -614,7 +702,7 @@ mod tests {
         assert!(find(&v, "38-11")["tactics"][1]["ready_at"].is_null());
 
         // A slot emptied, then every slot.
-        at(&mut p, &mut f, slot(0, 1, 0, 0), 703_000);
+        at(&mut p, &mut f, slot(5, 1, 0, 0), 703_000);
         assert_eq!(
             find(&f.value(&p), "38-11")["tactics"]
                 .as_array()
@@ -627,32 +715,72 @@ mod tests {
     }
 
     #[test]
-    fn a_cooldown_without_a_known_upgrade_still_shows() {
+    fn unknown_until_the_game_says_then_empty() {
         let (mut p, mut f) = matchup();
-        at(&mut p, &mut f, slot(1, 1, 4, 90), 2_000);
+        at(&mut p, &mut f, slot(5, 2, 0, 178), 1_200);
+        let v = f.value(&p);
+        assert!(find(&v, "38-11")["tactics"].is_null(), "not known yet");
+        // A cooldown alone doesn't say what is slotted.
+        at(&mut p, &mut f, slot(1, 1, 3, 90), 2_000);
+        assert!(find(&f.value(&p), "38-11")["tactics"].is_null());
+        at(&mut p, &mut f, slot(3, 1, 0, 0), 2_100);
         assert_eq!(
             find(&f.value(&p), "38-11")["tactics"],
-            json!([{"slot": 4, "upgrade": null, "ready_at": 2_000 + 90_000 + 1_000_000}])
+            json!([{"slot": 3, "kind": "tactic", "upgrade": null, "ready_at": 2_000 + 90_000 + 1_000_000}])
         );
+    }
+
+    #[test]
+    fn content_ids_from_an_older_dll_map_to_api_ids() {
+        let (mut p, mut f) = matchup();
+        at(&mut p, &mut f, slot(0, 1, 6, 177), 1_200);
+        at(&mut p, &mut f, slot(0, 1, 9, 4242), 1_200);
+        assert_eq!(
+            find(&f.value(&p), "38-11")["tactics"],
+            json!([
+                {"slot": 6, "kind": "tactic", "upgrade": 178, "ready_at": null},
+                {"slot": 9, "kind": null, "upgrade": null, "ready_at": null},
+            ])
+        );
+    }
+
+    #[test]
+    fn resent_state_is_never_a_flip() {
+        let (mut p, mut f) = matchup();
+        // An objective the app never heard of, long after the map load: the DLL's re-push.
+        at(&mut p, &mut f, obj(3, 3, 38, 17, 40), 90_000);
+        at(&mut p, &mut f, obj(2, 3, 38, 17, 2780), 90_000);
+        let v = f.value(&p);
+        let o = find(&v, "38-17");
+        assert_eq!(
+            (o["team"].clone(), o["progress"].clone()),
+            (json!(2780), json!(40))
+        );
+        assert!(o["flipped_at"].is_null());
+        // Re-sent state changes nothing.
+        let g = f.generation();
+        at(&mut p, &mut f, obj(2, 3, 38, 17, 2780), 120_000);
+        assert_eq!(f.generation(), g);
+        // A different owner in the re-push (a flip missed): no stamp either.
+        at(&mut p, &mut f, obj(2, 3, 38, 17, 708), 150_000);
+        let v = f.value(&p);
+        assert_eq!(find(&v, "38-17")["owner"], "red");
+        assert!(find(&v, "38-17")["flipped_at"].is_null());
     }
 
     #[test]
     fn tactics_follow_ownership() {
         let (mut p, mut f) = matchup();
         // Red's objective has a tactic slotted and cooling down; you take it.
-        at(&mut p, &mut f, slot(0, 2, 1, 178), 1_200);
-        at(&mut p, &mut f, slot(1, 2, 1, 600), 1_300);
-        assert!(
-            find(&f.value(&p), "38-11").get("tactics").is_some(),
-            "yours, nothing slotted"
-        );
+        at(&mut p, &mut f, slot(5, 2, 0, 178), 1_200);
+        at(&mut p, &mut f, slot(1, 2, 0, 600), 1_300);
         at(&mut p, &mut f, obj(1, 2, 38, 12, 2780), 60_000);
         // Red's slots don't carry over to the new owner.
         assert_eq!(find(&f.value(&p), "38-12")["tactics"], json!([]));
-        // Then red takes yours: the field goes away.
-        at(&mut p, &mut f, slot(0, 1, 0, 329), 61_000);
+        // Then red takes yours: it starts empty too.
+        at(&mut p, &mut f, slot(5, 1, 0, 329), 61_000);
         at(&mut p, &mut f, obj(1, 1, 38, 11, 708), 62_000);
-        assert!(find(&f.value(&p), "38-11").get("tactics").is_none());
+        assert_eq!(find(&f.value(&p), "38-11")["tactics"], json!([]));
         // Removed objectives leave the list.
         at(&mut p, &mut f, slot(4, 1, 0, 0), 63_000);
         assert!(
@@ -669,7 +797,7 @@ mod tests {
         let (mut p, mut f) = (processor(), WvwFeed::new());
         at(&mut p, &mut f, map(38), 1_000);
         at(&mut p, &mut f, obj(1, 1, 38, 11, 2780), 1_100);
-        at(&mut p, &mut f, slot(0, 1, 0, 329), 1_200);
+        at(&mut p, &mut f, slot(5, 1, 0, 329), 1_200);
         assert!(find(&f.value(&p), "38-11").get("tactics").is_none());
         // Once the game names your team, they show.
         at(&mut p, &mut f, Event::Pov { id: 10 }, 1_300);
@@ -708,6 +836,7 @@ mod tests {
     #[test]
     fn primed_cooldowns_use_the_event_clock() {
         let (mut p, mut f) = matchup();
+        at(&mut p, &mut f, slot(5, 1, 0, 178), 40_000);
         // Replayed at start: a cooldown sent at ring time 50_000 with 600 s left.
         let step = Step::Prime(50_000, slot(1, 1, 0, 600));
         crate::replay::apply(&mut p, &step);

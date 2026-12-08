@@ -114,8 +114,9 @@ axidps 1.0.7 or later: check `(axidps.events || []).includes("game")`.
 ## The wvw feed
 
 The `wvw` event's value: who owns each WvW objective on your map, and when it last flipped, plus
-the current matchup (your team and each colour's world), the supply you carry, and the tactics
-slotted in your own team's objectives with their cooldowns. It comes from the game's own messages
+the current matchup (your team and each colour's world), the supply you carry, and the upgrades
+slotted in your own team's objectives with their cooldowns (and, with `enemies`, what other teams
+have slotted). It comes from the game's own messages
 as they arrive, so a flip shows here at once, where the GW2 API takes a while to catch up, and
 the matchup needs no API key. It is `null` off WvW maps. It comes when anything in it changes and
 once when your window loads.
@@ -129,8 +130,8 @@ once when your window loads.
     {"id": "38-6", "owner": "red", "team": 2701, "progress": 0, "flipped_at": 1764680000000},
     {"id": "38-9", "owner": "green", "team": 2780, "progress": 40, "flipped_at": null,
      "tactics": [
-       {"slot": 0, "upgrade": 329, "ready_at": null},
-       {"slot": 2, "upgrade": 583, "ready_at": 1764680600000}
+       {"slot": 0, "kind": "tactic", "upgrade": 178, "ready_at": 1764680600000},
+       {"slot": 15, "kind": "improvement", "upgrade": 583, "ready_at": null}
      ]}
   ]
 }
@@ -141,13 +142,13 @@ once when your window loads.
 | `map` | The map id, as in the GW2 API. |
 | `you` | Your own WvW team: `{team, colour, world, supply}`, the same as the game's WvW panel shows. `team` is your team id, `colour` `"red"`, `"blue"` or `"green"` and `world` that colour's world id (the 11001.. ids the GW2 API uses in `/v2/wvw/matches`). `supply` is the supply you carry, the number on the game's supply counter. `colour`, `world` and `supply` are `null` until the game has said; `you` is `null` before the game has named your team. |
 | `worlds` | The matchup: each colour's world id, `{red, blue, green}`, each `null` until the game has said. Find the match with `/v2/wvw/matches?world=<id>` (no API key needed). |
-| `objectives` | The objectives the game has sent news of since you came to this map; it starts over on each map change. Objectives the game hasn't mentioned yet aren't listed: get the rest from the GW2 API (`/v2/wvw/matches`). |
+| `objectives` | Every objective on your map the game has told axidps about since you loaded into it (the game sends the map's objectives as you arrive); it starts over on each map change. The in-game part sends them all again every 30 seconds, so after an AxiDPS restart the whole list is back within half a minute. |
 | `id` | The objective's id in the GW2 API (`/v2/wvw/objectives`), `"<map>-<objective>"`. Look its name, type and position up there. |
 | `owner` | `"red"`, `"blue"` or `"green"`, or `null` while axidps doesn't know the owner's colour yet. |
 | `team` | The owner's WvW team id, or `null` before the game has said. |
 | `progress` | The game's upgrade progress number for it, or `null` before the game has sent one. |
 | `flipped_at` | When axidps saw it change owner, Unix time in milliseconds (compare with `Date.now()`), or `null` if it hasn't flipped since you came to the map. The owners the game sends just after you arrive aren't counted as flips: for those, use `last_flipped` from `/v2/wvw/matches`. |
-| `tactics` | Only on objectives your own team owns: the upgrades slotted there (guild tactics and improvements), one `{slot, upgrade, ready_at}` per slot the game has sent, by slot number. `upgrade` is the slotted upgrade's id (`null` while not known); `ready_at` is when its cooldown ends, Unix time in milliseconds, or `null` when it is ready. An empty list means nothing is slotted that the game has told axidps of. Other teams' objectives never have this field, whatever the game holds. |
+| `tactics` | The upgrades slotted there (guild tactics and improvements), one `{slot, kind, upgrade, ready_at}` per slot with something in it or cooling down, by slot number. `null` while axidps doesn't know yet what is slotted; `[]` means nothing is. `kind` is `"tactic"` (slots 0, 3 and 6) or `"improvement"` (slots 15, 18 and 21), as seen in game, or `null` for another slot. `upgrade` is the GW2 API's guild upgrade id (`/v2/guild/upgrades`, as `/v2/wvw/matches` lists them in `guild_upgrades`), or `null` when the slot is only cooling down or the id isn't known. `ready_at` is when its cooldown ends, Unix time in milliseconds, or `null` when it is ready. Your own team's objectives always have this field once your team is known. Other teams' objectives have it only for plugins with the `enemies` permission, and then without `ready_at` and without slots that are only cooling down: their cooldowns are never in the feed. |
 
 A recently flipped objective is under Righteous Indignation for a few minutes after
 `flipped_at`, so a plugin can count that down itself.
@@ -157,9 +158,10 @@ The feed needs axidps 1.0.25 or later: check `(axidps.events || []).includes("wv
 than 1.1.5 (and until the game is restarted after updating, since they come from the in-game
 part): treat a missing `tactics` as "not known", not "nothing slotted".
 
-The `upgrade` ids are the game's own. They are expected to be the GW2 API's guild upgrade ids
-(`/v2/guild/upgrades`, the ids `/v2/wvw/matches` lists in `guild_upgrades`), but this hasn't been
-confirmed in game yet.
+Before 1.3.7, `upgrade` was the game's own content id rather than the GW2 API's, `kind` and the
+`null` "not known yet" were missing, other teams' upgrades never showed, and objectives the game
+hadn't mentioned since AxiDPS started weren't listed. The whole-map list needs the in-game part
+from 1.3.7 too, so restart the game after updating.
 
 ## The build feed
 

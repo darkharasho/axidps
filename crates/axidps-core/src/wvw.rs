@@ -39,6 +39,20 @@ impl Objectives {
         };
         let e = self.entries.entry(guid).or_default();
         match op {
+            // The DLL's re-push: the same state again, no row of its own.
+            2 | 3 => {
+                if op == 2 {
+                    e.owner = value;
+                } else {
+                    if objective_id != 0 {
+                        e.id = objective_id;
+                        e.kind = objective_type;
+                    }
+                    e.map = map_id;
+                    e.progress = value;
+                }
+                return None;
+            }
             0 => {
                 if objective_id != 0 {
                     e.id = objective_id;
@@ -176,5 +190,14 @@ mod tests {
         );
         assert_eq!(o.on_map(38).count(), 1);
         assert_eq!(o.on_map(95).map(|e| e.id).collect::<Vec<_>>(), vec![33]);
+    }
+
+    #[test]
+    fn resent_state_fills_the_cache_without_rows() {
+        let mut o = Objectives::default();
+        assert_eq!(o.apply(&ev(3, 1, 38, 17, 40), Some(38)), None);
+        assert_eq!(o.apply(&ev(2, 1, 38, 17, 1880), Some(38)), None);
+        let e = o.on_map(38).next().unwrap();
+        assert_eq!((e.owner, e.id, e.progress), (1880, 17, 40));
     }
 }
