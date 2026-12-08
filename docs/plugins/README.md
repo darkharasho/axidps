@@ -341,7 +341,7 @@ One theme per file, at most 8 KB, as JSON. Colours are `#rrggbb`; `accent-soft` 
 | `caps` | no | `true` for uppercase titles and headers. |
 | `nameEdge` | no | `false` hides the class-colour edge on names (shown by default). |
 | `meName` | no | A colour name from the list below: the colour of your own name. |
-| `effects` | no | `windowLight` (`#rrggbb`), `edgeGlow` (1–3 colours), `titleSeam` (1 or 2 colours: the seam, then the title bar's bottom border) and `icons` (`colour` or `bleach`). |
+| `effects` | no | `windowLight` (`#rrggbb`), `edgeGlow` (1–3 colours), `titleSeam` (1 or 2 colours: the seam, then the title bar's bottom border) and `icons` (`colour` or `bleach`, or `hidden` in format 2). |
 | `look` | no | `opacity` (0.2–1) and `blur` (0, 1, 2 or 3): the see-through level and blur the theme starts with. |
 
 The 19 colours, all required: `bg`, `bar`, `raise`, `raise-hi`, `btn`, `btn-hi`, `line`,
@@ -364,8 +364,8 @@ older AxiDPS lists it as "needs a newer AxiDPS" instead of drawing it wrong.
 | `effects.icons` | adds `"hidden"` | Hides spec icons. |
 
 `bars` is the format 1 way to say the same thing: `plain` is class colour with a flat finish,
-`glass` is class colour with a glass finish, and `blood` is a gradient with a flat finish. A file
-with both `bars` and the format 2 bar keys is refused.
+`glass` is class colour with a glass finish, and `blood` is a gradient with a flat finish. A
+format 2 file can't use `bars` at all: it is refused there, so use `barColour` and `finish`.
 
 Class colours also reach plugin windows: see [Theming](api/theming.md).
 
@@ -376,9 +376,19 @@ against `bg`, `bar` and `raise`; `faint` must reach 3:1 against `bg`. With blood
 reach 4.5:1 against `meFrom` and `meTo`, and `text` against `from` and `to`. A theme below these
 is refused.
 
-Format 2 adds three checks. `text` must reach 4.5:1 against `barOne` at its strength over `bg`.
-With `"names": "class"`, each class colour must reach 4.5:1 against `bg` and `raise`. With
-`"meBar": "own"`, white must reach 4.5:1 against `meBarColour`.
+Format 2 checks more, each against the bar as it's drawn: its colour mixed over `bg` at
+`barStrength` (left out, a flat bar is 22% strong, a glass bar 33% and a gradient full strength).
+
+- With one colour, `text` must reach 4.5:1 against `barOne`.
+- With class colour bars, `text` must reach 4.5:1 against each class's bar.
+- With `"meBar": "bright"`, `text` must reach 4.5:1 against your brighter bar too: the one-colour
+  bar, or each class's bar, with 35% white mixed in.
+- With `"names": "class"`, each class colour must reach 4.5:1 against `bg` and `raise`, and also
+  4.5:1 against `barOne` with one colour, 3:1 against its own class bar with class colour bars,
+  or 4.5:1 against the `from` and `to` stops with a gradient.
+- With `"meBar": "own"`, white must reach 4.5:1 against `meBarColour`.
+
+Format 1 files are checked as before.
 
 ### Fonts
 
