@@ -1008,6 +1008,27 @@ test("store install turns the plugin on for what its card showed, saved before t
   assert.strictEqual(ph.isEnabled(plugin("a.one", { permissions: ["enemies", "fight"], network: ["dps.report"] }), saved.plugins), false);
 });
 
+test("a failed install or update says why once the host is done with it", () => {
+  // An earlier failure's error is still on the card when Update is clicked again.
+  const old = { installed: "1.0.0", update: "2.0.0", error: "summary: at most 40 characters" };
+  const s = storePayload([listing("i.pack", old), listing("a.ok")]);
+  const { h } = storeHost(s, { plugins: {}, pos: {}, open: {}, cfg: {} }, true);
+  const toasts = [];
+  h.env.notice = t => toasts.push(t);
+  h.storeAct("i.pack", "update");
+  h.storeAct("a.ok", "install");
+  // A payload sent before the host took the job: the old error says nothing yet.
+  h.setStore(storePayload([listing("i.pack", old), listing("a.ok")]));
+  assert.deepStrictEqual(toasts, []);
+  h.setStore(storePayload([listing("i.pack", { ...old, busy: true }), listing("a.ok", { busy: true })]));
+  assert.deepStrictEqual(toasts, []);
+  h.setStore(storePayload([listing("i.pack", old), listing("a.ok", { installed: "1.0.0" })]));
+  assert.deepStrictEqual(toasts, ["Couldn't update i.pack. summary: at most 40 characters"]);
+  // Said once: later payloads don't repeat it.
+  h.setStore(storePayload([listing("i.pack", old), listing("a.ok", { installed: "1.0.0" })]));
+  assert.strictEqual(toasts.length, 1);
+});
+
 test("store update grants what its card shows only to a plugin that is on", () => {
   const s = storePayload([listing("i.on", { installed: "1.0.0", update: "1.1.0", permissions: ["fight", "enemies"] }),
     listing("i.off", { installed: "1.0.0", update: "1.1.0", permissions: ["fight", "enemies"] })]);
