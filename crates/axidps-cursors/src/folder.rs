@@ -31,6 +31,15 @@ pub fn list_pack(pack: &crate::pack::Pack) -> Vec<FileInfo> {
     pack.files.iter().map(|(rel, path)| info(rel.clone(), path)).collect()
 }
 
+/// A PNG data URL of the image picked for `side`, scaled to `side`.
+pub fn thumb(path: &Path, side: u32) -> Result<String, String> {
+    let ext = path.file_name().and_then(|n| n.to_str()).and_then(crate::cursor_ext).ok_or("not a cursor file")?;
+    let bytes = std::fs::read(path).map_err(|_| "file missing".to_string())?;
+    let imgs = crate::image::decode(&bytes, ext)?;
+    let img = crate::image::pick(&imgs, side).ok_or("no images")?;
+    Ok(crate::image::png_data_url(&crate::image::scale(img, side)))
+}
+
 /// File `name` at `path`, with its preview or why it can't be used.
 fn info(name: String, path: &Path) -> FileInfo {
     let Some(ext) = crate::cursor_ext(&name) else {
@@ -53,6 +62,16 @@ fn info(name: String, path: &Path) -> FileInfo {
 mod tests {
     use super::*;
     use crate::image::tests::{cur, dib32, png_bytes};
+
+    #[test]
+    fn thumb_is_a_png_data_url_or_an_error() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.cur"), cur(&[(2, 2, 0, 0, dib32(2, 2, &[255; 16]))])).unwrap();
+        std::fs::write(d.path().join("b.cur"), b"garbage").unwrap();
+        assert!(thumb(&d.path().join("a.cur"), 24).unwrap().starts_with("data:image/png;base64,"));
+        assert!(thumb(&d.path().join("b.cur"), 24).is_err());
+        assert!(thumb(&d.path().join("c.cur"), 24).is_err());
+    }
 
     #[test]
     fn list_skips_other_files_and_reports_bad() {
