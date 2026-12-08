@@ -24,6 +24,15 @@ const axidpsThemeEditorLoad = (() => {
     return {file: E.newTheme([]), from: "new"};
   }
 
-  return {MAX_FILE_BYTES, tooBig, startFile};
+  // Start from: an editable copy of built-in theme `id` (as the hub's Make an editable copy makes
+  // one), {file, note, label}; null for an id that isn't built in.
+  function fromBuiltin(id, E, T) {
+    const b = T.BUILTIN.find(x => x.id === id);
+    if (!b) return null;
+    const r = E.editableCopy(b, []);
+    return {file: r.file, note: r.note, label: b.label};
+  }
+
+  return {MAX_FILE_BYTES, tooBig, startFile, fromBuiltin};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemeEditorLoad;

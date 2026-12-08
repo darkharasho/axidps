@@ -203,6 +203,29 @@ page.querySelector("[data-tedimport]").addEventListener("click", importCode);
 codeIn.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); importCode(); } });
 codeIn.addEventListener("input", () => { codeMsg.hidden = true; });
 
+// Start from: an editable copy of a built-in theme in place of the work, with Undo. The menu is the
+// hub's pop-up (G.pop); its button asks rather than showing a current choice.
+const startEl = page.querySelector("[data-tedstart]");
+let startOpen = false;
+function drawStart() {
+  const opts = [["", "Choose a theme"]].concat(T.BUILTIN.map(b => [b.id, b.label]));
+  startEl.innerHTML = `<div class="seg pop">${G.pop({popOpen: startOpen ? "start" : null}, "start", opts, "")}</div>`;
+  const first = startEl.querySelector(".gmenu button");
+  if (first) first.remove();
+}
+startEl.addEventListener("click", e => {
+  if (e.target.closest("[data-popopen]")) { startOpen = !startOpen; drawStart(); return; }
+  const v = e.target.closest(".gmenu [data-v]");
+  if (!v) return;
+  startOpen = false;
+  drawStart();
+  const r = L.fromBuiltin(v.dataset.v, E, T);
+  if (!r) return;
+  load(r.file, `Started from ${r.label}.`);
+  if (r.note) { msg = r.note; render(); }
+});
+drawStart();
+
 // ---- wiring (ui.js tedClick, tedInput, hubKey and the outside clicks) -------------------------
 host.addEventListener("click", e => {
   const t = e.target;
@@ -227,6 +250,7 @@ host.addEventListener("change", e => slider(e, true));
 // A click elsewhere closes the font menu, and the colour picker (keeping a typed name).
 document.addEventListener("mousedown", e => {
   const t = e.target.closest ? e.target : null;
+  if (startOpen && !(t && t.closest("[data-tedstart] .seg.pop"))) { startOpen = false; drawStart(); }
   if (state.popOpen && !(t && t.closest(".tedhost .seg.pop"))) { state = Object.assign({}, state, {popOpen: null}); live = false; render(); }
   if ((state.pick || state.text) && !(t && t.closest(".tedhost .tpk, .tedhost .tsw, [data-tedfield]"))) act({kind: "blur"});
 }, true);
@@ -242,6 +266,7 @@ document.addEventListener("keydown", e => {
     act({kind: state.text ? "key" : "blur", value: e.key});
     return;
   }
+  if (startOpen && (e.key === "Enter" || e.key === "Escape")) { e.preventDefault(); startOpen = false; drawStart(); return; }
   if (state.popOpen && (e.key === "Enter" || e.key === "Escape")) {
     e.preventDefault();
     state = Object.assign({}, state, {popOpen: null});

@@ -58,3 +58,17 @@ test("files over 8 KB are too big", () => {
   assert.equal(L.tooBig(9 * 1024), true);
   assert.equal(L.tooBig(NaN), true);
 });
+
+test("start from a built-in theme gives an editable copy that checks", () => {
+  for (const b of T.BUILTIN) {
+    const r = L.fromBuiltin(b.id, E, T);
+    assert.equal(r.label, b.label);
+    assert.equal(r.file.id, b.id + "-copy");
+    assert.equal(r.file.label, b.label + " copy");
+    assert.deepEqual(r.file.colours, b.colours);
+    assert.notEqual(r.file, b);
+    // It opens as kept work after a reload.
+    assert.equal(L.startFile(JSON.stringify(r.file), E, T).from, "kept", b.id);
+  }
+  assert.equal(L.fromBuiltin("nope", E, T), null);
+});
