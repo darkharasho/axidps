@@ -8,6 +8,7 @@ pub mod install;
 pub mod keys;
 pub mod logline;
 pub mod manifest;
+pub mod pack;
 pub mod scan;
 pub mod serve;
 pub mod sign;
