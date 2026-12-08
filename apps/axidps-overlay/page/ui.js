@@ -3490,15 +3490,15 @@ function paintLauncher(cv, hot, live, colors) {
 const launcher = defineWindow({
   id: "launcher", title: "axidps button", open: true, bare: true,
   // The slot after the game's last menu icon: its icons are 32 wide at the top edge at "normal"
-  // interface size, so the menu zone (320 wide at normal) ends where the next slot starts.
+  // interface size, so the menu zone (11 icons, 352 wide at normal) ends where the next slot starts.
   // Blish HUD and Nexus put their own icons in that slot, so with either running the button goes
   // just right of the target bar at the top centre, where their rows never reach.
   at: () => {
     const m = ui.zones.find(z => z.id === "menu");
-    const k = m ? m.w / 320 : 1, pad = (32 * k - 32) / 2;
+    const k = m ? m.w / 352 : 1, pad = (32 * k - 32) / 2;
     const t = ui.zones.find(z => z.id === "target");
     if (t && ui.zones.some(z => z.id === "blish" || z.id === "nexus")) return [Math.round(t.x + t.w + 8 * k), Math.max(0, Math.round(pad))];
-    return [Math.round((m ? m.w : 320) + pad), Math.max(0, Math.round(pad))];
+    return [Math.round((m ? m.w : 352) + pad), Math.max(0, Math.round(pad))];
   },
   mount(w) {
     w.body.innerHTML = `<div class="launch"><canvas width="32" height="32"></canvas></div>`;
@@ -6973,7 +6973,7 @@ if (DEMO.includes("demo")) {
   axidps.gameui([{id: "minimap", label: "Minimap", x: 2200, y: 1064, w: 360, h: 376},
     {id: "skills", label: "Skill bar", x: 880, y: 1265, w: 800, h: 175},
     {id: "chat", label: "Chat (default size)", x: 0, y: 1150, w: 550, h: 290},
-    {id: "menu", label: "Menu bar", x: 0, y: 0, w: 320, h: 42},
+    {id: "menu", label: "Menu bar", x: 0, y: 0, w: 352, h: 42},
     {id: "party", label: "Party / squad", x: 0, y: 44, w: 400, h: 330},
     {id: "target", label: "Target", x: 1000, y: 0, w: 560, h: 120},
     {id: "tracker", label: "Event tracker", x: 2240, y: 0, w: 320, h: 560}]);

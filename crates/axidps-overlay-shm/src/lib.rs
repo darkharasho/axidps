@@ -909,6 +909,10 @@ pub struct Zone {
     pub rect: Rect,
 }
 
+/// The game's menu bar at the top left at "normal" interface size: 11 icons of 32 px (the Hall of
+/// Monuments icon, added 2026-12-08, made it 11). Blish HUD and Nexus put their icons right after it.
+pub const MENU_BAR_W: f32 = 32.0 * 11.0;
+
 /// The game's UI scale per interface size (small, normal, large, larger), relative to normal.
 const UI_SCALE: [f32; 4] = [0.9, 1.0, 1.11, 1.22];
 
@@ -983,14 +987,14 @@ pub fn zones(ui: &GameUi, screen: (i32, i32)) -> Vec<Zone> {
         px(550.0),
         px(290.0),
     );
-    add("menu", "Menu bar", 0, 0, px(320.0), px(42.0));
+    add("menu", "Menu bar", 0, 0, px(MENU_BAR_W), px(42.0));
     // Blish HUD's corner icons: a row of 32 px icons after the menu, as many as its modules add.
     if ui.blish {
-        add("blish", "Blish HUD icons", px(320.0), 0, px(32.0 * 12.0), px(42.0));
+        add("blish", "Blish HUD icons", px(MENU_BAR_W), 0, px(32.0 * 12.0), px(42.0));
     }
     // Nexus's quick-access row: one icon per addon with a shortcut, in the same slot.
     if ui.nexus {
-        add("nexus", "Nexus quick access", px(320.0), 0, px(32.0 * 12.0), px(42.0));
+        add("nexus", "Nexus quick access", px(MENU_BAR_W), 0, px(32.0 * 12.0), px(42.0));
     }
     // Wide enough for the squad panel, which is wider than the party one.
     add("party", "Party / squad", 0, px(44.0), px(400.0), px(330.0));
@@ -1310,7 +1314,7 @@ mod tests {
         // The game's DPI scaling makes everything larger again: the menu bar at 150%.
         ui.uisz = 1;
         ui.dpi = 150;
-        assert_eq!(get(&zones(&ui, s), "menu").w, 480);
+        assert_eq!(get(&zones(&ui, s), "menu").w, 528);
         ui.dpi = 0;
         // Every zone lies on screen; none while the map is open or the link is unknown.
         assert!(
@@ -1348,14 +1352,14 @@ mod tests {
         let z = zones(&GameUi { blish: true, ..ui }, (3440, 1440));
         assert_eq!(
             z.iter().find(|z| z.id == "blish").unwrap().rect,
-            Rect::new(320, 0, 384, 42)
+            Rect::new(352, 0, 384, 42)
         );
         assert!(z.iter().all(|z| z.id != "nexus"));
         // Nexus's quick-access icons take the same slot.
         let z = zones(&GameUi { nexus: true, ..ui }, (3440, 1440));
         assert_eq!(
             z.iter().find(|z| z.id == "nexus").unwrap().rect,
-            Rect::new(320, 0, 384, 42)
+            Rect::new(352, 0, 384, 42)
         );
         assert!(z.iter().all(|z| z.id != "blish"));
         let z = zones(&GameUi { blish: true, nexus: true, ..ui }, (3440, 1440));
