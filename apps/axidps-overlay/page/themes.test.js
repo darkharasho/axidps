@@ -7,7 +7,7 @@ const path = require("path");
 const Th = require("./themes.js");
 
 // The built-in themes as ui.js wrote them by hand before they became theme files (v1.2.14,
-// ui.js THEMES), with s.fx replaced by s.bars. compile must give exactly these back.
+// ui.js THEMES), without s.fx (the bar look is tested as barColour/finish below). compile must give exactly these back.
 const SYS = 'system-ui, "DejaVu Sans", sans-serif';
 const BEFORE = [
   {id: "midnight", label: "Midnight", t: ["#12151b", "#12151b", "#1a1e26", "#222833", "#232a35", "#2e3746",
@@ -55,11 +55,15 @@ const BEFORE = [
   s: {font: '"Fira Code", monospace', tfont: "Cinzel, Georgia, serif", fs: 11.5, r: 0, rs: 0, bw: 1, rh: 21, bh: 34,
     bar: "flat", rows: "fill", fx: "blood", caps: true}, look: [1, 0]},
 ].map(th => {
-  const s = {...th.s, bars: th.s.fx || "plain"};
+  const s = {...th.s};
   delete s.fx;
   return {...th, s};
 });
 
+const PROF_VARS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => "--prof-" + i);
+// A compiled s cut to the keys the old shape had (the new fields are tested below).
+const oldShape = (s, want) => Object.fromEntries(Object.keys(want).map(k => [k, s[k]]));
+const noProf = fx => ({classes: fx.classes, vars: Object.fromEntries(Object.entries(fx.vars).filter(([k]) => !k.startsWith("--prof-")))});
 const byId = id => Th.BUILTIN.find(f => f.id === id);
 const compiled = id => Th.compile(byId(id));
 
@@ -82,9 +86,10 @@ test("compile(midnight) gives today's THEMES[0] t, s and look", () => {
   assert.strictEqual(c.id, "midnight");
   assert.strictEqual(c.label, "Midnight");
   assert.deepStrictEqual(c.t, BEFORE[0].t);
-  assert.deepStrictEqual(c.s, BEFORE[0].s);
+  assert.deepStrictEqual(oldShape(c.s, BEFORE[0].s), BEFORE[0].s);
   assert.deepStrictEqual(c.look, BEFORE[0].look);
-  assert.deepStrictEqual(c.fx, {classes: [], vars: {}});
+  assert.deepStrictEqual(c.fx.classes, []);
+  assert.deepStrictEqual(Object.keys(c.fx.vars), PROF_VARS);
 });
 
 test("compile gives every built-in's t, s and look as before", () => {
@@ -93,12 +98,12 @@ test("compile gives every built-in's t, s and look as before", () => {
     assert.strictEqual(c.id, b.id);
     assert.strictEqual(c.label, b.label);
     assert.deepStrictEqual(c.t, b.t, b.id + " t");
-    assert.deepStrictEqual(c.s, b.s, b.id + " s");
+    assert.deepStrictEqual(oldShape(c.s, b.s), b.s, b.id + " s");
     assert.deepStrictEqual(c.look, b.look, b.id + " look");
   }
   // Only Obsidian and Break have effects.
   for (const id of ["midnight", "glass", "terminal", "ember", "verdant", "frost", "contrast"])
-    assert.deepStrictEqual(compiled(id).fx, {classes: [], vars: {}}, id);
+    assert.deepStrictEqual(noProf(compiled(id).fx), {classes: [], vars: {}}, id);
 });
 
 test("Obsidian: window light, lava edge, no name edge, your own name in accent-hi", () => {
@@ -177,7 +182,7 @@ test("compile never throws: garbage gives Midnight", () => {
   assert.strictEqual(c.s.fs, 12);
   assert.strictEqual(c.s.rows, "fill");
   assert.deepStrictEqual(c.look, [0.94, 1]);
-  assert.deepStrictEqual(c.fx, {classes: [], vars: {}});
+  assert.deepStrictEqual(noProf(c.fx), {classes: [], vars: {}});
 });
 
 test("labels pass through unchanged (ui.js escapes them where drawn)", () => {
@@ -195,7 +200,8 @@ test("applyFx: sets a theme's classes and variables and clears the last theme's"
   assert.strictEqual(vars.get("--blood-a"), "#1a0000");
   Th.applyFx(compiled("midnight").fx, body, style);
   assert.deepStrictEqual([...classes].filter(c => c.startsWith("fx-")), []);
-  assert.deepStrictEqual([...vars.keys()], ["--bg"]);
+  assert.deepStrictEqual([...vars.keys()].filter(k => !k.startsWith("--prof-")), ["--bg"]);
+  assert.strictEqual(vars.get("--prof-1"), "#72c1d9");
   assert.ok(classes.has("caps") && classes.has("bar-flat"), "other classes stay");
   // Every class and variable compile can make is one applyFx clears.
   for (const id of ["obsidian", "break"]) {
@@ -382,4 +388,110 @@ test("toPlugins diffs the look without the font data", () => {
   assert.doesNotMatch(fn, /JSON\.stringify\(lookOf\(\)\)/);
   assert.match(fn, /packFontGen/);
   assert.match(ui, /packFontList = axidpsThemes\.checkFonts\(fonts\);\s*packFontGen\+\+;/);
+});
+
+test("old bars map onto the new fields", () => {
+  const by = id => Th.compile(Th.BUILTIN.find(f => f.id === id)).s;
+  assert.deepStrictEqual([by("midnight").barColour, by("midnight").finish, by("midnight").meBar], ["class", "flat", "same"]);
+  assert.deepStrictEqual([by("obsidian").barColour, by("obsidian").finish], ["class", "glass"]);
+  assert.deepStrictEqual([by("break").barColour, by("break").strength, by("break").meBar], ["gradient", 1, "bright"]);
+  assert.strictEqual(by("midnight").strength, 56 / 255);
+  assert.strictEqual(by("obsidian").strength, 85 / 255);
+});
+
+test("format 2 keys", () => {
+  const f = Object.assign({}, Th.BUILTIN[0], {format: 2, barColour: "one", barOne: "#3A4A6A", finish: "glass",
+    barStrength: 0.5, meBar: "own", meBarColour: "#7a1a1a", names: "class", classColours: {thief: "#00ff00"},
+    effects: {icons: "hidden"}});
+  const c = Th.compile(f);
+  assert.deepStrictEqual([c.s.barColour, c.s.barOne, c.s.finish, c.s.strength, c.s.meBar, c.s.meBarColour, c.s.names],
+    ["one", "#3a4a6a", "glass", 0.5, "own", "#7a1a1a", "class"]);
+  assert.strictEqual(c.s.prof[5], "#00ff00");
+  assert.strictEqual(c.s.prof[1], "#72c1d9");
+  assert.strictEqual(c.s.prof[0], "#888");
+  for (const k of ["fx-noicons", "fx-names", "fx-meown"]) assert.ok(c.fx.classes.includes(k), k);
+  assert.strictEqual(c.fx.vars["--prof-5"], "#00ff00");
+  assert.strictEqual(c.fx.vars["--me-bar"], "#7a1a1a");
+  assert.strictEqual(c.s.bars, undefined, "the temporary s.bars alias is gone");
+});
+
+test("every theme sets all nine --prof vars", () => {
+  for (const f of Th.BUILTIN) for (let i = 1; i <= 9; i++) assert.ok(Th.compile(f).fx.vars["--prof-" + i], f.id + i);
+});
+
+// The overlay's row bars (rowBar), from the compiled fields.
+test("rowBar draws old themes as before", () => {
+  const s = id => Th.compile(Th.BUILTIN.find(f => f.id === id)).s;
+  assert.strictEqual(Th.rowBar(s("midnight"), "#72c1d9", 40, "fill", false),
+    "linear-gradient(to right, #72c1d938 40%, transparent 40%)");
+  assert.strictEqual(Th.rowBar(s("obsidian"), "#72c1d9", 40, "fill", false),
+    "linear-gradient(to right, transparent 38%, #72c1d9 38%, #72c1d9 40%, transparent 40%), " +
+    "linear-gradient(to bottom, rgba(255,255,255,.1), rgba(255,255,255,0) 75%) left top / 40% 100% no-repeat, " +
+    "linear-gradient(to right, #72c1d955 40%, transparent 40%)");
+  assert.strictEqual(Th.rowBar(s("break"), "#72c1d9", 40, "fill", false),
+    "linear-gradient(to right, transparent 38%, var(--blood-end) 38%, var(--blood-end) 40%, transparent 40%), " +
+    "linear-gradient(to right, var(--blood-a) 0%, var(--blood-b) 40%, transparent 40%)");
+  assert.strictEqual(Th.rowBar(s("midnight"), "#72c1d9", 40, "line", false),
+    "linear-gradient(to right, #72c1d9 40%, transparent 40%) left bottom / 100% 2px no-repeat");
+});
+test("rowBar: one colour, brighter me, own me", () => {
+  const s = Object.assign({}, Th.compile(Th.BUILTIN[0]).s, {barColour: "one", barOne: "#204060", strength: 0.5});
+  assert.strictEqual(Th.rowBar(s, "#72c1d9", 50, "fill", false), "linear-gradient(to right, #20406080 50%, transparent 50%)");
+  assert.strictEqual(Th.rowBar(Object.assign({}, s, {meBar: "bright"}), "#72c1d9", 50, "fill", true),
+    "linear-gradient(to right, #6e839880 50%, transparent 50%)");
+  assert.strictEqual(Th.rowBar(Object.assign({}, s, {meBar: "own", meBarColour: "#7a1a1a"}), "#72c1d9", 50, "fill", true),
+    "linear-gradient(to right, #7a1a1aff 50%, transparent 50%)");
+});
+test("a one-colour bar with no colour falls back to class; a faded gradient fades its stops", () => {
+  const base = {id: "x", label: "X", format: 2, colours: Object.fromEntries(Th.TOKENS.map((k, i) => [k, Th.compile(Th.BUILTIN[0]).t[i]]))};
+  assert.strictEqual(Th.compile({...base, barColour: "one"}).s.barColour, "class");
+  const g = Th.compile({...base, barColour: "gradient", barStrength: 0.5});
+  assert.match(g.fx.vars["--blood-a"], /^rgba\(\d+,\d+,\d+,\.5\)$/);
+  assert.match(g.fx.vars["--blood-end"], /^#/);
+  assert.ok(!Th.FX_CLASSES.includes("fx-mebright"));
+});
+
+test("hidden icons hide spec icons only", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.strictEqual((ui.match(/<img class="(?:sk )?spec" src="icons\//g) || []).length, 4,
+    "every spec icon in a name cell and the details header has class spec");
+  assert.doesNotMatch(ui, /<img (?:class="sk" )?src="icons\/\$\{encodeURIComponent\((?:p\.|r\.)?spec\)/);
+  assert.match(html, /body\.fx-noicons td\.name img\.spec, body\.fx-noicons \.bl \.n img\.spec, body\.fx-noicons \.dhead \.who img\.spec \{ display: none; \}/);
+  assert.doesNotMatch(html, /fx-noicons td\.name img,/);
+});
+
+test("the look sent to plugins carries the theme's class colours", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const fn = ui.slice(ui.indexOf("function lookOf()"), ui.indexOf("const sentToPlugins"));
+  assert.match(fn, /prof: theme\.s\.prof/);
+});
+
+test("barStrength clamps to 0.2-1, as the theme check does", () => {
+  const base = {id: "x", label: "X", format: 2, colours: Object.fromEntries(Th.TOKENS.map((k, i) => [k, Th.compile(Th.BUILTIN[0]).t[i]]))};
+  assert.strictEqual(Th.compile({...base, barStrength: 0}).s.strength, 0.2);
+  assert.strictEqual(Th.compile({...base, barStrength: 0.1}).s.strength, 0.2);
+  assert.strictEqual(Th.compile({...base, barStrength: 0.5}).s.strength, 0.5);
+  assert.strictEqual(Th.compile({...base, barStrength: 3}).s.strength, 1);
+});
+
+test("a gradient with meBar same marks your row plain (fx-mesame); Break is unchanged", () => {
+  const base = {id: "x", label: "X", format: 2, colours: Object.fromEntries(Th.TOKENS.map((k, i) => [k, Th.compile(Th.BUILTIN[0]).t[i]]))};
+  assert.ok(Th.FX_CLASSES.includes("fx-mesame"));
+  assert.ok(Th.compile({...base, barColour: "gradient", meBar: "same"}).fx.classes.includes("fx-mesame"));
+  assert.ok(!Th.compile({...base, barColour: "gradient"}).fx.classes.includes("fx-mesame"), "gradient defaults to bright");
+  assert.ok(!Th.compile({...base, barColour: "gradient", meBar: "bright"}).fx.classes.includes("fx-mesame"));
+  assert.ok(!Th.compile({...base, meBar: "same"}).fx.classes.includes("fx-mesame"), "only with a gradient");
+  const brk = Th.compile(Th.BUILTIN.find(f => f.id === "break")).fx;
+  assert.ok(!brk.classes.includes("fx-mesame"));
+  assert.ok(brk.classes.includes("fx-blood"));
+});
+
+test("your name is white on your own and your bright gradient bar, in bars windows and tables", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /body\.fx-blood:not\(\.fx-mesame\) tr\.me td, body\.fx-blood:not\(\.fx-mesame\) \.bl\.me \{ color: #ffffff; font-weight: 600; \}/);
+  assert.match(html, /body\.fx-blood:not\(\.fx-mesame\) \.bl\.me \.n, body\.fx-blood:not\(\.fx-mesame\) tr\.me td\.name,\s*body\.fx-meown \.bl\.me \.n, body\.fx-meown tr\.me td\.name \{ color: #fff; \}/);
+  // It comes after the rules it has to beat at equal weight (meName, class names).
+  const white = html.indexOf("body.fx-meown .bl.me .n, body.fx-meown tr.me td.name");
+  assert.ok(white > html.indexOf("body.fx-mename tr.me td.name") && white > html.indexOf("body.fx-names td.name"));
 });

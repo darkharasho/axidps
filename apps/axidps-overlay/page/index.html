@@ -86,7 +86,7 @@
   /* The window names' font (a theme's s.tfont, else its own font). */
   .win:not(.bare) > .bar > b { font-family: var(--tfont, inherit); }
   /* Theme effects (themes.js compile turns a theme's effects into these body classes and the
-     variables they read; s.bars draws the row bars, rowBar). */
+     variables they read; the bar fields draw the row bars, themes.js rowBar). */
   /* nameEdge false: the class-colour edge on names steps aside, the bar and the spec icon carry the class. */
   body.fx-noedge td.name, body.fx-noedge .bl { border-left-color: transparent !important; }
   /* windowLight: a soft light from the top-left of each window (Obsidian's volcanic glass).
@@ -108,10 +108,14 @@
     height: 2px; pointer-events: none; background: var(--fx-edge) no-repeat;
     background-size: calc(var(--gw, 0px) * .64) 100%;
     background-position: calc(var(--gw, 0px) * .18 - var(--gx, 0px)) 0; }
+  /* names "class": names in their class colour (ui.js sets --pc beside the edge colour). */
+  body.fx-names td.name, body.fx-names .bl .n { color: var(--pc); }
+  /* icons "hidden": no spec icons (skill and boon icons stay). */
+  body.fx-noicons td.name img.spec, body.fx-noicons .bl .n img.spec, body.fx-noicons .dhead .who img.spec { display: none; }
   /* meName: your own name in another colour token. */
   body.fx-mename tr.me td.name, body.fx-mename .bl.me .n { color: var(--me-name); }
   /* bars "blood": the stops (--blood-*) burn brighter on your own row, where the text turns bold
-     white to read on them. */
+     white to read on them (not with meBar "same", fx-mesame: your row burns like the rest). */
   body.fx-blood tr.me, body.fx-blood .bl.me { --blood-a: var(--blood-me-a); --blood-b: var(--blood-me-b); --blood-end: var(--blood-me-end); }
   /* titleSeam: a short line under the window name, over the title bar's bottom border. */
   /* Longhands, not the background shorthand: a "fill" title bar keeps its colour under the seam. */
@@ -123,7 +127,13 @@
   body.fx-tscale .win:not(.bare) > .bar > b { font-size: calc(var(--tscale) * 1em * var(--title-scale, 1)); }
   /* icons "bleach": grey spec icons, brighter on your own row (Break). */
   body.fx-bleach td.name img, body.fx-bleach .bl .n img { filter: grayscale(1) brightness(1.4); opacity: .85; }
-  body.fx-blood tr.me td, body.fx-blood .bl.me { color: #ffffff; font-weight: 600; }
+  body.fx-blood:not(.fx-mesame) tr.me td, body.fx-blood:not(.fx-mesame) .bl.me { color: #ffffff; font-weight: 600; }
+  /* meBar "own": your bar in its own colour (rowBar draws it opaque), the text bold white on it. */
+  body.fx-meown tr.me td, body.fx-meown .bl.me { color: #ffffff; font-weight: 600; }
+  /* Your name stays white on those bars in bars windows and tables alike, over class-coloured
+     names, meName and the bars window's own-name colour. */
+  body.fx-blood:not(.fx-mesame) .bl.me .n, body.fx-blood:not(.fx-mesame) tr.me td.name,
+  body.fx-meown .bl.me .n, body.fx-meown tr.me td.name { color: #fff; }
   body.fx-bleach tr.me td.name img, body.fx-bleach .bl.me .n img { filter: grayscale(1) brightness(2); opacity: 1; }
   /* Fight state: a small chip after the title. */
   .bar .state { flex: 1; white-space: nowrap; overflow: hidden; color: var(--faint); font-size: calc(11px * var(--ts, 1)); }
@@ -1506,6 +1516,7 @@
 <script src="atlas.js"></script>
 <script src="hub-model.js"></script>
 <script src="themes.js"></script>
+<script src="themecheck.js"></script>
 <script src="icons-lucide.js"></script>
 <script src="readme.js"></script>
 <script src="sharing.js"></script>

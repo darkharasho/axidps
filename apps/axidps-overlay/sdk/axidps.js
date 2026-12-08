@@ -13,6 +13,8 @@
   // Mesmer, Necromancer, Revenant).
   const PROF = ["#888", "#72c1d9", "#ffd166", "#d09c59", "#8cdc82", "#c08f95", "#f68a87",
     "#b679d5", "#52a76f", "#d16e5a"];
+  const DEFAULT_PROF = Object.freeze(PROF.slice());
+  const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
   function fmt(n) {
     n = Number(n) || 0;
@@ -210,6 +212,7 @@ b, strong { font-weight: 600; }
       root.setProperty("--fs", Math.round((typeof st.fs === "number" ? st.fs : 12) * s * 100) / 100 + "px");
       root.setProperty("--rh", m.rh + "px");
       root.setProperty("--bh", m.bh + "px");
+      for (let i = 1; i < PROF.length; i++) root.setProperty("--prof-" + i, PROF[i]);
       if (doc.body) {
         doc.body.classList.toggle("compact", !!l.compact);
         doc.body.classList.toggle("caps", !!st.caps);
@@ -252,6 +255,12 @@ b, strong { font-weight: 600; }
           const ts = typeof m.textScale === "number" ? textSize(Math.round(m.textScale * 100)) / 100 : 1;
           const l = {theme: m.theme, tokens: m.tokens, style: m.style, opacity: m.opacity, compact: m.compact, rows: m.rows,
             textScale: ts, fonts: goodFonts(m.fonts).map(f => ({family: f.family, data: f.data}))};
+          // The class colours, in place (a plugin may hold PROF): a bad or missing one is the default.
+          for (let i = 0; i < PROF.length; i++) {
+            const c = Array.isArray(m.prof) ? m.prof[i] : undefined;
+            PROF[i] = typeof c === "string" && HEX.test(c) ? c : DEFAULT_PROF[i];
+          }
+          l.prof = PROF.slice();
           applyLook(l);
           emit("look", l);
           break;

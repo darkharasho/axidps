@@ -105,11 +105,17 @@ const axidpsThemes = (() => {
   //   fx-mename (--me-name): meName, your own name in that token
   //   fx-blood (--blood-a/-b/-end, --blood-me-a/-me-b/-me-end): bars "blood"; your own row burns
   //     brighter and its text turns bold white
+  //   fx-noicons: effects.icons "hidden", no spec icons
+  //   fx-names: names "class", names in their class colour
+  //   fx-meown (--me-bar): meBar "own", your own bar in meBarColour, your text bold white
+  //   fx-mesame: barColour "gradient" with meBar "same", your row without the bold white text
+  //   --prof-1..9: the class colours, always set
   //   fx-tsp (--tsp), fx-tscale (--tscale): titleSpacing (em) and titleScale, the window names
   const FX_CLASSES = ["fx-light", "fx-edge", "fx-seam", "fx-bleach", "fx-noedge", "fx-mename", "fx-blood",
-    "fx-tsp", "fx-tscale"];
+    "fx-tsp", "fx-tscale", "fx-noicons", "fx-names", "fx-meown", "fx-mesame"];
   const FX_VARS = ["--fx-light", "--fx-edge", "--fx-seam", "--fx-seam-line", "--me-name", "--blood-a", "--blood-b",
-    "--blood-end", "--blood-me-a", "--blood-me-b", "--blood-me-end", "--tsp", "--tscale"];
+    "--blood-end", "--blood-me-a", "--blood-me-b", "--blood-me-end", "--tsp", "--tscale", "--me-bar",
+    "--prof-1", "--prof-2", "--prof-3", "--prof-4", "--prof-5", "--prof-6", "--prof-7", "--prof-8", "--prof-9"];
   // Numeric fields: [s key, default (Midnight's), lo, hi], the ranges theme.rs clamps to.
   const NUMBERS = {size: ["fs", 12, 10, 15], corners: ["r", 10, 0, 16], controlCorners: ["rs", 6, 0, 10],
     border: ["bw", 1, 0, 2], rowHeight: ["rh", 21, 16, 26], titleHeight: ["bh", 32, 22, 40]};
@@ -173,14 +179,23 @@ const axidpsThemes = (() => {
         "--fx-seam-line": line || (s.bar === "line" ? "var(--accent-line)" : "var(--line)")});
     }
     if (e.icons === "bleach") on("fx-bleach");
+    if (e.icons === "hidden") on("fx-noicons");
+    if (s.names === "class") on("fx-names");
+    if (s.meBar === "own" && s.meBarColour) on("fx-meown", {"--me-bar": s.meBarColour});
     if (file.nameEdge === false) on("fx-noedge");
     if (typeof file.meName === "string" && TOKENS.includes(file.meName)) on("fx-mename", {"--me-name": `var(--${file.meName})`});
-    if (s.bars === "blood") {
+    if (s.barColour === "gradient") {
       const b = isObj(file.blood) && BLOOD.every(([k]) => isHex(file.blood[k])) ? file.blood : bloodStops(t);
-      on("fx-blood", Object.fromEntries(BLOOD.map(([k, v]) => [v, b[k].toLowerCase()])));
+      // Your own row's stops differ only with meBar "bright"; otherwise it burns like the rest.
+      const stops = s.meBar === "bright" ? b : {...b, meFrom: b.from, meTo: b.to, meEnd: b.end};
+      // Below full strength the bar's own stops fade (rgba); the bright ends stay solid.
+      const fade = (k, h) => (s.strength < 1 && !/end$/i.test(k) ? `rgba(${rgb(h).join(",")},${cssNum(+s.strength.toFixed(2))})` : h);
+      on("fx-blood", Object.fromEntries(BLOOD.map(([k, v]) => [v, fade(k, stops[k].toLowerCase())])));
+      if (s.meBar === "same") on("fx-mesame");
     }
     if (isNum(file.titleSpacing)) on("fx-tsp", {"--tsp": cssNum(clamp(file.titleSpacing, 0, 0.4)) + "em"});
     if (isNum(file.titleScale)) on("fx-tscale", {"--tscale": String(clamp(file.titleScale, 0.8, 1.4))});
+    for (let i = 1; i <= 9; i++) vars["--prof-" + i] = s.prof[i];
     return {classes, vars};
   }
 
@@ -208,11 +223,57 @@ const axidpsThemes = (() => {
     s.bar = pick(file.titleBar, ["flat", "fill", "line"]);
     s.rows = pick(file.rows, ["fill", "line", "row"]);
     if (file.caps === true) s.caps = true;
-    s.bars = pick(file.bars, ["plain", "glass", "blood"]);
+    // Format 2 keys, else the old `bars` (plain, glass, blood) mapped onto them.
+    const lower = v => (isHex(v) ? v.toLowerCase() : null);
+    const bars = pick(file.bars, ["plain", "glass", "blood"]);
+    const f2 = file.format === 2;
+    if (f2) {
+      s.barColour = pick(file.barColour, ["class", "one", "gradient"]);
+      s.finish = pick(file.finish, ["flat", "glass"]);
+    } else {
+      s.barColour = bars === "blood" ? "gradient" : "class";
+      s.finish = bars === "glass" ? "glass" : "flat";
+    }
+    s.strength = f2 && isNum(file.barStrength) ? clamp(file.barStrength, 0.2, 1)
+      : s.barColour === "gradient" ? 1 : s.finish === "glass" ? GLASS_STRENGTH : FLAT_STRENGTH;
+    s.barOne = f2 ? lower(file.barOne) : null;
+    if (s.barColour === "one" && !s.barOne) s.barColour = "class";
+    s.meBar = f2 && ["same", "bright", "own"].includes(file.meBar) ? file.meBar : s.barColour === "gradient" ? "bright" : "same";
+    s.meBarColour = f2 ? lower(file.meBarColour) : null;
+    if (s.meBar === "own" && !s.meBarColour) s.meBar = "same";
+    s.names = f2 && file.names === "class" ? "class" : "text";
+    const cc = f2 && isObj(file.classColours) ? file.classColours : {};
+    s.prof = ["#888", ...CLASSES.map((n, i) => lower(cc[n]) || DEFAULT_CLASS[i])];
     const l = isObj(file.look) ? file.look : {};
     const look = [isNum(l.opacity) ? clamp(l.opacity, 0.2, 1) : 0.94, isNum(l.blur) ? clamp(Math.round(l.blur), 0, 3) : 1];
     const label = typeof file.label === "string" && file.label ? file.label : file.id;
     return {id: file.id, label, t: t.map(v => (isHex(v) ? v.toLowerCase() : v)), s, look, fx: effects(file, t, s)};
+  }
+
+  // A row's bar as a CSS background. s: a compiled theme's s; col: the profession colour; frac: percent
+  // long; style "fill" | "line" | "row" (Line is the plain 2 px line); me: your own row.
+  const alphaHex = a => Math.round(clamp(a, 0, 1) * 255).toString(16).padStart(2, "0");
+  // "#rrggbb" 35% of the way to white.
+  const brighten = h => hex(rgb(h).map(c => Math.round(c + (255 - c) * 0.35)));
+  function rowBar(s, col, frac, style, me) {
+    if (style === "line") return `linear-gradient(to right, ${col} ${frac}%, transparent ${frac}%) left bottom / 100% 2px no-repeat`;
+    // The bright end: the bar's last 2% (at most its whole length).
+    const end = ink => `linear-gradient(to right, transparent ${Math.max(0, frac - 2)}%, ${ink} ${Math.max(0, frac - 2)}%, ${ink} ${frac}%, transparent ${frac}%)`;
+    const sheen = `linear-gradient(to bottom, rgba(255,255,255,.1), rgba(255,255,255,0) 75%) left top / ${frac}% 100% no-repeat`;
+    const glass = s.finish === "glass", own = !!(me && s.meBar === "own" && isHex(s.meBarColour));
+    const parts = [];
+    if (!own && s.barColour === "gradient") {
+      // The stops are CSS variables (--blood-*, fx-blood swaps them on your row).
+      parts.push(end("var(--blood-end)"));
+      if (glass) parts.push(sheen);
+      parts.push(`linear-gradient(to right, var(--blood-a) 0%, var(--blood-b) ${frac}%, transparent ${frac}%)`);
+    } else {
+      let c = own ? s.meBarColour : s.barColour === "one" && isHex(s.barOne) ? s.barOne : col;
+      if (!own && me && s.meBar === "bright" && isHex(c)) c = brighten(c);
+      if (glass) parts.push(end(c), sheen);
+      parts.push(`linear-gradient(to right, ${c}${own ? "ff" : alphaHex(s.strength)} ${frac}%, transparent ${frac}%)`);
+    }
+    return parts.join(", ");
   }
 
   // Set a compiled theme's effects on the page: `body` takes the classes, `style` (the root's) the
@@ -317,7 +378,16 @@ const axidpsThemes = (() => {
     return out.join(";");
   }
 
-  return {TOKENS, BUILTIN, FX_CLASSES, FX_VARS, compile, bloodStops, applyFx, familyName, checkFonts, fontFaceCss, packFamilies,
+  // The professions in id order 1-9 (as a theme's classColours names them), the colours a theme gets
+  // when it sets none, and how strongly a flat / glass bar mixes into the background (the old 38 / 55
+  // hex alphas). The same as theme.rs; themecheck.js re-exports them.
+  const CLASSES = ["guardian", "warrior", "engineer", "ranger", "thief", "elementalist", "mesmer", "necromancer",
+    "revenant"];
+  const DEFAULT_CLASS = ["#72c1d9", "#ffd166", "#d09c59", "#8cdc82", "#c08f95", "#f68a87", "#b679d5", "#52a76f",
+    "#d16e5a"];
+  const FLAT_STRENGTH = 56 / 255, GLASS_STRENGTH = 85 / 255;
+
+  return {TOKENS, CLASSES, DEFAULT_CLASS, FLAT_STRENGTH, GLASS_STRENGTH, BUILTIN, FX_CLASSES, FX_VARS, compile, bloodStops, rowBar, applyFx, familyName, checkFonts, fontFaceCss, packFamilies,
     allThemes, resolveTheme, themeFonts, scopeVars};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemes;

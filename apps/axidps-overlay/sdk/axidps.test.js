@@ -769,3 +769,27 @@ test("a pack theme's fonts reach the frame from look, as @font-face rules (safe 
   assert.deepStrictEqual(got.fonts, []);
   assert.doesNotMatch(styles[styles.length - 1].textContent, /font-face/);
 });
+
+test("class colours follow the theme: PROF in place, --prof-N set, defaults restored", () => {
+  const w = fakeWin();
+  const { vars } = lookDoc(w);
+  const sdk = makeSdk(w);
+  const before = kit.PROF;
+  let got = null;
+  sdk.on("look", l => { got = l; });
+  const prof = ["#888", "#00ff00", "#abc", "nope", "#8cdc82", "#c08f95", "#f68a87", "#b679d5", "#52a76f", "#d16e5a"];
+  w.fromPage(Object.assign({}, LOOK, { prof }));
+  assert.strictEqual(kit.PROF, before, "the same array object");
+  assert.strictEqual(kit.PROF[1], "#00ff00");
+  assert.strictEqual(kit.profColor(1), "#00ff00");
+  assert.strictEqual(kit.PROF[2], "#abc");
+  assert.strictEqual(kit.PROF[3], "#d09c59", "a bad colour falls back to the default");
+  assert.strictEqual(vars["--prof-1"], "#00ff00");
+  assert.strictEqual(vars["--prof-3"], "#d09c59");
+  assert.strictEqual(got.prof[1], "#00ff00");
+  w.fromPage(LOOK);
+  assert.strictEqual(kit.PROF, before);
+  assert.strictEqual(kit.PROF[1], "#72c1d9");
+  assert.strictEqual(vars["--prof-1"], "#72c1d9");
+  assert.strictEqual(got.prof[1], "#72c1d9");
+});

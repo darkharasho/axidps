@@ -736,6 +736,7 @@ const axidpsHub = (() => {
   // "right"), rows (Row bars: "fill" | "line" | "row"; default the theme's), compact, label (the
   // window name; default the theme's label), cls (more classes), bar(colour, percent): a row bar's
   // CSS background for the theme's glass or blood bars (ui.js rowBar).
+  const plainBar = s => s.barColour === "class" && s.finish === "flat" && s.strength === themesLib().FLAT_STRENGTH;
   function themeSampleHtml(t, o = {}) {
     const names = o.names !== false, title = o.title === true;
     const align = {center: "center", right: "flex-end"}[o.align] || "flex-start";
@@ -744,8 +745,9 @@ const axidpsHub = (() => {
     const bar = names ? `<div class="bar" style="justify-content:${align}"><b>${esc(label)}</b>` +
       (title ? `<span class="pvst">in combat 1:24</span>` : "") + `</div>` : "";
     const rows = SAMPLE_ROWS.map(([n, v, f], i) => {
-      // A theme's own bar look (s.bars) shows here as in the windows; Line stays the thin line.
-      const fx = t.s.bars !== "plain" && style !== "line" && typeof o.bar === "function";
+      // A theme's own bar look (anything but flat class colour at the usual strength) shows here as
+      // in the windows; Line stays the thin line.
+      const fx = !plainBar(t.s) && style !== "line" && typeof o.bar === "function";
       const b = `<i${fx ? ` class="fx"` : ""} style="width:${f * 100}%;background:${fx ? o.bar(SAMPLE_COLOURS[i], 100) : SAMPLE_COLOURS[i]}"></i>`;
       return `<div class="pvr">${whole ? b : ""}<span class="pvn">${i + 1}</span>` +
         `<span class="pvname">${whole ? "" : b}<span>${n}</span></span><span>${v.toFixed(2)}M</span></div>`;
