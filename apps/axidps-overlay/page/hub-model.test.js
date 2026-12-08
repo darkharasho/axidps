@@ -244,10 +244,10 @@ test("rows under a standing approval aren't unchecked", () => {
 
 test("optionNav lists built-ins then plugin pages", () => {
   const n = H.optionNav([{ fullId: "a/s", title: "Tag Colours", icon: "grid", on: true }], "look");
-  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "profiles", "counted", "hotkeys", "notifications", "gw2api", "addons", "updates", "p:a/s"]);
-  assert.deepStrictEqual(n.items.slice(0, 8).map(i => i.label), ["Look", "Profiles", "Counting and logs", "Hotkeys", "Notifications", "GW2 API keys", "arcdps & Nexus", "Updates"]);
-  assert.strictEqual(n.items[8].label, "Tag Colours");
-  assert.strictEqual(n.items[8].group, "Plugins");
+  assert.deepStrictEqual(n.items.map(i => i.id), ["look", "profiles", "counted", "hotkeys", "notifications", "gw2api", "addons", "updates", "theme", "p:a/s"]);
+  assert.deepStrictEqual(n.items.slice(0, 9).map(i => i.label), ["Look", "Profiles", "Counting and logs", "Hotkeys", "Notifications", "GW2 API keys", "arcdps & Nexus", "Updates", "Theme editor"]);
+  assert.strictEqual(n.items[9].label, "Tag Colours");
+  assert.strictEqual(n.items[9].group, "Plugins");
   assert.strictEqual(n.items[0].group, undefined);
   assert.strictEqual(n.sel, "look");
 });
@@ -562,6 +562,17 @@ test("pageFallback keeps live pages and falls back for gone ones", () => {
   assert.strictEqual(H.pageFallback("accounts", ctx), "accounts");
   assert.strictEqual(H.pageFallback("bogus", ctx), "windows");
   assert.strictEqual(H.pageFallback("win:x"), "windows");
+});
+
+test("theme:<id> is the theme editor's page, under Appearance", () => {
+  assert.deepStrictEqual(H.pageKind("theme:my-blue"), {kind: "theme", id: "my-blue"});
+  assert.strictEqual(H.sidebarFor("theme:my-blue"), "appearance");
+  assert.strictEqual(H.homePage("theme:my-blue"), "appearance");
+  assert.strictEqual(H.pageFallback("theme:my-blue", {themes: ["my-blue"]}), "theme:my-blue");
+  assert.strictEqual(H.pageFallback("theme:gone", {themes: ["my-blue"]}), "appearance");
+  assert.strictEqual(H.pageFallback("theme:x"), "appearance");
+  assert.strictEqual(H.pageFor("theme:my-blue"), "theme:my-blue");
+  assert.strictEqual(H.themePageTitle("My blue"), "Appearance › My blue");
 });
 
 test("pageFor maps old tab and Options names", () => {

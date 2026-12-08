@@ -4,7 +4,8 @@
 // handle(state, action) is the one place every control goes through.
 //
 // state: {file, tab, advanced: {colours, bars}, problems (the check's, kept by handle), note,
-//   host: {publish, online}, busy: "save" | "open" | undefined (a host dialog is pending)}.
+//   host: {publish, online}, busy: "save" | "open" | undefined (a host dialog is pending),
+//   use (the windows wear another theme: a Use this theme button by the sample)}.
 // Controls carry data-ted (the action kind), data-path, and data-v on segmented buttons; sliders
 // and colour inputs carry their value, sliders a data-num. The wiring passes {kind, path, value}.
 // Plain browser JS; a global in the page, module.exports in Node.
@@ -193,11 +194,13 @@ const axidpsThemeEditor = (() => {
   function html(state, G) {
     const tab = TAB_HTML[state.tab] ? state.tab : "colours";
     const problems = Array.isArray(state.problems) ? state.problems : problemsOf(state.file, state.packFonts);
+    // state.use: the windows wear another theme, so only the sample shows the changes.
+    const use = state.use ? `<p class="gfoot tedhint">Your windows use another theme. ${btn("use", "Use this theme")}</p>` : "";
     const strip = `<div class="seg ttabs" data-tabs>${TABS.map(([id, l]) =>
       `<button data-ted="tab" data-v="${id}"${id === tab ? ' class="on"' : ""}>${esc(l)}</button>`).join("")}</div>`;
     return `<div class="ted">${toolbar(state, problems)}<div class="tedcols"><div class="tedleft">${strip}` +
       `${state.note ? `<p class="gfoot tednote">${esc(state.note)}</p>` : ""}${TAB_HTML[tab](state, G)}</div>` +
-      `<div class="tedright">${sample(state.file)}${check(state, problems)}</div></div></div>`;
+      `<div class="tedright">${sample(state.file)}${use}${check(state, problems)}</div></div></div>`;
   }
 
   // ---- the reducer ----------------------------------------------------------------------------
@@ -267,6 +270,19 @@ const axidpsThemeEditor = (() => {
     return {state: next, changed};
   }
 
-  return {html, sample, handle, TABS};
+  // fn(latest) `ms` after the last call; .flush() sends a pending call at once and cancels the
+  // timer; .cancel() drops it; .pending() says whether one is waiting. `clock` ({now, set, clear}) is for tests.
+  function debounce(fn, ms, clock) {
+    const c = clock || {now: () => Date.now(), set: (f, t) => setTimeout(f, t), clear: t => clearTimeout(t)};
+    let timer = null, has = false, last;
+    const fire = () => { timer = null; if (!has) return; has = false; const v = last; last = undefined; fn(v); };
+    const d = v => { last = v; has = true; if (timer) c.clear(timer); timer = c.set(fire, ms); };
+    d.flush = () => { if (timer) { c.clear(timer); timer = null; } fire(); };
+    d.pending = () => has;
+    d.cancel = () => { if (timer) { c.clear(timer); timer = null; } has = false; last = undefined; };
+    return d;
+  }
+
+  return {html, sample, handle, debounce, TABS};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemeEditor;

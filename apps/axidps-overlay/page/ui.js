@@ -114,10 +114,12 @@ function applyTheme() {
   // The theme's effects, the last theme's cleared.
   axidpsThemes.applyFx(theme.fx, document.body, root);
   root.setProperty("--tfont", st.tfont || st.font);
-  // Fonts load asynchronously: lay out and report again once they have.
-  setTimeout(renderAll, 300);
-  setTimeout(renderAll, 1500);
+  // Fonts load asynchronously: lay out and report again once they have (the last call's two only:
+  // the theme editor applies the theme on every frame of a drag).
+  clearTimeout(fontRender[0]); clearTimeout(fontRender[1]);
+  fontRender = [setTimeout(renderAll, 300), setTimeout(renderAll, 1500)];
 }
+let fontRender = [0, 0];
 // The text size and compact mode for the meter windows (index.html: `.win:not(.bare)` reads these;
 // the hub, Arrange's banner and the axidps button are bare and keep their sizes).
 let appliedText = "";
@@ -420,7 +422,9 @@ const toHost = (() => {
   if (m) history.replaceState(null, "", location.pathname + location.search);
   return text => console.log(prefix + text);
 })();
-function send(obj) { toHost(JSON.stringify(obj)); }
+// The browser demo answers some messages itself (demoHost, set in the ?demo block); true when it did.
+let demoHost = null;
+function send(obj) { if (!HOSTED && demoHost && demoHost(obj)) return; toHost(JSON.stringify(obj)); }
 // index.html?test (the harness): plugin windows' status and error counts go to the host log.
 const TEST = /(?:^\?|&)test(?:[&=]|$)/.test(location.search);
 // index.html?demo&onscreen (the workbench): each window drawn where the game would show it, not at
@@ -694,7 +698,7 @@ function setOpen(w, on, how = "player") {
   if (on && w.id === "hub") pluginHost.storeOpen();
   // Closed, the hub drops an open menu: it would keep taking the player's keys. Opened, it asks
   // again for what its page shows (as arriving there does).
-  if (w === hub && !on) { ui.popout = null; hub.popOpen = null; }
+  if (w === hub && !on) { ui.popout = null; hub.popOpen = null; tedSave.flush(); }
   if (w === hub && on && !isOpen(w) && w.nav) { hubPageAsk(w.nav.page); heroVisit(w.nav.page, true); }
   if (w.def.session) ui.session[w.id] = on;
   else { saved.open[w.key] = on; save(); }
@@ -1004,7 +1008,7 @@ function report() {
   if (anchored) save();
   const msg = JSON.stringify({windows, edit_seq: ui.editSeq, hide_zones: !!saved.hideZones,
     // A sheet or an open menu takes Enter and Esc too (hubKey), so the DLL hands them over.
-    text_focus: (!!ui.text || !!hub.ask || !!hub.popOpen) && isOpen(hub), snap_gap: snapGap(), click_keys: saved.clickKeys || ""});
+    text_focus: (!!ui.text || !!hub.ask || !!hub.popOpen || !!(ted && ted.state.popOpen)) && isOpen(hub), snap_gap: snapGap(), click_keys: saved.clickKeys || ""});
   if (msg !== lastReport) { lastReport = msg; toHost(msg); }
 }
 
@@ -3283,7 +3287,7 @@ const DESTRUCTIVE = /^(remove|uninstall|replace|delete|reset)\b/i;
 function hubKey(k) {
   if (hub.ask) {
     if (k !== "Enter" && k !== "Escape") return true;
-    if (k === "Enter" && DESTRUCTIVE.test(hub.ask.ok)) return true;
+    if (k === "Enter" && (DESTRUCTIVE.test(hub.ask.ok) || hub.ask.noEnter)) return true;
     const a = hub.ask;
     hub.ask = null;
     renderAll();
@@ -3292,6 +3296,10 @@ function hubKey(k) {
   }
   if (hub.popOpen) {
     if (k === "Enter" || k === "Escape") { hub.popOpen = null; renderAll(); }
+    return true;
+  }
+  if (ted && ted.state.popOpen) {
+    if (k === "Enter" || k === "Escape") { ted.state = Object.assign({}, ted.state, {popOpen: null}); renderAll(); }
     return true;
   }
   return false;
@@ -3326,8 +3334,11 @@ function textKey(k) {
 // click outside still cancel everything.
 // A text that starts with a question ("Remove the key Main? Plugins …") shows it as the sheet's title.
 // An answer that removes something (Remove, Uninstall, Replace) is red.
+// text: "Question? The rest." (split at the first "?"), or {title, body} when the title itself may
+// hold a "?" (a theme's or profile's name).
 function hubConfirm(text, ok, yes, no, noLabel, cancel) {
-  hub.ask = {text: String(text), ok: String(ok), yes, no: typeof no === "function" ? no : null, noLabel: String(noLabel || "Cancel"),
+  const tb = text && typeof text === "object" ? {title: String(text.title), body: String(text.body || "")} : {};
+  hub.ask = {text: tb.title !== undefined ? "" : String(text), ...tb, ok: String(ok), yes, no: typeof no === "function" ? no : null, noLabel: String(noLabel || "Cancel"),
     cancel: typeof cancel === "function" ? cancel : null};
   renderAll();
 }
@@ -3693,13 +3704,14 @@ function themeAction(act, id) {
   }
   if (act === "file") {
     if (ui.thBusy) return;
-    ui.thBusy = true;
+    thBusyOn();
     send({themeFile: {save: f}});
     renderAll();
     return;
   }
   if (act === "del") {
-    hubConfirm(`Delete ${label}? This can't be undone.`, "Delete", () => {
+    hubConfirm({title: `Delete ${label}?`, body: "This can't be undone."}, "Delete", () => {
+      if (ted && ted.id === f.id) { tedSave.cancel(); ted = null; }
       send({myTheme: {remove: f.id}});
       myThemeList = myThemeList.filter(m => m.file.id !== f.id);
       if (saved.theme === id) pickTheme("midnight"); else renderAll();
@@ -3719,7 +3731,17 @@ function importTheme(msg) {
   ui.thMsg = "";
   hubConfirm(`Import a theme? ${msg || "Paste a theme code someone sent you, or open a theme file."}`, "Paste a code",
     () => send({themePaste: true}),
-    () => { ui.thBusy = true; send({themeFile: "open"}); renderAll(); }, "Open a file…");
+    () => { thBusyOn(); send({themeFile: "open"}); renderAll(); }, "Open a file…");
+  // The host reads the clipboard only right after a click, so Enter doesn't press Paste a code.
+  hub.ask.noEnter = true;
+}
+// A host dialog is open (Save file…, Open a file…): their buttons wait. If the host never answers,
+// they come back after a minute.
+let thBusyTimer = 0;
+function thBusyOn() {
+  ui.thBusy = true;
+  clearTimeout(thBusyTimer);
+  thBusyTimer = setTimeout(() => { if (ui.thBusy) { ui.thBusy = false; renderAll(); } }, 60000);
 }
 // A theme from a code or a file: added to My themes; one with the same id as a My theme asks
 // Replace (same id) or Keep both (a free id and label, never overwriting).
@@ -3727,7 +3749,7 @@ function importedTheme(r) {
   if (r.error) { importTheme(TE.importMessage(r.error)); return; }
   const f = r.file, have = myFiles().find(x => x.id === f.id);
   if (!have) { addMyTheme(f, `Added ${f.label} to My themes.`); return; }
-  hubConfirm(`Replace ${have.label}? You already have this theme in My themes. Replace it, or keep both.`, "Replace",
+  hubConfirm({title: `Replace ${have.label}?`, body: "You already have this theme in My themes. Replace it, or keep both."}, "Replace",
     () => {
       ui.thMsg = `Replaced ${have.label}.`;
       send({myTheme: {save: f}});
@@ -3737,6 +3759,111 @@ function importedTheme(r) {
       const l = myFiles(), both = Object.assign({}, f, {id: TE.freeId(l, f.id), label: TE.freeLabel(l, f.label)});
       addMyTheme(both, `Added ${both.label} to My themes.`);
     }, "Keep both");
+}
+
+// ---- the theme editor: a hub page of its own (theme:<id>, Appearance › <name>) ----------------
+// axidpsThemeEditor draws it and its `handle` takes every control. Changes save 400 ms after the
+// last one (and at once on Back, leaving the page or closing the hub); while the theme is the one
+// in use the player's windows follow along, at most once a frame.
+const TED = axidpsThemeEditor;
+let ted = null; // {id, state, live: a slider or colour picker is being dragged}
+const tedSave = TED.debounce(file => send({myTheme: {save: file}}), 400);
+let tedFrame = 0;
+const tedInUse = () => !!ted && saved.theme === "my/" + ted.id;
+// The editor for My theme `id`, from the list (null if it isn't there).
+function tedOpen(id) {
+  if (ted && ted.id === id) return ted;
+  tedLeave();
+  const m = myThemeList.find(x => String(x.file.id) === id);
+  if (!m) return null;
+  ted = {id, live: false, state: {file: m.file, tab: "colours", advanced: {}, host: {publish: false}}};
+  return ted;
+}
+// Leaving the editor: what's waiting is saved now.
+function tedLeave() {
+  tedSave.flush();
+  ted = null;
+}
+// The list keeps the file being edited: the theme cards and the windows (resolveTheme) use it.
+function tedKeep(file) {
+  myThemeList = myThemeList.map(m => (String(m.file.id) === ted.id ? Object.assign({}, m, {file, problems: ted.state.problems || []}) : m));
+}
+function tedAct(a, live) {
+  if (!ted) return;
+  const f = ted.state.file;
+  if (a.kind === "copy") { ui.thMsg = ""; ui.copyFor = "theme"; send({copyText: TE.toCode(f)}); renderAll(); return; }
+  if (a.kind === "save") {
+    if (ui.thBusy) return;
+    tedSave.flush();
+    ui.thMsg = "";
+    thBusyOn();
+    send({themeFile: {save: f}});
+    renderAll();
+    return;
+  }
+  if (a.kind === "use") { tedSave.flush(); pickTheme("my/" + ted.id); return; }
+  if (a.kind === "publish") return;
+  const r = TED.handle(ted.state, a);
+  ted.state = r.state;
+  ted.live = !!live;
+  if (r.changed) {
+    ui.thMsg = "";
+    tedKeep(r.state.file);
+    tedSave(r.state.file);
+    if (tedInUse() && !tedFrame) tedFrame = requestAnimationFrame(() => { tedFrame = 0; applyTheme(); });
+  }
+  renderAll();
+}
+// The page (renderAll): whole, or while a slider or colour picker is dragged everything but the
+// controls (replacing those would drop the drag): the toolbar, the sample, the check and the
+// sliders' numbers.
+function renderTed(w) {
+  const el = w.body.querySelector(".tedhost");
+  const k = axidpsHub.pageKind(w.nav.page);
+  if (k.kind !== "theme" || ui.popout || !tedOpen(k.id)) { if (ted) tedLeave(); putHtml(el, ""); return; }
+  const st = Object.assign({}, ted.state, {busy: ui.thBusy ? "save" : undefined, note: ui.thMsg || ted.state.note,
+    use: !tedInUse()});
+  const html = TED.html(st, G);
+  if (!ted.live || !el.firstElementChild) { putHtml(el, html); return; }
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  for (const sel of [".tedbar", ".tedright", ".tednote"]) {
+    const from = tpl.content.querySelector(sel), to = el.querySelector(sel);
+    if (from && to && to.innerHTML !== from.innerHTML) to.replaceWith(from);
+  }
+  tpl.content.querySelectorAll(".tsl input[data-path]").forEach(i => {
+    const b = el.querySelector(`.tsl input[data-path="${CSS.escape(i.dataset.path)}"] + b`);
+    if (b) b.textContent = i.nextElementSibling ? i.nextElementSibling.textContent : "";
+  });
+  tpl.content.querySelectorAll(".tsw input[data-path]").forEach(i => {
+    const lab = el.querySelector(`.tsw input[data-path="${CSS.escape(i.dataset.path)}"]`);
+    if (!lab) return;
+    const sw = lab.parentNode, nw = i.parentNode;
+    sw.querySelector("i").style.background = nw.querySelector("i").style.background;
+    sw.querySelector("code").textContent = nw.querySelector("code").textContent;
+  });
+  el._html = null;
+}
+// The editor's clicks: data-ted names the action, data-path what it changes, data-v (on the
+// control or the button inside it) the value. Advanced (G.disc) and the font menu (G.pop) are the
+// editor's own, not the hub's.
+function tedClick(e) {
+  const t = e.target;
+  const d = t.closest("[data-gdisc]");
+  if (d) { e.stopPropagation(); tedAct({kind: "advanced", value: d.dataset.gdisc}); return; }
+  const po = t.closest("[data-popopen]");
+  if (po) { tedAct({kind: "pop", value: po.dataset.popopen}); return; }
+  const el = t.closest("[data-ted]");
+  if (!el || el.tagName === "INPUT" || el.disabled) return;
+  const v = el.hasAttribute("data-v") ? el : t.closest("[data-v]");
+  if (el.classList.contains("seg") && (!v || !el.contains(v))) return;
+  tedAct({kind: el.dataset.ted, path: el.dataset.path, value: v ? v.dataset.v : undefined});
+}
+// Sliders and colour pickers: live while dragged, the whole page again when let go.
+function tedInput(e, done) {
+  const i = e.target;
+  if (!i.matches || !i.matches("input[data-ted]")) return;
+  tedAct({kind: i.dataset.ted, path: i.dataset.path, value: i.hasAttribute("data-num") ? Number(i.value) : i.value}, !done);
 }
 
 // ---- the Custom windows tab (the builder): a card per window --------------------------------
@@ -5218,6 +5345,7 @@ function heroVisit(p, opened) {
 function hubArrive(w, back) {
   if (pluginHost.binding) pluginHost.bindStart(null);
   const p = w.nav.page;
+  if (ted && p !== "theme:" + ted.id) tedLeave();
   heroVisit(p, false);
   demoSync({page: p});
   const home = axidpsHub.homePage(p);
@@ -5235,7 +5363,7 @@ function hubArrive(w, back) {
 // Is `page` still there (a window or plugin can go while it is in the history)?
 const hubCtx = w => ({windows: windowItems().map(i => i.id),
   plugins: pluginHost.list.filter(p => p && typeof p === "object").map(p => String(p.id)), store: w.storeIds || [],
-  packs: pluginHost.packs()});
+  packs: pluginHost.packs(), themes: myThemeList.map(m => String(m.file.id))});
 function hubPageOk(w, page) {
   return axidpsHub.pageFallback(page, hubCtx(w)) === page;
 }
@@ -5256,7 +5384,8 @@ function hubShow(w, pages) {
   else if (k.kind === "plugin") {
     const pg = pages.find(x => x && String(x.id) === k.id);
     if (pg) w.opt = "p:" + pg.fullId;
-  } else if (OPT_PAGE[p]) w.opt = OPT_PAGE[p];
+  } else if (k.kind === "theme") w.opt = "theme";
+  else if (OPT_PAGE[p]) w.opt = OPT_PAGE[p];
   w.plug = k.kind === "plugin" ? k.id : null;
   w.tab = tab;
   if (open !== (w.storeOpen || null)) {
@@ -5270,6 +5399,10 @@ function hubTitle(w) {
   const p = w.nav.page, k = axidpsHub.pageKind(p);
   if (k.kind === "page") return axidpsHub.PAGE_TITLE[p];
   if (k.kind === "win") { const it = windowItems().find(i => i.id === k.id); return it ? it.name : ""; }
+  if (k.kind === "theme") {
+    const m = ted && ted.id === k.id ? ted.state.file : (myThemeList.find(x => String(x.file.id) === k.id) || {}).file;
+    return axidpsHub.themePageTitle(m && m.label || k.id);
+  }
   const row = (w.storeRows || []).find(r => r.id === k.id);
   const pl = pluginHost.list.find(x => x && String(x.id) === k.id);
   return (row && row.title) || (pl && String(pl.name || pl.id)) || "";
@@ -5583,6 +5716,8 @@ const hub = defineWindow({
       G.group("", [G.row("Name size", `<div class="seg" data-look="titleSize">${axidpsText.SIZES.map(([v, label]) =>
         `<button data-v="${v}" data-tip="${v}%">${label}</button>`).join("")}</div>`, {anchor: "name-size"})]) +
       `</div></div>` +
+      // The theme editor (theme:<id>): renderTed draws it.
+      `<div class="opage" data-op="theme"><div class="tedhost"></div></div>` +
       // Profiles
       `<div class="opage" data-op="profiles"><div class="gsp"></div><div class="profs" data-anchor="profiles"></div>` +
       `<p class="gfoot">A profile keeps which windows show, where, and how they look. Tie one to a character to switch in when you play it.</p></div>` +
@@ -5712,6 +5847,11 @@ const hub = defineWindow({
     // An open pop-up menu (G.pop) closes on a click anywhere else.
     w.body.addEventListener("mousedown", e => {
       if (w.popOpen && !(e.target.closest && e.target.closest(".seg.pop"))) { w.popOpen = null; renderAll(); }
+      // The theme editor's font menu the same way.
+      if (ted && ted.state.popOpen && !(e.target.closest && e.target.closest(".tedhost .seg.pop"))) {
+        ted.state = Object.assign({}, ted.state, {popOpen: null});
+        renderAll();
+      }
     }, true);
     // The sidebar, and any button that names a page (data-page), go there; back and forward skip
     // pages that have gone since. A disclosure (G.disc) opens and closes.
@@ -5982,6 +6122,10 @@ const hub = defineWindow({
       if (t) pickTheme(t.dataset.theme);
     };
     q("[data-thimport]").onclick = () => importTheme();
+    const th = q(".tedhost");
+    th.onclick = tedClick;
+    th.addEventListener("input", e => tedInput(e, false));
+    th.addEventListener("change", e => tedInput(e, true));
     w.body.querySelectorAll(".seg").forEach(sg => sg.onclick = e => {
       const po = e.target.closest("[data-popopen]");
       if (po) { w.popOpen = w.popOpen === po.dataset.popopen ? null : po.dataset.popopen; renderAll(); return; }
@@ -6221,6 +6365,7 @@ const hub = defineWindow({
     if (finding) w.body.querySelector(".ptitle").textContent = "Search";
     if (w.tab === "windows") renderWindows(w);
     renderOptions(w);
+    renderTed(w);
     w.nUpd = renderPlugins(w);
     putHtml(w.body.querySelector(".sfind"), findFieldHtml(w));
     putHtml(w.body.querySelector(".snav"), sidebarHtml(w));
@@ -6235,8 +6380,9 @@ const hub = defineWindow({
     const ask = w.body.querySelector(".ask");
     ask.classList.toggle("on", !!w.ask);
     if (w.ask) {
-      const m = /^([^?]+\?)\s+(.+)$/s.exec(w.ask.text);
-      ask.querySelector("h3").textContent = m ? m[1] : w.ask.text;
+      const m = w.ask.title !== undefined ? (w.ask.body ? [, w.ask.title, w.ask.body] : null)
+        : /^([^?]+\?)\s+(.+)$/s.exec(w.ask.text);
+      ask.querySelector("h3").textContent = m ? m[1] : w.ask.title !== undefined ? w.ask.title : w.ask.text;
       ask.querySelector("p").textContent = m ? m[2] : "";
       ask.querySelector("p").style.display = m ? "" : "none";
       const yes = ask.querySelector('[data-ask="yes"]');
@@ -6853,6 +6999,8 @@ window.axidps = {
   // applied again if it changed; a theme just made opens in the editor once it's here.
   myThemes(list) {
     myThemeList = Array.isArray(list) ? list.filter(m => m && typeof m === "object" && m.file && typeof m.file === "object") : [];
+    // The theme open in the editor is as the editor has it (a later change may not be saved yet).
+    if (ted && myThemeList.some(m => String(m.file.id) === ted.id)) tedKeep(ted.state.file);
     const now = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList, myThemeList);
     if (JSON.stringify(now) !== JSON.stringify(theme)) applyTheme();
     const next = ui.thOpenNext;
@@ -6951,6 +7099,35 @@ function sampleCursors() {
 }
 
 if (DEMO.includes("demo")) {
+  // The demo's host for My themes, the clipboard and theme files: kept in memory, answered a little
+  // late like the real one, so the whole flow can be clicked through in the browser.
+  if (!HOSTED) {
+    let mine = [], clip = "", fileText = "";
+    const later = fn => setTimeout(fn, 30);
+    const list = () => mine.map(file => {
+      const r = axidpsThemeCheck.check(JSON.stringify(file), []);
+      return {file, problems: r.ok ? [] : r.problems};
+    });
+    demoHost = m => {
+      if (m.myTheme && typeof m.myTheme === "object") {
+        const {save: f, remove: id} = m.myTheme;
+        if (f) { const i = mine.findIndex(x => x.id === f.id); if (i < 0) mine.push(f); else mine[i] = f; }
+        if (id) mine = mine.filter(x => x.id !== id);
+        later(() => axidps.myThemes(list()));
+        return true;
+      }
+      if (typeof m.copyText === "string") { clip = m.copyText; later(() => axidps.profileCopied(true)); return true; }
+      if (m.themePaste) { later(() => axidps.themePasted(clip || null)); return true; }
+      if (m.profilePaste) { later(() => axidps.profilePasted(clip || null)); return true; }
+      if (m.themeFile && typeof m.themeFile === "object" && m.themeFile.save) {
+        fileText = JSON.stringify(m.themeFile.save, null, 2);
+        later(() => axidps.themeFileSaved(true));
+        return true;
+      }
+      if (m.themeFile === "open") { later(() => axidps.themeFileOpened(fileText ? {text: fileText} : {cancelled: true})); return true; }
+      return false;
+    };
+  }
   // &screen=2560x1440: the game's screen size (the windows' room and the hub's size follow it).
   const sz = /screen=(\d+)x(\d+)/.exec(DEMO);
   if (sz) axidps.screen(Number(sz[1]), Number(sz[2]));

@@ -197,3 +197,46 @@ test("index.html: every fx rule lists the sample, and body rules skip it", () =>
   for (const sel of body) assert.ok(sel.includes(":not(.tsamp *)"), sel);
   assert.ok(css.includes(".hub .mkpv.big.tedpv"));
 });
+
+test("debounce: ten changes 50 ms apart send once, with the last file; flush sends at once", () => {
+  let now = 0;
+  const timers = [];
+  const clock = {
+    now: () => now,
+    set: (fn, ms) => { const t = {fn, at: now + ms, live: true}; timers.push(t); return t; },
+    clear: t => { if (t) t.live = false; },
+  };
+  const run = to => {
+    now = to;
+    for (const t of timers.slice()) if (t.live && t.at <= now) { t.live = false; t.fn(); }
+  };
+  const sent = [];
+  const d = T.debounce(f => sent.push(f), 400, clock);
+  for (let i = 0; i < 10; i++) { run(i * 50); d(i); }
+  run(450 + 399);
+  assert.deepStrictEqual(sent, []);
+  run(450 + 400);
+  assert.deepStrictEqual(sent, [9]);
+  run(5000);
+  assert.deepStrictEqual(sent, [9], "no second send");
+
+  d("a"); d("b");
+  d.flush();
+  assert.deepStrictEqual(sent, [9, "b"], "flush sends the latest at once");
+  run(10000);
+  assert.deepStrictEqual(sent, [9, "b"], "flush cancelled the timer");
+  d.flush();
+  assert.deepStrictEqual(sent, [9, "b"], "flush with nothing pending sends nothing");
+  assert.strictEqual(d.pending(), false);
+  d("c");
+  assert.strictEqual(d.pending(), true);
+  d.cancel();
+  run(20000);
+  d.flush();
+  assert.deepStrictEqual(sent, [9, "b"], "cancel drops the pending call");
+});
+
+test("a theme not in use offers Use this theme by the sample", () => {
+  assert.ok(page(midnight(), "colours", {use: true}).includes('data-ted="use"'));
+  assert.ok(!page(midnight(), "colours", {}).includes('data-ted="use"'));
+});
