@@ -37,8 +37,9 @@ const chartPads = () => [Math.round(40 * textScale()), Math.round(16 * textScale
 //   s.rows: meter row bars "fill" (behind the name) | "line" (thin bar under it)
 //   s.caps: uppercase titles and headers
 //   s.tfont: the window names' font, when not s.font (Cinzel is bundled for this)
-//   s.bars: the row bar look in Full and Whole row (rowBar): "plain", "glass" a class-colour bar
-//     with a sheen and a bright end, "blood" a dark bar with a hot end instead of the class colour
+//   s.barColour ("class" | "one" | "gradient"), s.barOne, s.finish ("flat" | "glass"), s.strength,
+//     s.meBar ("same" | "bright" | "own"), s.meBarColour: the row bar look in Full and Whole row
+//     (themes.js rowBar); s.names ("text" | "class"); s.prof: the class colours, 0-9 (profCol)
 //   fx: {classes, vars}, the theme's other touches (window light, edge glow, title seam, icon tint,
 //     blood stops) as body classes and CSS variables for index.html's fx-* rules (applyTheme)
 //   look: [opacity 0.2-1, backdrop blur 0-3]
@@ -1732,29 +1733,25 @@ function colsOf(w) {
 }
 
 // A row's bar, `frac` percent long in its profession colour (theme rows style). A bars window's row
-// is one block, so Full and Whole row draw alike there. A theme's s.bars draws Full and Whole row its
-// own way; Line stays the plain line.
-// th, style: another theme and its row bars (a Marketplace sample, in that theme's look).
-function rowBar(col, frac, th = theme, style = rowStyle()) {
-  if (style === "line") return `linear-gradient(to right, ${col} ${frac}%, transparent ${frac}%) left bottom / 100% 2px no-repeat`;
-  // The bright end: the bar's last 2% (at most its whole length).
-  const end = ink => `linear-gradient(to right, transparent ${Math.max(0, frac - 2)}%, ${ink} ${Math.max(0, frac - 2)}%, ${ink} ${frac}%, transparent ${frac}%)`;
-  // Blood: applyTheme sets --blood-a/-b/-end (theme.fx), and index.html brighter on your own row.
-  if (th.s.bars === "blood") return `${end("var(--blood-end)")}, ` +
-    `linear-gradient(to right, var(--blood-a) 0%, var(--blood-b) ${frac}%, transparent ${frac}%)`;
-  if (th.s.bars === "glass") return `${end(col)}, ` +
-    `linear-gradient(to bottom, rgba(255,255,255,.1), rgba(255,255,255,0) 75%) left top / ${frac}% 100% no-repeat, ` +
-    `linear-gradient(to right, ${col}55 ${frac}%, transparent ${frac}%)`;
-  return `linear-gradient(to right, ${col}38 ${frac}%, transparent ${frac}%)`;
+// is one block, so Full and Whole row draw alike there. The theme's bar colour, finish, strength and
+// your-row look draw Full and Whole row (themes.js rowBar); Line stays the plain line.
+// th, style: another theme and its row bars (a Marketplace sample, in that theme's look); me: your own row.
+function rowBar(col, frac, th = theme, style = rowStyle(), me = false) {
+  return axidpsThemes.rowBar(th.s, col, frac, style, me);
 }
+// A profession's colour in a theme (the class colours it sets, else the defaults).
+const profCol = (prof, th = theme) => {
+  const list = th.s.prof || PROF;
+  return list[prof] || list[0];
+};
 // A table row's bar: Whole row puts it on the <tr> (painted across every cell, rank to last
 // column) and leaves the name cell bare; Full and Line keep it on the name cell.
-const rowAttr = (col, frac) => rowStyle() === "row" ? ` style="background:${rowBar(col, frac)}"` : "";
-const nameBar = (col, frac) => rowStyle() === "row" ? "none" : rowBar(col, frac);
+const rowAttr = (col, frac, me) => rowStyle() === "row" ? ` style="background:${rowBar(col, frac, theme, rowStyle(), me)}"` : "";
+const nameBar = (col, frac, me) => rowStyle() === "row" ? "none" : rowBar(col, frac, theme, rowStyle(), me);
 // A table's name cell: the profession colour bar, the spec icon and the name.
 function nameCell(p, frac) {
-  const col = PROF[p.prof] || PROF[0];
-  return `<td class="l name" data-tip="${esc(p.account)}" style="border-left-color:${col};background:${nameBar(col, frac)}">` +
+  const col = profCol(p.prof);
+  return `<td class="l name" data-tip="${esc(p.account)}" style="border-left-color:${col};--pc:${col};background:${nameBar(col, frac, p.me)}">` +
     `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}${esc(p.name)}</td>`;
 }
 
@@ -1991,7 +1988,7 @@ function tableWindow(def) {
         const frac = (typeof p[k] === "number" ? Math.max(0, p[k]) / top * 100 : 0).toFixed(1);
         const cells = {rank: `<td>${w.offset + i + 1}</td>`, name: nameCell(p, frac)};
         for (const cc of cols) cells[cc.k] = `<td data-k="${cc.k}"${partial(STATS[cc.k], p) ? ' class="part"' : ""}>${cellText(cc.k, p)}</td>`;
-        return `<tr class="p${p.me ? " me" : ""}" data-acct="${esc(p.account)}"${rowAttr(PROF[p.prof] || PROF[0], frac)}>${layRow(order, cells)}</tr>`;
+        return `<tr class="p${p.me ? " me" : ""}" data-acct="${esc(p.account)}"${rowAttr(profCol(p.prof), frac, p.me)}>${layRow(order, cells)}</tr>`;
       }).join("") + blankRows(w, shown.length, rows, cols.length + (rk ? 2 : 1));
       const empty = w.body.querySelector(".empty");
       empty.style.display = shown.length || fullOn(w) ? "none" : "block";
@@ -2574,7 +2571,7 @@ defineWindow({
     const spec = d ? d.spec : p && p.spec;
     // The player's profession colour paints the name, the bars and the chart (else the view's).
     const prof = d && d.prof !== undefined ? d.prof : p ? p.prof : undefined;
-    const cls = prof !== undefined && PROF[prof] ? PROF[prof] : null;
+    const cls = prof !== undefined && PROF[prof] ? profCol(prof) : null;
     w.body.querySelector(".who").innerHTML = (spec ? `<img src="icons/${encodeURIComponent(spec)}.png" alt="">` : "") +
       `<b${cls ? ` style="color:${cls}"` : ""}>${esc(name)}</b><small>${esc(want)}</small>`;
     const v = detailView(view, by, d, p);
@@ -2608,7 +2605,7 @@ defineWindow({
     const top = Math.max(1, ...rows.map(r => r.v));
     const html = shown.map(r => {
       const frac = (Math.max(0, r.v) / top * 100).toFixed(1);
-      const col = r.prof !== undefined ? PROF[r.prof] || PROF[0] : v.col;
+      const col = r.prof !== undefined ? profCol(r.prof) : v.col;
       const lead = r.icon !== undefined ? iconImg(r.icon)
         : r.spec ? `<img class="sk" src="icons/${encodeURIComponent(r.spec)}.png" alt="">` : "";
       const sel = v.pick && r.icon !== undefined;
@@ -3023,9 +3020,9 @@ function renderCustom(w) {
     let blanks = "";
     if (fullOn(w)) for (let i = shown.length; i < page; i++) blanks += `<div class="bl blank">${i === 0 ? esc(emptyText()) : "&nbsp;"}</div>`;
     w.body.querySelector(".cbars").innerHTML = shown.map((r, i) => {
-      const p = r.p, col = PROF[p.prof] || PROF[0];
-      return `<div class="bl${p.me ? " me" : ""}" data-acct="${esc(p.account)}" data-tip="${esc(p.account)}" style="border-left-color:${col};` +
-        `background:${rowBar(col, frac(r))}"><span class="n">` +
+      const p = r.p, col = profCol(p.prof);
+      return `<div class="bl${p.me ? " me" : ""}" data-acct="${esc(p.account)}" data-tip="${esc(p.account)}" style="border-left-color:${col};--pc:${col};` +
+        `background:${rowBar(col, frac(r), theme, rowStyle(), p.me)}"><span class="n">` +
         `${rk ? `<span class="rk">${p.subgroup && spec.rows === "both" ? "" : r.rank || w.offset + i + 1}</span>` : ""}` +
         `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}` +
         `${esc(p.subgroup ? groupName(p, spec.nameMax) : axidpsCustom.shortName(p.name, spec.nameMax))}</span>` +
@@ -3055,7 +3052,7 @@ function renderCustom(w) {
           `<td class="l name" data-tip="${esc(p.name)}">${esc(groupName(p, spec.nameMax))}</td>`, (s, j) => cell(s, j, r, p)) + `</tr>`;
       }
       const shortP = spec.nameMax ? Object.assign({}, p, {name: axidpsCustom.shortName(p.name, spec.nameMax)}) : p;
-      return `<tr class="p${p.me ? " me" : ""}${spec.rows === "both" ? " in" : ""}" data-acct="${esc(p.account)}"${rowAttr(PROF[p.prof] || PROF[0], frac(r))}>` +
+      return `<tr class="p${p.me ? " me" : ""}${spec.rows === "both" ? " in" : ""}" data-acct="${esc(p.account)}"${rowAttr(profCol(p.prof), frac(r), p.me)}>` +
         row(r.rank || w.offset + i + 1, nameCell(shortP, frac(r)), (s, j) => cell(s, j, r, p)) + `</tr>`;
     }).join("") + blankRows(w, shown.length, page, spec.stats.length + (rk ? 2 : 1));
     w.body.querySelectorAll("th[data-k]").forEach(th => th.classList.toggle("sort", th.dataset.k === spec.sort.key));

@@ -1118,7 +1118,7 @@ test("row bars follow the Row bars setting, in the windows and the sample alike"
   const fs = require("fs"), path = require("path");
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
   // rowBar draws in the player's theme and Row bars unless given another's (a Marketplace sample).
-  assert.match(ui, /function rowBar\(col, frac, th = theme, style = rowStyle\(\)\) \{\n  if \(style === "line"\)/);
+  assert.match(ui, /function rowBar\(col, frac, th = theme, style = rowStyle\(\), me = false\) \{\n  return axidpsThemes\.rowBar\(/);
   assert.match(ui, /const rowStyle = \(\) => saved\.rowBars\[theme\.id\] \|\| theme\.s\.rows;/);
   assert.doesNotMatch(ui.replace(/const rowStyle[^\n]*/, ""), /theme\.s\.rows/, "only rowStyle reads the theme's row style");
   // The sample: lookSample hands the Row bars choice to hub-model's themeSampleHtml, which draws it.
@@ -1129,7 +1129,7 @@ test("row bars follow the Row bars setting, in the windows and the sample alike"
   assert.match(sample, /style === "line" \? " rl" : ""/);
   // Whole row: the bar goes on the table row (every cell), the name cell stays bare; the sample too.
   assert.match(ui, /const ROW_BARS = \[\["fill", "Full"\], \["line", "Line"\], \["row", "Whole row"\]\];/);
-  assert.match(ui, /const rowAttr = \(col, frac\) => rowStyle\(\) === "row" \? ` style="background:\$\{rowBar\(col, frac\)\}"` : "";/);
+  assert.match(ui, /const rowAttr = \(col, frac, me\) => rowStyle\(\) === "row" \? ` style="background:\$\{rowBar\(col, frac, theme, rowStyle\(\), me\)\}"` : "";/);
   assert.equal((ui.match(/<tr class="p\$\{[^\n]*\$\{rowAttr\(/g) || []).length, 3, "every player/skill table row carries rowAttr");
   assert.doesNotMatch(ui, /<td class="l name"[^\n]*background:\$\{rowBar\(/, "name cells use nameBar, not rowBar");
   assert.match(sample, /whole = style === "row";/);

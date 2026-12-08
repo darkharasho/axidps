@@ -7,7 +7,7 @@ const path = require("path");
 const Th = require("./themes.js");
 
 // The built-in themes as ui.js wrote them by hand before they became theme files (v1.2.14,
-// ui.js THEMES), with s.fx replaced by s.bars. compile must give exactly these back.
+// ui.js THEMES), without s.fx (the bar look is tested as barColour/finish below). compile must give exactly these back.
 const SYS = 'system-ui, "DejaVu Sans", sans-serif';
 const BEFORE = [
   {id: "midnight", label: "Midnight", t: ["#12151b", "#12151b", "#1a1e26", "#222833", "#232a35", "#2e3746",
@@ -55,7 +55,7 @@ const BEFORE = [
   s: {font: '"Fira Code", monospace', tfont: "Cinzel, Georgia, serif", fs: 11.5, r: 0, rs: 0, bw: 1, rh: 21, bh: 34,
     bar: "flat", rows: "fill", fx: "blood", caps: true}, look: [1, 0]},
 ].map(th => {
-  const s = {...th.s, bars: th.s.fx || "plain"};
+  const s = {...th.s};
   delete s.fx;
   return {...th, s};
 });
@@ -412,9 +412,41 @@ test("format 2 keys", () => {
   for (const k of ["fx-noicons", "fx-names", "fx-meown"]) assert.ok(c.fx.classes.includes(k), k);
   assert.strictEqual(c.fx.vars["--prof-5"], "#00ff00");
   assert.strictEqual(c.fx.vars["--me-bar"], "#7a1a1a");
-  assert.strictEqual(c.s.bars, "glass");
+  assert.strictEqual(c.s.bars, undefined, "the temporary s.bars alias is gone");
 });
 
 test("every theme sets all nine --prof vars", () => {
   for (const f of Th.BUILTIN) for (let i = 1; i <= 9; i++) assert.ok(Th.compile(f).fx.vars["--prof-" + i], f.id + i);
+});
+
+// The overlay's row bars (rowBar), from the compiled fields.
+test("rowBar draws old themes as before", () => {
+  const s = id => Th.compile(Th.BUILTIN.find(f => f.id === id)).s;
+  assert.strictEqual(Th.rowBar(s("midnight"), "#72c1d9", 40, "fill", false),
+    "linear-gradient(to right, #72c1d938 40%, transparent 40%)");
+  assert.strictEqual(Th.rowBar(s("obsidian"), "#72c1d9", 40, "fill", false),
+    "linear-gradient(to right, transparent 38%, #72c1d9 38%, #72c1d9 40%, transparent 40%), " +
+    "linear-gradient(to bottom, rgba(255,255,255,.1), rgba(255,255,255,0) 75%) left top / 40% 100% no-repeat, " +
+    "linear-gradient(to right, #72c1d955 40%, transparent 40%)");
+  assert.strictEqual(Th.rowBar(s("break"), "#72c1d9", 40, "fill", false),
+    "linear-gradient(to right, transparent 38%, var(--blood-end) 38%, var(--blood-end) 40%, transparent 40%), " +
+    "linear-gradient(to right, var(--blood-a) 0%, var(--blood-b) 40%, transparent 40%)");
+  assert.strictEqual(Th.rowBar(s("midnight"), "#72c1d9", 40, "line", false),
+    "linear-gradient(to right, #72c1d9 40%, transparent 40%) left bottom / 100% 2px no-repeat");
+});
+test("rowBar: one colour, brighter me, own me", () => {
+  const s = Object.assign({}, Th.compile(Th.BUILTIN[0]).s, {barColour: "one", barOne: "#204060", strength: 0.5});
+  assert.strictEqual(Th.rowBar(s, "#72c1d9", 50, "fill", false), "linear-gradient(to right, #20406080 50%, transparent 50%)");
+  assert.strictEqual(Th.rowBar(Object.assign({}, s, {meBar: "bright"}), "#72c1d9", 50, "fill", true),
+    "linear-gradient(to right, #6e839880 50%, transparent 50%)");
+  assert.strictEqual(Th.rowBar(Object.assign({}, s, {meBar: "own", meBarColour: "#7a1a1a"}), "#72c1d9", 50, "fill", true),
+    "linear-gradient(to right, #7a1a1aff 50%, transparent 50%)");
+});
+test("a one-colour bar with no colour falls back to class; a faded gradient fades its stops", () => {
+  const base = {id: "x", label: "X", format: 2, colours: Object.fromEntries(Th.TOKENS.map((k, i) => [k, Th.compile(Th.BUILTIN[0]).t[i]]))};
+  assert.strictEqual(Th.compile({...base, barColour: "one"}).s.barColour, "class");
+  const g = Th.compile({...base, barColour: "gradient", barStrength: 0.5});
+  assert.match(g.fx.vars["--blood-a"], /^rgba\(\d+,\d+,\d+,\.5\)$/);
+  assert.match(g.fx.vars["--blood-end"], /^#/);
+  assert.ok(!Th.FX_CLASSES.includes("fx-mebright"));
 });
