@@ -107,11 +107,12 @@ const axidpsThemes = (() => {
   //     brighter and its text turns bold white
   //   fx-noicons: effects.icons "hidden", no spec icons
   //   fx-names: names "class", names in their class colour
-  //   fx-meown (--me-bar): meBar "own", your own bar in meBarColour
+  //   fx-meown (--me-bar): meBar "own", your own bar in meBarColour, your text bold white
+  //   fx-mesame: barColour "gradient" with meBar "same", your row without the bold white text
   //   --prof-1..9: the class colours, always set
   //   fx-tsp (--tsp), fx-tscale (--tscale): titleSpacing (em) and titleScale, the window names
   const FX_CLASSES = ["fx-light", "fx-edge", "fx-seam", "fx-bleach", "fx-noedge", "fx-mename", "fx-blood",
-    "fx-tsp", "fx-tscale", "fx-noicons", "fx-names", "fx-meown"];
+    "fx-tsp", "fx-tscale", "fx-noicons", "fx-names", "fx-meown", "fx-mesame"];
   const FX_VARS = ["--fx-light", "--fx-edge", "--fx-seam", "--fx-seam-line", "--me-name", "--blood-a", "--blood-b",
     "--blood-end", "--blood-me-a", "--blood-me-b", "--blood-me-end", "--tsp", "--tscale", "--me-bar",
     "--prof-1", "--prof-2", "--prof-3", "--prof-4", "--prof-5", "--prof-6", "--prof-7", "--prof-8", "--prof-9"];
@@ -190,6 +191,7 @@ const axidpsThemes = (() => {
       // Below full strength the bar's own stops fade (rgba); the bright ends stay solid.
       const fade = (k, h) => (s.strength < 1 && !/end$/i.test(k) ? `rgba(${rgb(h).join(",")},${cssNum(+s.strength.toFixed(2))})` : h);
       on("fx-blood", Object.fromEntries(BLOOD.map(([k, v]) => [v, fade(k, stops[k].toLowerCase())])));
+      if (s.meBar === "same") on("fx-mesame");
     }
     if (isNum(file.titleSpacing)) on("fx-tsp", {"--tsp": cssNum(clamp(file.titleSpacing, 0, 0.4)) + "em"});
     if (isNum(file.titleScale)) on("fx-tscale", {"--tscale": String(clamp(file.titleScale, 0.8, 1.4))});
@@ -232,7 +234,7 @@ const axidpsThemes = (() => {
       s.barColour = bars === "blood" ? "gradient" : "class";
       s.finish = bars === "glass" ? "glass" : "flat";
     }
-    s.strength = f2 && isNum(file.barStrength) ? clamp(file.barStrength, 0, 1)
+    s.strength = f2 && isNum(file.barStrength) ? clamp(file.barStrength, 0.2, 1)
       : s.barColour === "gradient" ? 1 : s.finish === "glass" ? GLASS_STRENGTH : FLAT_STRENGTH;
     s.barOne = f2 ? lower(file.barOne) : null;
     if (s.barColour === "one" && !s.barOne) s.barColour = "class";

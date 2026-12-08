@@ -2572,7 +2572,7 @@ defineWindow({
     // The player's profession colour paints the name, the bars and the chart (else the view's).
     const prof = d && d.prof !== undefined ? d.prof : p ? p.prof : undefined;
     const cls = prof !== undefined && PROF[prof] ? profCol(prof) : null;
-    w.body.querySelector(".who").innerHTML = (spec ? `<img src="icons/${encodeURIComponent(spec)}.png" alt="">` : "") +
+    w.body.querySelector(".who").innerHTML = (spec ? `<img class="spec" src="icons/${encodeURIComponent(spec)}.png" alt="">` : "") +
       `<b${cls ? ` style="color:${cls}"` : ""}>${esc(name)}</b><small>${esc(want)}</small>`;
     const v = detailView(view, by, d, p);
     if (cls) v.col = cls;

@@ -454,9 +454,10 @@ test("a one-colour bar with no colour falls back to class; a faded gradient fade
 test("hidden icons hide spec icons only", () => {
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.strictEqual((ui.match(/<img class="(?:sk )?spec" src="icons\//g) || []).length, 3, "every spec icon in a name cell has class spec");
-  assert.doesNotMatch(ui, /<img (?:class="sk" )?src="icons\/\$\{encodeURIComponent\((?:p|r)\.spec\)/);
-  assert.match(html, /body\.fx-noicons td\.name img\.spec, body\.fx-noicons \.bl \.n img\.spec \{ display: none; \}/);
+  assert.strictEqual((ui.match(/<img class="(?:sk )?spec" src="icons\//g) || []).length, 4,
+    "every spec icon in a name cell and the details header has class spec");
+  assert.doesNotMatch(ui, /<img (?:class="sk" )?src="icons\/\$\{encodeURIComponent\((?:p\.|r\.)?spec\)/);
+  assert.match(html, /body\.fx-noicons td\.name img\.spec, body\.fx-noicons \.bl \.n img\.spec, body\.fx-noicons \.dhead \.who img\.spec \{ display: none; \}/);
   assert.doesNotMatch(html, /fx-noicons td\.name img,/);
 });
 
@@ -464,4 +465,33 @@ test("the look sent to plugins carries the theme's class colours", () => {
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
   const fn = ui.slice(ui.indexOf("function lookOf()"), ui.indexOf("const sentToPlugins"));
   assert.match(fn, /prof: theme\.s\.prof/);
+});
+
+test("barStrength clamps to 0.2-1, as the theme check does", () => {
+  const base = {id: "x", label: "X", format: 2, colours: Object.fromEntries(Th.TOKENS.map((k, i) => [k, Th.compile(Th.BUILTIN[0]).t[i]]))};
+  assert.strictEqual(Th.compile({...base, barStrength: 0}).s.strength, 0.2);
+  assert.strictEqual(Th.compile({...base, barStrength: 0.1}).s.strength, 0.2);
+  assert.strictEqual(Th.compile({...base, barStrength: 0.5}).s.strength, 0.5);
+  assert.strictEqual(Th.compile({...base, barStrength: 3}).s.strength, 1);
+});
+
+test("a gradient with meBar same marks your row plain (fx-mesame); Break is unchanged", () => {
+  const base = {id: "x", label: "X", format: 2, colours: Object.fromEntries(Th.TOKENS.map((k, i) => [k, Th.compile(Th.BUILTIN[0]).t[i]]))};
+  assert.ok(Th.FX_CLASSES.includes("fx-mesame"));
+  assert.ok(Th.compile({...base, barColour: "gradient", meBar: "same"}).fx.classes.includes("fx-mesame"));
+  assert.ok(!Th.compile({...base, barColour: "gradient"}).fx.classes.includes("fx-mesame"), "gradient defaults to bright");
+  assert.ok(!Th.compile({...base, barColour: "gradient", meBar: "bright"}).fx.classes.includes("fx-mesame"));
+  assert.ok(!Th.compile({...base, meBar: "same"}).fx.classes.includes("fx-mesame"), "only with a gradient");
+  const brk = Th.compile(Th.BUILTIN.find(f => f.id === "break")).fx;
+  assert.ok(!brk.classes.includes("fx-mesame"));
+  assert.ok(brk.classes.includes("fx-blood"));
+});
+
+test("your name is white on your own and your bright gradient bar, in bars windows and tables", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /body\.fx-blood:not\(\.fx-mesame\) tr\.me td, body\.fx-blood:not\(\.fx-mesame\) \.bl\.me \{ color: #ffffff; font-weight: 600; \}/);
+  assert.match(html, /body\.fx-blood:not\(\.fx-mesame\) \.bl\.me \.n, body\.fx-blood:not\(\.fx-mesame\) tr\.me td\.name,\s*body\.fx-meown \.bl\.me \.n, body\.fx-meown tr\.me td\.name \{ color: #fff; \}/);
+  // It comes after the rules it has to beat at equal weight (meName, class names).
+  const white = html.indexOf("body.fx-meown .bl.me .n, body.fx-meown tr.me td.name");
+  assert.ok(white > html.indexOf("body.fx-mename tr.me td.name") && white > html.indexOf("body.fx-names td.name"));
 });
