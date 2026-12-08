@@ -1115,4 +1115,6 @@ test("My themes and Import theme are in the settings search, on Appearance", () 
     assert.strictEqual(hit[0].page, "appearance", q);
   }
   assert.strictEqual(H.searchSettings("import", all)[0].label, "Import theme");
+  const copy = H.searchSettings("editable copy", all)[0];
+  assert.deepStrictEqual([copy.label, copy.page, copy.anchor], ["Make an editable copy", "appearance", "theme"]);
 });

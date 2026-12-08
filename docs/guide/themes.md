@@ -13,9 +13,16 @@ the Appearance page in the hub. Changes save by themselves.
 
 ## The editor
 
-The editor opens as **Appearance › your theme's name**. A sample at the top shows your changes
-as you make them. If the theme is the one you're using, your windows change too. If it isn't,
-**Use this theme** switches to it. **Back** goes to Appearance.
+The editor opens as **Appearance › your theme's name**. A sample beside the controls shows your
+changes as you make them. If the theme is the one you're using, your windows change too. If it
+isn't, **Use this theme** switches to it. **Back** goes to Appearance.
+
+**Name** at the top renames the theme: click it, type, and press Enter. Names are up to 32
+characters.
+
+Click any colour to change it. You can type a colour like `#7aa2f7`, drag the hue, saturation and
+lightness, or pick one of the theme's own colours. **Fill in the rest**, **Fix it**, **Use this
+set** and **Reset** change many colours at once, so each one shows **Undo** for a few seconds.
 
 Each tab has one job:
 
@@ -33,7 +40,8 @@ Each tab has one job:
 
 Under the sample, AxiDPS checks that text can be read and that things you need to tell apart
 can be. It names each problem in plain words, like "Dim text is hard to read on the
-background". **Fix it** changes the colours just enough to solve it.
+background". **Fix it** changes the colours just enough to solve it. If it can't solve
+everything, it says so; try a different background.
 
 A theme that doesn't pass still works. You can use it as it is. The check is there to help.
 
@@ -42,8 +50,9 @@ A theme that doesn't pass still works. You can use it as it is. The check is the
 - **Copy code** puts the theme on your clipboard as a short code that starts with
   `axidps-theme:1:`. Send it to someone and they can paste it in.
 - **Save file…** writes the theme to a file you can send or keep.
-- **Import theme…**, on the Appearance page, takes **Paste a code** or **Open a file…**. If you
-  already have a theme with the same name, it asks you to **Replace** it or **Keep both**.
+- **Import theme…**, on the Appearance page, takes **Paste a code** or **Open a file…**. If it's
+  a theme you already have (even one you've renamed since), it asks you to **Replace** it or
+  **Keep both**.
 
 Your themes are files in the `my-themes` folder of your config folder:
 
