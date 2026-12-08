@@ -18,7 +18,9 @@ pub struct Migrated {
 }
 
 /// The set the old per-cursor `choices` become. See the cursor-sets spec, "Moving existing
-/// setups over". The old choices are left alone; this only reads them.
+/// setups over". The old choices are left alone; this only reads them. Running it again for the
+/// same choices finds the folder the first run made. An error when the player's files can't be
+/// read or the new folder can't be written.
 pub fn migrate(choices: &Value, sets: &[Set], cursors_dir: &Path) -> Result<Migrated, String> {
     let choices = choice::parse(choices);
     let size = common_size(&choices.values().map(|c| c.size).collect::<Vec<_>>());
@@ -38,9 +40,12 @@ pub(crate) fn common_size(sizes: &[u32]) -> u32 {
     best.1
 }
 
-/// A pack (and pointer colour) that gives every game cursor exactly the file the player has now.
+/// A pack (and pointer colour) that is exactly what the player has now: every choice is a known
+/// id with no hotspot naming that pack's file for its name (pointer ids the colour's file), and
+/// every name the pack covers has a choice on at least one of its ids.
 fn exact_pack(choices: &std::collections::BTreeMap<u64, Choice>, sets: &[Set]) -> Option<(String, Option<String>)> {
-    if choices.values().any(|c| c.hotspot.is_some()) || choices.keys().any(|id| !TABLE.iter().any(|t| t.0 == *id)) {
+    let name_of = |id: u64| TABLE.iter().find(|t| t.0 == id).map(|t| t.1);
+    if choices.values().any(|c| c.hotspot.is_some()) || choices.keys().any(|&id| name_of(id).is_none()) {
         return None;
     }
     for set in sets.iter().filter(|s| s.kind == Kind::Pack) {
@@ -51,13 +56,16 @@ fn exact_pack(choices: &std::collections::BTreeMap<u64, Choice>, sets: &[Set]) -
             set.read.colours.iter().map(|c| Some(c.key.clone())).collect()
         };
         for colour in colours {
-            let same = TABLE.iter().all(|&(id, n)| {
-                let given = sets::file_for(set, colour.as_deref(), n).map(|f| f.0.as_str());
-                let had = choices.get(&id).filter(|c| c.plugin.as_deref() == Some(set.id.as_str())).map(|c| c.file.as_str());
-                // A choice from somewhere else never matches, even when the pack has no file.
-                given == had && (choices.get(&id).is_none() || had.is_some())
+            let file = |n: usize| sets::file_for(set, colour.as_deref(), n).map(|f| f.0.as_str());
+            // Each choice is this pack's file for its name (none outside the pack).
+            let each_from_pack = choices.iter().all(|(&id, c)| {
+                c.plugin.as_deref() == Some(set.id.as_str()) && name_of(id).and_then(file) == Some(c.file.as_str())
             });
-            if same {
+            // Each name the pack covers is chosen on at least one of its ids.
+            let covers_all = (0..NAMES.len())
+                .filter(|&n| file(n).is_some())
+                .all(|n| TABLE.iter().any(|t| t.1 == n && choices.contains_key(&t.0)));
+            if each_from_pack && covers_all {
                 return Some((set.id.clone(), colour));
             }
         }
@@ -65,38 +73,94 @@ fn exact_pack(choices: &std::collections::BTreeMap<u64, Choice>, sets: &[Set]) -
     None
 }
 
-/// Copies (or, with a hotspot, re-encodes) the chosen files into a new "My cursors" set.
+/// Puts the chosen files (copied, or with a hotspot re-encoded) in a "My cursors" set. A
+/// "My cursors" folder already holding exactly those files (an earlier move the page never
+/// saved) is used again rather than copied a second time.
 fn own_folder(
     choices: &std::collections::BTreeMap<u64, Choice>,
     sets: &[Set],
     cursors_dir: &Path,
     size: u32,
 ) -> Result<Migrated, String> {
-    let dir = crate::folder::unique_dir(cursors_dir, "My cursors");
-    let mut wrote_pointer = false;
-    let mut wrote_any = false;
+    // What would be written: file name and bytes, per name with a readable file.
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut has_pointer = false;
     for (n, name) in NAMES.iter().enumerate() {
         let Some(c) = TABLE.iter().filter(|t| t.1 == n).find_map(|t| choices.get(&t.0)) else { continue };
         let Some(src) = source(c, sets, cursors_dir) else { continue };
         let Some(ext) = crate::cursor_ext(&c.file) else { continue };
-        let written = match c.hotspot {
-            None => write(&dir, &format!("{name}.{ext}"), || std::fs::read(&src).ok()),
-            Some((hx, hy)) => write(&dir, &format!("{name}.cur"), || {
+        let made = match c.hotspot {
+            None => std::fs::read(&src).ok().map(|b| (format!("{name}.{ext}"), b)),
+            Some((hx, hy)) => (|| {
                 let imgs = crate::image::decode(&std::fs::read(&src).ok()?, ext).ok()?;
                 let mut img = crate::image::scale(crate::image::pick(&imgs, c.size)?, c.size);
                 img.hot_x = hx.min(img.w - 1);
                 img.hot_y = hy.min(img.h - 1);
-                Some(crate::image::encode_cur(&img))
-            }),
+                Some((format!("{name}.cur"), crate::image::encode_cur(&img)))
+            })(),
         };
-        wrote_any |= written;
-        wrote_pointer |= written && n == 0;
+        if let Some(f) = made {
+            has_pointer |= n == 0;
+            files.push(f);
+        }
     }
-    if !wrote_any {
-        return Ok(Migrated { set: "game".into(), colour: None, size });
+    if files.is_empty() {
+        return Err("none of your cursor files could be read".into());
     }
+    let dir = match same_folder(cursors_dir, "My cursors", &files) {
+        Some(d) => d,
+        None => {
+            let dir = crate::folder::unique_dir(cursors_dir, "My cursors");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let mut wrote = 0;
+            let mut err = None;
+            for (f, b) in &files {
+                match std::fs::write(dir.join(f), b) {
+                    Ok(()) => wrote += 1,
+                    Err(e) => err = Some(e.to_string()),
+                }
+            }
+            if wrote == 0 {
+                let _ = std::fs::remove_dir(&dir);
+                return Err(err.unwrap_or_else(|| "nothing could be written".into()));
+            }
+            dir
+        }
+    };
     let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("My cursors");
-    Ok(Migrated { set: format!("folder:{name}"), colour: wrote_pointer.then(|| "standard".to_string()), size })
+    Ok(Migrated { set: format!("folder:{name}"), colour: has_pointer.then(|| "standard".to_string()), size })
+}
+
+/// `cursors_dir/<base>` or `<base> (N)` whose cursor files are exactly `files`: the same names
+/// and bytes, and no others.
+fn same_folder(cursors_dir: &Path, base: &str, files: &[(String, Vec<u8>)]) -> Option<PathBuf> {
+    let is_ours = |n: &str| {
+        n == base
+            || n.strip_prefix(base)
+                .and_then(|r| r.strip_prefix(" ("))
+                .and_then(|r| r.strip_suffix(')'))
+                .is_some_and(|d| d.parse::<u32>().is_ok())
+    };
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(cursors_dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().is_dir() && e.file_name().to_str().is_some_and(is_ours))
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    dirs.into_iter().find(|d| {
+        let Ok(rd) = std::fs::read_dir(d) else { return false };
+        let mut have: Vec<String> = rd
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| e.file_name().to_str().map(str::to_string))
+            .filter(|n| crate::cursor_ext(n).is_some())
+            .collect();
+        have.sort();
+        let mut want: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
+        want.sort();
+        have == want && files.iter().all(|(f, b)| std::fs::read(d.join(f)).is_ok_and(|x| &x == b))
+    })
 }
 
 /// Where a choice's file is: in its pack by the manifest path, or in the cursors folder.
@@ -111,12 +175,6 @@ fn source(c: &Choice, sets: &[Set], cursors_dir: &Path) -> Option<PathBuf> {
             .map(|f| f.1.clone()),
         None => Some(cursors_dir.join(&c.file)),
     }
-}
-
-/// Makes `dir` if needed and writes `bytes()` to `dir/name`; false when there was nothing to write.
-fn write(dir: &Path, name: &str, bytes: impl FnOnce() -> Option<Vec<u8>>) -> bool {
-    let Some(b) = bytes() else { return false };
-    std::fs::create_dir_all(dir).is_ok() && std::fs::write(dir.join(name), b).is_ok()
 }
 
 #[cfg(test)]
@@ -167,6 +225,21 @@ mod tests {
             Migrated { set: "p.x".into(), colour: Some("white".into()), size: 64 }
         );
         assert!(!cd.join("My cursors").exists());
+    }
+
+    #[test]
+    fn one_pointer_id_and_every_other_name_is_the_pack() {
+        let (_d, cd, sets) = setup();
+        let choices = json!({P1: pk("cursors/Pointer white.cur", 64), ATTACK: pk("cursors/Attack.cur", 64)});
+        assert_eq!(
+            migrate(&choices, &sets, &cd).unwrap(),
+            Migrated { set: "p.x".into(), colour: Some("white".into()), size: 64 }
+        );
+        // Pointer ids naming different colours fit no one colour.
+        let mixed = json!({P1: pk("cursors/Pointer white.cur", 64), P2: pk("cursors/Pointer.cur", 64),
+                           ATTACK: pk("cursors/Attack.cur", 64)});
+        assert_eq!(migrate(&mixed, &sets, &cd).unwrap().set, "folder:My cursors");
+        assert!(!cd.join("My cursors (2)").exists());
     }
 
     #[test]
@@ -255,11 +328,55 @@ mod tests {
     }
 
     #[test]
-    fn second_migration_gets_a_new_folder() {
+    fn the_same_setup_again_reuses_its_folder() {
         let (_d, cd, sets) = setup();
         std::fs::write(cd.join("a.cur"), cur_bytes(2, 1)).unwrap();
-        let choices = json!({ATTACK: {"file": "a.cur", "size": 48}});
+        std::fs::write(cd.join("b.png"), png_bytes(8, 8, &[9u8; 8 * 8 * 4])).unwrap();
+        let choices = json!({ATTACK: {"file": "a.cur", "size": 48},
+                             "9dbd987cdb1de658": {"file": "b.png", "size": 48, "hotspot": [2, 3]}});
+        // The overlay closed before the page saved the set: the next start finds the same folder.
         assert_eq!(migrate(&choices, &sets, &cd).unwrap().set, "folder:My cursors");
-        assert_eq!(migrate(&choices, &sets, &cd).unwrap().set, "folder:My cursors (2)");
+        assert_eq!(migrate(&choices, &sets, &cd).unwrap().set, "folder:My cursors");
+        assert!(!cd.join("My cursors (2)").exists());
+    }
+
+    #[test]
+    fn a_different_setup_gets_a_new_folder() {
+        let (_d, cd, sets) = setup();
+        std::fs::write(cd.join("a.cur"), cur_bytes(2, 1)).unwrap();
+        std::fs::write(cd.join("b.cur"), cur_bytes(3, 2)).unwrap();
+        let a = json!({ATTACK: {"file": "a.cur", "size": 48}});
+        assert_eq!(migrate(&a, &sets, &cd).unwrap().set, "folder:My cursors");
+        // Other bytes for the same name.
+        let b = json!({ATTACK: {"file": "b.cur", "size": 48}});
+        assert_eq!(migrate(&b, &sets, &cd).unwrap().set, "folder:My cursors (2)");
+        // An extra file in the folder: not the same either.
+        std::fs::write(cd.join("My cursors/Talk.cur"), cur_bytes(2, 5)).unwrap();
+        assert_eq!(migrate(&a, &sets, &cd).unwrap().set, "folder:My cursors (3)");
+        // The second one is found again.
+        assert_eq!(migrate(&b, &sets, &cd).unwrap().set, "folder:My cursors (2)");
+    }
+
+    #[test]
+    fn nothing_readable_is_an_error() {
+        let (_d, cd, sets) = setup();
+        let m = migrate(&json!({ATTACK: {"file": "gone.cur", "size": 48}}), &sets, &cd);
+        assert!(m.is_err(), "{m:?}");
+        assert!(!cd.join("My cursors").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_failure_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_d, cd, sets) = setup();
+        std::fs::write(cd.join("a.cur"), cur_bytes(2, 1)).unwrap();
+        std::fs::set_permissions(&cd, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let m = migrate(&json!({ATTACK: {"file": "a.cur", "size": 48}}), &sets, &cd);
+        std::fs::set_permissions(&cd, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Root can write anyway; only check when the folder really was read-only.
+        if !cd.join("My cursors").exists() {
+            assert!(m.is_err(), "{m:?}");
+        }
     }
 }

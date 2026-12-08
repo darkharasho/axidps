@@ -12,7 +12,8 @@
 //! - `{"action": "import" | "open" | "refresh"}`. Import reports
 //!   `{"imported": {"set", "size", "copied", "skipped"}}`; open opens the cursors folder.
 //!
-//! main.rs calls [`Cursors::add_folder`] for "Add your own" (`{"added": "folder:<name>"}`).
+//! main.rs calls [`Cursors::add_folder`] for "Add your own" (`{"added": "folder:<name>"}`), or
+//! [`Cursors::add_cancelled`] when no folder was picked (`{"cancelled": "add"}`).
 //! Failed reports are `{"error": "..."}`. The host answers, and tells the page of changes, with
 //! one state object:
 //!
@@ -284,6 +285,13 @@ impl Cursors {
         self.state()
     }
 
+    /// "Add your own" ended without a folder (the picker was closed, or couldn't open): the state,
+    /// with `{"cancelled": "add"}` as its report so the page stops waiting.
+    pub fn add_cancelled(&mut self) -> String {
+        self.report = Some(json!({"cancelled": "add"}));
+        self.state()
+    }
+
     /// A message from the page; returns the state to send back, if any.
     pub fn on_page(&mut self, v: &Value, now_ms: u64) -> Option<String> {
         if let Some(p) = v.get("pick").filter(|p| p.is_object()) {
@@ -372,8 +380,8 @@ mod tests {
     use super::*;
     use crate::image::tests::{cur, dib32};
 
-    const POINTER: u64 = 0x64ee0a1310ad472b;
-    const ATTACK: u64 = 0xc61bf5c62d2e6dd8;
+    const POINTER: u64 = 0x64ee0a1310ad472b; // public-check:ok
+    const ATTACK: u64 = 0xc61bf5c62d2e6dd8; // public-check:ok
 
     struct T {
         config: tempfile::TempDir,
@@ -500,13 +508,21 @@ mod tests {
         assert!(is_thumb(&s["chosen"]["colours"][1]["thumb"]));
         assert_eq!(wire::read(&shm(&t), 5).unwrap().1.len(), 4, "3 pointer ids + attack");
         // The same packs again: nothing to tell. Turned off: the pick stays, nothing is written.
-        t.c.set_packs(vec![pack], 20);
+        t.c.set_packs(vec![pack.clone()], 20);
         assert!(t.c.tick(20).is_none());
         t.c.set_packs(Vec::new(), 30);
         let s = state(t.c.tick(30));
         assert_eq!(ids(&s), ["game", "folder:Gems"]);
         assert_eq!(s["chosen"], Value::Null);
         assert!(wire::read(&shm(&t), 30).unwrap().1.is_empty());
+        // Turned back on: the pick is back in force and its entries are written again.
+        t.c.set_packs(vec![pack], 40);
+        let s = state(t.c.tick(40));
+        assert_eq!(ids(&s), ["game", "m.arrows", "folder:Gems"]);
+        assert_eq!(s["chosen"]["id"], "m.arrows");
+        assert_eq!(s["chosen"]["colour"], "white");
+        let es = wire::read(&shm(&t), 40).unwrap().1;
+        assert_eq!(es.len(), 4, "3 pointer ids + attack again");
     }
 
     #[test]
@@ -539,6 +555,15 @@ mod tests {
         std::fs::create_dir(d.path().join("Empty")).unwrap();
         let s: Value = serde_json::from_str(&t.c.add_folder(&d.path().join("Empty"), 2)).unwrap();
         assert!(s["report"]["error"].is_string());
+    }
+
+    #[test]
+    fn add_cancelled_reports_once() {
+        let mut t = setup(None);
+        let s: Value = serde_json::from_str(&t.c.add_cancelled()).unwrap();
+        assert_eq!(s["report"], json!({"cancelled": "add"}));
+        assert!(s["sets"].is_array());
+        assert!(state(t.c.on_page(&json!({"action": "refresh"}), 0))["report"].is_null());
     }
 
     #[test]

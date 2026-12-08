@@ -31,7 +31,8 @@ fn snap(size: u64) -> u32 {
 }
 
 /// Imports `<game_dir>/addons/CustomCursors` as the set `cursors_dir/Custom Cursors/`, replacing
-/// the `.cur` and `.png` files an earlier import left there.
+/// the `.cur` and `.png` files an earlier import left there. When no cursor can be copied it's an
+/// error, and the earlier files stay.
 pub fn import(game_dir: &Path, cursors_dir: &Path) -> Result<Report, String> {
     use axidps_overlay_shm::cursors::{cc_pixels, cursor_id};
     const SET: &str = "Custom Cursors";
@@ -42,18 +43,9 @@ pub fn import(game_dir: &Path, cursors_dir: &Path) -> Result<Report, String> {
     let list = |v: &Value| v.get("cursors").and_then(Value::as_array).cloned().unwrap_or_default();
     let previews = list(&previews);
     let dir = cursors_dir.join(SET);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| crate::cursor_ext(n).is_some()) {
-                let _ = std::fs::remove_file(&p);
-            }
-        }
-    }
-    let mut copied: Vec<String> = Vec::new();
+    // Everything to write is made first; the earlier set is only cleared once there is some.
+    let mut ready: Vec<(String, Vec<u8>, u32)> = Vec::new();
     let mut skipped = Vec::new();
-    let mut sizes: Vec<u32> = Vec::new();
     let mut seen: Vec<&'static str> = Vec::new();
     for s in list(&settings) {
         let path = s.get("file_path").and_then(Value::as_str).unwrap_or("");
@@ -98,13 +90,10 @@ pub fn import(game_dir: &Path, cursors_dir: &Path) -> Result<Report, String> {
         let size = snap(cc_width);
         let hx = s.get("hotspot_x").and_then(Value::as_u64).unwrap_or(0);
         let hy = s.get("hotspot_y").and_then(Value::as_u64).unwrap_or(0);
-        let written = if hx == 0 && hy == 0 {
+        let made = if hx == 0 && hy == 0 {
             // Custom Cursors writes 0,0 when the file's own hotspot is used: copy it as it is.
-            let file = format!("{cname}.{ext}");
-            std::fs::read(&src).and_then(|b| std::fs::write(dir.join(&file), b)).map(|_| file)
-                .map_err(|e| format!("{name}: {e}"))
+            std::fs::read(&src).map(|b| (format!("{cname}.{ext}"), b)).map_err(|e| format!("{name}: {e}"))
         } else {
-            let file = format!("{cname}.cur");
             std::fs::read(&src).map_err(|e| format!("{name}: {e}"))
                 .and_then(|b| crate::image::decode(&b, ext).map_err(|e| format!("{name}: {e}")))
                 .and_then(|imgs| {
@@ -115,18 +104,43 @@ pub fn import(game_dir: &Path, cursors_dir: &Path) -> Result<Report, String> {
                     let sc = |v: u64| ((v as f64 * size as f64 / cc_width.max(1) as f64).round() as u32).min(size - 1);
                     img.hot_x = sc(hx);
                     img.hot_y = sc(hy);
-                    std::fs::write(dir.join(&file), crate::image::encode_cur(&img)).map_err(|e| format!("{name}: {e}"))
+                    Ok((format!("{cname}.cur"), crate::image::encode_cur(&img)))
                 })
-                .map(|_| file)
         };
-        match written {
-            Ok(file) => {
+        match made {
+            Ok((file, bytes)) => {
                 seen.push(cname);
-                copied.push(file);
-                sizes.push(size);
+                ready.push((file, bytes, size));
             }
             Err(e) => skipped.push(e),
         }
+    }
+    if ready.is_empty() {
+        let why = skipped.first().map(|s| format!(" ({s})")).unwrap_or_default();
+        return Err(format!("no cursors could be copied{why}"));
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| crate::cursor_ext(n).is_some()) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+    let mut copied: Vec<String> = Vec::new();
+    let mut sizes: Vec<u32> = Vec::new();
+    for (file, bytes, size) in ready {
+        match std::fs::write(dir.join(&file), bytes) {
+            Ok(()) => {
+                copied.push(file);
+                sizes.push(size);
+            }
+            Err(e) => skipped.push(format!("{file}: {e}")),
+        }
+    }
+    if copied.is_empty() {
+        return Err(format!("no cursors could be copied ({})", skipped.last().map(String::as_str).unwrap_or("")));
     }
     Ok(Report { set: format!("folder:{SET}"), size: crate::migrate::common_size(&sizes), copied, skipped })
 }
@@ -218,6 +232,20 @@ mod tests {
         assert!(!dir.join("Custom Cursors/Old.cur").exists());
         assert!(dir.join("Custom Cursors/notes.txt").exists());
         assert!(!dir.join("Custom Cursors (2)").exists());
+    }
+
+    #[test]
+    fn nothing_to_copy_keeps_the_old_set() {
+        let g = game();
+        let into = tempfile::tempdir().unwrap();
+        let dir = into.path();
+        import(g.path(), dir).unwrap();
+        // Custom Cursors' files are gone now: the import fails and the earlier set stays.
+        std::fs::remove_dir_all(g.path().join("addons/CustomCursors/cursors")).unwrap();
+        let e = import(g.path(), dir).unwrap_err();
+        assert!(e.contains("no cursors could be copied"), "{e}");
+        assert!(dir.join("Custom Cursors/Attack.cur").is_file());
+        assert!(dir.join("Custom Cursors/Talk.cur").is_file());
     }
 
     #[test]

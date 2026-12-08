@@ -170,7 +170,7 @@ mod tests {
         let ids: Vec<u64> = es.iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
-            [0x64ee0a1310ad472b, 0x0f5a70cd968590c8, 0x3806be9f46cb78b7, 0x8c7e288f86c7eae1, 0xe62b1c2c6b83ba83]
+            [0x64ee0a1310ad472b, 0x0f5a70cd968590c8, 0x3806be9f46cb78b7, 0x8c7e288f86c7eae1, 0xe62b1c2c6b83ba83] // public-check:ok
         );
         assert!(problems.is_empty());
         let white = crate::choice::entry(1, &set.files.iter().find(|f| f.0 == "Pointer white.cur").unwrap().1, 48, None).unwrap();
@@ -203,7 +203,7 @@ mod tests {
         put(d.path(), "S/Attack.cur", b"garbage");
         let (es, problems) = entries(&folder_set(d.path()), None, 48);
         assert!(es.is_empty());
-        assert!(problems.contains_key(&0xc61bf5c62d2e6dd8));
+        assert!(problems.contains_key(&0xc61bf5c62d2e6dd8)); // public-check:ok
     }
 
     #[test]

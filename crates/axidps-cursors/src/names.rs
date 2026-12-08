@@ -31,35 +31,35 @@ pub const NAMES: [&str; 24] = [
 
 /// Game cursor id to an index into [`NAMES`]. Some names have more than one game id.
 pub const TABLE: [(u64, usize); 29] = [
-    (0x64ee0a1310ad472b, 0), // Pointer
-    (0x0f5a70cd968590c8, 0), // Pointer
-    (0x3806be9f46cb78b7, 0), // Pointer
-    (0xc61bf5c62d2e6dd8, 1), // Attack
-    (0xc3d9512fc058cd50, 2), // Interact
-    (0x9dbd987cdb1de658, 3), // Talk
-    (0x374f02c42f5d4dae, 4), // Inspect
-    (0xce9dcd8c8d1f79d6, 4), // Inspect
-    (0xfce15d230aafad9b, 5), // Spirit
-    (0x52081c68b9837c9b, 6), // Friendly
-    (0x1f432632a79cb891, 7), // Interact off
-    (0x017b197969325416, 8), // Text
-    (0x8c7e288f86c7eae1, 9), // Resize left-right
-    (0xe62b1c2c6b83ba83, 9), // Resize left-right
-    (0x46d9345379eb88d0, 10), // Resize up-down
-    (0xf357748950ff6400, 10), // Resize up-down
-    (0x85621d6bfbbebbf9, 11), // Resize diagonal NE-SW
-    (0x2434298d898e1e0b, 12), // Resize diagonal NW-SE
-    (0xb7c29d80eda0e1c8, 13), // Hand
-    (0xfc0cdda62157dce6, 14), // Grab
-    (0x7c0dfbee4d037f70, 15), // Grab off
-    (0x6abd9409acb2cd74, 16), // Target
-    (0xe2a2c6039199d13a, 17), // Target off
-    (0x529949a89a54c2b5, 18), // Spirit blue
-    (0xba0dac23fbe4e9b7, 19), // Rotate
-    (0x2243550f0a206bc6, 20), // Rotate friendly
-    (0xdd335997ef270f6f, 21), // Split
-    (0x1ff47adae94a662c, 22), // Brush
-    (0x65788bf3833ea81a, 23), // Dropper
+    (0x64ee0a1310ad472b, 0), // Pointer; public-check:ok
+    (0x0f5a70cd968590c8, 0), // Pointer; public-check:ok
+    (0x3806be9f46cb78b7, 0), // Pointer; public-check:ok
+    (0xc61bf5c62d2e6dd8, 1), // Attack; public-check:ok
+    (0xc3d9512fc058cd50, 2), // Interact; public-check:ok
+    (0x9dbd987cdb1de658, 3), // Talk; public-check:ok
+    (0x374f02c42f5d4dae, 4), // Inspect; public-check:ok
+    (0xce9dcd8c8d1f79d6, 4), // Inspect; public-check:ok
+    (0xfce15d230aafad9b, 5), // Spirit; public-check:ok
+    (0x52081c68b9837c9b, 6), // Friendly; public-check:ok
+    (0x1f432632a79cb891, 7), // Interact off; public-check:ok
+    (0x017b197969325416, 8), // Text; public-check:ok
+    (0x8c7e288f86c7eae1, 9), // Resize left-right; public-check:ok
+    (0xe62b1c2c6b83ba83, 9), // Resize left-right; public-check:ok
+    (0x46d9345379eb88d0, 10), // Resize up-down; public-check:ok
+    (0xf357748950ff6400, 10), // Resize up-down; public-check:ok
+    (0x85621d6bfbbebbf9, 11), // Resize diagonal NE-SW; public-check:ok
+    (0x2434298d898e1e0b, 12), // Resize diagonal NW-SE; public-check:ok
+    (0xb7c29d80eda0e1c8, 13), // Hand; public-check:ok
+    (0xfc0cdda62157dce6, 14), // Grab; public-check:ok
+    (0x7c0dfbee4d037f70, 15), // Grab off; public-check:ok
+    (0x6abd9409acb2cd74, 16), // Target; public-check:ok
+    (0xe2a2c6039199d13a, 17), // Target off; public-check:ok
+    (0x529949a89a54c2b5, 18), // Spirit blue; public-check:ok
+    (0xba0dac23fbe4e9b7, 19), // Rotate; public-check:ok
+    (0x2243550f0a206bc6, 20), // Rotate friendly; public-check:ok
+    (0xdd335997ef270f6f, 21), // Split; public-check:ok
+    (0x1ff47adae94a662c, 22), // Brush; public-check:ok
+    (0x65788bf3833ea81a, 23), // Dropper; public-check:ok
 ];
 
 /// Extra (id, name index) pairs for tests that need ids we can compute (ids are one-way hashes).
@@ -198,9 +198,9 @@ mod tests {
     #[test] fn table_has_29_ids_and_every_name() {
         assert_eq!(TABLE.len(), 29);
         for i in 0..24 { assert!(TABLE.iter().any(|&(_, n)| n == i), "{}", NAMES[i]); }
-        assert_eq!(name_of(0x3806be9f46cb78b7), Some("Pointer"));
-        assert_eq!(name_of(0xe62b1c2c6b83ba83), Some("Resize left-right"));
-        assert_eq!(name_of(0x65788bf3833ea81a), Some("Dropper"));
+        assert_eq!(name_of(0x3806be9f46cb78b7), Some("Pointer")); // public-check:ok
+        assert_eq!(name_of(0xe62b1c2c6b83ba83), Some("Resize left-right")); // public-check:ok
+        assert_eq!(name_of(0x65788bf3833ea81a), Some("Dropper")); // public-check:ok
         assert_eq!(name_of(1), None);
     }
     #[test] fn names_match_loosely() {
