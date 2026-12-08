@@ -1,6 +1,7 @@
 //! Theme files: the JSON a content pack ships under `themes`, one theme per file. A theme is
 //! pure data (colours, fonts, sizes and a few named effects), so it can't run code or load
-//! anything. [`check_theme`] is shared by the plugin scan, `axidps plugin check` and the store
+//! anything. Format 1 is the original; format 2 adds the bar colour and finish, your own bar,
+//! class colours, class-coloured names and hidden effect icons, all optional. [`check_theme`] is shared by the plugin scan, `axidps plugin check` and the store
 //! index; the registry ports the same rules and runs the same `tests/theme-fixtures.json`.
 
 use serde_json::{Map, Value};
@@ -31,7 +32,28 @@ pub const TOKENS: [&str; 19] = [
 pub const BUNDLED_FONTS: [&str; 5] = ["IBM Plex Sans", "Fira Code", "Lato", "Cinzel", "system"];
 
 /// The newest theme file format this build reads.
-pub const FORMAT: u64 = 1;
+pub const FORMAT: u64 = 2;
+/// The professions, in id order 1-9, as `classColours` names them.
+pub const CLASSES: [&str; 9] = [
+    "guardian",
+    "warrior",
+    "engineer",
+    "ranger",
+    "thief",
+    "elementalist",
+    "mesmer",
+    "necromancer",
+    "revenant",
+];
+/// The profession colours a theme gets when it sets none, in [`CLASSES`] order.
+pub const DEFAULT_CLASS: [&str; 9] = [
+    "#72c1d9", "#ffd166", "#d09c59", "#8cdc82", "#c08f95", "#f68a87", "#b679d5", "#52a76f",
+    "#d16e5a",
+];
+/// How strongly a flat bar is mixed into the background (the old `38` hex alpha).
+pub const FLAT_STRENGTH: f64 = 56.0 / 255.0;
+/// The same for a glass bar (the old `55` hex alpha).
+pub const GLASS_STRENGTH: f64 = 85.0 / 255.0;
 /// At most this many themes in one pack.
 pub const MAX_THEMES: usize = 8;
 /// At most this many fonts in one pack.
@@ -48,8 +70,9 @@ const TEXT_CONTRAST: f64 = 4.5;
 /// `faint` (hints, empty states) on `bg` needs this much.
 const FAINT_CONTRAST: f64 = 3.0;
 
-/// The top-level keys a theme file may have. Others are warned about and dropped.
-const KEYS: [&str; 23] = [
+/// The top-level keys a theme file may have. Others are warned about and dropped. The last eight
+/// (`barColour` on) need `"format": 2`.
+const KEYS: [&str; 31] = [
     "format",
     "id",
     "label",
@@ -73,9 +96,17 @@ const KEYS: [&str; 23] = [
     "meName",
     "nameEdge",
     "look",
+    "barColour",
+    "barOne",
+    "finish",
+    "barStrength",
+    "meBar",
+    "meBarColour",
+    "classColours",
+    "names",
 ];
 /// Numeric keys and their ranges. Values outside are clamped, with a warning.
-const NUMBERS: [(&str, f64, f64); 8] = [
+const NUMBERS: [(&str, f64, f64); 9] = [
     ("size", 10.0, 15.0),
     ("corners", 0.0, 16.0),
     ("controlCorners", 0.0, 10.0),
@@ -84,6 +115,7 @@ const NUMBERS: [(&str, f64, f64); 8] = [
     ("titleHeight", 22.0, 40.0),
     ("titleSpacing", 0.0, 0.4),
     ("titleScale", 0.8, 1.4),
+    ("barStrength", 0.2, 1.0),
 ];
 /// The stops of blood row bars: your own row (`me*`) burns brighter.
 const BLOOD: [&str; 6] = ["from", "to", "end", "meFrom", "meTo", "meEnd"];
@@ -119,11 +151,23 @@ pub fn check_theme(bytes: &[u8], pack_fonts: &[String]) -> Result<Checked, Vec<S
         None => out.push("format: missing".into()),
         Some(f) => match f.as_u64() {
             Some(n) if n > FORMAT => return Err(vec!["format: needs a newer AxiDPS".into()]),
-            Some(FORMAT) => {
-                t.insert("format".into(), FORMAT.into());
+            Some(n @ (1 | 2)) => {
+                t.insert("format".into(), n.into());
             }
-            _ => out.push(format!("format: must be {FORMAT}")),
+            _ => out.push("format: must be 1 or 2".into()),
         },
+    }
+    let fmt = o.get("format").and_then(Value::as_u64).filter(|n| matches!(n, 1 | 2));
+    let v2 = fmt == Some(2);
+    if fmt == Some(1) {
+        for k in &KEYS[23..] {
+            if o.contains_key(*k) {
+                out.push(format!("format: \"{k}\" needs \"format\": 2"));
+            }
+        }
+    }
+    if v2 && o.contains_key("bars") {
+        out.push("bars: not in format 2 (use barColour and finish)".into());
     }
 
     if let Some(id) = required_str(o, "id", &mut out) {
@@ -154,17 +198,30 @@ pub fn check_theme(bytes: &[u8], pack_fonts: &[String]) -> Result<Checked, Vec<S
     }
 
     for (k, lo, hi) in NUMBERS {
+        if k == "barStrength" && !v2 {
+            continue;
+        }
         if let Some(v) = o.get(k)
             && let Some(n) = clamp(k, v, lo, hi, &mut out, &mut warn) {
                 t.insert(k.into(), n);
             }
     }
 
-    for (k, choices) in [
+    let mut choices_list = vec![
         ("titleBar", &["fill", "flat", "line"][..]),
         ("rows", &["fill", "line", "row"][..]),
-        ("bars", &["plain", "glass", "blood"][..]),
-    ] {
+    ];
+    if v2 {
+        choices_list.extend([
+            ("barColour", &["class", "one", "gradient"][..]),
+            ("finish", &["flat", "glass"][..]),
+            ("meBar", &["same", "bright", "own"][..]),
+            ("names", &["text", "class"][..]),
+        ]);
+    } else {
+        choices_list.push(("bars", &["plain", "glass", "blood"][..]));
+    }
+    for (k, choices) in choices_list {
         if let Some(v) = o.get(k)
             && let Some(s) = choice(k, v, choices, &mut out) {
                 t.insert(k.into(), s.into());
@@ -188,11 +245,48 @@ pub fn check_theme(bytes: &[u8], pack_fonts: &[String]) -> Result<Checked, Vec<S
         Some(_) => out.push("meName: must be a colour name".into()),
     }
 
-    let blood_bars = o.get("bars").and_then(Value::as_str) == Some("blood");
+    // Format 2 only: the bar colour pairs.
+    let bar_colour = if v2 { o.get("barColour").and_then(Value::as_str) } else { None };
+    let me_bar = if v2 { o.get("meBar").and_then(Value::as_str) } else { None };
+    let mut bar_one = None;
+    let mut me_bar_colour = None;
+    if v2 {
+        for (k, owner, mode, slot) in [
+            ("barOne", "barColour", bar_colour, &mut bar_one),
+            ("meBarColour", "meBar", me_bar, &mut me_bar_colour),
+        ] {
+            let want = if k == "barOne" { "one" } else { "own" };
+            match o.get(k) {
+                Some(_) if mode != Some(want) => {
+                    out.push(format!("{k}: only with {owner} \"{want}\""));
+                }
+                Some(v) => {
+                    if let Some(h) = hex_field(k, v, &mut out) {
+                        t.insert(k.into(), h.clone().into());
+                        *slot = Some(h);
+                    }
+                }
+                None if mode == Some(want) => {
+                    out.push(format!("{k}: missing ({owner} \"{want}\" needs it)"));
+                }
+                None => {}
+            }
+        }
+    }
+
+    let blood_bars = if v2 {
+        bar_colour == Some("gradient")
+    } else {
+        o.get("bars").and_then(Value::as_str) == Some("blood")
+    };
     let blood = match o.get("blood") {
         None => None,
         Some(_) if !blood_bars => {
-            out.push("blood: only with bars \"blood\"".into());
+            out.push(if v2 {
+                "blood: only with barColour \"gradient\"".into()
+            } else {
+                "blood: only with bars \"blood\"".into()
+            });
             None
         }
         Some(b) => parse_blood(b, &mut out, &mut warn),
@@ -201,8 +295,28 @@ pub fn check_theme(bytes: &[u8], pack_fonts: &[String]) -> Result<Checked, Vec<S
         t.insert("blood".into(), Value::Object(b.clone()));
     }
 
+    let mut class_colours = Map::new();
+    if v2
+        && let Some(cc) = o.get("classColours")
+    {
+        match cc.as_object() {
+            None => out.push("classColours: must be an object".into()),
+            Some(m) => {
+                for k in CLASSES {
+                    if let Some(v) = m.get(k)
+                        && let Some(h) = hex_field(&format!("classColours.{k}"), v, &mut out)
+                    {
+                        class_colours.insert(k.into(), h.into());
+                    }
+                }
+                unknown(m, "classColours.", &CLASSES, &mut warn);
+                t.insert("classColours".into(), Value::Object(class_colours.clone()));
+            }
+        }
+    }
+
     if let Some(e) = o.get("effects")
-        && let Some(e) = parse_effects(e, &mut out, &mut warn) {
+        && let Some(e) = parse_effects(e, fmt, &mut out, &mut warn) {
             t.insert("effects".into(), Value::Object(e));
         }
     if let Some(l) = o.get("look")
@@ -260,6 +374,36 @@ pub fn check_theme(bytes: &[u8], pack_fonts: &[String]) -> Result<Checked, Vec<S
                 );
             }
         }
+        if bar_colour == Some("one")
+            && let Some(one) = &bar_one
+        {
+            let s = o.get("barStrength").and_then(Value::as_f64).map_or_else(
+                || {
+                    if o.get("finish").and_then(Value::as_str) == Some("glass") {
+                        GLASS_STRENGTH
+                    } else {
+                        FLAT_STRENGTH
+                    }
+                },
+                |n| n.clamp(0.2, 1.0),
+            );
+            let mix = bar_mix(&col("bg"), one, s);
+            floor(&mut out, "text", "barOne", &col("text"), &mix, TEXT_CONTRAST);
+        }
+        if v2 && o.get("names").and_then(Value::as_str) == Some("class") {
+            for (i, name) in CLASSES.iter().enumerate() {
+                let fg = class_colours
+                    .get(*name)
+                    .and_then(Value::as_str)
+                    .unwrap_or(DEFAULT_CLASS[i]);
+                for bg in ["bg", "raise"] {
+                    floor(&mut out, name, bg, fg, &col(bg), TEXT_CONTRAST);
+                }
+            }
+        }
+        if let Some(own) = &me_bar_colour {
+            floor(&mut out, "white", "meBarColour", "#ffffff", own, TEXT_CONTRAST);
+        }
         t.insert("colours".into(), Value::Object(c.clone()));
     }
 
@@ -303,6 +447,19 @@ pub fn blood_from(accent: &str, accent_line: &str) -> Map<String, Value> {
     let lift = a.map(|x| round(f64::from(x) + (255.0 - f64::from(x)) * 0.125));
     m.insert("meEnd".into(), hex(lift).into());
     m
+}
+
+/// A bar over `bg`: `colour` mixed in at `strength` (0-1). The alpha is rounded to a whole
+/// 0-255 step first, `a = round(strength * 255) / 255`, then each channel is
+/// `round(bg + (c - bg) * a)`, with `round(x)` = `floor(x + 0.5)`. Lower-case `#rrggbb`.
+pub fn bar_mix(bg: &str, colour: &str, strength: f64) -> String {
+    let a = (strength * 255.0 + 0.5).floor() / 255.0;
+    let (b, c) = (rgb(bg), rgb(colour));
+    let mix = |i: usize| {
+        let (b, c) = (f64::from(b[i]), f64::from(c[i]));
+        (b + (c - b) * a + 0.5).floor().clamp(0.0, 255.0) as u8
+    };
+    hex([mix(0), mix(1), mix(2)])
 }
 
 /// The WCAG contrast ratio of two `#rrggbb` colours, from 1 to 21.
@@ -477,6 +634,7 @@ fn parse_blood(
 
 fn parse_effects(
     v: &Value,
+    fmt: Option<u64>,
     out: &mut Vec<String>,
     warn: &mut Vec<String>,
 ) -> Option<Map<String, Value>> {
@@ -506,10 +664,20 @@ fn parse_effects(
             None => out.push(format!("effects.{k}: must be 1-{max} #rrggbb colours")),
         }
     }
-    if let Some(v) = o.get("icons")
-        && let Some(s) = choice("effects.icons", v, &["colour", "bleach"], out) {
-            e.insert("icons".into(), s.into());
+    if let Some(v) = o.get("icons") {
+        if fmt == Some(1) && v.as_str() == Some("hidden") {
+            out.push("effects.icons: \"hidden\" needs \"format\": 2".into());
+        } else {
+            let list: &[&str] = if fmt == Some(2) {
+                &["colour", "bleach", "hidden"]
+            } else {
+                &["colour", "bleach"]
+            };
+            if let Some(s) = choice("effects.icons", v, list, out) {
+                e.insert("icons".into(), s.into());
+            }
         }
+    }
     unknown(o, "effects.", &EFFECTS, warn);
     Some(e)
 }
@@ -680,6 +848,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn bar_mix_values() {
+        assert_eq!(bar_mix("#000000", "#ffffff", 1.0), "#ffffff");
+        assert_eq!(bar_mix("#000000", "#ffffff", 0.0), "#000000");
+        assert_eq!(bar_mix("#12151b", "#7aa2f7", FLAT_STRENGTH), "#29344b");
     }
 
     #[test]
