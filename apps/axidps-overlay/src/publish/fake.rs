@@ -68,7 +68,8 @@ pub struct Pull {
     pub state: String,
     pub merged: bool,
     pub mergeable_state: String,
-    pub comments: Vec<String>,
+    /// (author login, body)
+    pub comments: Vec<(String, String)>,
 }
 
 /// One scripted misbehaviour: the next `times` calls whose method matches and whose path
@@ -98,6 +99,8 @@ pub struct State {
     pub faults: Vec<Fault>,
     /// Answer release assets without their `digest` (as older releases do).
     pub no_digest: bool,
+    /// GitHub makes forks in the background: this many GETs of a fork answer 404 first.
+    pub fork_pending: u32,
     next: u64,
 }
 
@@ -148,6 +151,18 @@ impl FakeGitHub {
         }
         let r = Repo { owner: owner.into(), name: name.into(), default_branch: "main".into(), refs, tags: BTreeMap::new(), parent: None };
         s.repos.insert(key(owner, name), r);
+    }
+
+    /// A new commit on a repo's default branch: its files plus `files`.
+    pub fn push(&self, owner: &str, name: &str, files: &[(&str, &[u8])]) -> String {
+        let mut s = self.s.lock().unwrap();
+        let k = key(owner, name);
+        let mut f = s.files(&k, None);
+        f.extend(files.iter().map(|(p, b)| (p.to_string(), b.to_vec())));
+        let sha = s.commit(f);
+        let b = s.repos[&k].default_branch.clone();
+        s.repos.get_mut(&k).unwrap().refs.insert(b, sha.clone());
+        sha
     }
 
     pub fn fault(&self, f: Fault) {
@@ -294,12 +309,23 @@ impl State {
         if !self.repos.contains_key(&k) {
             return not_found();
         }
+        if method == "GET" && rest.is_empty() && self.repos[&k].parent.is_some() && self.fork_pending > 0 {
+            self.fork_pending -= 1;
+            return not_found();
+        }
         let owner = who.map(str::to_lowercase) == Some(o.to_lowercase());
         if method != "GET" && who.is_none() {
             return resp(401, json!({"message": "Requires authentication"}));
         }
-        // Writes to someone else's repo: only forks and pull requests are open to everyone.
-        let open = matches!((method, rest), ("POST", ["forks"]) | ("POST", ["pulls"]));
+        // Writes to someone else's repo: only forks and pull requests are open to everyone, and
+        // a pull request's author may bring its branch up to date.
+        let open = match (method, rest) {
+            ("POST", ["forks"]) | ("POST", ["pulls"]) => true,
+            ("PUT", ["pulls", n, "update-branch"]) => {
+                self.pulls.iter().any(|p| p.repo == k && p.number.to_string() == *n && Some(p.author.as_str()) == who)
+            }
+            _ => false,
+        };
         if method != "GET" && !owner && !open {
             return resp(403, json!({"message": "Resource not accessible by integration"}));
         }
@@ -480,7 +506,7 @@ impl State {
                 None => not_found(),
             },
             ("GET", ["issues", n, "comments"]) => match self.pulls.iter().find(|p| p.repo == k && p.number.to_string() == *n) {
-                Some(p) => resp(200, Value::Array(p.comments.iter().map(|c| json!({"body": c, "user": {"login": "github-actions[bot]"}})).collect())),
+                Some(p) => resp(200, Value::Array(p.comments.iter().map(|(u, c)| json!({"body": c, "user": {"login": u}})).collect())),
                 None => not_found(),
             },
             _ => not_found(),

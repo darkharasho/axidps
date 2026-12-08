@@ -52,6 +52,90 @@ pub enum Outcome {
     Waiting { plugin_id: String, version: String, pr: Option<u64> },
 }
 
+/// A registry pull request as `check_pr` sees it.
+#[derive(Debug, PartialEq)]
+pub enum PrState {
+    /// `behind`: main moved on and the branch was asked to catch up. `problems`: the registry
+    /// check's problems, in plain text.
+    Open { behind: bool, problems: Vec<String> },
+    Merged,
+    Closed,
+}
+
+/// Looks at the registry pull request: merged, closed, or open with the registry check's
+/// problems. An open one that main has moved past is brought up to date (main only takes
+/// up-to-date branches). Err is the plain-words reason, or `SIGN_IN_AGAIN`.
+pub fn check_pr(gh: &dyn GitHub, config: &Path, pr: u64) -> Result<PrState, String> {
+    let Some(saved) = github::load(config) else { return Err(SIGN_IN_AGAIN.to_string()) };
+    let cancel = AtomicBool::new(false);
+    let api = Api { gh, token: saved.token, cancel: &cancel, sleep: &std::thread::sleep };
+    match read_pr(&api, pr) {
+        Ok(s) => Ok(s),
+        Err(Stop::SignIn) => {
+            github::forget(config);
+            Err(SIGN_IN_AGAIN.to_string())
+        }
+        Err(Stop::Fail(e)) => Err(e),
+        Err(Stop::Cancelled) => Err(CANCELLED.to_string()),
+    }
+}
+
+fn read_pr(api: &Api, pr: u64) -> Result<PrState, Stop> {
+    let r = api.api("GET", &format!("/repos/{REGISTRY}/pulls/{pr}"), None)?;
+    if r.status != 200 {
+        return Err(refused("show the Marketplace pull request", &r));
+    }
+    let v = parse(&r)?;
+    if v.get("merged").and_then(Value::as_bool) == Some(true) {
+        return Ok(PrState::Merged);
+    }
+    if v.get("state").and_then(Value::as_str) != Some("open") {
+        return Ok(PrState::Closed);
+    }
+    let behind = v.get("mergeable_state").and_then(Value::as_str) == Some("behind");
+    if behind {
+        let u = api.api("PUT", &format!("/repos/{REGISTRY}/pulls/{pr}/update-branch"), None)?;
+        // 422: it's being updated already, or is up to date by now.
+        if u.status != 202 && u.status != 422 {
+            return Err(refused("bring the Marketplace pull request up to date", &u));
+        }
+    }
+    let c = api.api("GET", &format!("/repos/{REGISTRY}/issues/{pr}/comments?per_page=100"), None)?;
+    if c.status != 200 {
+        return Err(refused("show the Marketplace check", &c));
+    }
+    let comments = parse(&c)?;
+    // Anyone can comment on a pull request: only the check's own comment counts.
+    let check = comments.as_array().into_iter().flatten().rev().find_map(|c| {
+        let body = c.get("body").and_then(Value::as_str)?;
+        let by_bot = c.pointer("/user/login").and_then(Value::as_str) == Some(CHECK_BOT);
+        (by_bot && body.starts_with(CHECK_MARKER)).then_some(body)
+    });
+    Ok(PrState::Open { behind, problems: check.map(check_problems).unwrap_or_default() })
+}
+
+/// The problems in a registry check comment (tools/registry/pr_check.py `comment()`): the
+/// `- ` items under `**Problems:**` and the `  - ` items under each version's `- problems:`,
+/// each one inline code span, given back without its backticks.
+fn check_problems(body: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut item: Option<&str> = None;
+    for line in body.lines() {
+        if line == "**Problems:**" {
+            item = Some("- ");
+        } else if line == "- problems:" {
+            item = Some("  - ");
+        } else if line.is_empty() {
+        } else if let Some(p) = item.and_then(|i| line.strip_prefix(i)) {
+            let p = p.strip_prefix('`').and_then(|p| p.strip_suffix('`')).unwrap_or(p);
+            out.push(p.to_string());
+        } else {
+            item = None;
+        }
+    }
+    out
+}
+
 /// What `run` returns when it was cancelled.
 pub const CANCELLED: &str = "Publishing stopped.";
 pub const SIGN_IN_AGAIN: &str = "Sign in to GitHub again.";
@@ -59,6 +143,10 @@ pub const SIGN_IN_AGAIN: &str = "Sign in to GitHub again.";
 const API: &str = "https://api.github.com";
 const UPLOADS: &str = "https://uploads.github.com";
 const MANIFEST: &str = "axidps-plugin.json";
+/// The plugin registry ("the Marketplace list"), and how its pull request check signs its comment.
+const REGISTRY: &str = "darkharasho/axidps-plugins";
+const CHECK_MARKER: &str = "<!-- axidps-registry-check -->";
+const CHECK_BOT: &str = "github-actions[bot]";
 
 /// Why a run stopped early.
 enum Stop {
@@ -199,9 +287,9 @@ fn steps(
         // The manifest was looked at already, to check the repo is this theme's.
         let now = match manifest.take() {
             Some(m) if path == MANIFEST => m,
-            _ => get_file(&api, &base, &path)?,
+            _ => get_file(&api, &base, &path, None)?,
         };
-        put_file(&api, &base, &path, bytes, now, &job.version)?;
+        put_file(&api, &base, &path, bytes, now, &format!("Version {}", job.version), None)?;
     }
     p.done.push(Step::Repo);
 
@@ -214,8 +302,21 @@ fn steps(
     if job.first {
         p.step = Step::Marketplace;
         report(p);
-        pr = marketplace(&api, &saved.login, &plugin, &repo, &job.version)?;
+        let cut = plugin != format!("{}.{theme_id}-theme", saved.login.to_lowercase());
+        let e = Entry { login: &saved.login, plugin: &plugin, repo: &repo, label, version: &job.version,
+            asset: &format!("{theme_id}-theme.zip"), cut };
+        let listing = marketplace(&api, &e)?;
         p.done.push(Step::Marketplace);
+        match listing {
+            Listing::Pr(n) => pr = Some(n),
+            Listing::Entry => {}
+            Listing::Listed => {
+                p.step = Step::Live;
+                p.done.push(Step::Waiting);
+                report(p);
+                return Ok(Outcome::Listed { plugin_id: plugin, version: job.version.clone() });
+            }
+        }
     }
 
     p.step = Step::Waiting;
@@ -295,7 +396,7 @@ fn make_repo(api: &Api, base: &str, repo: &str, label: &str, plugin: &str) -> Re
             "You already have a repository called {repo} on GitHub that isn't this theme. Rename or delete it on GitHub, then publish again."
         ))
     };
-    let manifest = get_file(api, base, MANIFEST)?;
+    let manifest = get_file(api, base, MANIFEST, None)?;
     match &manifest {
         Some((bytes, _)) => {
             let m: Value = serde_json::from_slice(bytes).unwrap_or(Value::Null);
@@ -314,9 +415,10 @@ fn make_repo(api: &Api, base: &str, repo: &str, label: &str, plugin: &str) -> Re
     Ok((branch, Some(manifest)))
 }
 
-/// A file's bytes and blob sha, None when it isn't there.
-fn get_file(api: &Api, base: &str, path: &str) -> Result<File, Stop> {
-    let r = api.api("GET", &format!("{base}/contents/{path}"), None)?;
+/// A file's bytes and blob sha (on `branch`, else the default branch), None when it isn't there.
+fn get_file(api: &Api, base: &str, path: &str, branch: Option<&str>) -> Result<File, Stop> {
+    let at = branch.map(|b| format!("?ref={b}")).unwrap_or_default();
+    let r = api.api("GET", &format!("{base}/contents/{path}{at}"), None)?;
     match r.status {
         404 => Ok(None),
         200 => {
@@ -331,17 +433,21 @@ fn get_file(api: &Api, base: &str, path: &str) -> Result<File, Stop> {
     }
 }
 
-/// Commits `bytes` at `path` unless they're there already (`now`: what's there).
-fn put_file(api: &Api, base: &str, path: &str, bytes: &[u8], now: File, version: &str) -> Result<(), Stop> {
+/// Commits `bytes` at `path` (on `branch`, else the default branch) unless they're there
+/// already (`now`: what's there).
+fn put_file(api: &Api, base: &str, path: &str, bytes: &[u8], now: File, message: &str, branch: Option<&str>) -> Result<(), Stop> {
     if now.as_ref().is_some_and(|(b, _)| b == bytes) {
         return Ok(());
     }
     let mut now = now;
     for attempt in 0..2 {
-        let mut body = json!({"message": format!("Version {version}"),
+        let mut body = json!({"message": message,
             "content": base64::engine::general_purpose::STANDARD.encode(bytes)});
         if let Some((_, sha)) = &now {
             body["sha"] = json!(sha);
+        }
+        if let Some(b) = branch {
+            body["branch"] = json!(b);
         }
         let r = api.api("PUT", &format!("{base}/contents/{path}"), Some(&body))?;
         match r.status {
@@ -349,7 +455,7 @@ fn put_file(api: &Api, base: &str, path: &str, bytes: &[u8], now: File, version:
             // The file changed under us (or a retried PUT went through already): look again,
             // and if it still isn't right, try once more with its current sha.
             409 | 422 if attempt == 0 => {
-                now = get_file(api, base, path)?;
+                now = get_file(api, base, path, branch)?;
                 if now.as_ref().is_some_and(|(b, _)| b == bytes) {
                     return Ok(());
                 }
@@ -438,10 +544,175 @@ fn tag_at_head(api: &Api, base: &str, tag: &str, branch: &str) -> Result<(), Sto
     Ok(())
 }
 
-/// The registry pull request for a first version: Task 4 fills this in (fork, branch, entry,
-/// pull request) and returns the pull request's number.
-fn marketplace(_api: &Api, _login: &str, _plugin: &str, _repo: &str, _version: &str) -> Result<Option<u64>, Stop> {
-    Ok(None)
+/// What a first version's registry entry is made of.
+struct Entry<'a> {
+    login: &'a str,
+    plugin: &'a str,
+    /// The theme repo's name (also the pull request's branch).
+    repo: &'a str,
+    label: &'a str,
+    version: &'a str,
+    asset: &'a str,
+    /// The 48-character cut changed the plugin id.
+    cut: bool,
+}
+
+enum Listing {
+    /// Waiting on this pull request (open, or merged and not in the index yet).
+    Pr(u64),
+    /// The registry lists this repo already, at this version.
+    Listed,
+    /// The registry lists this repo already, at an older version: the hourly auto-list adds it.
+    Entry,
+}
+
+/// `plugins/<id>.json`, laid out like the registry's own entries (two-space indent, newline
+/// at the end, keys in its usual order).
+fn entry_json(e: &Entry) -> String {
+    let s = |v: &str| Value::from(v).to_string();
+    let label = e.label.split_whitespace().collect::<Vec<_>>().join(" ");
+    let tail = ", a theme made with the AxiDPS theme editor.";
+    // The registry takes at most 300 characters.
+    let label: String = label.chars().take(300 - tail.len()).collect();
+    format!(
+        "{{\n  \"id\": {},\n  \"owner\": {},\n  \"maintainers\": [],\n  \"repo\": {},\n  \"description\": {},\n  \"icon\": \"palette\",\n  \"versions\": [\n    {{\n      \"version\": {},\n      \"tag\": {},\n      \"asset\": {}\n    }}\n  ],\n  \"elevated\": []\n}}\n",
+        s(e.plugin),
+        s(e.login),
+        s(&format!("{}/{}", e.login, e.repo)),
+        s(&format!("{label}{tail}")),
+        s(e.version),
+        s(&format!("v{}", e.version)),
+        s(e.asset),
+    )
+}
+
+/// The first version's way into the Marketplace: the player's fork of the registry, a branch
+/// from upstream main with the entry on it, and the pull request (made once, then reused).
+fn marketplace(api: &Api, e: &Entry) -> Result<Listing, Stop> {
+    let path = format!("plugins/{}.json", e.plugin);
+    let upstream = format!("/repos/{REGISTRY}");
+
+    // Listed already (or the id is someone else's): no pull request.
+    if let Some((bytes, _)) = get_file(api, &upstream, &path, None)? {
+        let have: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        let ours = have.get("repo").and_then(Value::as_str).is_some_and(|r| r.eq_ignore_ascii_case(&format!("{}/{}", e.login, e.repo)));
+        if !ours {
+            return Err(Stop::Fail(if e.cut {
+                "This theme's id is too long to tell it apart in the Marketplace. Give it a shorter id, then publish again.".to_string()
+            } else {
+                format!("The Marketplace already has a plugin called {} from another repository. Give this theme another id, then publish again.", e.plugin)
+            }));
+        }
+        let listed = have.get("versions").and_then(Value::as_array).into_iter().flatten()
+            .any(|v| v.get("version").and_then(Value::as_str) == Some(e.version));
+        return Ok(if listed { Listing::Listed } else { Listing::Entry });
+    }
+
+    let fork = fork(api, e.login)?;
+    let owner = fork.split('/').next().unwrap_or(e.login).to_string();
+    let fbase = format!("/repos/{fork}");
+    let branch = e.repo;
+
+    // Main only takes up-to-date branches: start from upstream main as it is now, never from
+    // the fork's own main, which may be months old.
+    let r = api.api("GET", &format!("{upstream}/git/ref/heads/main"), None)?;
+    if r.status != 200 {
+        return Err(refused("show the Marketplace list", &r));
+    }
+    let main = parse(&r)?.pointer("/object/sha").and_then(Value::as_str).unwrap_or("").to_string();
+    let by_name = format!("{fbase}/git/ref/heads/{branch}");
+    let r = api.api("GET", &by_name, None)?;
+    if r.status == 404 {
+        // Catching the fork up isn't needed for the branch (it's made from upstream's commit),
+        // so a refusal here (409: the fork's main has its own commits) is fine.
+        api.api("POST", &format!("{fbase}/merge-upstream"), Some(&json!({"branch": "main"})))?;
+        let body = json!({"ref": format!("refs/heads/{branch}"), "sha": main});
+        let r = api.api("POST", &format!("{fbase}/git/refs"), Some(&body))?;
+        if r.status != 201 {
+            // 422: made by a try whose answer was lost.
+            let again = api.api("GET", &by_name, None)?;
+            if r.status != 422 || again.status != 200 {
+                return Err(refused("make a branch for the Marketplace entry", &r));
+            }
+        }
+    } else if r.status != 200 {
+        return Err(refused("show your copy of the Marketplace list", &r));
+    }
+
+    let bytes = entry_json(e).into_bytes();
+    let now = get_file(api, &fbase, &path, Some(branch))?;
+    put_file(api, &fbase, &path, &bytes, now, &format!("Add {}", e.plugin), Some(branch))?;
+
+    let head = format!("{owner}:{branch}");
+    let list = format!("{upstream}/pulls?head={head}&state=all");
+    let find = |r: &Resp| -> Result<Option<u64>, Stop> {
+        if r.status != 200 {
+            return Err(refused("show the Marketplace pull requests", r));
+        }
+        let pulls = parse(r)?;
+        let pulls = pulls.as_array().cloned().unwrap_or_default();
+        let open = pulls.iter().find(|p| p.get("state").and_then(Value::as_str) == Some("open"));
+        let merged = pulls.iter().find(|p| p.get("merged_at").is_some_and(|m| !m.is_null()));
+        Ok(open.or(merged).and_then(|p| p.get("number")).and_then(Value::as_u64))
+    };
+    if let Some(n) = find(&api.api("GET", &list, None)?)? {
+        return Ok(Listing::Pr(n));
+    }
+    let body = json!({"title": format!("Add {}", e.plugin), "head": head, "base": "main",
+        "body": "A theme made with the AxiDPS theme editor.", "maintainer_can_modify": true});
+    let r = api.api("POST", &format!("{upstream}/pulls"), Some(&body))?;
+    match r.status {
+        201 => parse(&r)?.get("number").and_then(Value::as_u64).map(Listing::Pr)
+            .ok_or_else(|| Stop::Fail("GitHub sent a pull request without a number.".into())),
+        // Opened already by a try whose answer was lost.
+        422 => find(&api.api("GET", &list, None)?)?.map(Listing::Pr).ok_or_else(|| refused("open the Marketplace pull request", &r)),
+        _ => Err(refused("open the Marketplace pull request", &r)),
+    }
+}
+
+/// The player's fork of the registry (`owner/name`), made if they have none. GitHub makes a
+/// fork in the background, so this waits (2 s at a time, up to a minute) until it's there.
+fn fork(api: &Api, login: &str) -> Result<String, Stop> {
+    let is_ours = |v: &Value| v.pointer("/parent/full_name").and_then(Value::as_str).is_some_and(|p| p.eq_ignore_ascii_case(REGISTRY));
+    let name = |v: &Value| v.get("full_name").and_then(Value::as_str).unwrap_or("").to_string();
+    let r = api.api("GET", &format!("/repos/{login}/axidps-plugins"), None)?;
+    if r.status == 200 {
+        let v = parse(&r)?;
+        if is_ours(&v) {
+            return Ok(name(&v));
+        }
+    } else if r.status != 404 {
+        return Err(refused("show your copy of the Marketplace list", &r));
+    }
+    // GitHub answers with the player's fork, made now or earlier (it may have another name).
+    let r = api.api("POST", &format!("/repos/{REGISTRY}/forks"), Some(&json!({"default_branch_only": true})))?;
+    if r.status != 202 && r.status != 200 {
+        return Err(refused("make your copy of the Marketplace list", &r));
+    }
+    let v = parse(&r)?;
+    if !is_ours(&v) {
+        return Err(Stop::Fail(
+            "You already have a repository called axidps-plugins on GitHub that isn't a copy of the Marketplace list. Rename it on GitHub, then publish again.".into(),
+        ));
+    }
+    let full = name(&v);
+    let mut waited = 0;
+    loop {
+        let r = api.api("GET", &format!("/repos/{full}"), None)?;
+        match r.status {
+            200 => return Ok(full),
+            404 if waited < 60 => {
+                (api.sleep)(Duration::from_secs(2));
+                waited += 2;
+            }
+            404 => {
+                return Err(Stop::Fail(
+                    "GitHub is still making your copy of the Marketplace list. Wait a minute, then try again.".into(),
+                ))
+            }
+            _ => return Err(refused("show your copy of the Marketplace list", &r)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -472,10 +743,16 @@ mod tests {
     }
 
     fn world() -> World {
+        world_as(LOGIN)
+    }
+
+    fn world_as(login: &str) -> World {
         let gh = FakeGitHub::new();
-        gh.user(LOGIN, TOKEN);
+        gh.user(login, TOKEN);
+        gh.user(UP, "gho_registry_owner");
+        gh.add_repo(UP, REG, &[("README.md", b"# Plugins\n"), ("plugins/darkharasho.dusk-theme.json", b"{}\n")]);
         let dir = tempfile::tempdir().unwrap();
-        store(dir.path(), &Saved { token: TOKEN.into(), login: LOGIN.into() }).unwrap();
+        store(dir.path(), &Saved { token: TOKEN.into(), login: login.into() }).unwrap();
         World { gh, dir }
     }
 
@@ -510,14 +787,21 @@ mod tests {
         Outcome::Waiting { plugin_id: PLUGIN.into(), version: v.into(), pr: None }
     }
 
+    /// Waiting on the (only) registry pull request.
+    fn opened(w: &World, v: &str) -> Outcome {
+        let s = w.gh.s.lock().unwrap();
+        assert_eq!(s.pulls.len(), 1);
+        Outcome::Waiting { plugin_id: PLUGIN.into(), version: v.into(), pr: Some(s.pulls[0].number) }
+    }
+
     #[test]
     fn first_publish_makes_repo_files_release() {
         let w = world();
         let (r, seen) = go(&w, &job(night(), "1.0.0", true));
-        assert_eq!(r.unwrap(), waiting("1.0.0"));
+        assert_eq!(r.unwrap(), opened(&w, "1.0.0"));
         let base = format!("/repos/{LOGIN}/{REPO}");
         assert_eq!(
-            w.gh.lines(),
+            w.gh.lines()[..12],
             vec![
                 format!("GET {base}"),
                 "POST /user/repos".to_string(),
@@ -538,7 +822,7 @@ mod tests {
         );
         let calls = w.gh.calls();
         assert!(calls.iter().all(|c| c.token.as_deref() == Some(TOKEN)));
-        let up = calls.last().unwrap();
+        let up = calls.iter().find(|c| c.host == "uploads.github.com").unwrap();
         assert_eq!((up.host.as_str(), up.content_type.as_deref()), ("uploads.github.com", Some("application/zip")));
         let made: Value = serde_json::from_slice(&calls[1].body).unwrap();
         assert_eq!(
@@ -580,7 +864,7 @@ mod tests {
         let j = job(night(), "1.0.0", true);
         go(&w, &j).0.unwrap();
         w.gh.clear_calls();
-        assert_eq!(go(&w, &j).0.unwrap(), waiting("1.0.0"));
+        assert_eq!(go(&w, &j).0.unwrap(), opened(&w, "1.0.0"));
         assert_eq!(w.gh.writes(), Vec::<String>::new());
         assert_eq!(w.gh.s.lock().unwrap().releases.len(), 1);
     }
@@ -594,8 +878,8 @@ mod tests {
         assert!(go(&w, &j).0.is_err());
         assert!(w.gh.s.lock().unwrap().releases[0].assets.is_empty());
         w.gh.clear_calls();
-        assert_eq!(go(&w, &j).0.unwrap(), waiting("1.0.0"));
-        let writes = w.gh.writes();
+        assert_eq!(go(&w, &j).0.unwrap(), opened(&w, "1.0.0"));
+        let writes: Vec<String> = w.gh.writes().into_iter().filter(|l| l.contains(REPO) && !l.contains(REG)).collect();
         assert_eq!(writes.len(), 1, "{writes:?}");
         assert!(writes[0].starts_with("POST ") && writes[0].ends_with("/assets?name=night-theme.zip"));
         let s = w.gh.s.lock().unwrap();
@@ -707,9 +991,10 @@ mod tests {
         w.gh.fault(Fault { method: "POST", path: "/user/repos", status: None, apply: true, times: 1 });
         w.gh.fault(Fault { method: "POST", path: "/releases", status: Some(502), apply: true, times: 1 });
         w.gh.fault(Fault { method: "POST", path: "/assets", status: None, apply: true, times: 1 });
-        assert_eq!(go(&w, &job(night(), "1.0.0", true)).0.unwrap(), waiting("1.0.0"));
+        assert_eq!(go(&w, &job(night(), "1.0.0", true)).0.unwrap(), opened(&w, "1.0.0"));
         let s = w.gh.s.lock().unwrap();
-        assert_eq!((s.repos.len(), s.releases.len(), s.releases[0].assets.len()), (1, 1, 1));
+        assert!(s.repos.contains_key(&super::fake::key(LOGIN, REPO)));
+        assert_eq!((s.releases.len(), s.releases[0].assets.len()), (1, 1));
     }
 
     #[test]
@@ -736,7 +1021,7 @@ mod tests {
         // Made by an earlier run that stopped before the first file went up.
         let w = world();
         w.gh.add_repo(LOGIN, REPO, &[]);
-        assert_eq!(go(&w, &job(night(), "1.0.0", true)).0.unwrap(), waiting("1.0.0"));
+        assert_eq!(go(&w, &job(night(), "1.0.0", true)).0.unwrap(), opened(&w, "1.0.0"));
         assert!(!w.gh.writes().iter().any(|l| l.contains("/user/repos")));
         assert_eq!(w.gh.files(LOGIN, REPO, None).len(), 3);
     }
@@ -808,7 +1093,7 @@ mod tests {
         let seen = RefCell::new(vec![]);
         let r = run(&w.gh, w.dir.path(), &job(night(), "1.0.0", true), &mut |p| seen.borrow_mut().push(p.clone()),
             &AtomicBool::new(false), &|d| slept.borrow_mut().push(d.as_secs()));
-        assert_eq!(r.unwrap(), waiting("1.0.0"));
+        assert_eq!(r.unwrap(), opened(&w, "1.0.0"));
         assert_eq!(*slept.borrow(), vec![5, 5, 5]);
         let seen = seen.into_inner();
         assert_eq!(seen[0].step, Step::SignIn);
@@ -843,12 +1128,284 @@ mod tests {
         assert_eq!(seen.last().unwrap().step, Step::Upload);
         assert!(!w.gh.lines().iter().any(|l| l.contains("/releases")));
         // And it carries on from there.
-        assert_eq!(go(&w, &job(night(), "1.0.0", true)).0.unwrap(), waiting("1.0.0"));
+        assert_eq!(go(&w, &job(night(), "1.0.0", true)).0.unwrap(), opened(&w, "1.0.0"));
 
         let w = world();
         let (r, seen) = go_with(&w, &job(night(), "1.0.0", true), &AtomicBool::new(true), &mut |_| {});
         assert_eq!(r.unwrap_err(), CANCELLED);
         assert!(seen.is_empty() && w.gh.calls().is_empty());
+    }
+
+    // ------------------------------------------------------------ the registry pull request
+
+    const UP: &str = "darkharasho";
+    const REG: &str = "axidps-plugins";
+    const BRANCH: &str = "axidps-night-theme";
+    const ENTRY: &str = "plugins/larvy42.night-theme.json";
+    const BOT: &str = "github-actions[bot]";
+
+    fn entry(version: &str) -> String {
+        format!(
+            r#"{{
+  "id": "larvy42.night-theme",
+  "owner": "Larvy42",
+  "maintainers": [],
+  "repo": "Larvy42/axidps-night-theme",
+  "description": "Midnight, a theme made with the AxiDPS theme editor.",
+  "icon": "palette",
+  "versions": [
+    {{
+      "version": "{version}",
+      "tag": "v{version}",
+      "asset": "night-theme.zip"
+    }}
+  ],
+  "elevated": []
+}}
+"#
+        )
+    }
+
+    fn upstream_head(w: &World) -> String {
+        w.gh.s.lock().unwrap().repos[&super::fake::key(UP, REG)].refs["main"].clone()
+    }
+
+    fn body_of(w: &World, line: &str) -> Value {
+        let c = w.gh.calls().into_iter().find(|c| format!("{} {}", c.method, c.path) == line).unwrap_or_else(|| panic!("no {line}"));
+        serde_json::from_slice(&c.body).unwrap()
+    }
+
+    #[test]
+    fn first_publish_opens_pr() {
+        let w = world();
+        let up_main = upstream_head(&w);
+        let (r, seen) = go(&w, &job(night(), "1.0.0", true));
+        let pr = w.gh.s.lock().unwrap().pulls.first().map(|p| p.number);
+        assert_eq!(r.unwrap(), Outcome::Waiting { plugin_id: PLUGIN.into(), version: "1.0.0".into(), pr });
+
+        let fork = format!("/repos/{LOGIN}/{REG}");
+        let upstream = format!("/repos/{UP}/{REG}");
+        let writes: Vec<String> = w.gh.writes().into_iter().filter(|l| l.contains(REG)).collect();
+        assert_eq!(writes, vec![
+            format!("POST {upstream}/forks"),
+            format!("POST {fork}/merge-upstream"),
+            format!("POST {fork}/git/refs"),
+            format!("PUT {fork}/contents/{ENTRY}"),
+            format!("POST {upstream}/pulls"),
+        ]);
+        assert_eq!(body_of(&w, &format!("POST {upstream}/forks")), json!({"default_branch_only": true}));
+        assert_eq!(body_of(&w, &format!("POST {fork}/git/refs")), json!({"ref": format!("refs/heads/{BRANCH}"), "sha": up_main}));
+        let put = body_of(&w, &format!("PUT {fork}/contents/{ENTRY}"));
+        assert_eq!((put["message"].as_str(), put["branch"].as_str()), (Some("Add larvy42.night-theme"), Some(BRANCH)));
+        assert_eq!(body_of(&w, &format!("POST {upstream}/pulls")), json!({"title": "Add larvy42.night-theme",
+            "head": format!("{LOGIN}:{BRANCH}"), "base": "main", "body": "A theme made with the AxiDPS theme editor.",
+            "maintainer_can_modify": true}));
+
+        let s = w.gh.s.lock().unwrap();
+        let f = &s.repos[&super::fake::key(LOGIN, REG)];
+        assert_eq!(f.parent.as_deref(), Some("darkharasho/axidps-plugins"));
+        drop(s);
+        let files = w.gh.files(LOGIN, REG, Some(BRANCH));
+        assert_eq!(String::from_utf8(files[ENTRY].clone()).unwrap(), entry("1.0.0"));
+        assert!(files.contains_key("plugins/darkharasho.dusk-theme.json"));
+        // Nothing lands on upstream itself.
+        assert!(!w.gh.files(UP, REG, None).contains_key(ENTRY));
+        let s = w.gh.s.lock().unwrap();
+        let p = &s.pulls[0];
+        assert_eq!((p.head.as_str(), p.base.as_str(), p.author.as_str(), p.state.as_str()), (&*format!("{LOGIN}:{BRANCH}"), "main", LOGIN, "open"));
+        drop(s);
+        assert_eq!(seen.last().unwrap().pr, pr);
+        assert!(seen.iter().any(|p| p.step == Step::Marketplace));
+    }
+
+    #[test]
+    fn fork_is_waited_for() {
+        for (pending, ok) in [(3, true), (100, false)] {
+            let w = world();
+            w.gh.s.lock().unwrap().fork_pending = pending;
+            let slept = RefCell::new(vec![]);
+            let r = run(&w.gh, w.dir.path(), &job(night(), "1.0.0", true), &mut |_| {}, &AtomicBool::new(false),
+                &|d| slept.borrow_mut().push(d.as_secs()));
+            if ok {
+                assert_eq!(r.unwrap(), opened(&w, "1.0.0"));
+                assert_eq!(*slept.borrow(), vec![2, 2, 2]);
+            } else {
+                let e = r.unwrap_err();
+                assert!(e.contains("try again"), "{e}");
+                assert_eq!(slept.borrow().iter().sum::<u64>(), 60);
+                assert!(w.gh.s.lock().unwrap().pulls.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn cancel_while_waiting_for_fork() {
+        let w = world();
+        w.gh.s.lock().unwrap().fork_pending = 100;
+        let cancel = AtomicBool::new(false);
+        let slept = RefCell::new(0);
+        let r = run(&w.gh, w.dir.path(), &job(night(), "1.0.0", true), &mut |_| {}, &cancel, &|_| {
+            *slept.borrow_mut() += 1;
+            if *slept.borrow() == 2 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        });
+        assert_eq!(r.unwrap_err(), CANCELLED);
+        assert_eq!(*slept.borrow(), 2);
+    }
+
+    #[test]
+    fn old_fork_branches_from_upstream() {
+        let w = world();
+        // The player forked long ago; upstream main has moved on and catching up fails.
+        w.gh.add_repo(LOGIN, REG, &[("README.md", b"# Plugins\n")]);
+        w.gh.s.lock().unwrap().repos.get_mut(&super::fake::key(LOGIN, REG)).unwrap().parent = Some(super::fake::key(UP, REG));
+        let new = w.gh.push(UP, REG, &[("plugins/someone.new.json", b"{}\n")]);
+        w.gh.fault(Fault { method: "POST", path: "/merge-upstream", status: Some(409), apply: false, times: 1 });
+        go(&w, &job(night(), "1.0.0", true)).0.unwrap();
+        assert!(!w.gh.writes().iter().any(|l| l.ends_with("/forks")));
+        let r = body_of(&w, &format!("POST /repos/{LOGIN}/{REG}/git/refs"));
+        assert_eq!(r["sha"], new);
+        let files = w.gh.files(LOGIN, REG, Some(BRANCH));
+        assert!(files.contains_key("plugins/someone.new.json") && files.contains_key(ENTRY));
+    }
+
+    #[test]
+    fn existing_open_pr_reused() {
+        let w = world();
+        let j = job(night(), "1.0.0", true);
+        go(&w, &j).0.unwrap();
+        w.gh.clear_calls();
+        assert_eq!(go(&w, &j).0.unwrap(), opened(&w, "1.0.0"));
+        assert!(!w.gh.writes().iter().any(|l| l.ends_with("/pulls")));
+
+        // A closed, unmerged one doesn't count: a new one is opened.
+        w.gh.s.lock().unwrap().pulls[0].state = "closed".into();
+        w.gh.clear_calls();
+        let r = go(&w, &j).0.unwrap();
+        let s = w.gh.s.lock().unwrap();
+        assert_eq!(s.pulls.len(), 2);
+        assert_eq!(r, Outcome::Waiting { plugin_id: PLUGIN.into(), version: "1.0.0".into(), pr: Some(s.pulls[1].number) });
+    }
+
+    #[test]
+    fn pr_made_by_a_lost_answer_is_looked_up() {
+        let w = world();
+        w.gh.fault(Fault { method: "POST", path: "/pulls", status: Some(422), apply: true, times: 1 });
+        w.gh.fault(Fault { method: "POST", path: "/git/refs", status: Some(422), apply: true, times: 1 });
+        assert_eq!(go(&w, &job(night(), "1.0.0", true)).0.unwrap(), opened(&w, "1.0.0"));
+    }
+
+    #[test]
+    fn listed_entry_skips_pr() {
+        let listed = entry("1.0.0");
+        let w = world();
+        w.gh.push(UP, REG, &[(ENTRY, listed.as_bytes())]);
+        let r = go(&w, &job(night(), "1.0.0", true)).0.unwrap();
+        assert_eq!(r, Outcome::Listed { plugin_id: PLUGIN.into(), version: "1.0.0".into() });
+        assert!(!w.gh.lines().iter().any(|l| l.contains("/forks") || l.contains("/pulls")));
+
+        // Listed earlier at another version: the hourly auto-list adds this one.
+        let older = entry("0.9.0");
+        let w = world();
+        w.gh.push(UP, REG, &[(ENTRY, older.as_bytes())]);
+        assert_eq!(go(&w, &job(night(), "1.0.0", true)).0.unwrap(), waiting("1.0.0"));
+        assert!(!w.gh.lines().iter().any(|l| l.contains("/forks") || l.contains("/pulls")));
+    }
+
+    #[test]
+    fn cut_id_taken_by_another_repo_stops() {
+        let login = "abcdefghijabcdefghijabcdefghijabcdefghij";
+        let id = "abcdefghijabcdefghijabcdefghijabcdefghij.night-t";
+        let w = world_as(login);
+        let other = format!(r#"{{"id": "{id}", "owner": "{login}", "repo": "{login}/axidps-night-tide-theme"}}"#);
+        w.gh.push(UP, REG, &[(&format!("plugins/{id}.json"), other.as_bytes())]);
+        let (r, seen) = go(&w, &job(night(), "1.0.0", true));
+        let e = r.unwrap_err();
+        assert!(e.contains("shorter id"), "{e}");
+        assert_eq!(seen.last().unwrap().step, Step::Marketplace);
+        assert!(!w.gh.lines().iter().any(|l| l.contains("/forks") || l.contains("/pulls")));
+    }
+
+    /// A registry check comment, as tools/registry/pr_check.py `comment()` writes it.
+    fn check_comment(problems: &[&str], version_problems: &[&str]) -> String {
+        let code = |s: &str| format!("`{}`", s.replace('`', "'"));
+        let mut l = vec!["<!-- axidps-registry-check -->".to_string(), "## Registry check".into(), String::new()];
+        if !problems.is_empty() {
+            l.extend(["**Problems:**".to_string(), String::new()]);
+            l.extend(problems.iter().map(|p| format!("- {}", code(p))));
+            l.push(String::new());
+        }
+        l.push(format!("### {} {}", code(PLUGIN), code("1.0.0")));
+        l.push(String::new());
+        l.push(format!("- tree: {}", code("ab12")));
+        l.push(format!("- sha256: {}", code("cd34")));
+        l.extend(["- permissions: none".to_string(), "- network: none".into(), "- elevated: none".into()]);
+        if !version_problems.is_empty() {
+            l.push("- problems:".into());
+            l.extend(version_problems.iter().map(|p| format!("  - {}", code(p))));
+        }
+        l.push(String::new());
+        l.join("\n") + "\n"
+    }
+
+    fn opened_pr(w: &World) -> u64 {
+        go(w, &job(night(), "1.0.0", true)).0.unwrap();
+        w.gh.clear_calls();
+        w.gh.s.lock().unwrap().pulls[0].number
+    }
+
+    #[test]
+    fn check_pr_reads_problems() {
+        let w = world();
+        let n = opened_pr(&w);
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, problems: vec![] });
+
+        let body = check_comment(&["plugins/larvy42.night-theme.json: description: must be text of at most 300 characters"],
+            &["release v1.0.0 wasn't published by the owner or a maintainer", "the zip has `backticks`"]);
+        let forged = check_comment(&["forged"], &[]);
+        {
+            let mut s = w.gh.s.lock().unwrap();
+            s.pulls[0].comments.push((BOT.into(), body));
+            // Anyone can comment on a pull request; only the check's own comment counts.
+            s.pulls[0].comments.push(("mallory".into(), forged));
+        }
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, problems: vec![
+            "plugins/larvy42.night-theme.json: description: must be text of at most 300 characters".into(),
+            "release v1.0.0 wasn't published by the owner or a maintainer".into(),
+            "the zip has 'backticks'".into(),
+        ] });
+        assert_eq!(w.gh.writes(), Vec::<String>::new());
+
+        // A passing check.
+        w.gh.s.lock().unwrap().pulls[0].comments = vec![(BOT.into(), check_comment(&[], &[]))];
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: false, problems: vec![] });
+
+        w.gh.s.lock().unwrap().pulls[0].merged = true;
+        w.gh.s.lock().unwrap().pulls[0].state = "closed".into();
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Merged);
+        w.gh.s.lock().unwrap().pulls[0].merged = false;
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Closed);
+    }
+
+    #[test]
+    fn behind_pr_updated() {
+        let w = world();
+        let n = opened_pr(&w);
+        w.gh.s.lock().unwrap().pulls[0].mergeable_state = "behind".into();
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap(), PrState::Open { behind: true, problems: vec![] });
+        assert_eq!(w.gh.writes(), vec![format!("PUT /repos/{UP}/{REG}/pulls/{n}/update-branch")]);
+        assert!(w.gh.calls().iter().all(|c| c.token.as_deref() == Some(TOKEN)));
+    }
+
+    #[test]
+    fn check_pr_signed_out() {
+        let w = world();
+        let n = opened_pr(&w);
+        w.gh.revoke(TOKEN);
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap_err(), SIGN_IN_AGAIN);
+        assert!(load(w.dir.path()).is_none());
+        assert_eq!(check_pr(&w.gh, w.dir.path(), n).unwrap_err(), SIGN_IN_AGAIN);
     }
 
     #[test]
