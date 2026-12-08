@@ -373,3 +373,14 @@ test("mergeSent: a save the host hasn't echoed stays over its older list", () =>
   // a theme no longer listed is dropped from the waiting ones
   assert.deepStrictEqual(E.mergeSent([], r.sent), {list: [], sent: {}});
 });
+
+test("mergeSent: the host's copy with keys in another order counts as echoed", () => {
+  const a = withColours(midnight(), {accent: "#123456"});
+  const sortObj = o => Array.isArray(o) || !o || typeof o !== "object" ? o :
+    Object.fromEntries(Object.keys(o).sort().reverse().map(k => [k, sortObj(o[k])]));
+  const host = sortObj(a);
+  assert.notStrictEqual(JSON.stringify(host), JSON.stringify(a));
+  const r = E.mergeSent([{file: host, problems: []}], {[a.id]: a});
+  assert.deepStrictEqual(r.sent, {});
+  assert.strictEqual(r.list[0].file, host);
+});

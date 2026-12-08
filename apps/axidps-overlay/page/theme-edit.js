@@ -400,12 +400,19 @@ const axidpsThemeEdit = (() => {
   // The host's My themes list with the files sent but not yet echoed in place of the host's older
   // ones. sent: {id: file}. Returns {list, sent}: sent keeps only ids still waiting (the host's file
   // differs from what was sent) and still listed.
+  // Deep equality that ignores key order (the host sends keys sorted).
+  function sameFile(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k) && sameFile(a[k], b[k]));
+  }
   function mergeSent(list, sent) {
     const keep = {};
     const out = list.map(m => {
       const id = String(m.file.id), f = sent[id];
       if (!f) return m;
-      if (JSON.stringify(m.file) === JSON.stringify(f)) return m;
+      if (sameFile(m.file, f)) return m;
       keep[id] = f;
       return Object.assign({}, m, {file: f});
     });
