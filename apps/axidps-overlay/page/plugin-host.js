@@ -1227,6 +1227,7 @@
     // player's) forgets the plugin; an error while it's still there was a refusal, so it's kept.
     setStore(payload) {
       this.store = payload && typeof payload === "object" ? payload : null;
+      this.settleJobs();
       this.settleInstalls();
       this.cursorActsChanged();
       const env = this.env, pending = this.uninstalling;
@@ -1246,6 +1247,24 @@
         } else if (c.error) pending.delete(id);
       }
       if (forgot) env.saveNow();
+    },
+    // Installs, updates and replaces the player clicked, by id: {verb, title, seen}. Settled once the
+    // card has been busy and is not any more; an error then is this job's, so the player is told why
+    // (env.notice). An error from an earlier try, on a payload sent before the host took the job,
+    // says nothing.
+    jobs: null,
+    settleJobs() {
+      const env = this.env, jobs = this.jobs;
+      if (!env || !jobs || !jobs.size || !this.store || !Array.isArray(this.store.plugins)) return;
+      for (const [id, j] of [...jobs]) {
+        const c = this.store.plugins.find(x => x && x.id === id);
+        if (!c) { jobs.delete(id); continue; }
+        if (c.busy === true) { j.seen = true; continue; }
+        if (!j.seen) continue;
+        jobs.delete(id);
+        if (c.error && typeof env.notice === "function")
+          env.notice(`Couldn't ${j.verb} ${j.title}. ${String(c.error).slice(0, 200)}`);
+      }
     },
     // Ids whose Install saved an enable: kept once the card says installed, forgotten if the
     // install fails (an error while it is still not installed).
@@ -1275,7 +1294,11 @@
       // Every listed row, whatever the section: cards alone are Plugins, so packs were never found.
       const m = storeModel(this.store, "", this.list).listed.find(c => c.id === id);
       if (!env || !m || m.busy) return;
-      const go = what => env.toHost(JSON.stringify({store: {[what]: id}}));
+      const go = what => {
+        if (!this.jobs) this.jobs = new Map();
+        this.jobs.set(id, {verb: what === "update" ? "update" : "install", title: m.title, seen: false});
+        env.toHost(JSON.stringify({store: {[what]: id}}));
+      };
       // The card showed what the plugin asks for, so Install (or Update of a plugin that is on) is
       // the player's OK for exactly that: saved before it goes out, so the host serves it once it
       // lands. A manifest asking for more than the card showed still stays off (isEnabled).
