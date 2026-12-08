@@ -249,6 +249,8 @@ whose theme you use goes back to Midnight. If a plugin that brings themes as wel
 turned off while you use its theme, the windows go back to Midnight, and the theme returns when
 the plugin does.
 
+You can make your own too: see [Make a theme](themes.md).
+
 | Theme | Font | Notes |
 | --- | --- | --- |
 | Midnight | IBM Plex Sans | The default. Dark blue. |

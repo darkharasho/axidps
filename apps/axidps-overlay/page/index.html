@@ -88,15 +88,15 @@
   /* Theme effects (themes.js compile turns a theme's effects into these body classes and the
      variables they read; the bar fields draw the row bars, themes.js rowBar). */
   /* nameEdge false: the class-colour edge on names steps aside, the bar and the spec icon carry the class. */
-  body.fx-noedge td.name, body.fx-noedge .bl { border-left-color: transparent !important; }
+  body.fx-noedge td.name:not(.tsamp *), body.fx-noedge .bl, .ted .mkpv .pvwin.tsamp.fx-noedge td.name { border-left-color: transparent !important; }
   /* windowLight: a soft light from the top-left of each window (Obsidian's volcanic glass).
      Not on the members of a merged window: the group carries the effect once for all of them. */
-  body.fx-light .win:not(.bare):not(.cell) {
+  body.fx-light .win:not(.bare):not(.cell), .ted .mkpv .pvwin.tsamp.fx-light {
     background-image: radial-gradient(ellipse at 30% -10%, var(--fx-light), rgba(0, 0, 0, 0) 65%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
   /* edgeGlow: a short gradient seam along each window's bottom edge (Obsidian's lava). Once per
      merged window, along the group's bottom, not one per member. */
-  body.fx-edge .win:not(.bare):not(.cell):not(.group)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
+  body.fx-edge .win:not(.bare):not(.cell):not(.group)::after, .ted .mkpv .pvwin.tsamp.fx-edge::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
     height: 2px; pointer-events: none;
     background: var(--fx-edge); }
   /* A merged window's seam runs along the bottom pane of each column (ui.js marks them .seam and
@@ -109,32 +109,35 @@
     background-size: calc(var(--gw, 0px) * .64) 100%;
     background-position: calc(var(--gw, 0px) * .18 - var(--gx, 0px)) 0; }
   /* names "class": names in their class colour (ui.js sets --pc beside the edge colour). */
-  body.fx-names td.name, body.fx-names .bl .n { color: var(--pc); }
+  body.fx-names td.name:not(.tsamp *), body.fx-names .bl .n, .ted .mkpv .pvwin.tsamp.fx-names td.name { color: var(--pc); }
   /* icons "hidden": no spec icons (skill and boon icons stay). */
-  body.fx-noicons td.name img.spec, body.fx-noicons .bl .n img.spec, body.fx-noicons .dhead .who img.spec { display: none; }
+  body.fx-noicons td.name img.spec:not(.tsamp *), body.fx-noicons .bl .n img.spec, body.fx-noicons .dhead .who img.spec,
+  .ted .mkpv .pvwin.tsamp.fx-noicons td.name img.spec { display: none; }
   /* meName: your own name in another colour token. */
-  body.fx-mename tr.me td.name, body.fx-mename .bl.me .n { color: var(--me-name); }
+  body.fx-mename tr.me td.name:not(.tsamp *), body.fx-mename .bl.me .n, .ted .mkpv .pvwin.tsamp.fx-mename tr.me td.name { color: var(--me-name); }
   /* bars "blood": the stops (--blood-*) burn brighter on your own row, where the text turns bold
      white to read on them (not with meBar "same", fx-mesame: your row burns like the rest). */
-  body.fx-blood tr.me, body.fx-blood .bl.me { --blood-a: var(--blood-me-a); --blood-b: var(--blood-me-b); --blood-end: var(--blood-me-end); }
+  body.fx-blood tr.me:not(.tsamp *), body.fx-blood .bl.me, .ted .mkpv .pvwin.tsamp.fx-blood tr.me { --blood-a: var(--blood-me-a); --blood-b: var(--blood-me-b); --blood-end: var(--blood-me-end); }
   /* titleSeam: a short line under the window name, over the title bar's bottom border. */
   /* Longhands, not the background shorthand: a "fill" title bar keeps its colour under the seam. */
-  body.fx-seam .win:not(.bare) > .bar { border-bottom-color: var(--fx-seam-line);
+  body.fx-seam .win:not(.bare) > .bar, .ted .mkpv .pvwin.tsamp.fx-seam > .bar { border-bottom-color: var(--fx-seam-line);
     background-image: var(--fx-seam); background-position: left bottom; background-size: 100% 1px;
     background-repeat: no-repeat; }
   /* titleSpacing and titleScale: the window names' letter spacing and size. */
-  body.fx-tsp .win:not(.bare) > .bar > b { letter-spacing: var(--tsp); }
-  body.fx-tscale .win:not(.bare) > .bar > b { font-size: calc(var(--tscale) * 1em * var(--title-scale, 1)); }
+  body.fx-tsp .win:not(.bare) > .bar > b, .ted .mkpv .pvwin.tsamp.fx-tsp > .bar > b { letter-spacing: var(--tsp); }
+  body.fx-tscale .win:not(.bare) > .bar > b, .ted .mkpv .pvwin.tsamp.fx-tscale > .bar > b { font-size: calc(var(--tscale) * 1em * var(--title-scale, 1)); }
   /* icons "bleach": grey spec icons, brighter on your own row (Break). */
-  body.fx-bleach td.name img, body.fx-bleach .bl .n img { filter: grayscale(1) brightness(1.4); opacity: .85; }
-  body.fx-blood:not(.fx-mesame) tr.me td, body.fx-blood:not(.fx-mesame) .bl.me { color: #ffffff; font-weight: 600; }
+  body.fx-bleach td.name img:not(.tsamp *), body.fx-bleach .bl .n img, .ted .mkpv .pvwin.tsamp.fx-bleach td.name img { filter: grayscale(1) brightness(1.4); opacity: .85; }
+  body.fx-blood:not(.fx-mesame) tr.me td:not(.tsamp *), body.fx-blood:not(.fx-mesame) .bl.me,
+  .ted .mkpv .pvwin.tsamp.fx-blood:not(.fx-mesame) tr.me td { color: #ffffff; font-weight: 600; }
   /* meBar "own": your bar in its own colour (rowBar draws it opaque), the text bold white on it. */
-  body.fx-meown tr.me td, body.fx-meown .bl.me { color: #ffffff; font-weight: 600; }
+  body.fx-meown tr.me td:not(.tsamp *), body.fx-meown .bl.me, .ted .mkpv .pvwin.tsamp.fx-meown tr.me td { color: #ffffff; font-weight: 600; }
   /* Your name stays white on those bars in bars windows and tables alike, over class-coloured
      names, meName and the bars window's own-name colour. */
-  body.fx-blood:not(.fx-mesame) .bl.me .n, body.fx-blood:not(.fx-mesame) tr.me td.name,
-  body.fx-meown .bl.me .n, body.fx-meown tr.me td.name { color: #fff; }
-  body.fx-bleach tr.me td.name img, body.fx-bleach .bl.me .n img { filter: grayscale(1) brightness(2); opacity: 1; }
+  body.fx-blood:not(.fx-mesame) .bl.me .n, body.fx-blood:not(.fx-mesame) tr.me td.name:not(.tsamp *),
+  body.fx-meown .bl.me .n, body.fx-meown tr.me td.name:not(.tsamp *),
+  .ted .mkpv .pvwin.tsamp.fx-blood:not(.fx-mesame) tr.me td.name, .ted .mkpv .pvwin.tsamp.fx-meown tr.me td.name { color: #fff; }
+  body.fx-bleach tr.me td.name img:not(.tsamp *), body.fx-bleach .bl.me .n img, .ted .mkpv .pvwin.tsamp.fx-bleach tr.me td.name img { filter: grayscale(1) brightness(2); opacity: 1; }
   /* Fight state: a small chip after the title. */
   .bar .state { flex: 1; white-space: nowrap; overflow: hidden; color: var(--faint); font-size: calc(11px * var(--ts, 1)); }
   .bar .state.live { color: var(--good); }
@@ -1351,6 +1354,18 @@
     display: flex; flex-direction: column; gap: 4px; margin-bottom: 5px; outline: 1px solid var(--h-line); }
   .hub .th .sw2 i { display: block; height: 5px; border-radius: 3px; }
   .hub .th.on .sw2 { border-color: var(--h-acc); outline-color: transparent; }
+  /* A theme card's menu (themeCard): a small chevron in the swatch's corner, shown on hover or open. */
+  .hub .th { position: relative; }
+  .hub .th .thpop { position: absolute; top: 4px; right: 4px; z-index: 2; visibility: hidden; }
+  .hub .th:hover .thpop, .hub .th .thpop.open { visibility: visible; }
+  .hub .th .thpop > button.popbtn { width: 20px; height: 20px; padding: 0; justify-content: center; border-radius: 6px; }
+  .hub .th .thpop .gmenu { min-width: 170px; text-align: left; }
+  .hub .themes > .th:nth-child(7n+1) .gmenu, .hub .themes > .th:nth-child(7n+2) .gmenu,
+  .hub .themes > .th:nth-child(7n+3) .gmenu { right: auto; left: 0; }
+  .hub .seg.pop .gmenu button.danger { color: var(--h-bad); }
+  .hub .seg.pop .gmenu button:disabled { opacity: .4; }
+  .hub .th .thedit { display: block; margin: 3px auto 0; height: 20px; padding: 0 8px; font-size: var(--h-fs-sm); }
+  .hub .th.thnew .sw2 { background: none; outline-style: dashed; align-items: center; justify-content: center; }
   .hub .aa { display: flex; align-items: center; gap: 10px; }
   .hub .aa small { font-size: 10px; color: var(--h-dim); }
   .hub .aa big { font-size: 15px; color: var(--h-dim); }
@@ -1447,6 +1462,52 @@
   .hub .mkpv .pvwin .pvr i { opacity: .28; }
   .hub .mkpv .pvwin.rl .pvr i, .hub .mkpv .pvwin .pvr i.fx { opacity: 1; }
   .hub .mkpv .pvwin .pvr i.fx { border-radius: 2px; }
+  /* The theme editor (theme-editor.js): the tabs on the left, the sample and check on the right. Only the
+     two columns, the swatches and the sample's copies of the body.fx-* rules are new; the rest is hub classes. */
+  .ted .tedbar { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 12px; }
+  .ted .tedcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 330px); gap: 18px; align-items: start; }
+  .ted .tedleft { min-width: 0; }
+  .ted .tedright { position: sticky; top: 0; min-width: 0; }
+  .ted .ttabs { display: flex; flex-wrap: wrap; margin-bottom: 8px; }
+  .ted .tedact { margin: 8px 14px 0; }
+  .ted .tedbar { flex-wrap: wrap; }
+  .ted .tedbar .tedwhy { flex-basis: 100%; margin: 0; text-align: right; }
+  .ted .tedshort { margin: 0 0 8px; }
+  .ted .tedname { min-width: 0; width: 160px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+  .ted .tswrap { position: relative; display: inline-flex; }
+  .ted .tsw { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; height: 26px; padding: 0 8px 0 4px;
+    border: 0; border-radius: var(--h-r-ctl, 6px); background: none; color: inherit; font: inherit; }
+  .ted .tsw:hover, .ted .tsw.on { background: var(--h-btn, var(--btn)); }
+  .ted .tsw i { width: 24px; height: 18px; border-radius: 5px; box-shadow: 0 0 0 1px rgba(255,255,255,.25), 0 0 0 2px rgba(0,0,0,.4); }
+  .ted .tsw code { font-size: 11.5px; color: var(--h-dim, var(--dim)); }
+  /* The colour picker (theme-editor.js picker): under its swatch, like a pop-up menu, over the rows below. */
+  .ted .gl { overflow: visible; }
+  .ted .tpk { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; width: 236px; padding: 10px; box-sizing: border-box;
+    display: flex; flex-direction: column; gap: 8px; text-align: left; background: var(--h-sheet, var(--raise));
+    border: 1px solid var(--h-line-hi, var(--line-hi)); border-radius: var(--h-r-well, 8px); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+  .ted .tpkhd { display: flex; align-items: center; gap: 8px; }
+  .ted .tpkhd > i { width: 30px; height: 26px; flex: none; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,.25), 0 0 0 2px rgba(0,0,0,.4); }
+  .ted .tpkhd .field { flex: 1; min-width: 0; font-family: "Fira Code", monospace; }
+  .ted .field.bad { border-color: var(--h-bad, var(--bad)); color: var(--h-bad, var(--bad)); }
+  .ted .tpkrow { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--h-dim, var(--dim)); }
+  /* Each slider's colours in a strip under it (the native track stays, as Servo draws it). */
+  .ted .tpksl { display: flex; flex-direction: column; gap: 2px; }
+  .ted .tpksl .trk { order: 2; display: block; height: 5px; margin: 0 2px; border-radius: 3px; }
+  .ted .tpksl input { width: 100%; margin: 0; height: 16px; }
+  .ted .tpkown { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 2px; }
+  .ted .tpkown button { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; cursor: pointer;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 0 0 2px rgba(0,0,0,.35); }
+  .ted .tsl { display: inline-flex; align-items: center; gap: 8px; }
+  .ted .tsl input { width: 120px; }
+  .ted .tsl b { min-width: 46px; text-align: right; font-weight: 500; }
+  .ted .tedcheck { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--h-grp, var(--raise)); }
+  .ted .tedcheck ul { margin: 0 0 8px; padding-left: 18px; }
+  .ted .tedhint { margin: 10px 2px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .hub .mkpv.big.tedpv { height: auto; overflow: visible; padding: 16px 0; }
+  .ted .tedpv .pvwin { width: 270px; position: relative; }
+  .ted .tsrows td { padding: 0 6px; height: var(--m-rh, 21px); white-space: nowrap; overflow: hidden; }
+  .ted .tsrows td.r { text-align: right; width: 18%; }
+  .ted .tsrows td.r:first-child { width: 8%; text-align: left; color: var(--dim); }
   .hub .mkthemes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .hub .mkth > span { display: block; margin-top: 6px; text-align: center; color: var(--h-text); font-size: var(--h-fs-sm); }
   /* A cursor pack's cursors */
@@ -1522,6 +1583,8 @@
 <script src="hub-model.js"></script>
 <script src="themes.js"></script>
 <script src="themecheck.js"></script>
+<script src="theme-edit.js"></script>
+<script src="theme-editor.js"></script>
 <script src="icons-lucide.js"></script>
 <script src="readme.js"></script>
 <script src="sharing.js"></script>

@@ -326,11 +326,14 @@ const axidpsThemes = (() => {
     }
     return out;
   }
-  // Every theme to pick from: [{theme, pack: {id, name} | null}], the built-ins first, then each
-  // pack's themes as "<pluginId>/<themeId>". `packs`: the host's plugin list (a switched-off or
-  // broken pack comes with no themes); `fonts`: the pack fonts. A file compile can't use is left out.
-  function allThemes(packs, fonts) {
-    const out = BUILTIN.map(f => ({theme: compile(f), pack: null}));
+  // Every theme to pick from: [{theme, pack: {id, name} | null, file}], the built-ins first, then each
+  // pack's themes as "<pluginId>/<themeId>", then My themes as "my/<id>" (pack {id: "my"}, mine:
+  // true, and the check's problems). `packs`: the host's plugin list (a switched-off or broken pack
+  // comes with no themes); `fonts`: the pack fonts; `mine`: the host's My themes ([{file,
+  // problems}]). A My theme that fails the contrast check still lists (its problems show in the
+  // editor). A file compile can't use is left out. `file` is the theme file it came from.
+  function allThemes(packs, fonts, mine) {
+    const out = BUILTIN.map(f => ({theme: compile(f), pack: null, file: f}));
     for (const p of Array.isArray(packs) ? packs : []) {
       if (!isObj(p) || typeof p.id !== "string" || !p.id || p.error || !Array.isArray(p.themes)) continue;
       const fams = packFamilies(p.id, fonts);
@@ -338,15 +341,22 @@ const axidpsThemes = (() => {
       for (const file of p.themes.slice(0, 8)) {
         let c = null;
         try { c = build(file, fams); } catch (e) { c = null; }
-        if (c) out.push({theme: Object.assign(c, {id: p.id + "/" + c.id}), pack});
+        if (c) out.push({theme: Object.assign(c, {id: p.id + "/" + c.id}), pack, file});
       }
+    }
+    for (const m of Array.isArray(mine) ? mine : []) {
+      if (!isObj(m) || !isObj(m.file)) continue;
+      let c = null;
+      try { c = build(m.file); } catch (e) { c = null; }
+      if (c) out.push({theme: Object.assign(c, {id: "my/" + c.id}), pack: {id: "my", name: "My themes"}, mine: true,
+        problems: Array.isArray(m.problems) ? m.problems.filter(q => typeof q === "string") : [], file: m.file});
     }
     return out;
   }
-  // The theme a saved id names: a built-in, or a pack's while it's there; else Midnight. The saved
-  // id itself is never changed, so a pack's theme comes back with the pack.
-  function resolveTheme(id, packs, fonts) {
-    const all = allThemes(packs, fonts);
+  // The theme a saved id names: a built-in, a pack's while it's there, or a My theme's; else
+  // Midnight. The saved id itself is never changed, so a pack's theme comes back with the pack.
+  function resolveTheme(id, packs, fonts, mine) {
+    const all = allThemes(packs, fonts, mine);
     const hit = all.find(e => e.theme.id === id);
     return (hit || all[0]).theme;
   }

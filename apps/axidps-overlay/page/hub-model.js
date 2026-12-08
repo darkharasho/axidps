@@ -312,7 +312,8 @@ const axidpsHub = (() => {
   // "Plugins". sel: the chosen id if it is still listed, else Look.
   // (Options > Windows is on the Windows page now; Notifications holds the plugins' notice switches.)
   const OPTION_PAGES = [["look", "Look"], ["profiles", "Profiles"], ["counted", "Counting and logs"],
-    ["hotkeys", "Hotkeys"], ["notifications", "Notifications"], ["gw2api", "GW2 API keys"], ["addons", "arcdps & Nexus"], ["updates", "Updates"]];
+    ["hotkeys", "Hotkeys"], ["notifications", "Notifications"], ["gw2api", "GW2 API keys"], ["addons", "arcdps & Nexus"], ["updates", "Updates"],
+    ["theme", "Theme editor"]];
   function optionNav(pages, sel) {
     const items = OPTION_PAGES.map(([id, label]) => ({id, label}))
       .concat((Array.isArray(pages) ? pages : []).map(p => ({id: "p:" + p.fullId, label: p.title, group: "Plugins",
@@ -431,17 +432,20 @@ const axidpsHub = (() => {
   // ---- the sidebar hub (the redesign): pages, sidebar, history, settings search -----------------
   //
   // Page ids: a top or General page id ("windows", "hotkeys", ...), "win:<window id>",
-  // "plugin:<plugin id>" (an installed plugin's page) and "store:<plugin id>" (its store page).
+  // "plugin:<plugin id>" (an installed plugin's page), "store:<plugin id>" (its store page) and
+  // "theme:<My theme id>" (the theme editor, under Appearance).
   const TOP_PAGES = [["windows", "Windows"], ["appearance", "Appearance"], ["profiles", "Profiles"], ["store", "Marketplace"]];
   const GENERAL_PAGES = [["hotkeys", "Hotkeys"], ["combat", "Combat & logs"], ["notifications", "Notifications"],
     ["accounts", "Accounts"], ["addons", "Other addons"], ["updates", "Software update"]];
   const PAGE_TITLE = Object.fromEntries(TOP_PAGES.concat(GENERAL_PAGES));
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  // The theme editor's title: where it is, then the theme's name.
+  const themePageTitle = label => `${PAGE_TITLE.appearance} › ${label}`;
 
   // A page id split into its kind and, for a window or plugin page, the id after the colon.
   function pageKind(page) {
     const s = String(page || "");
-    const m = /^(win|plugin|store):(.+)$/.exec(s);
+    const m = /^(win|plugin|store|theme):(.+)$/.exec(s);
     if (m) return {kind: m[1], id: m[2]};
     return own(PAGE_TITLE, s) ? {kind: "page", id: s} : {kind: "none", id: ""};
   }
@@ -449,15 +453,16 @@ const axidpsHub = (() => {
   // page its Windows, a plugin's or store page the store (those may not be there yet at the start).
   function homePage(page) {
     const k = pageKind(page);
-    return k.kind === "page" ? k.id : k.kind === "win" ? "windows" : k.kind === "none" ? "windows" : "store";
+    return k.kind === "page" ? k.id : k.kind === "win" || k.kind === "none" ? "windows" : k.kind === "theme" ? "appearance" : "store";
   }
   // The sidebar item a page lights up: a window's page is under Windows, a store page under the store.
   function sidebarFor(page) {
     const k = pageKind(page);
-    return k.kind === "win" ? "windows" : k.kind === "store" ? "store" : k.kind === "none" ? "" : String(page);
+    return k.kind === "win" ? "windows" : k.kind === "store" ? "store" : k.kind === "theme" ? "appearance"
+      : k.kind === "none" ? "" : String(page);
   }
-  // What the hub shows for `page` now (ctx: {windows, plugins, store}, the listed window ids, installed
-  // plugin ids and store plugin ids). A window that went away falls back to Windows; a plugin that was
+  // What the hub shows for `page` now (ctx: {windows, plugins, store, themes}, the listed window ids,
+  // installed plugin ids, store plugin ids and My themes' ids; a theme that went away goes to Appearance). A window that went away falls back to Windows; a plugin that was
   // removed to its store page if the store still lists it, else the store; anything unknown to Windows.
   // ctx.packs: the installed packs ({id: "cursors" | "themes"}, plugin-host packOf): a pack has no
   // page of its own, so its page is where it's used (packTarget).
@@ -469,6 +474,7 @@ const axidpsHub = (() => {
     if (k.kind === "plugin" && packTarget(page, c.packs) !== page) return packTarget(page, c.packs);
     if (k.kind === "plugin") return has(c.plugins, k.id) ? page : has(c.store, k.id) ? "store:" + k.id : "store";
     if (k.kind === "store") return has(c.store, k.id) || has(c.plugins, k.id) ? page : "store";
+    if (k.kind === "theme") return has(c.themes, k.id) ? page : "appearance";
     return "windows";
   }
   // A pack (an installed plugin that only brings cursors or themes) has no page or sidebar entry of
@@ -587,6 +593,9 @@ const axidpsHub = (() => {
   const SETTINGS = [
     ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast obsidian break colour color"],
     ["Get more themes", "appearance", "more-themes", "marketplace store theme packs download new"],
+    ["My themes", "appearance", "my-themes", "make create new edit custom own theme editor colours"],
+    ["Import theme", "appearance", "import-theme", "paste code file open share"],
+    ["Make an editable copy", "appearance", "theme", "copy duplicate change edit customise customize built-in theme"],
     // The Cursors page's Get more cursors opens the Marketplace's Cursors section; search goes there
     // straight away (sec: the section it opens on, saved.storeSection), the Cursors page or not.
     ["Get more cursors", "store", "", "marketplace store cursor packs mouse pointer download new", "cursors"],
@@ -814,7 +823,7 @@ const axidpsHub = (() => {
   }
 
   return {TABS, tabFor, addonRows, addonName, heroStep, themeSampleHtml, scopedSample, marketThemeCard,
-    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, homePage, pageFallback, PACK_PAGE, packTarget, pageFor, pluginSummary, sidebar,
+    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, themePageTitle, sidebarFor, homePage, pageFallback, PACK_PAGE, packTarget, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, sortRows, heroPick, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,
     minEnemies, minEnemiesStep, minEnemiesText, enemyGap, enemyGapStep, enemyGapText, shortPath};
