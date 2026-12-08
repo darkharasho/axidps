@@ -685,18 +685,32 @@ b, strong { font-weight: 600; }
         },
         clear() { post("outline", {settings: null}); },
       },
-      // Swapping the game's mouse cursors. Works only in plugins built into axidps (the `cursors`
-      // permission and a bundled plugin). set(choices) applies them (`{"<id>": {file, size,
-      // hotspot}}`); the state comes back as the "cursors" event.
+      // Swapping the game's mouse cursors, a whole set at a time. Works only in plugins built into
+      // axidps (the `cursors` permission and a bundled plugin). pick({set, colour, size}) applies a
+      // set (colour null if it has no colours); migrate(choices) turns old per-cursor choices into a
+      // set; add() asks for a folder, rename(set, name) renames a folder set ("folder:<name>"),
+      // preview(name) shows that cursor in the game for a moment (call again to keep it, null to stop),
+      // more() opens the Marketplace's Cursors section, pack(id, "update" | "remove") updates or
+      // removes an installed cursor pack (a set whose `actions` list it; Remove asks first). The state
+      // comes back as the "cursors" event.
       cursors: {
-        set(choices) {
-          if (!choices || typeof choices !== "object" || Array.isArray(choices)) { log("error", "cursors.set needs an object"); return; }
+        pick(p) {
+          p = p || {};
+          post("cursors", {pick: {set: String(p.set ?? ""), colour: p.colour == null ? null : String(p.colour), size: Number(p.size)}});
+        },
+        migrate(choices) {
+          if (!choices || typeof choices !== "object" || Array.isArray(choices)) { log("error", "cursors.migrate needs an object"); return; }
           let copy;
           try { copy = JSON.parse(JSON.stringify(choices)); } catch (e) {
-            log("error", "cursors.set: the choices can't be sent as JSON"); return;
+            log("error", "cursors.migrate: the choices can't be sent as JSON"); return;
           }
-          post("cursors", {choices: copy});
+          post("cursors", {migrate: copy});
         },
+        add() { post("cursors", {action: "add"}); },
+        preview(name) { post("cursors", {preview: name == null ? null : String(name).slice(0, 40)}); },
+        rename(set, name) { post("cursors", {rename: {set: String(set ?? ""), name: String(name ?? "")}}); },
+        more() { post("cursors", {action: "more"}); },
+        pack(id, act) { post("cursors", {pack: {id: String(id ?? ""), act: String(act ?? "")}}); },
         import() { post("cursors", {action: "import"}); },
         openFolder() { post("cursors", {action: "open"}); },
         refresh() { post("cursors", {action: "refresh"}); },

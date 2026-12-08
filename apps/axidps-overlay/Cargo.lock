@@ -601,6 +601,7 @@ name = "axidps-cursors"
 version = "0.1.0"
 dependencies = [
  "axidps-overlay-shm",
+ "axidps-protocol",
  "base64 0.22.1",
  "memmap2",
  "png",

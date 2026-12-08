@@ -1,53 +1,153 @@
 <!doctype html>
-<!-- Cursors: its page in the hub's Options. Mouse only; every change is saved and applied at once. -->
+<!-- Cursors: its page in the hub. Pick a cursor set; every change is saved and applied at once. -->
 <html>
 <head>
 <meta charset="utf-8">
 <script src="/_sdk/axidps.js"></script>
 <style>
-  body { margin: 0; padding: 0 0 8px; color: var(--text); }
+  body { margin: 0; padding: 0 0 12px; color: var(--text); }
+  /* A hub frame is at most 1000 px tall: past that (every set shown and every cursor open) the page scrolls. */
+  html { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-hi) transparent; }
   [hidden] { display: none !important; }
-  .bar { display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 0 6px; }
+  .head { margin: 0 2px; color: var(--dim); }
+  h4 { display: flex; align-items: center; gap: 10px; margin: 20px 2px 8px; color: var(--dim); font-weight: 600; font-size: var(--fs); }
+  h4 > span { flex: 1; }
   button { background: var(--btn); color: var(--text); border: var(--bw) solid var(--line); border-radius: var(--rs);
-    padding: 3px 9px; font: inherit; cursor: pointer; }
+    padding: 4px 11px; font: inherit; cursor: pointer; white-space: nowrap; }
   button:hover { background: var(--btn-hi); border-color: var(--line-hi); }
-  button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .note { color: var(--bad); padding: 4px 0; }
-  .info { color: var(--dim); padding: 4px 0; }
-  .ask { display: flex; gap: 6px; align-items: center; padding: 4px 0; }
-  .row { display: grid; grid-template-columns: 36px 14px 36px 1fr auto; align-items: center; gap: 6px;
-    padding: 3px 4px; border-radius: var(--rs); }
-  .row:hover { background: var(--raise-hi); }
-  .thumb { width: 32px; height: 32px; image-rendering: auto; background: var(--raise); border-radius: var(--rs);
-    display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 10px; cursor: pointer; }
-  .thumb img { max-width: 32px; max-height: 32px; }
-  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .name small { display: block; color: var(--dim); }
-  .name small.bad { color: var(--bad); }
-  .sizes { display: flex; gap: 2px; }
-  .sizes button { padding: 1px 5px; font-size: 11px; }
-  .grid { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; margin: 2px 0 6px; background: var(--raise);
-    border-radius: var(--rs); }
-  .pick { width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px;
-    border-radius: var(--rs); cursor: pointer; border: var(--bw) solid transparent; }
-  .pick:hover { background: var(--raise-hi); }
-  .pick.on { border-color: var(--accent); }
-  .ghead { flex-basis: 100%; color: var(--dim); font-size: 11px; padding: 4px 2px 0; }
-  .pick span { font-size: 10px; color: var(--dim); max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .arrow { color: var(--faint); text-align: center; }
+  button.link, a.link { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 500; cursor: pointer; }
+  button.link:hover, a.link:hover { background: none; text-decoration: underline; }
+  .search { width: 150px; background: var(--bg); color: var(--text); border: var(--bw) solid var(--line); border-radius: var(--rs);
+    padding: 3px 8px; font: inherit; font-weight: 400; outline: none; }
+  .search:focus { border-color: var(--accent-line); }
+  .search::placeholder { color: var(--faint); }
+  .note { color: var(--bad); margin: 8px 2px 0; }
+  .info { color: var(--dim); margin: 0 2px 8px; }
+  .info.bad { color: var(--bad); }
+  .q { width: 1em; color: var(--faint); text-align: center; display: inline-block; }
+
+  /* The cards */
+  .sets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .set { position: relative; background: var(--raise); border: var(--bw) solid var(--line); border-radius: var(--r);
+    padding: 7px; cursor: pointer; }
+  .set:hover { border-color: var(--line-hi); }
+  .set.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .art { height: 54px; border-radius: var(--rs); background: var(--bg); display: flex; align-items: center;
+    justify-content: center; gap: 4px; }
+  .art img, .art .q { width: 28px; height: 28px; line-height: 28px; }
+  .art img.big, .art .q.big { width: 36px; height: 36px; line-height: 36px; }
+  .set .nm { margin: 7px 2px 0; color: var(--title); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .set .sub { margin: 1px 2px 1px; color: var(--dim); font-size: calc(var(--fs) * .92); }
+  .set .ck { position: absolute; top: 11px; right: 11px; width: 16px; height: 16px; border-radius: 8px; background: var(--accent);
+    color: var(--bg); display: flex; align-items: center; justify-content: center; }
+  .set .tag { position: absolute; top: 11px; left: 11px; font-size: calc(var(--fs) * .8); font-weight: 600;
+    color: var(--accent-hi); background: var(--accent-soft); border-radius: 8px; padding: 0 6px; line-height: 16px; }
+  /* A pack card's menu (…): bottom right, in the text colour so it shows on every card */
+  .set .dots { position: absolute; right: 6px; bottom: 6px; width: 24px; height: 22px; padding: 0; display: flex;
+    align-items: center; justify-content: center; background: none; border: 0; color: var(--text); }
+  .set .dots:hover, .set .dots.on { background: var(--btn-hi); color: var(--text); }
+  .set.hasmenu .nm, .set.hasmenu .sub { margin-right: 26px; }
+  .set .menu { position: absolute; right: 6px; top: calc(100% - 4px); z-index: 6; min-width: 120px; padding: 4px;
+    display: flex; flex-direction: column; background: var(--raise-hi); border: var(--bw) solid var(--line-hi);
+    border-radius: var(--r); box-shadow: 0 8px 24px rgba(0,0,0,.5); cursor: default; }
+  .set .menu button { background: none; border: 0; text-align: left; padding: 4px 10px; border-radius: var(--rs); }
+  .set .menu button:hover { background: var(--accent-soft); }
+  .set .menu button.danger { color: var(--bad); }
+  .showall { grid-column: 1 / -1; text-align: center; padding: 2px 0 0; }
+  .empty { grid-column: 1 / -1; color: var(--dim); padding: 16px; text-align: center; background: var(--raise);
+    border: var(--bw) dashed var(--line-hi); border-radius: var(--r); }
+
+  /* Switched to X. with Undo, under the cards */
+  .tbox { position: relative; height: 0; }
+  .toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 5; display: flex; gap: 10px;
+    align-items: center; padding: 6px 8px 6px 14px; white-space: nowrap; background: var(--raise-hi);
+    border: var(--bw) solid var(--line-hi); border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .toast button { border: 0; border-radius: 12px; padding: 2px 10px; background: var(--accent-soft); color: var(--accent-hi); }
+  .toast button:hover { background: var(--accent-line); }
+
+  /* Try it */
+  .try { border-radius: var(--r); border: var(--bw) solid var(--line); padding: 10px;
+    background: linear-gradient(180deg, #2c4058 0%, #3a5240 55%, #2a3324 100%); }
+  .spots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+  .spot { position: relative; overflow: hidden; height: 84px; border-radius: var(--rs); background: rgba(0,0,0,.28);
+    border: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 6px; color: rgba(255,255,255,.85); text-shadow: 0 1px 2px #000; }
+  .spot:hover { background: rgba(0,0,0,.4); border-color: rgba(255,255,255,.2); }
+  .spot .pic, .spot .q { width: 32px; height: 32px; line-height: 32px; }
+
+  /* Groups of rows */
+  .group { background: var(--raise); border: var(--bw) solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 8px 14px; }
+  .row + .row, .grid { border-top: var(--bw) solid var(--line); }
+  .row .l { flex: 1; min-width: 0; }
+  .row .l small { display: block; color: var(--dim); font-size: calc(var(--fs) * .92); margin-top: 1px; }
+  .swatches { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .swc { width: 34px; height: 34px; padding: 0; border-radius: var(--rs); background: var(--bg); display: flex;
+    align-items: center; justify-content: center; }
+  .swc img { width: 26px; height: 26px; }
+  .swc.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .size { display: flex; align-items: center; gap: 10px; }
+  .size input { width: 150px; accent-color: var(--accent); }
+  .size .v { width: 48px; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+  .size .sm { width: 16px; height: 16px; }
+  .well { width: 132px; height: 132px; border-radius: var(--rs); background: var(--bg); display: flex; align-items: center;
+    justify-content: center; flex: none; }
+  .disc { cursor: pointer; }
+  .disc:hover { background: var(--raise-hi); }
+  .chev { display: inline-block; width: 12px; color: var(--faint); }
+  .disc.open .chev { transform: rotate(90deg); }
+  .badge { font-size: calc(var(--fs) * .92); color: var(--dim); background: var(--bg); border: var(--bw) solid var(--line);
+    border-radius: 10px; padding: 1px 8px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 8px 10px 10px; }
+  .cell { display: flex; align-items: center; gap: 8px; padding: 3px 6px; min-width: 0; }
+  .cell .im { width: 30px; height: 30px; border-radius: var(--rs); background: var(--bg); display: flex;
+    align-items: center; justify-content: center; flex: none; }
+  .cell .im img { width: 24px; height: 24px; }
+  .cell .t { min-width: 0; }
+  .cell .t div, .cell .t small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell .t small { color: var(--dim); font-size: calc(var(--fs) * .92); }
+  .cell.dim .im { opacity: .55; }
+  .cell.dim .t small { color: var(--faint); }
+  .cell .t small.bad { color: var(--bad); }
+  .name { width: 220px; background: var(--bg); color: var(--text); border: var(--bw) solid var(--line); border-radius: var(--rs);
+    padding: 4px 8px; font: inherit; outline: none; }
+  .name:focus { border-color: var(--accent-line); }
+  .row .l small.bad { color: var(--bad); }
 </style>
 </head>
 <body>
+<!-- The page's name, "Cursors", is the hub's header right above it. -->
+<p class="head">Pick a cursor set, and every cursor in the game changes to match.</p>
 <div id="note" class="note" hidden>Custom Cursors is also running. Turn one of them off, or both will change the same cursors.</div>
-<div class="bar">
-  <button id="import" hidden>Import from Custom Cursors</button>
-  <button id="open">Open folder</button>
-  <button id="refresh">Refresh</button>
-</div>
-<div id="ask" class="ask" hidden>Replace your current choices? <button id="yes">Yes</button><button id="no">No</button></div>
+
+<h4><span>Cursor set</span><input id="q" class="search" placeholder="Search sets"><button class="link" id="add">Add your own</button><button class="link" id="more">Get more</button></h4>
 <div id="report" class="info" hidden></div>
-<div id="empty" class="info" hidden>Move the mouse around in game; each cursor the game uses shows up here.</div>
-<div id="rows"></div>
+<div id="sets" class="sets"></div>
+<div class="tbox"><div id="toast" class="toast" hidden><span id="tmsg"></span><button id="undo">Undo</button></div></div>
+
+<h4><span>Try it</span></h4>
+<div class="try"><div id="spots" class="spots"></div></div>
+
+<h4><span>Look</span></h4>
+<div class="group">
+  <div class="row"><div class="l">Pointer<small id="colsub"></small></div><div id="swatches" class="swatches"></div></div>
+  <div class="row"><div class="l">Size</div>
+    <div class="size"><span id="sm"></span><input id="size" type="range" min="0" max="4" step="1"><span id="sizev" class="v"></span></div>
+    <div id="well" class="well"></div></div>
+</div>
+
+<h4><span>In this set</span></h4>
+<div class="group">
+  <div id="namerow" class="row" hidden><div class="l">Name<small id="namesub">Your own set. Press Enter to rename it</small></div><input id="name" class="name" maxlength="60" spellcheck="false"></div>
+  <div id="disc" class="row disc"><div class="l"><span id="chev" class="chev">›</span>See every cursor<small>Cursors the set doesn't have stay the game's own</small></div><span id="badge" class="badge"></span></div>
+  <div id="grid" class="grid" hidden></div>
+</div>
+
+<h4><span>More</span></h4>
+<div class="group">
+  <div class="row"><div class="l">Your own sets<small>Sets added from a folder. Name each file after its cursor, like Attack.cur, and it's found automatically</small></div><button id="open">Open folder</button></div>
+  <div id="ccrow" class="row" hidden><div class="l">Custom Cursors<small>Bring over a set from the Custom Cursors addon</small></div><button id="import">Import</button></div>
+</div>
 <script src="model.js"></script>
 <script src="cursors.js"></script>
 </body>

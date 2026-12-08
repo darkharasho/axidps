@@ -283,6 +283,60 @@
   // Loaded with a developer pass (sideloaded, developer mode only): marked loudly everywhere it shows.
   const sideloaded = p => !!p && p.bundled !== true && p.trust === "dev";
 
+  // A pack: a player plugin (from the store, or sideloaded) that only brings cursors and themes, with
+  // no windows, permissions, hotkeys, channels or servers (the store's No code). It has no page and
+  // no switch of its own: it lives where what it brings is picked. p: a plugin list entry; card: its
+  // store listing, if any. "cursors" when it brings cursors, else "themes"; null if it isn't a pack
+  // (or failed to load, so its page can say why). The host lists no themes for a pack that is off,
+  // so a pack with nothing listed is one of those.
+  const none = v => v === undefined || (Array.isArray(v) && v.length === 0);
+  function packOf(p, card) {
+    if (!p || typeof p !== "object" || p.bundled === true || p.error || typeof p.id !== "string") return null;
+    if (!["windows", "permissions", "hotkeys", "channels", "network", "gw2api"].every(k => none(p[k]))) return null;
+    if (Array.isArray(p.cursors) && p.cursors.length) return "cursors";
+    const c = card && typeof card === "object" && card.contents && typeof card.contents === "object" ? card.contents : null;
+    if (c && Number(c.cursors) > 0 && !(Array.isArray(p.themes) && p.themes.length)) return "cursors";
+    return "themes";
+  }
+  // The installed packs of `list` ({id: kind}); store: the host's axidps.store payload (or null).
+  function packKinds(list, store) {
+    const cards = store && Array.isArray(store.plugins) ? store.plugins : [];
+    const out = {};
+    for (const p of Array.isArray(list) ? list : []) {
+      const k = packOf(p, cards.find(c => c && p && c.id === p.id));
+      if (k) out[p.id] = k;
+    }
+    return out;
+  }
+  // The packs to switch on: a pack that is off has nothing to turn off (picking a set or a theme is
+  // the choice), so every one is on. It asks for nothing, so it needs no OK.
+  function packsToTurnOn(list, savedPlugins, store) {
+    const packs = packKinds(list, store);
+    return (Array.isArray(list) ? list : []).filter(p => p && own(packs, p.id) && !isEnabled(p, savedPlugins)).map(p => p.id);
+  }
+  // What can be done to each installed cursor pack from the Cursors page ({id: ["update", "remove"]}):
+  // Update while the store has a newer version, Remove when the store installed it (as the
+  // Marketplace's Installed list offers them); nothing while the store is busy with it.
+  function packActions(list, store) {
+    const packs = packKinds(list, store), out = {};
+    const rows = storeModel(store, "", list).listed;
+    for (const p of Array.isArray(list) ? list : []) {
+      if (!p || !own(packs, p.id) || !(Array.isArray(p.cursors) && p.cursors.length)) continue;
+      const r = rows.find(x => x.id === p.id);
+      if (!r || r.busy) continue;
+      const acts = r.action === "update" ? ["update", "remove"] : r.action === "installed" || r.action === "revoked" ? ["remove"] : [];
+      if (acts.length) out[p.id] = acts;
+    }
+    return out;
+  }
+  // The Cursors page's state with each pack set's `actions` (packActions) added.
+  function cursorsWithActions(state, acts) {
+    if (!state || typeof state !== "object" || !Array.isArray(state.sets)) return state;
+    const a = acts || {};
+    return Object.assign({}, state, {sets: state.sets.map(s => s && s.kind === "pack" && own(a, s.id)
+      ? Object.assign({}, s, {actions: a[s.id].slice()}) : s)});
+  }
+
   // The plugin hotkeys of the plugins `on` accepts (in list order, at most 8 each), with the key
   // each is on: the player's choice (saved.hotkeys[pluginId + "/" + hotkeyId]: a key name like
   // "Ctrl+Shift+K", or "" for none), else the plugin's default when no other hotkey has that key.
@@ -905,12 +959,29 @@
         }
       }
       case "cursors": {
-        const hasChoices = own(m, "choices"), hasAction = own(m, "action");
-        if (hasChoices === hasAction) return false;
-        if (hasAction) return ["import", "open", "refresh"].includes(m.action);
-        if (!m.choices || typeof m.choices !== "object" || Array.isArray(m.choices)) return false;
+        const kinds = ["pick", "migrate", "action", "rename", "preview", "pack"].filter(k => own(m, k));
+        if (kinds.length !== 1) return false;
+        // Update or Remove a cursor pack (the hub checks it is one, with that action, before acting).
+        if (kinds[0] === "pack") {
+          const k = m.pack;
+          return !!k && typeof k === "object" && !Array.isArray(k) && typeof k.id === "string" && PLUGIN_ID.test(k.id)
+            && (k.act === "update" || k.act === "remove");
+        }
+        if (kinds[0] === "preview") return m.preview === null || (typeof m.preview === "string" && m.preview.length <= 40);
+        if (kinds[0] === "rename") {
+          const r = m.rename;
+          return !!r && typeof r === "object" && typeof r.set === "string" && r.set.startsWith("folder:")
+            && r.set.length <= 200 && typeof r.name === "string" && r.name.length >= 1 && r.name.length <= 200;
+        }
+        if (kinds[0] === "action") return ["import", "open", "refresh", "add", "more"].includes(m.action);
+        if (kinds[0] === "pick") {
+          const p = m.pick;
+          return !!p && typeof p === "object" && typeof p.set === "string" && p.set.length >= 1 && p.set.length <= 200
+            && (p.colour === null || typeof p.colour === "string") && Number.isFinite(p.size);
+        }
+        if (!m.migrate || typeof m.migrate !== "object" || Array.isArray(m.migrate)) return false;
         try {
-          const j = JSON.stringify(m.choices);
+          const j = JSON.stringify(m.migrate);
           return typeof j === "string" && utf8Len(j) <= MAX_SETTINGS;
         } catch (e) {
           return false;
@@ -1075,8 +1146,24 @@
     setList(list) {
       const base = Array.isArray(list) ? list.filter(p => !this.demoExtra.includes(p)) : [];
       this.list = this.env && !this.env.hosted ? base.concat(this.demoExtra) : base;
+      this.turnOnPacks();
       this.refresh();
+      this.cursorActsChanged();
     },
+    // Every pack is on (packsToTurnOn): saved, and the host asked to serve them.
+    turnOnPacks() {
+      const env = this.env;
+      if (!env || typeof env.saved !== "function") return;
+      const saved = env.saved();
+      const ids = packsToTurnOn(this.list, saved.plugins || {}, this.store);
+      if (!ids.length) return;
+      if (!saved.plugins || typeof saved.plugins !== "object") saved.plugins = {};
+      for (const id of ids) saved.plugins[id] = {enabled: true, granted: grantsOf(this.list.find(x => x && x.id === id))};
+      env.saveNow();
+      env.toHost(JSON.stringify({plugins: "scan"}));
+    },
+    // The installed packs ({id: "cursors" | "themes"}, packKinds).
+    packs() { return packKinds(this.list, this.store); },
     // The browser demo adds a plugin of its own (never with a host).
     addDemo(p) {
       if (!this.env || this.env.hosted || !p) return;
@@ -1141,6 +1228,7 @@
     setStore(payload) {
       this.store = payload && typeof payload === "object" ? payload : null;
       this.settleInstalls();
+      this.cursorActsChanged();
       const env = this.env, pending = this.uninstalling;
       if (!env || !pending || !pending.size || !this.store || !Array.isArray(this.store.plugins)) return;
       let forgot = false;
@@ -1153,6 +1241,8 @@
           if (saved.plugins && own(saved.plugins, id)) delete saved.plugins[id];
           for (const k of Object.keys(saved.cfg || {})) if (k.startsWith(id + "/")) delete saved.cfg[k];
           forgot = true;
+          // The hub lets go of what it used from it (a pack's theme in use).
+          if (typeof env.removed === "function") env.removed(id);
         } else if (c.error) pending.delete(id);
       }
       if (forgot) env.saveNow();
@@ -1215,7 +1305,12 @@
           this.uninstalling.add(id);
           env.toHost(JSON.stringify({store: del ? {uninstall: id, deleteFiles: true} : {uninstall: id}}));
         };
-        env.confirm(`Uninstall ${m.title}? Its windows and settings go with it.`, "Uninstall", () => {
+        // A pack: Remove, and what goes with it.
+        const c = m.contents || {}, nt = Array.isArray(c.themes) ? c.themes.length : 0;
+        const brings = [c.cursors > 0 ? "cursors" : "", nt > 1 ? "themes" : nt === 1 ? "theme" : ""].filter(Boolean);
+        const ask = m.noCode ? `Remove ${m.title}? Its ${brings.join(" and ") || "files"} ${brings.length === 1 && brings[0] === "theme" ? "goes" : "go"} with it.`
+          : `Uninstall ${m.title}? Its windows and settings go with it.`;
+        env.confirm(ask, m.noCode ? "Remove" : "Uninstall", () => {
           // The card shows Working... from this click until the host's own answer.
           const card = this.store && Array.isArray(this.store.plugins) ? this.store.plugins.find(x => x && x.id === id) : null;
           if (card) card.busy = true;
@@ -1489,7 +1584,7 @@
       // The Cursors plugin is off: the game's own cursors again.
       if (this.cursorsOwner === ent.plugin.id && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.cursorsOwner = null;
-        this.env.toHost(JSON.stringify({cursors: {choices: {}}}));
+        this.env.toHost(JSON.stringify({cursors: {pick: {set: "game", colour: null, size: 48}}}));
       }
       if (ent.w) this.env.removeWindow(ent.w);
       if (ent.hub && ent.frame && ent.frame.parentNode) ent.frame.parentNode.removeChild(ent.frame);
@@ -1910,7 +2005,8 @@
           if (this.hasLogs(ent)) { ent.logsSent = JSON.stringify(sp.logs); this.post(ent, "logs", {logs: sp.logs}); }
           if (this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
           if (ent.beside) this.post(ent, "opened", {from: ent.beside.from, data: ent.beside.data});
-          if (this.lastCursors && this.hasCursors(ent)) this.post(ent, "cursors", {state: this.lastCursors});
+          if (this.lastCursors && this.hasCursors(ent))
+            this.post(ent, "cursors", {state: cursorsWithActions(this.lastCursors, packActions(this.list, this.store))});
           ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = ent.positionStale = false;
           ent.buildStale = ent.gameStale = ent.wvwStale = false;
           break;
@@ -2145,8 +2241,26 @@
               msg: "cursors is only for built-in plugins; ignored"}}));
             return;
           }
-          if (own(m, "choices")) this.cursorsOwner = ent.plugin.id;
-          env.toHost(JSON.stringify({cursors: own(m, "choices") ? {choices: m.choices} : {action: m.action}}));
+          // Get more cursors: the Marketplace's Cursors section; the host has nothing to do.
+          if (m.action === "more") { if (typeof env.openStore === "function") env.openStore("cursors"); break; }
+          // A pack card's Update or Remove: the Marketplace's own, for an installed cursor pack that has it.
+          if (own(m, "pack")) {
+            const acts = packActions(this.list, this.store)[m.pack.id] || [];
+            if (!acts.includes(m.pack.act)) {
+              env.toHost(JSON.stringify({log: {plugin: ent.plugin.id, level: "warn",
+                msg: "cursors.pack: not an installed cursor pack with that action; ignored"}}));
+              break;
+            }
+            this.storeAct(m.pack.id, m.pack.act === "remove" ? "uninstall" : "update");
+            break;
+          }
+          if (own(m, "pick") || own(m, "migrate")) this.cursorsOwner = ent.plugin.id;
+          // A pick goes on rebuilt: set, colour and size only.
+          const pick = own(m, "pick") ? {set: m.pick.set, colour: m.pick.colour, size: m.pick.size} : null;
+          const rename = own(m, "rename") ? {set: m.rename.set, name: m.rename.name} : null;
+          if (own(m, "preview")) { env.toHost(JSON.stringify({cursors: {preview: m.preview}})); break; }
+          env.toHost(JSON.stringify({cursors: pick ? {pick} : rename ? {rename}
+            : own(m, "migrate") ? {migrate: m.migrate} : {action: m.action}}));
           break;
         }
         case "outline": {
@@ -2327,12 +2441,21 @@
       }
     },
     // The Cursors plugin's state from the host (axidps.cursors): only to built-in frames with the
-    // `cursors` permission, and kept for frames that load later.
+    // `cursors` permission, and kept (without its one-off report) for frames that load later.
+    // Each pack set says what its card's menu offers (cursorsWithActions).
     cursorsState(state) {
-      this.lastCursors = state;
+      this.lastCursors = state && typeof state === "object" && own(state, "report") ? Object.assign({}, state, {report: null}) : state;
+      const acts = packActions(this.list, this.store);
+      this.cursorActsKey = JSON.stringify(acts);
+      const out = cursorsWithActions(state, acts);
       for (const ent of this.entries) {
-        if (ent.hello && this.hasCursors(ent)) this.post(ent, "cursors", {state});
+        if (ent.hello && this.hasCursors(ent)) this.post(ent, "cursors", {state: out});
       }
+    },
+    // The plugin list or the store changed: the Cursors page hears again if a pack's menu did.
+    cursorActsChanged() {
+      if (!this.lastCursors || this.cursorActsKey === JSON.stringify(packActions(this.list, this.store))) return;
+      this.cursorsState(this.lastCursors);
     },
     // The game's frame rate, ping and server tick rate, once a second: no permission needed.
     perf(p) {
@@ -2376,7 +2499,7 @@
     },
   };
 
-  const pure = {worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleTimer, sampleMedia, migrateSaved, clampSize, accept,
+  const pure = {packOf, packKinds, packsToTurnOn, packActions, cursorsWithActions, worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleTimer, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
     panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, notifyAllowed, muteToggle, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
   Object.assign(host, pure);

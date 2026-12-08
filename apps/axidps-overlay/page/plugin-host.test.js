@@ -1877,14 +1877,55 @@ test("cursors permission text and gate", () => {
   assert.strictEqual(ph.host.hasCursors({ plugin: plugin("axidps.perf", { bundled: true, permissions: ["fight"] }) }), false);
 });
 
-test("accept: cursors carries choices or one known action", () => {
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: {} }), true);
-  for (const a of ["import", "open", "refresh"]) assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", action: a }), true);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", action: "delete" }), false);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors" }), false);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: {}, action: "import" }), false);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: [1] }), false);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: { a: "x".repeat(17000) } }), false);
+test("cursors messages: pick, migrate and actions are checked", () => {
+  const ok = c => ph.accept({ axidps: 1, type: "cursors", ...c });
+  assert.strictEqual(ok({ pick: { set: "game", colour: null, size: 48 } }), true);
+  assert.strictEqual(ok({ pick: { set: "p.x", colour: "white", size: 64 } }), true);
+  assert.strictEqual(ok({ pick: { set: "", colour: null, size: 48 } }), false);
+  assert.strictEqual(ok({ pick: { set: "x".repeat(201), colour: null, size: 48 } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: 5, size: 48 } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: null, size: "48" } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: null, size: NaN } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: null, size: Infinity } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: null, size: 48 }, action: "import" }), false);
+  assert.strictEqual(ok({ migrate: {} }), true);
+  assert.strictEqual(ok({ migrate: [1] }), false);
+  assert.strictEqual(ok({ migrate: { a: "x".repeat(17000) } }), false);
+  for (const a of ["import", "open", "refresh", "add", "more"]) assert.strictEqual(ok({ action: a }), true);
+  assert.strictEqual(ok({ action: "nope" }), false);
+  assert.strictEqual(ok({ preview: "Attack" }), true);
+  assert.strictEqual(ok({ preview: null }), true);
+  assert.strictEqual(ok({ preview: 5 }), false);
+  assert.strictEqual(ok({ preview: "x".repeat(41) }), false);
+  assert.strictEqual(ok({ rename: { set: "folder:A", name: "B" } }), true);
+  assert.strictEqual(ok({ rename: { set: "p.x", name: "B" } }), false, "only folder sets");
+  assert.strictEqual(ok({ rename: { set: "folder:A", name: "" } }), false);
+  assert.strictEqual(ok({ rename: { set: "folder:A", name: 5 } }), false);
+  assert.strictEqual(ok({ rename: { set: "folder:A", name: "B" }, action: "add" }), false);
+  assert.strictEqual(ok({}), false);
+  assert.strictEqual(ok({ choices: {} }), false);
+});
+
+test("cursors: more opens the store; a pick goes to the host", () => {
+  const { h, ent } = feedHost();
+  const sent = [], opened = [];
+  h.env.toHost = t => sent.push(t);
+  h.env.openStore = s => opened.push(s);
+  const real = ent("axidps.cursors", ["cursors"]); real.plugin.bundled = true;
+  h.handle(real, { axidps: 1, type: "cursors", action: "more" });
+  assert.deepStrictEqual(opened, ["cursors"]);
+  assert.strictEqual(sent.length, 0);
+  h.handle(real, { axidps: 1, type: "cursors", pick: { set: "game", colour: null, size: 48 } });
+  assert.deepStrictEqual(JSON.parse(sent[0]), { cursors: { pick: { set: "game", colour: null, size: 48 } } });
+  h.handle(real, { axidps: 1, type: "cursors", action: "add" });
+  assert.deepStrictEqual(JSON.parse(sent[1]), { cursors: { action: "add" } });
+  // Only set, colour and size go on; anything else in the pick stays behind.
+  h.handle(real, { axidps: 1, type: "cursors", pick: { set: "p.x", colour: "white", size: 64, extra: [1, 2], file: "../x" } });
+  assert.deepStrictEqual(JSON.parse(sent[2]), { cursors: { pick: { set: "p.x", colour: "white", size: 64 } } });
+  h.handle(real, { axidps: 1, type: "cursors", rename: { set: "folder:A", name: "B", extra: 1 } });
+  assert.deepStrictEqual(JSON.parse(sent[3]), { cursors: { rename: { set: "folder:A", name: "B" } } });
+  h.handle(real, { axidps: 1, type: "cursors", preview: "Attack" });
+  assert.deepStrictEqual(JSON.parse(sent[4]), { cursors: { preview: "Attack" } });
 });
 
 test("cursors: only a bundled plugin naming the permission reaches the host", () => {
@@ -1896,8 +1937,8 @@ test("cursors: only a bundled plugin naming the permission reaches the host", ()
   h.handle(player, { axidps: 1, type: "cursors", action: "import" });
   assert.strictEqual(sent.length, 1);
   assert.match(sent[0], /only for built-in plugins/);
-  h.handle(real, { axidps: 1, type: "cursors", choices: { "00000000000000aa": { file: "a.cur", size: 48 } } });
-  assert.deepStrictEqual(JSON.parse(sent[1]), { cursors: { choices: { "00000000000000aa": { file: "a.cur", size: 48 } } } });
+  h.handle(real, { axidps: 1, type: "cursors", pick: { set: "p.x", colour: null, size: 48 } });
+  assert.deepStrictEqual(JSON.parse(sent[1]), { cursors: { pick: { set: "p.x", colour: null, size: 48 } } });
   h.handle(real, { axidps: 1, type: "cursors", action: "open" });
   assert.deepStrictEqual(JSON.parse(sent[2]), { cursors: { action: "open" } });
 });
@@ -1917,6 +1958,13 @@ test("cursorsState reaches only frames with the permission, and frames that load
   h.env.toHost = () => {};
   h.handle(late, { axidps: 1, type: "hello" });
   assert.deepStrictEqual(late.posted.filter(m => m.type === "cursors").map(m => m.state), [{ files: [], game: [] }]);
+  // A report goes to the frames open now, not again to one that loads later.
+  h.cursorsState({ sets: [], report: { added: "folder:A" } });
+  assert.deepStrictEqual(real.posted.filter(m => m.type === "cursors").pop().state, { sets: [], report: { added: "folder:A" } });
+  const later = ent("axidps.cursors", ["cursors"]); later.plugin.bundled = true;
+  later.hello = false;
+  h.handle(later, { axidps: 1, type: "hello" });
+  assert.deepStrictEqual(later.posted.filter(m => m.type === "cursors").map(m => m.state), [{ sets: [], report: null }]);
 });
 
 test("cursors: dropping the plugin's last frame turns the replacements off", () => {
@@ -1925,9 +1973,9 @@ test("cursors: dropping the plugin's last frame turns the replacements off", () 
   h.env.toHost = t => sent.push(t);
   h.env.removeWindow = () => {};
   const real = ent("axidps.cursors", ["cursors"]); real.plugin.bundled = true;
-  h.handle(real, { axidps: 1, type: "cursors", choices: { "00000000000000aa": { file: "a.cur", size: 48 } } });
+  h.handle(real, { axidps: 1, type: "cursors", pick: { set: "p.x", colour: null, size: 48 } });
   h.drop(real);
-  assert.deepStrictEqual(JSON.parse(sent[sent.length - 1]), { cursors: { choices: {} } });
+  assert.deepStrictEqual(JSON.parse(sent[sent.length - 1]), { cursors: { pick: { set: "game", colour: null, size: 48 } } });
   // A plugin that never set any sends nothing.
   const other = ent("axidps.perf", ["fight"]); other.plugin.bundled = true;
   const n = sent.length;
@@ -2837,4 +2885,112 @@ test("storeModel_validates_popularity_and_listed", () => {
   const rows = ph.storeModel(s, "").cards;
   assert.deepStrictEqual(rows.map(c => c.popularity), [12, 0, 0, 0, 2]);
   assert.deepStrictEqual(rows.slice(0, 3).map(c => c.listed), ["2026-12-01T10:00:00Z", "", ""]);
+});
+
+// ---- packs: no page and no switch of their own --------------------------------------------------
+const packP = (id, extra) => plugin(id, Object.assign({ permissions: [], windows: [], hotkeys: [], channels: [], gw2api: [],
+  cursors: [], themes: [], trust: "verified" }, extra));
+
+test("packOf: only a player plugin that brings nothing but cursors or themes", () => {
+  assert.strictEqual(ph.packOf(packP("a.cur", { cursors: ["Attack.cur"] })), "cursors");
+  assert.strictEqual(ph.packOf(packP("a.th", { themes: [{ id: "dusk" }] })), "themes");
+  // Both: the Cursors page.
+  assert.strictEqual(ph.packOf(packP("a.both", { cursors: ["x.cur"], themes: [{ id: "t" }] })), "cursors");
+  // A theme pack that is off lists no themes; its store listing or nothing says what it is.
+  assert.strictEqual(ph.packOf(packP("a.off")), "themes");
+  assert.strictEqual(ph.packOf(packP("a.off"), { contents: { cursors: 0, themes: [{}] } }), "themes");
+  assert.strictEqual(ph.packOf(packP("a.off"), { contents: { cursors: 4, themes: [] } }), "cursors");
+  // Anything that runs code or asks for something is a plugin.
+  assert.strictEqual(ph.packOf(packP("a.w", { cursors: ["x.cur"], windows: [win("w")] })), null);
+  assert.strictEqual(ph.packOf(packP("a.p", { cursors: ["x.cur"], permissions: ["fight"] })), null);
+  assert.strictEqual(ph.packOf(packP("a.h", { themes: [{}], hotkeys: [{ id: "k" }] })), null);
+  assert.strictEqual(ph.packOf(packP("a.n", { themes: [{}], network: ["x.com"] })), null);
+  assert.strictEqual(ph.packOf(packP("a.c", { themes: [{}], channels: ["ch.one"] })), null);
+  // Built in, or failed to load (its page says why): not a pack.
+  assert.strictEqual(ph.packOf(packP("axidps.x", { bundled: true, themes: [{}] })), null);
+  assert.strictEqual(ph.packOf(packP("a.bad", { cursors: ["x.cur"], error: "Revoked: no" })), null);
+  assert.strictEqual(ph.packOf(null), null);
+  assert.deepStrictEqual(ph.packKinds([packP("a.cur", { cursors: ["x.cur"] }), plugin("b.code"), packP("c.th", { themes: [{}] })]),
+    { "a.cur": "cursors", "c.th": "themes" });
+});
+
+test("packs are turned on, with nothing to grant and no OK asked", () => {
+  const list = [packP("a.cur", { cursors: ["x.cur"] }), packP("b.th", { themes: [{}] }), plugin("c.code")];
+  const saved = { plugins: { "a.cur": { enabled: false, granted: [] } }, pos: {}, open: {}, cfg: {} };
+  assert.deepStrictEqual(ph.packsToTurnOn(list, saved.plugins), ["a.cur", "b.th"]);
+  const { h, sent } = fakeHost([], saved);
+  h.env.confirm = () => assert.fail("no OK asked for a pack");
+  h.setList(list);
+  assert.deepStrictEqual(saved.plugins["a.cur"], { enabled: true, granted: [] });
+  assert.deepStrictEqual(saved.plugins["b.th"], { enabled: true, granted: [] });
+  assert.strictEqual(saved.plugins["c.code"], undefined, "a plugin with code stays off");
+  assert.ok(sent.includes('{"plugins":"scan"}'));
+  // Once on, nothing more to do.
+  assert.deepStrictEqual(ph.packsToTurnOn(list, saved.plugins), []);
+  sent.length = 0;
+  h.setList(list);
+  assert.strictEqual(sent.includes('{"plugins":"scan"}'), false);
+});
+
+test("packActions: Update and Remove for installed cursor packs only", () => {
+  const list = [packP("a.cur", { cursors: ["x.cur"] }), packP("b.up", { cursors: ["x.cur"] }), packP("c.th", { themes: [{}] }),
+    packP("d.side", { cursors: ["x.cur"] }), packP("e.busy", { cursors: ["x.cur"] }), plugin("f.code", { cursors: ["x.cur"] })];
+  const noCode = { noCode: true, permissions: [], contents: { windows: 0, cursors: 1, fonts: 0, themes: [] } };
+  const store = storePayload([listing("a.cur", Object.assign({ installed: "1.0.0" }, noCode)),
+    listing("b.up", Object.assign({ installed: "1.0.0", update: "1.1.0" }, noCode)),
+    listing("c.th", { installed: "1.0.0", noCode: true, permissions: [] }),
+    listing("e.busy", Object.assign({ installed: "1.0.0", busy: true }, noCode)),
+    listing("f.code", { installed: "1.0.0" })]);
+  assert.deepStrictEqual(ph.packActions(list, store), { "a.cur": ["remove"], "b.up": ["update", "remove"] });
+  assert.deepStrictEqual(ph.packActions(list, null), {});
+  const state = { sets: [{ id: "game", kind: "game" }, { id: "b.up", kind: "pack" }, { id: "d.side", kind: "pack" }, { id: "folder:A", kind: "folder" }] };
+  assert.deepStrictEqual(ph.cursorsWithActions(state, ph.packActions(list, store)).sets,
+    [{ id: "game", kind: "game" }, { id: "b.up", kind: "pack", actions: ["update", "remove"] }, { id: "d.side", kind: "pack" },
+      { id: "folder:A", kind: "folder" }]);
+  assert.strictEqual(ph.cursorsWithActions(null, {}), null);
+});
+
+test("cursors pack messages are checked", () => {
+  const ok = c => ph.accept({ axidps: 1, type: "cursors", ...c });
+  assert.strictEqual(ok({ pack: { id: "pip.crisp-cursors", act: "remove" } }), true);
+  assert.strictEqual(ok({ pack: { id: "pip.crisp-cursors", act: "update" } }), true);
+  assert.strictEqual(ok({ pack: { id: "pip.crisp-cursors", act: "install" } }), false);
+  assert.strictEqual(ok({ pack: { id: "../x", act: "remove" } }), false);
+  assert.strictEqual(ok({ pack: { id: 5, act: "remove" } }), false);
+  assert.strictEqual(ok({ pack: ["pip.crisp-cursors", "remove"] }), false);
+  assert.strictEqual(ok({ pack: { id: "pip.crisp-cursors", act: "remove" }, action: "more" }), false);
+});
+
+test("cursors: a pack card's Remove and Update go the Marketplace's way, only for a cursor pack that has them", () => {
+  const { h, ent } = feedHost();
+  const sent = [], asked = [];
+  h.env.toHost = t => sent.push(t);
+  h.env.confirm = (text, ok, yes) => { asked.push({ text, ok }); yes(); };
+  h.list = [packP("a.cur", { cursors: ["x.cur"] }), plugin("f.code", { cursors: ["x.cur"] })];
+  const noCode = { noCode: true, permissions: [], contents: { windows: 0, cursors: 3, fonts: 0, themes: [] } };
+  h.store = storePayload([listing("a.cur", Object.assign({ name: "Crisp", installed: "1.0.0", update: "1.1.0" }, noCode)),
+    listing("f.code", { installed: "1.0.0" })]);
+  const real = ent("axidps.cursors", ["cursors"]); real.plugin.bundled = true;
+  h.handle(real, { axidps: 1, type: "cursors", pack: { id: "a.cur", act: "update" } });
+  assert.deepStrictEqual(JSON.parse(sent.pop()), { store: { update: "a.cur" } });
+  h.handle(real, { axidps: 1, type: "cursors", pack: { id: "a.cur", act: "remove" } });
+  assert.deepStrictEqual(asked, [{ text: "Remove Crisp? Its cursors go with it.", ok: "Remove" }]);
+  assert.deepStrictEqual(JSON.parse(sent.pop()), { store: { filesSize: "a.cur" } });
+  // Not a pack, or not the bundled Cursors plugin: nothing happens.
+  const n = sent.length;
+  h.handle(real, { axidps: 1, type: "cursors", pack: { id: "f.code", act: "remove" } });
+  assert.match(sent[n], /not an installed cursor pack/);
+  const player = ent("x.cursors", ["cursors"]);
+  h.handle(player, { axidps: 1, type: "cursors", pack: { id: "a.cur", act: "remove" } });
+  assert.match(sent[n + 1], /only for built-in plugins/);
+  assert.strictEqual(asked.length, 1);
+  // Removing: no menu while the store works on it. The page hears each pack's actions with the state.
+  assert.deepStrictEqual(ph.packActions(h.list, h.store), {});
+  h.store.plugins[0].busy = false;
+  h.cursorsState({ sets: [{ id: "a.cur", kind: "pack" }] });
+  assert.deepStrictEqual(real.posted.filter(m => m.type === "cursors").pop().state.sets, [{ id: "a.cur", kind: "pack", actions: ["update", "remove"] }]);
+  // A store change that changes them sends the state again.
+  h.store = storePayload([listing("a.cur", Object.assign({ name: "Crisp", installed: "1.1.0" }, noCode))]);
+  h.cursorActsChanged();
+  assert.deepStrictEqual(real.posted.filter(m => m.type === "cursors").pop().state.sets, [{ id: "a.cur", kind: "pack", actions: ["remove"] }]);
 });

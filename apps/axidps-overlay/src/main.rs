@@ -1216,6 +1216,8 @@ struct App {
     last_click: Option<Instant>,
     /// The hub's folder picker while it is open: its answer (`None`: closed without a folder).
     log_dir_picked: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
+    /// The Cursors plugin's Add your own folder picker, while it is open.
+    cursor_dir_picked: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
     /// The player's GW2 API key and plugins' subtokens (started with the first ask).
     gw2: Option<gw2api::Gw2Api>,
     /// The account the player is logged into, from the live feed (`:Name.1234`); the last seen.
@@ -1629,11 +1631,51 @@ impl App {
                 c.set_packs(self.plugins.state.cursor_packs(), now);
             }
             let msgs = std::mem::take(&mut *st.delegate.cursors.borrow_mut());
-            let mut tell = None;
+            // Every state goes to the page in order: each may carry a one-off report.
+            let mut tell = Vec::new();
+            let mut add = false;
             for m in &msgs {
-                tell = c.on_page(m, now).or(tell);
+                // Add your own: the folder picker, taken out here; the host never sees it.
+                if m.get("action").and_then(|a| a.as_str()) == Some("add") {
+                    add = true;
+                    continue;
+                }
+                tell.extend(c.on_page(m, now));
             }
-            if let Some(s) = c.tick(now).or(tell) {
+            // Off the main thread so the overlay keeps drawing, and only just after a click. A
+            // picker already open answers this click too; otherwise the page hears it didn't open.
+            if add && self.cursor_dir_picked.is_none() {
+                let mut opened = false;
+                if notify::copy_allowed(self.last_click, Instant::now()) {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let spawned = std::thread::Builder::new().name("cursor-folder".into()).spawn(move || {
+                        let _ = tx.send(rfd::FileDialog::new().set_title("Folder of cursors").pick_folder());
+                    });
+                    if spawned.is_ok() {
+                        self.cursor_dir_picked = Some(rx);
+                        opened = true;
+                    }
+                }
+                if !opened {
+                    tell.push(c.add_cancelled());
+                }
+            }
+            if let Some(got) = self.cursor_dir_picked.as_ref().map(|rx| rx.try_recv()) {
+                use std::sync::mpsc::TryRecvError;
+                match got {
+                    Err(TryRecvError::Empty) => {}
+                    Err(TryRecvError::Disconnected) | Ok(None) => {
+                        self.cursor_dir_picked = None;
+                        tell.push(c.add_cancelled());
+                    }
+                    Ok(Some(p)) => {
+                        self.cursor_dir_picked = None;
+                        tell.push(c.add_folder(&p, now));
+                    }
+                }
+            }
+            tell.extend(c.tick(now));
+            for s in tell {
                 Self::js(st, format!("axidps.cursors({s})"));
             }
         }
@@ -2563,6 +2605,7 @@ fn main() -> anyhow::Result<()> {
         own_keys: None,
         last_click: None,
         log_dir_picked: None,
+        cursor_dir_picked: None,
         gw2: None,
         me_account: None,
         files,
