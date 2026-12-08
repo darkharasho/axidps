@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.13 — December 8, 2026
+
+The Marketplace now tells you when an install or update doesn't work.
+
+## Fixed
+
+- **Updates that did nothing.** If an install or update failed, the button flickered and went back to UPDATE without saying why. The Marketplace now shows a short message with the reason, on cursor, theme and plugin cards, in Updates and for Update all. (Ring cursors 2.0.0 was one of these. Ring cursors 2.0.1 fixes it, so update it from the Marketplace.) (#170)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.12 — December 8, 2026
 
 Pick a whole cursor set at once, and the AxiDPS button now matches the game's menu icons.
