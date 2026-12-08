@@ -554,6 +554,19 @@ impl Processor {
                     }
                 }
             },
+            // The POV despawning is a loading screen (a map change or a logout): the game sends
+            // the new map's agents, the POV under a new id and a passing team, seconds before the
+            // `Map`. Kept, they would make the old fight's POV and team the new map's, and the
+            // log would lose its squad. End the fight here, as the map exit it is.
+            Event::AgentRemove { id }
+                if self.active.is_some() && self.registry.pov() == Some(id) =>
+            {
+                if let Some(a) = self.active.as_mut() {
+                    a.fight.map_exit = true;
+                }
+                outcome = self.end_now(time_ms, EndReason::MapExit);
+                self.registry.apply(time_ms, ev);
+            }
             _ => {
                 if self.active.is_none() {
                     let triggers = self.triggers(ev);
@@ -1398,6 +1411,27 @@ mod tests {
         let (f, _) = ended(p.push(16_000, &map(39)));
         assert_eq!(f.end_ms, 15_000);
         assert!(f.map_exit);
+    }
+
+    /// The POV despawning (a loading screen) ends the fight before the new map's events: the
+    /// POV's new id and passing team never become the fight's (they lost the log its squad).
+    #[test]
+    fn pov_despawn_ends_the_fight_as_a_map_exit() {
+        let mut p = p();
+        p.push(0, &map(38));
+        squad(&mut p, 6);
+        p.push(0, &Event::Pov { id: 1 });
+        enemy(&mut p, 100);
+        p.push(0, &combat(1, true));
+        p.push(1_000, &strike(1, 100));
+        let (f, reg) = ended(p.push(20_000, &Event::AgentRemove { id: 1 }));
+        assert!(f.map_exit);
+        assert_eq!(f.end_reason, Some(EndReason::MapExit));
+        assert_eq!(f.pov, Some(1));
+        assert_eq!(reg.agent(1).and_then(|a| a.team), Some(1));
+        // The new map's POV, before its `Map`: no fight to land in.
+        p.push(21_000, &Event::Pov { id: 7 });
+        assert!(p.active.is_none());
     }
 
     /// A grace longer than `inactive_ms`: the wait governs, not inactivity. The fight still
