@@ -27,7 +27,7 @@
     logs: "Reads the fight logs axidps saves",
     files: "Downloads and keeps files on your PC (up to 1 GB)",
     build: "Sees your gear and build",
-    enemies: "Reads players around you, enemies included",
+    enemies: "Reads players around you, enemies included, and other teams' WvW upgrades",
     textures: "Changes how the game's icons look (commander tags, markers, targets)",
     outline: "Outlines your character", cursors: "Changes your mouse cursor"};
   // What permissions give together, beyond each alone: a line of its own on the card.
@@ -1801,6 +1801,17 @@
         logs: list, positions: positions && typeof positions === "object" ? positions : null,
         wvw: wvw && typeof wvw === "object" && !Array.isArray(wvw) ? wvw : null};
     },
+    // The `wvw` object a plugin gets: other teams' slotted upgrades (`tactics` on objectives
+    // your team doesn't own) only with `enemies`.
+    wvwFor(ent, wvw) {
+      if (!wvw || this.hasPlayers(ent) || !Array.isArray(wvw.objectives)) return wvw;
+      const mine = wvw.you && wvw.you.team;
+      return Object.assign({}, wvw, {objectives: wvw.objectives.map(o => {
+        if (!o || typeof o !== "object" || !("tactics" in o) || (mine != null && o.team === mine)) return o;
+        const {tactics, ...rest} = o;
+        return rest;
+      })});
+    },
     // Whether a plugin may read WvW objective owners and flips (the feed's `wvw`).
     hasWvw(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("wvw"); },
     hasFight(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("fight"); },
@@ -1894,7 +1905,7 @@
           if (this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
           if (this.hasBuild(ent)) this.post(ent, "build", {build: this.lastBuild || null});
           if (this.hasGame(ent) && this.lastGame) this.post(ent, "game", {game: this.lastGame});
-          if (this.hasWvw(ent)) this.post(ent, "wvw", {wvw: sp.wvw});
+          if (this.hasWvw(ent)) this.post(ent, "wvw", {wvw: this.wvwFor(ent, sp.wvw)});
           if (this.hasLogs(ent)) { ent.logsSent = JSON.stringify(sp.logs); this.post(ent, "logs", {logs: sp.logs}); }
           if (this.lastPerf) this.post(ent, "perf", {perf: this.lastPerf});
           if (ent.beside) this.post(ent, "opened", {from: ent.beside.from, data: ent.beside.data});
@@ -2266,7 +2277,7 @@
       if (ent.positionStale && this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
       if (ent.buildStale && this.hasBuild(ent)) this.post(ent, "build", {build: this.lastBuild || null});
       if (ent.gameStale && this.hasGame(ent) && this.lastGame) this.post(ent, "game", {game: this.lastGame});
-      if (ent.wvwStale && this.hasWvw(ent)) this.post(ent, "wvw", {wvw: this.split(this.env.feed()).wvw});
+      if (ent.wvwStale && this.hasWvw(ent)) this.post(ent, "wvw", {wvw: this.wvwFor(ent, this.split(this.env.feed()).wvw)});
       ent.lookStale = ent.feedStale = ent.perfStale = ent.playersStale = ent.squadStale = ent.positionStale = false;
       ent.buildStale = ent.gameStale = ent.wvwStale = false;
     },
@@ -2305,7 +2316,7 @@
           if (this.fed(ent)) this.post(ent, "squad", {squad: sp.squad}); else ent.squadStale = true;
         }
         if (wvwNew && this.hasWvw(ent)) {
-          if (this.fed(ent)) this.post(ent, "wvw", {wvw: sp.wvw}); else ent.wvwStale = true;
+          if (this.fed(ent)) this.post(ent, "wvw", {wvw: this.wvwFor(ent, sp.wvw)}); else ent.wvwStale = true;
         }
         // Only when the list changed, and to closed windows too: an uploader works unseen.
         if (this.hasLogs(ent) && !ent.stalled) {

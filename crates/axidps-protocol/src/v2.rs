@@ -642,11 +642,14 @@ pub enum Event {
     /// Kind 69. A WvW objective's upgrade slot (guild tactics and improvements), read as the
     /// game handled the message. `guid`, `map_id` and `objective_id` as in
     /// [`Event::WvwObjective`] (0 = not known). `op`:
-    /// 0 slotted: `slot` holds upgrade `value` (0 = empty), slotted `extra` seconds ago;
+    /// 0 slotted: `slot` holds upgrade `value`, the game's own content id (0 = empty), slotted
+    /// `extra` seconds ago (sent only when the upgrade's GW2 API id was not found);
     /// 1 recharge: `slot`'s cooldown has `value` seconds left (0 = ready);
     /// 2 every slot's cooldown ended; 3 every slot emptied; 4 the objective was removed
-    /// (`slot`, `value` and `extra` 0 for ops 2-4).
-    /// The DLL sends what the game has; core shows it only for objectives your own team owns.
+    /// (`slot`, `value` and `extra` 0 for ops 2-4); 5 slotted, as op 0 with `value` the GW2 API
+    /// upgrade id (`/v2/guild/upgrades`; 0 = empty).
+    /// The DLL sends what the game has, and its state again with the re-push (ops 1, 3 and 5).
+    /// Core shows cooldowns only for objectives your own team owns.
     WvwSlot {
         op: u8,
         guid: [u8; 16],
@@ -712,7 +715,9 @@ pub enum Event {
     SquadMarker { slot: u8, x: u32, y: u32, z: u32 },
     /// Kind 53. A WvW objective (claimable) message (EVTC sc 75), read after the game handled
     /// it: `op` 0 = progress (`value` = upgrade progress), 1 = owner (`value` = owner team id).
-    /// `guid` = the claimable's; `map_id` and `objective_id`/`objective_type` from the claimable
+    /// Ops 2 (owner) and 3 (progress) are the same state sent again with the DLL's re-push (so
+    /// an app that attached after the map load has every objective): never a flip, and EVTC
+    /// logs get no row for them. `guid` = the claimable's; `map_id` and `objective_id`/`objective_type` from the claimable
     /// and its content definition (`objective_id` 0 = not in the table).
     WvwObjective {
         op: u8,

@@ -586,7 +586,7 @@ b, strong { font-weight: 600; }
       // `build`), "game" ({map, type, mode, in_world, map_open, typing, combat, mount, ui_size,
       // ui_scale, screen, character, shard}; needs `game`), "wvw" ({map, you: {team, colour, world,
       // supply}, worlds: {red, blue, green}, objectives: [{id, owner, team, progress, flipped_at,
-      // tactics}]} or null off WvW, `tactics` only on your own team's objectives; needs `wvw`),
+      // tactics}]} or null off WvW; other teams' `tactics` need `enemies` too; needs `wvw`),
       // "hotkey" ({id}: one of the manifest's
       // `hotkeys` was pressed), "channel" ({channel, from, data}: a message from another plugin on
       // one of the manifest's `channels`), "look" (theme and display), "edit" (bool), "settings"

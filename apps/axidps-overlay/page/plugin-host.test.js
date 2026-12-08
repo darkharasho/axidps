@@ -54,7 +54,7 @@ test("grantsOf and permissionLines", () => {
     ["Reads your fight data", "Talks to api.example.com", "Talks to *.cdn.example.com"]);
   assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["fight", "world", "position", "squad", "enemies"] })),
     ["Reads your fight data", "Draws over the game world", "Reads your position and camera",
-      "Reads your squad and party", "Reads players around you, enemies included", "Sees where your squad mates are"]);
+      "Reads your squad and party", "Reads players around you, enemies included, and other teams' WvW upgrades", "Sees where your squad mates are"]);
 });
 
 test("migrateSaved moves the plugin windows' position and open state back to the built-in ids, once", () => {
@@ -625,6 +625,22 @@ test("wvw: objective owners to wvw frames only, once per change, never in the fi
   // Off WvW: null.
   h.fight({ n: 4, wvw: null });
   assert.strictEqual(sent(w)[2].wvw, null);
+});
+
+test("wvw: other teams' slotted upgrades only with enemies", () => {
+  const { h, state, ent } = feedHost();
+  const w = ent("a.w", ["wvw"]), e = ent("a.e", ["wvw", "enemies"]);
+  const mine = { id: "38-11", owner: "green", team: 2780, tactics: [{ slot: 0, kind: "tactic", upgrade: 178, ready_at: null }] };
+  const theirs = { id: "38-12", owner: "red", team: 708, tactics: [{ slot: 15, kind: "improvement", upgrade: 389 }] };
+  const wvw = { map: 38, you: { team: 2780 }, objectives: [mine, theirs] };
+  state.feed = { n: 1, wvw };
+  h.fight(state.feed);
+  const got = x => x.posted.filter(m => m.type === "wvw")[0].wvw;
+  assert.deepStrictEqual(got(e), wvw);
+  assert.deepStrictEqual(got(w).objectives[0], mine);
+  assert.ok(!("tactics" in got(w).objectives[1]), "red's upgrades need enemies");
+  assert.strictEqual(got(w).objectives[1].owner, "red");
+  assert.ok("tactics" in wvw.objectives[1], "the feed itself is untouched");
 });
 
 test("wvw is a basic permission", () => {
