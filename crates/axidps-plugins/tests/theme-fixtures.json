@@ -2933,5 +2933,251 @@
   "problems": [
    "effects.icons: \"hidden\" needs \"format\": 2"
   ]
+ },
+ {
+  "name": "own without colour",
+  "theme": {
+   "format": 2,
+   "id": "midnight",
+   "label": "Midnight",
+   "colours": {
+    "bg": "#12151b",
+    "bar": "#12151b",
+    "raise": "#1a1e26",
+    "raise-hi": "#222833",
+    "btn": "#232a35",
+    "btn-hi": "#2e3746",
+    "line": "#242a34",
+    "line-hi": "#343c49",
+    "text": "#e8eaee",
+    "title": "#f2f4f7",
+    "dim": "#8d96a5",
+    "faint": "#646d7a",
+    "accent": "#7aa2f7",
+    "accent-hi": "#a9c1ff",
+    "accent-line": "#34456a",
+    "accent-soft": "rgba(122,162,247,.13)",
+    "good": "#9ece6a",
+    "bad": "#f7768e",
+    "tip": "#0b0d11"
+   },
+   "font": "IBM Plex Sans",
+   "size": 12,
+   "corners": 10,
+   "controlCorners": 6,
+   "border": 1,
+   "rowHeight": 21,
+   "titleHeight": 32,
+   "titleBar": "flat",
+   "rows": "fill",
+   "look": {
+    "opacity": 0.94,
+    "blur": 1
+   },
+   "meBar": "own"
+  },
+  "packFonts": [],
+  "ok": false,
+  "problems": [
+   "meBarColour: missing (meBar \"own\" needs it)"
+  ]
+ },
+ {
+  "name": "one colour flat default",
+  "theme": {
+   "format": 2,
+   "id": "midnight",
+   "label": "Midnight",
+   "colours": {
+    "bg": "#12151b",
+    "bar": "#12151b",
+    "raise": "#1a1e26",
+    "raise-hi": "#222833",
+    "btn": "#232a35",
+    "btn-hi": "#2e3746",
+    "line": "#242a34",
+    "line-hi": "#343c49",
+    "text": "#d8dce4",
+    "title": "#f2f4f7",
+    "dim": "#8d96a5",
+    "faint": "#646d7a",
+    "accent": "#7aa2f7",
+    "accent-hi": "#a9c1ff",
+    "accent-line": "#34456a",
+    "accent-soft": "rgba(122,162,247,.13)",
+    "good": "#9ece6a",
+    "bad": "#f7768e",
+    "tip": "#0b0d11"
+   },
+   "font": "IBM Plex Sans",
+   "size": 12,
+   "corners": 10,
+   "controlCorners": 6,
+   "border": 1,
+   "rowHeight": 21,
+   "titleHeight": 32,
+   "titleBar": "flat",
+   "rows": "fill",
+   "look": {
+    "opacity": 0.94,
+    "blur": 1
+   },
+   "barColour": "one",
+   "barOne": "#ffffff"
+  },
+  "packFonts": [],
+  "ok": true,
+  "warnings": []
+ },
+ {
+  "name": "one colour glass default",
+  "theme": {
+   "format": 2,
+   "id": "midnight",
+   "label": "Midnight",
+   "colours": {
+    "bg": "#12151b",
+    "bar": "#12151b",
+    "raise": "#1a1e26",
+    "raise-hi": "#222833",
+    "btn": "#232a35",
+    "btn-hi": "#2e3746",
+    "line": "#242a34",
+    "line-hi": "#343c49",
+    "text": "#d8dce4",
+    "title": "#f2f4f7",
+    "dim": "#8d96a5",
+    "faint": "#646d7a",
+    "accent": "#7aa2f7",
+    "accent-hi": "#a9c1ff",
+    "accent-line": "#34456a",
+    "accent-soft": "rgba(122,162,247,.13)",
+    "good": "#9ece6a",
+    "bad": "#f7768e",
+    "tip": "#0b0d11"
+   },
+   "font": "IBM Plex Sans",
+   "size": 12,
+   "corners": 10,
+   "controlCorners": 6,
+   "border": 1,
+   "rowHeight": 21,
+   "titleHeight": 32,
+   "titleBar": "flat",
+   "rows": "fill",
+   "look": {
+    "opacity": 0.94,
+    "blur": 1
+   },
+   "barColour": "one",
+   "barOne": "#ffffff",
+   "finish": "glass"
+  },
+  "packFonts": [],
+  "ok": false,
+  "problems": [
+   "contrast: text on barOne is 4.3:1, needs 4.5:1"
+  ]
+ },
+ {
+  "name": "class colour override readable",
+  "theme": {
+   "format": 2,
+   "id": "midnight",
+   "label": "Midnight",
+   "colours": {
+    "bg": "#12151b",
+    "bar": "#12151b",
+    "raise": "#1a1e26",
+    "raise-hi": "#222833",
+    "btn": "#232a35",
+    "btn-hi": "#2e3746",
+    "line": "#242a34",
+    "line-hi": "#343c49",
+    "text": "#e8eaee",
+    "title": "#f2f4f7",
+    "dim": "#8d96a5",
+    "faint": "#646d7a",
+    "accent": "#7aa2f7",
+    "accent-hi": "#a9c1ff",
+    "accent-line": "#34456a",
+    "accent-soft": "rgba(122,162,247,.13)",
+    "good": "#9ece6a",
+    "bad": "#f7768e",
+    "tip": "#0b0d11"
+   },
+   "font": "IBM Plex Sans",
+   "size": 12,
+   "corners": 10,
+   "controlCorners": 6,
+   "border": 1,
+   "rowHeight": 21,
+   "titleHeight": 32,
+   "titleBar": "flat",
+   "rows": "fill",
+   "look": {
+    "opacity": 0.94,
+    "blur": 1
+   },
+   "names": "class",
+   "classColours": {
+    "guardian": "#ffffff"
+   }
+  },
+  "packFonts": [],
+  "ok": true,
+  "warnings": []
+ },
+ {
+  "name": "class colour override unreadable",
+  "theme": {
+   "format": 2,
+   "id": "midnight",
+   "label": "Midnight",
+   "colours": {
+    "bg": "#12151b",
+    "bar": "#12151b",
+    "raise": "#1a1e26",
+    "raise-hi": "#222833",
+    "btn": "#232a35",
+    "btn-hi": "#2e3746",
+    "line": "#242a34",
+    "line-hi": "#343c49",
+    "text": "#e8eaee",
+    "title": "#f2f4f7",
+    "dim": "#8d96a5",
+    "faint": "#646d7a",
+    "accent": "#7aa2f7",
+    "accent-hi": "#a9c1ff",
+    "accent-line": "#34456a",
+    "accent-soft": "rgba(122,162,247,.13)",
+    "good": "#9ece6a",
+    "bad": "#f7768e",
+    "tip": "#0b0d11"
+   },
+   "font": "IBM Plex Sans",
+   "size": 12,
+   "corners": 10,
+   "controlCorners": 6,
+   "border": 1,
+   "rowHeight": 21,
+   "titleHeight": 32,
+   "titleBar": "flat",
+   "rows": "fill",
+   "look": {
+    "opacity": 0.94,
+    "blur": 1
+   },
+   "names": "class",
+   "classColours": {
+    "guardian": "#101010"
+   }
+  },
+  "packFonts": [],
+  "ok": false,
+  "problems": [
+   "contrast: guardian on bg is 1.0:1, needs 4.5:1",
+   "contrast: guardian on raise is 1.1:1, needs 4.5:1"
+  ]
  }
 ]

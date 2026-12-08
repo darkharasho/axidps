@@ -377,16 +377,13 @@ pub fn check_theme(bytes: &[u8], pack_fonts: &[String]) -> Result<Checked, Vec<S
         if bar_colour == Some("one")
             && let Some(one) = &bar_one
         {
-            let s = o.get("barStrength").and_then(Value::as_f64).map_or_else(
-                || {
-                    if o.get("finish").and_then(Value::as_str) == Some("glass") {
-                        GLASS_STRENGTH
-                    } else {
-                        FLAT_STRENGTH
-                    }
-                },
-                |n| n.clamp(0.2, 1.0),
-            );
+            let s = t.get("barStrength").and_then(Value::as_f64).unwrap_or_else(|| {
+                if o.get("finish").and_then(Value::as_str) == Some("glass") {
+                    GLASS_STRENGTH
+                } else {
+                    FLAT_STRENGTH
+                }
+            });
             let mix = bar_mix(&col("bg"), one, s);
             floor(&mut out, "text", "barOne", &col("text"), &mix, TEXT_CONTRAST);
         }
@@ -877,6 +874,17 @@ mod tests {
         assert_eq!(got["size"], 15);
         assert_eq!(got["colours"]["bg"], "#12151b");
         assert!(got.get("sparkle").is_none() && got.get("blood").is_none());
+    }
+
+    #[test]
+    fn class_colours_normalized() {
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../tests/theme-fixtures.json")).unwrap();
+        let mut t = cases[0]["theme"].clone();
+        t["format"] = 2.into();
+        t["classColours"] = serde_json::json!({"guardian": "#00AAFF", "druid": "#ffffff"});
+        let got = check_theme(&serde_json::to_vec(&t).unwrap(), &[]).unwrap();
+        assert_eq!(got.theme["classColours"], serde_json::json!({"guardian": "#00aaff"}));
     }
 
     #[test]
