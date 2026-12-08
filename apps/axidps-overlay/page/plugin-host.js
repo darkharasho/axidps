@@ -911,7 +911,7 @@
         if (kinds[0] === "pick") {
           const p = m.pick;
           return !!p && typeof p === "object" && typeof p.set === "string" && p.set.length >= 1 && p.set.length <= 200
-            && (p.colour === null || typeof p.colour === "string") && typeof p.size === "number";
+            && (p.colour === null || typeof p.colour === "string") && Number.isFinite(p.size);
         }
         if (!m.migrate || typeof m.migrate !== "object" || Array.isArray(m.migrate)) return false;
         try {
@@ -2153,7 +2153,9 @@
           // Get more cursors: the Marketplace's Cursors section; the host has nothing to do.
           if (m.action === "more") { if (typeof env.openStore === "function") env.openStore("cursors"); break; }
           if (own(m, "pick") || own(m, "migrate")) this.cursorsOwner = ent.plugin.id;
-          env.toHost(JSON.stringify({cursors: own(m, "pick") ? {pick: m.pick} : own(m, "migrate") ? {migrate: m.migrate} : {action: m.action}}));
+          // A pick goes on rebuilt: set, colour and size only.
+          const pick = own(m, "pick") ? {set: m.pick.set, colour: m.pick.colour, size: m.pick.size} : null;
+          env.toHost(JSON.stringify({cursors: pick ? {pick} : own(m, "migrate") ? {migrate: m.migrate} : {action: m.action}}));
           break;
         }
         case "outline": {
@@ -2334,9 +2336,9 @@
       }
     },
     // The Cursors plugin's state from the host (axidps.cursors): only to built-in frames with the
-    // `cursors` permission, and kept for frames that load later.
+    // `cursors` permission, and kept (without its one-off report) for frames that load later.
     cursorsState(state) {
-      this.lastCursors = state;
+      this.lastCursors = state && typeof state === "object" && own(state, "report") ? Object.assign({}, state, {report: null}) : state;
       for (const ent of this.entries) {
         if (ent.hello && this.hasCursors(ent)) this.post(ent, "cursors", {state});
       }

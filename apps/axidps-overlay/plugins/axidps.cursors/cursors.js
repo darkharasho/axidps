@@ -84,7 +84,10 @@
     }).join("");
 
     const ch = chosenNow();
-    const cols = Array.isArray(ch.colours) ? ch.colours : [];
+    // No swatches until the host's chosen set is the picked one: a click would save the old
+    // set's colour under the new set.
+    const ready = !!(state && state.chosen) && state.chosen.id === settings.set;
+    const cols = ready && Array.isArray(ch.colours) ? ch.colours : [];
     const curCol = (cols.find(c => c.key === ch.colour) || cols[0] || {}).key;
     $("colsub").textContent = M.colourLine(ch);
     $("swatches").innerHTML = cols.length >= 2 ? cols.map(c => `<button class="swc${c.key === curCol ? " on" : ""}" ` +
@@ -135,7 +138,10 @@
   // The host's answer to a migrate, import or add: pick the set it made, or say what went wrong.
   function onReport(r) {
     const what = pending;
-    if (!what || !r || (!r.error && !r[WANTS[what]])) return;
+    if (!what || !r) return;
+    // The folder picker closed without a folder (or couldn't open): stop waiting, say nothing.
+    if (r.cancelled === what) { pending = null; return; }
+    if (!r.error && !r[WANTS[what]]) return;
     pending = null;
     if (r.error) {
       showReport(esc(FAILED[what] + r.error), true);

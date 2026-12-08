@@ -1885,6 +1885,8 @@ test("cursors messages: pick, migrate and actions are checked", () => {
   assert.strictEqual(ok({ pick: { set: "x".repeat(201), colour: null, size: 48 } }), false);
   assert.strictEqual(ok({ pick: { set: "a", colour: 5, size: 48 } }), false);
   assert.strictEqual(ok({ pick: { set: "a", colour: null, size: "48" } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: null, size: NaN } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: null, size: Infinity } }), false);
   assert.strictEqual(ok({ pick: { set: "a", colour: null, size: 48 }, action: "import" }), false);
   assert.strictEqual(ok({ migrate: {} }), true);
   assert.strictEqual(ok({ migrate: [1] }), false);
@@ -1908,6 +1910,9 @@ test("cursors: more opens the store; a pick goes to the host", () => {
   assert.deepStrictEqual(JSON.parse(sent[0]), { cursors: { pick: { set: "game", colour: null, size: 48 } } });
   h.handle(real, { axidps: 1, type: "cursors", action: "add" });
   assert.deepStrictEqual(JSON.parse(sent[1]), { cursors: { action: "add" } });
+  // Only set, colour and size go on; anything else in the pick stays behind.
+  h.handle(real, { axidps: 1, type: "cursors", pick: { set: "p.x", colour: "white", size: 64, extra: [1, 2], file: "../x" } });
+  assert.deepStrictEqual(JSON.parse(sent[2]), { cursors: { pick: { set: "p.x", colour: "white", size: 64 } } });
 });
 
 test("cursors: only a bundled plugin naming the permission reaches the host", () => {
@@ -1940,6 +1945,13 @@ test("cursorsState reaches only frames with the permission, and frames that load
   h.env.toHost = () => {};
   h.handle(late, { axidps: 1, type: "hello" });
   assert.deepStrictEqual(late.posted.filter(m => m.type === "cursors").map(m => m.state), [{ files: [], game: [] }]);
+  // A report goes to the frames open now, not again to one that loads later.
+  h.cursorsState({ sets: [], report: { added: "folder:A" } });
+  assert.deepStrictEqual(real.posted.filter(m => m.type === "cursors").pop().state, { sets: [], report: { added: "folder:A" } });
+  const later = ent("axidps.cursors", ["cursors"]); later.plugin.bundled = true;
+  later.hello = false;
+  h.handle(later, { axidps: 1, type: "hello" });
+  assert.deepStrictEqual(later.posted.filter(m => m.type === "cursors").map(m => m.state), [{ sets: [], report: null }]);
 });
 
 test("cursors: dropping the plugin's last frame turns the replacements off", () => {
