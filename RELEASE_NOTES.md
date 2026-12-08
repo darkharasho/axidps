@@ -3,6 +3,21 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.7 — December 7, 2026
+
+Better WvW data for plugins, and the Obsidian lava line on uneven merged windows.
+
+## Fixed
+
+- **WvW objectives after a restart.** WvW plugins showed an empty map after AxiDPS restarted until objectives changed hands. AxiDPS now resends the current map's objectives and upgrades every 30 seconds, so the map fills in within about 30 seconds. (#160)
+- **WvW upgrade names.** WvW plugins could show the wrong tactic or improvement for a slotted upgrade. They now get the same upgrade ids as the GW2 API. (#160)
+- **Obsidian lava line on uneven merged windows.** In a merged window where one column is stacked taller than the rest, the lava line showed only under the tallest column. Each bottom edge now gets its own line. (#161)
+- **For plugin authors.** The `wvw` feed sends WvW upgrades as GW2 API upgrade ids, each slot has a `kind` ("tactic" or "improvement"), and `tactics` is `null` while unknown and `[]` when known to be empty. Resent owner and progress never count as a flip. Plugins with the `enemies` permission also get the upgrades slotted in other teams' objectives, without cooldowns. (#160)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.6 — December 7, 2026
 
 A fix for the Obsidian theme in merged windows.
