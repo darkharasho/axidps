@@ -21,6 +21,7 @@ const SECTIONS = [
     {file: "guide/install.md", url: "/docs/guide/install/", nav: "Installing and updating"},
     {file: "guide/overlay.md", url: "/docs/guide/overlay/", nav: "The overlay"},
     {file: "custom-windows-stats.md", url: "/docs/guide/custom-windows/", nav: "Custom window stats"},
+    {file: "guide/themes.md", url: "/docs/guide/themes/", nav: "Make a theme"},
     {file: "guide/healing.md", url: "/docs/guide/healing/", nav: "Healing and sharing"},
     {file: "guide/cursors.md", url: "/docs/guide/cursors/", nav: "Cursors"},
     {file: "guide/logs.md", url: "/docs/guide/logs/", nav: "Logs"},
