@@ -3867,9 +3867,19 @@ function tedAct(a, live) {
 function renderTed(w) {
   const el = w.body.querySelector(".tedhost");
   const k = axidpsHub.pageKind(w.nav.page);
-  if (k.kind !== "theme" || ui.popout || !tedOpen(k.id)) { if (ted) tedLeave(); putHtml(el, ""); return; }
-  const st = Object.assign({}, ted.state, {busy: ui.thBusy ? "save" : undefined, note: ui.thMsg || ted.state.note,
+  const top = w.body.querySelector(".hub .top");
+  if (k.kind !== "theme" || ui.popout || !tedOpen(k.id)) {
+    if (ted) tedLeave();
+    putHtml(el, "");
+    putHtml(top.querySelector(".tedtop"), "");
+    top.classList.remove("tedon");
+    return;
+  }
+  // Copy code, Save file… and Publish… sit in the hub's title bar, as in the mockup (barOut).
+  const st = Object.assign({}, ted.state, {busy: ui.thBusy ? "save" : undefined, note: ui.thMsg || ted.state.note, barOut: true,
     use: !tedInUse(), host: {publish: HOSTED || !!demoHost, online: storeOnline(), status: pubStatus(ted.id)}});
+  putHtml(top.querySelector(".tedtop"), TED.toolbar(st));
+  top.classList.add("tedon");
   const html = TED.html(st, G);
   if (!ted.live || !el.firstElementChild) {
     putHtml(el, html);
@@ -3885,16 +3895,21 @@ function renderTed(w) {
     const from = tpl.content.querySelector(sel), to = el.querySelector(sel);
     if (from && to && to.innerHTML !== from.innerHTML) to.replaceWith(from);
   }
+  // Each slider's number and its drawn fill (--f on the .tsl).
   tpl.content.querySelectorAll(".tsl input[data-path]").forEach(i => {
-    const b = el.querySelector(`.tsl input[data-path="${CSS.escape(i.dataset.path)}"] + b`);
+    const cur = el.querySelector(`.tsl input[data-path="${CSS.escape(i.dataset.path)}"]`);
+    if (!cur) return;
+    const b = cur.nextElementSibling;
     if (b) b.textContent = i.nextElementSibling ? i.nextElementSibling.textContent : "";
+    cur.parentElement.setAttribute("style", i.parentElement.getAttribute("style") || "");
   });
   tpl.content.querySelectorAll(".tsw[data-path]").forEach(nw => {
     const sw = el.querySelector(`.tsw[data-path="${CSS.escape(nw.dataset.path)}"]`);
     if (!sw) return;
     sw.dataset.v = nw.dataset.v;
     sw.querySelector("i").style.background = nw.querySelector("i").style.background;
-    sw.querySelector("code").textContent = nw.querySelector("code").textContent;
+    const c = sw.querySelector("code"), nc = nw.querySelector("code");
+    if (c && nc) c.textContent = nc.textContent;
   });
   // The picker's tracks follow the colour (its sliders stay, so the drag goes on).
   tpl.content.querySelectorAll(".tpk .trk[data-k]").forEach(nt => {
@@ -4838,7 +4853,10 @@ function renderOptions(w) {
   const pp = w.plug ? pluginPageHtml(w, w.plug, pages) : {top: "", bot: ""};
   putHtml(w.body.querySelector(".plugtop"), pp.top);
   putHtml(w.body.querySelector(".plugbot"), pp.bot);
-  w.body.querySelector('section[data-tab="options"] .optpage').classList.toggle("plugmode", !!mine);
+  const optpage = w.body.querySelector('section[data-tab="options"] .optpage');
+  optpage.classList.toggle("plugmode", !!mine);
+  // The theme editor fills the page's whole width and height: its two panes scroll on their own.
+  optpage.parentElement.classList.toggle("tedmode", !mine && nav.sel === "theme");
   w.body.querySelectorAll('section[data-tab="options"] .opage').forEach(el => {
     showPage(el, mine ? mine.has(el.dataset.op) : el.dataset.op === nav.sel);
   });
@@ -5455,7 +5473,7 @@ function renderPluginPage(w, r) {
 // and clips with it): a 12px track, shown whenever the content is taller than the area, and a thumb
 // of at least 40px (axidpsHub.scrollThumb). Drag the thumb to scroll; press the track to move a
 // page. The wheel scrolls the area as before; the bar follows its scroll events.
-const SCROLLERS = ".cw .plist, .pfilters, .pmain, .pcontent, .pside, .opane";
+const SCROLLERS = ".cw .plist, .pfilters, .pmain, .pcontent, .pside, .opane, .ted .tedscroll";
 const SB_W = 12;
 function placeBar(sc) {
   const bar = sc._sb;
@@ -5771,10 +5789,12 @@ const G = {
   // A value between − and + buttons (data-d: the step each way).
   step: (value, d, attrs) => `<div class="step gstep"${attrs ? " " + attrs : ""}><button data-d="${-d}">&minus;</button>` +
     `<b>${esc(String(value))}</b><button data-d="${d}">+</button></div>`,
-  // Advanced and the like: a heading that opens the rows under it (w.disc[id] keeps it open this session).
-  disc: (w, id, label, body) => {
+  // Advanced and the like: a heading that opens the rows under it (w.disc[id] keeps it open this session);
+  // sub: a quiet line after the heading.
+  disc: (w, id, label, body, sub) => {
     const open = !!(w.disc && w.disc[id]);
-    return `<div class="gdisc${open ? " open" : ""}" data-gdisc="${esc(id)}">${icon("lucide:chevron-right", 15, "dim")}<span>${esc(label)}</span></div>` +
+    return `<div class="gdisc${open ? " open" : ""}" data-gdisc="${esc(id)}">${icon("lucide:chevron-right", 15, "dim")}<span>${esc(label)}</span>` +
+      `${sub ? `<small>${esc(sub)}</small>` : ""}</div>` +
       (open ? body : "");
   },
 };
@@ -5840,7 +5860,7 @@ const hub = defineWindow({
       `<button class="nb" data-nav="back" data-tip="back">${icon("lucide:chevron-left", 15, "dim")}</button>` +
       `<button class="nb" data-nav="fwd" data-tip="forward">${icon("lucide:chevron-right", 15, "dim")}</button>` +
       `<b class="ptitle" data-tip="drag to move · double-click to put it back"></b>` +
-      `<span class="grow"></span><span class="devn"></span>` +
+      `<span class="grow"></span><span class="tedtop"></span><span class="devn"></span>` +
       `<button class="tb recentre" data-act="recentre" data-tip="put it back in the middle">Centre</button>` +
       `<button class="tb unpop" data-act="unpop" data-tip="back to the whole hub">All settings</button>` +
       `<button class="tb arrange" data-act="arrange" data-tip="move windows on screen (Esc or Done to finish)">` +
@@ -6347,6 +6367,7 @@ const hub = defineWindow({
     q("[data-thimport]").onclick = () => importTheme();
     const th = q(".tedhost");
     th.onclick = tedClick;
+    q(".top .tedtop").onclick = tedClick;
     th.addEventListener("input", e => tedInput(e, false));
     th.addEventListener("change", e => tedInput(e, true));
     w.body.querySelectorAll(".seg").forEach(sg => sg.onclick = e => {

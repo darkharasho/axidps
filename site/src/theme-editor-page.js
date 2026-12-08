@@ -35,9 +35,10 @@ const G = {
       (open ? `<div class="gmenu">${opts.map(([o, l]) => `<button data-v="${esc(String(o))}"${String(o) === String(cur[0]) ? ' class="on"' : ""}>` +
         `<span class="ck">${String(o) === String(cur[0]) ? icon("check", 13, "accent") : ""}</span>${esc(l)}</button>`).join("")}</div>` : "");
   },
-  disc: (w, id, label, body) => {
+  disc: (w, id, label, body, sub) => {
     const open = !!(w.disc && w.disc[id]);
-    return `<div class="gdisc${open ? " open" : ""}" data-gdisc="${esc(id)}">${icon("chevron-right", 15, "dim")}<span>${esc(label)}</span></div>` +
+    return `<div class="gdisc${open ? " open" : ""}" data-gdisc="${esc(id)}">${icon("chevron-right", 15, "dim")}<span>${esc(label)}</span>` +
+      `${sub ? `<small>${esc(sub)}</small>` : ""}</div>` +
       (open ? body : "");
   },
 };
@@ -84,7 +85,7 @@ function label(root) {
     f.setAttribute("role", "textbox");
     f.setAttribute("aria-label", "Name");
   });
-  root.querySelectorAll(".tsw").forEach(sw => sw.setAttribute("aria-label", `${rowLabel(sw) || "Colour"}, ${sw.dataset.v}`));
+  root.querySelectorAll(".tsw").forEach(sw => sw.setAttribute("aria-label", `${rowLabel(sw) || sw.dataset.tip || "Colour"}, ${sw.dataset.v}`));
   root.querySelectorAll(".tpkown button").forEach(b => b.setAttribute("aria-label", `Use ${b.dataset.v}`));
   root.querySelectorAll(".tsl input").forEach(i => i.setAttribute("aria-label", rowLabel(i)));
   root.querySelectorAll(".ttabs button").forEach(b => { if (b.classList.contains("on")) b.setAttribute("aria-current", "true"); });
@@ -146,15 +147,19 @@ function render() {
     if (from && to && to.innerHTML !== from.innerHTML) to.replaceWith(from);
   }
   tpl.content.querySelectorAll(".tsl input[data-path]").forEach(i => {
-    const b = host.querySelector(`.tsl input[data-path="${CSS.escape(i.dataset.path)}"] + b`);
+    const cur = host.querySelector(`.tsl input[data-path="${CSS.escape(i.dataset.path)}"]`);
+    if (!cur) return;
+    const b = cur.nextElementSibling;
     if (b) b.textContent = i.nextElementSibling ? i.nextElementSibling.textContent : "";
+    cur.parentElement.setAttribute("style", i.parentElement.getAttribute("style") || "");
   });
   tpl.content.querySelectorAll(".tsw[data-path]").forEach(nw => {
     const sw = host.querySelector(`.tsw[data-path="${CSS.escape(nw.dataset.path)}"]`);
     if (!sw) return;
     sw.dataset.v = nw.dataset.v;
     sw.querySelector("i").style.background = nw.querySelector("i").style.background;
-    sw.querySelector("code").textContent = nw.querySelector("code").textContent;
+    const c = sw.querySelector("code"), nc = nw.querySelector("code");
+    if (c && nc) c.textContent = nc.textContent;
     sw.setAttribute("aria-label", nw.getAttribute("aria-label"));
   });
   tpl.content.querySelectorAll(".tpk .trk[data-k]").forEach(nt => {

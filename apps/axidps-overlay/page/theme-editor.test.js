@@ -101,17 +101,16 @@ test("set, tab, advanced, classReset, colourBlind", () => {
   assert.ok(!T.handle(st(m, "bars"), {kind: "classReset"}).changed);
 });
 
-test("the check panel lists plain problems and Fix it; ok shows the tick", () => {
+test("the check panel lists plain problems and Fix it; ok says readable, and ready to publish where it can", () => {
   const m = midnight();
-  assert.ok(page(m, "colours").includes("✓ Easy to read"));
-  // The hub draws the tick as its Lucide check icon.
-  assert.ok(T.html(st(m, "colours"), Object.assign({icon: (n, s, ink) => `<ico ${n} ${ink}>`}, G)).includes("<ico check good> Easy to read"));
+  assert.ok(page(m, "colours").includes("<b>Readable everywhere</b><small>Ready to share.</small>"));
+  assert.ok(page(m, "colours", {host: {publish: true, online: true}}).includes("<small>Ready to publish.</small>"));
   const bad = E.set(m, "colours.text", "#2a2f38");
   const h = page(bad, "colours");
   const first = E.plain(C.check(JSON.stringify(bad), []).problems[0]);
   assert.ok(h.includes(first.replace(/&/g, "&amp;")) || h.includes(first));
   assert.ok(h.includes("Fix it") && h.includes('data-ted="fix"'));
-  assert.ok(!h.includes("✓ Easy to read"));
+  assert.ok(!h.includes("Readable everywhere"));
 });
 
 test("toolbar: copy, save, and publish only when the host can, disabled with a tip", () => {
@@ -170,12 +169,14 @@ test("list effects: toggle on adds the accent, add and remove edge glow colours"
   for (const tab of ["colours", "bars", "names", "title", "shape", "effects"]) assert.ok(T.html(num.state, G).length > 100);
 });
 
-test("an empty value clears a numeric key; fonts use the pop-up menu", () => {
+test("an empty value clears a numeric key; fonts are segmented controls", () => {
   const m = Object.assign(midnight(), {titleScale: 1.2});
   const r = T.handle(st(m, "title"), {kind: "set", path: "titleScale", value: ""});
   assert.strictEqual(r.state.file.titleScale, undefined);
-  assert.ok(page(m, "shape").includes("<popbtn font>"));
-  assert.ok(T.handle(st(m, "shape"), {kind: "pop", value: "font"}).state.popOpen === "font");
+  const sh = page(m, "shape");
+  assert.ok(/data-path="font">[^<]*Plex[^<]*System/.test(sh));
+  assert.ok(/data-path="titleFont">\*Same\*\|/.test(page(m, "title")));
+  assert.strictEqual(T.handle(st(m, "shape"), {kind: "set", path: "font", value: "Lato"}).state.file.font, "Lato");
   const g = T.html(st(E.set(m, "effects.edgeGlow", ["#112233", "#445566"]), "effects"), G);
   assert.ok(g.includes('data-v="remove"') && g.includes('data-v="add"') && g.includes("Add a colour"));
   const gr = T.html(st(E.setBars(m, Object.assign(E.barModel(m), {colour: "gradient"})), "bars"), G);
@@ -427,7 +428,7 @@ test("Publish's reason shows as text when it can't be pressed", () => {
 test("state.problems from the host are used as they are (no check on each draw)", () => {
   const m = midnight();
   const h = page(m, "colours", {problems: ["contrast: text on the background is 1.2:1, needs 4.5:1"]});
-  assert.ok(!h.includes("✓ Easy to read"));
+  assert.ok(!h.includes("Readable everywhere"));
 });
 
 // ---- Publish ------------------------------------------------------------------------------------
@@ -561,4 +562,35 @@ test("toolbar: a published theme says where it is", () => {
   const bad = page(m, "colours", {host: {publish: true, online: true,
     status: {version: "1.0.0", waiting: true, late: true, problems: ["the zip has no icon"]}}});
   assert.ok(bad.includes("The Marketplace found a problem with version 1.0.0: the zip has no icon"), bad);
+});
+
+test("the mockup's pieces: sample header and footer, blur choices, class chips, headings, slider fill, title-bar actions", () => {
+  const m = midnight();
+  const s = T.sample(m);
+  assert.ok(s.includes("<b>Damage</b><em>WvW · 1:42</em>") && s.includes("<thead>") && s.includes(">Name</th>"));
+  assert.ok(s.includes('class="tsft"') && s.includes("+ 12 downs"));
+  const sh = page(m, "shape");
+  assert.ok(sh.includes('data-path="look.blur">Off|*Soft*|Medium|Strong</seg>'));
+  assert.ok(sh.includes('data-path="look.blur"') && !/type="range"[^>]*data-path="look.blur"/.test(sh));
+  assert.ok(sh.includes("Players can change these on Appearance"));
+  // Blur behind stores numbers.
+  assert.strictEqual(T.handle(st(m, "shape"), {kind: "set", path: "look.blur", value: "3"}).state.file.look.blur, 3);
+  // Sliders carry how far along they are, for the drawn fill.
+  assert.ok(/class="tsl" style="--f:[\d.]+"/.test(sh));
+  const b = T.html(Object.assign(st(m, "bars"), {advanced: {bars: true}}), G);
+  assert.strictEqual((b.match(/class="tchip"/g) || []).length, 9);
+  assert.ok(b.includes("Bar colour") && b.includes("Your row") && b.includes("Your bar") && b.includes(">Use</button>"));
+  assert.ok(b.includes("Class colours also tint names and the class edge, when those are on."));
+  const n = page(m, "names");
+  assert.ok(n.includes("A thin class-colour line before each name") && n.includes("[group Icons]"));
+  const c = page(m, "colours");
+  assert.ok(c.includes("[group Main]") && c.includes("Live sample") && !c.includes("your windows change too"));
+  assert.ok(page(m, "colours", {use: false}).includes("your windows change too"));
+  assert.ok(!page(m, "colours", {use: true}).includes("your windows change too"));
+  // The hub has the actions in its title bar: the side pane leaves them out, toolbar() draws them.
+  const host = {publish: true, online: true};
+  assert.ok(page(m, "colours", {host}).includes('data-ted="copy"'));
+  assert.ok(!page(m, "colours", {host, barOut: true}).includes('data-ted="copy"'));
+  const tb = T.toolbar(Object.assign(st(m, "colours"), {host}));
+  assert.ok(tb.includes('data-ted="copy"') && tb.includes('data-ted="save"') && tb.includes('class="primary" data-ted="publish"'));
 });
