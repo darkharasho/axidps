@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.14 — December 8, 2026
+
+Fights and logs work again after today's game update, and you can now make your own themes.
+
+## New
+
+- **Make your own themes.** Appearance has a new **My themes** group. Start from **New theme**, or use **Make an editable copy** on any theme, then change colours, bars, names, the title bar, shape and effects while a live sample (and your real windows, if the theme is in use) update as you go. **Fill in the rest** builds a whole palette from a background and an accent, and the readability check points out hard-to-read colours with a **Fix it** button. Share a theme with **Copy code** or **Save file…**, and bring one in with **Import theme…**. See "Make a theme" at https://dps.axi.link. (#169)
+
+## Fixed
+
+- **No fights or logs after today's game update.** The game update on December 8 moved the parts of the game AxiDPS reads to know who you are, so the Meter stayed on "No fight yet" and no logs were saved. AxiDPS now reads the new game build, including the second update that afternoon.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.13 — December 8, 2026
 
 The Marketplace now tells you when an install or update doesn't work.
