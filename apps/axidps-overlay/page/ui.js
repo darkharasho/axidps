@@ -1123,11 +1123,37 @@ function groupWindow(id) {
       const titles = w.cells.filter(x => !x.ghost).map(x => memberWin(x.k)).filter(Boolean).map(m => m.def.title);
       w.bar.querySelector("b").textContent = titles.join(" + ");
       w.el.querySelector(":scope > .edit b").textContent = titles.join(" + ");
+      seamFeet(w);
     }});
   w.gid = id;
   w.cells = [];
   groups.set(id, w);
   return w;
+}
+
+// Where each column's bottom member sits in its group, for the edge seam (index.html .cell.seam):
+// one gradient across the group's middle, cut into a piece per column. Set only when changed.
+function seamFeet(g) {
+  if (!document.body.classList.contains("fx-edge")) return;
+  // Side-by-side bottom panes whose bottoms line up are one run with one glow; a stack that ends
+  // higher or lower starts its own run, so uneven stacks get a glow per bottom edge.
+  const feet = [...g.grid.querySelectorAll(":scope > .win.cell.seam")]
+    .map(el => ({ el, x: el.offsetLeft, r: el.offsetLeft + el.offsetWidth, b: el.offsetTop + el.offsetHeight }))
+    .sort((a, b) => a.x - b.x);
+  const runs = [];
+  for (const f of feet) {
+    const run = runs[runs.length - 1];
+    if (run && Math.abs(run[0].b - f.b) <= 1) run.push(f);
+    else runs.push([f]);
+  }
+  for (const run of runs) {
+    const x0 = run[0].x, gw = run[run.length - 1].r - x0 + "px";
+    for (const f of run) {
+      const gx = f.x - x0 + "px";
+      if (f.el.style.getPropertyValue("--gx") !== gx) f.el.style.setProperty("--gx", gx);
+      if (f.el.style.getPropertyValue("--gw") !== gw) f.el.style.setProperty("--gw", gw);
+    }
+  }
 }
 
 // Put a group's members (and a preview's ghost) into its grid.
@@ -1154,6 +1180,8 @@ function layGroup(g, cells) {
       if (el.style.left || el.style.top) { el.style.left = ""; el.style.top = ""; }
       atlasSlots.delete(el);
       el.classList.add("cell");
+      // The lowest member of its column carries a piece of the merged window's edge seam.
+      el.classList.toggle("seam", !cells.some(y => !y.ghost && y.c === x.c && y.r > x.r));
       el.querySelector(".edit small").textContent = "drag to pull off";
     }
     el.style.gridArea = `${x.r + 1} / ${x.c + 1}`;
@@ -1165,8 +1193,9 @@ function layGroup(g, cells) {
 function release(el) {
   if (el.classList.contains("ghost")) { el.remove(); return; }
   const m = wins.find(w => w.el === el);
-  el.classList.remove("cell");
+  el.classList.remove("cell", "seam");
   el.style.gridArea = "";
+  el.style.removeProperty("--gx"); el.style.removeProperty("--gw");
   const s = el.querySelector(".edit small");
   if (s) s.textContent = "drag to move";
   toAtlas(el);

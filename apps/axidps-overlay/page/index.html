@@ -96,9 +96,18 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
   /* edgeGlow: a short gradient seam along each window's bottom edge (Obsidian's lava). Once per
      merged window, along the group's bottom, not one per member. */
-  body.fx-edge .win:not(.bare):not(.cell)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
+  body.fx-edge .win:not(.bare):not(.cell):not(.group)::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0;
     height: 2px; pointer-events: none;
     background: var(--fx-edge); }
+  /* A merged window's seam runs along the bottom pane of each column (ui.js marks them .seam and
+     sets --gx, the pane's left in its run, and --gw, the run's width). A run is the side-by-side
+     bottom panes whose bottoms line up: one gradient over each run's middle, so an even group has
+     one seam and stacks of uneven height get one per bottom edge. Only the panes
+     are drawn in game, so the group's own bottom edge can't carry it. */
+  body.fx-edge .mgrid > .win.cell.seam::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+    height: 2px; pointer-events: none; background: var(--fx-edge) no-repeat;
+    background-size: calc(var(--gw, 0px) * .64) 100%;
+    background-position: calc(var(--gw, 0px) * .18 - var(--gx, 0px)) 0; }
   /* meName: your own name in another colour token. */
   body.fx-mename tr.me td.name, body.fx-mename .bl.me .n { color: var(--me-name); }
   /* bars "blood": the stops (--blood-*) burn brighter on your own row, where the text turns bold
@@ -226,7 +235,7 @@
   .win.group > .bar b { font-size: calc(.92em * var(--title-scale, 1)); color: var(--dim); }
   /* The merged bar is only a handle for moving the group, so it shows only while moving windows. */
   body:not(.editing) .win.group > .bar { display: none; }
-  .mgrid { display: grid; align-items: stretch; justify-items: stretch; }
+  .mgrid { display: grid; align-items: stretch; justify-items: stretch; position: relative; }
   .mgrid > .win.cell { border: 0; border-radius: 0; box-shadow: inset 1px 1px 0 var(--line); }
   .mgrid > .win.cell .bar { background: transparent; }
   /* A member as wide as its column: its table (the name column takes the extra) and footer reach
