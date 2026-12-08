@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.11 — December 8, 2026
+
+The AxiDPS button moves over for the new Hall of Monuments icon.
+
+## Fixed
+
+- **AxiDPS button and the Hall of Monuments.** Today's Guild Wars 2 update added a Hall of Monuments icon to the game's menu bar at the top left, and the AxiDPS button sat on top of it. The button now sits one slot further right, after the new icon, at every interface size. (#166)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.10 — December 8, 2026
 
 A fix for getting cursor and theme packs from the Marketplace.
