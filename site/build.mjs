@@ -275,6 +275,36 @@ for (const spec of ["Firebrand", "Berserker", "Scourge", "Spellbreaker", "Herald
   "Deadeye", "Scrapper", "Reaper", "Virtuoso", "Untamed", "Willbender", "Vindicator"]) {
   cpSync(join(icons, `${spec}.png`), join(OUT, `assets/spec/${spec}.png`));
 }
+// The theme editor (/theme-editor/): the overlay's own files, copied, never forked, so the site and the
+// in-game hub run the same editor. A missing file fails the build. The editor's styles are inline in the
+// overlay's index.html, between theme-editor-css:start and :end comments; every block goes to editor.css.
+{
+  const PAGE = join(ROOT, "apps/axidps-overlay/page"), TED = join(OUT, "theme-editor");
+  mkdirSync(join(TED, "icons"), {recursive: true});
+  mkdirSync(join(TED, "fonts"), {recursive: true});
+  for (const f of ["themes.js", "themecheck.js", "theme-edit.js", "theme-editor.js"]) {
+    if (!existsSync(join(PAGE, f))) throw new Error(`theme editor: apps/axidps-overlay/page/${f} is missing`);
+    cpSync(join(PAGE, f), join(TED, f));
+  }
+  const html = readFileSync(join(PAGE, "index.html"), "utf8");
+  const blocks = [];
+  for (let at = 0;;) {
+    const a = html.indexOf("/* theme-editor-css:start */", at);
+    if (a < 0) break;
+    const b = html.indexOf("/* theme-editor-css:end */", a);
+    if (b < 0) throw new Error("theme editor: a theme-editor-css:start in index.html has no :end");
+    blocks.push(html.slice(a + "/* theme-editor-css:start */".length, b).replace(/^\n/, "").replace(/\s+$/, ""));
+    at = b;
+  }
+  if (!blocks.length) throw new Error("theme editor: no theme-editor-css blocks in apps/axidps-overlay/page/index.html");
+  writeFileSync(join(TED, "editor.css"), `/* The theme editor's styles, cut from the overlay's index.html by build.mjs. */\n${blocks.join("\n")}\n`);
+  // The sample's spec icons (theme-editor.js ROWS, loaded as icons/<spec>.png) and the fonts the overlay ships.
+  for (const spec of ["Firebrand", "Deadeye", "Chronomancer", "Berserker", "Reaper", "Soulbeast", "Scrapper", "Tempest", "Herald"]) {
+    cpSync(join(icons, `${spec}.png`), join(TED, `icons/${spec}.png`));
+  }
+  cpSync(join(PAGE, "fonts"), join(TED, "fonts"), {recursive: true, filter: f => !f.endsWith("README.md")});
+  cpSync(join(SRC, "theme-editor.html"), join(TED, "index.html"));
+}
 for (const page of PAGES) {
   const dir = join(OUT, page.url);
   mkdirSync(dir, {recursive: true});
