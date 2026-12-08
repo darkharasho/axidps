@@ -4,7 +4,8 @@
 // handle(state, action) is the one place every control goes through.
 //
 // state: {file, tab, advanced: {colours, bars}, problems (the check's, kept by handle), note,
-//   host: {publish, online}, busy: "save" | "open" | undefined (a host dialog is pending),
+//   host: {publish, online, status: {version, waiting, late (waiting over a day), problems (the
+//   Marketplace's)} of a theme published before}, busy: "save" | "open" | undefined (a host dialog is pending),
 //   use (the windows wear another theme: a Use this theme button by the sample),
 //   pick: the colour picker open on a swatch ({path: "<kind>|<path>", hex, h, s, l}),
 //   text: the field being typed in ({id: "hex" | "name", value, caret, orig}),
@@ -244,8 +245,10 @@ const axidpsThemeEditor = (() => {
   }
 
   // ---- the page -------------------------------------------------------------------------------
-  function check(state, problems) {
-    if (!problems.length) return `<div class="tedcheck"><span class="okay">✓ Easy to read</span></div>`;
+  // A tick: the hub's Lucide check when G draws icons (G.icon), else the character.
+  const tick = (G, ink) => (G && G.icon ? G.icon("check", 13, ink) : "✓");
+  function check(state, problems, G) {
+    if (!problems.length) return `<div class="tedcheck"><span class="okay">${tick(G, "good")} Easy to read</span></div>`;
     return `<div class="tedcheck bad"><ul>${problems.map(p => `<li>${esc(E.plain(p))}</li>`).join("")}</ul>` +
       (state.fixShort ? `<p class="gfoot tedshort">${esc("Fix it couldn't fix everything. Try a different background.")}</p>` : "") +
       btn("fix", "Fix it", {primary: true}) + `</div>`;
@@ -257,6 +260,15 @@ const axidpsThemeEditor = (() => {
       const tip = problems.length ? E.plain(problems[0]) : h.online === false ? "You're offline." : "";
       // The reason is written out too: a disabled button shows no tip in every browser.
       pub = btn("publish", "Publish…", {dis: !!tip, tip}) + (tip ? `<p class="gfoot tedwhy">${esc("Publish isn't available. " + tip)}</p>` : "");
+      // A theme published before: where its last version is.
+      const s = h.status;
+      if (s && s.version) {
+        const bad = s.waiting && Array.isArray(s.problems) && s.problems.length;
+        const say = bad ? `The Marketplace found a problem with version ${s.version}: ${s.problems[0]}`
+          : s.waiting && s.late ? "Not in the Marketplace yet after a day. Open the sheet to see why."
+          : `Version ${s.version} is ${s.waiting ? "waiting for" : "in"} the Marketplace.`;
+        pub += `<p class="gfoot tedpub">${esc(say)}</p>`;
+      }
     }
     return `<div class="tedbar">${btn("copy", "Copy code")}${btn("save", "Save file…", {dis: !!state.busy})}${pub}</div>`;
   }
@@ -271,7 +283,7 @@ const axidpsThemeEditor = (() => {
       {cls: " tedname", tip: "click to rename"}))]);
     return `<div class="ted">${toolbar(state, problems)}<div class="tedcols"><div class="tedleft">${name}${strip}` +
       `${state.note ? `<p class="gfoot tednote">${esc(state.note)}</p>` : ""}${TAB_HTML[tab](state, G)}</div>` +
-      `<div class="tedright">${sample(state.file)}${use}${check(state, problems)}</div></div></div>`;
+      `<div class="tedright">${sample(state.file)}${use}${check(state, problems, G)}</div></div></div>`;
   }
 
   // ---- the reducer ----------------------------------------------------------------------------
@@ -433,6 +445,101 @@ const axidpsThemeEditor = (() => {
     return d;
   }
 
-  return {html, sample, handle, debounce, TABS, hexHsl, hslHex, parseHex};
+  // ---- Publish --------------------------------------------------------------------------------
+  // The Publish sheet. pub: {theme, label, version, first, phase: "ask" | "run" | "error" |
+  // "waiting" | "live", step, done: [steps], code: {user, url} | null, error, check: the
+  // Marketplace's look at its pull request ({state: "open" | "merged" | "closed", checked, problems}),
+  // late: waiting more than a day}.
+  // Steps are the host's: signIn, repo, upload, marketplace (first versions only), waiting, live.
+  const STEPS = [["signIn", "Sign in to GitHub"], ["repo", "Make the theme's page on GitHub"],
+    ["upload", "Upload version "], ["marketplace", "Add it to the Marketplace"]];
+  function publishSheet(pub, G) {
+    const p = pub || {}, label = String(p.label || p.theme || ""), v = String(p.version || "");
+    const done = Array.isArray(p.done) ? p.done : [];
+    const phase = p.phase || "ask";
+    const steps = STEPS.filter(([id]) => id !== "marketplace" || p.first).map(([id, l]) => {
+      const cls = done.includes(id) || phase === "waiting" || phase === "live" ? "done"
+        : phase === "ask" || id !== p.step ? "todo" : phase === "error" ? "bad" : "now";
+      return `<li class="${cls}"><span class="k">${cls === "done" ? tick(G, "bg") : cls === "bad" ? "!" : ""}</span>${esc(id === "upload" ? l + v : l)}</li>`;
+    }).join("");
+    const b = (act, l, primary) => `<button${primary ? ' class="primary"' : ""} data-pub="${act}">${esc(l)}</button>`;
+    let title = `Publish “${label}”`, lead = `Puts ${label} in the Marketplace for everyone. It shows under your GitHub name.`;
+    let mid = "", acts = "", after = "";
+    if (phase === "ask") {
+      if (!p.first) { title = `Publish version ${v}?`; lead = `Everyone who has ${label} gets this version.`; }
+      acts = b("close", "Cancel") + b("go", "Publish", true);
+    } else if (phase === "run") {
+      const c = p.code && p.step === "signIn" ? p.code : null;
+      if (c) {
+        mid = `<p class="pubhow">Enter this code on GitHub to let AxiDPS publish for you. Signing in lets AxiDPS change your ` +
+          `public repositories on GitHub. To send a new theme to the Marketplace, it usually makes a copy of the Marketplace ` +
+          `list on your account.</p><div class="pubcode">${esc(c.user)}</div>` +
+          `<div class="pubcopy">${b("code", "Copy code and open GitHub", true)}</div>`;
+      }
+      acts = b("cancel", "Cancel");
+    } else if (phase === "error") {
+      mid = `<p class="puberr">${esc(p.error)}</p>`;
+      acts = b("close", "Close") + b("go", "Try again", true);
+    } else if (phase === "waiting") {
+      title = "Waiting for the Marketplace";
+      lead = p.late ? "Not in the Marketplace yet after a day." : "Usually live within an hour.";
+      const k = p.check || {};
+      if (k.state === "closed") mid = `<p class="puberr">The Marketplace didn't take this version. Change what it found, then publish again.</p>`;
+      else if (k.state === "open" && !k.checked) mid = `<p class="pubhow">The Marketplace is checking the theme.</p>`;
+      else if (k.state === "open" && Array.isArray(k.problems) && k.problems.length) {
+        mid = `<div class="puberr"><p>The Marketplace found a problem. Change it, then publish again.</p>` +
+          `<ul>${k.problems.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+      }
+      // Publish again only helps when the Marketplace said no or found something to change.
+      const wrong = k.state === "closed" || (k.state === "open" && k.checked && Array.isArray(k.problems) && k.problems.length > 0);
+      acts = (wrong ? b("again", "Publish again") : "") + b("close", "Close", true);
+      if (wrong) after = `<p class="pubafter">Publishing again later updates it.</p>`;
+    } else if (phase === "live") {
+      title = "Live";
+      lead = `${label} version ${v} is in the Marketplace.`;
+      acts = b("close", "Close") + b("show", "Show in Marketplace", true);
+    }
+    return `<div class="scrim" data-pub="outside"><div class="sheet pubsheet"><h3>${esc(title)}</h3><p>${esc(lead)}</p>${mid}` +
+      `<ol class="pubsteps">${steps}</ol>${after}<div class="acts">${acts}</div></div></div>`;
+  }
+  // The sheet after one of the host's reports ({theme, step, done, code, error}).
+  function publishUpdate(pub, msg) {
+    if (!pub || !msg || msg.theme !== pub.theme) return pub;
+    const step = typeof msg.step === "string" ? msg.step : pub.step;
+    const phase = msg.error ? "error" : step === "live" ? "live" : step === "waiting" ? "waiting" : "run";
+    // The host may publish past the asked version (one that's out already): its version wins.
+    const version = typeof msg.version === "string" && msg.version ? msg.version : pub.version;
+    return Object.assign({}, pub, {phase, step, version, done: Array.isArray(msg.done) ? msg.done : [],
+      code: msg.code && typeof msg.code === "object" ? msg.code : null, error: msg.error ? String(msg.error) : null});
+  }
+  // saved.myThemes[id]: {plugin, version, pr, waiting, next (a version being published, kept until
+  // it's done, so trying again doesn't skip a number)}.
+  const pubOf = (saved, id) => (saved && saved.myThemes && isObj(saved.myThemes[id]) ? saved.myThemes[id] : null);
+  function nextVersion(saved, id) {
+    const e = pubOf(saved, id);
+    if (e && typeof e.next === "string") return e.next;
+    return e && typeof e.version === "string" ? E.bumpPatch(e.version) : "1.0.0";
+  }
+  // A first publish adds the theme to the Marketplace list; until its pull request is in, every
+  // try does that again.
+  function firstPublish(saved, id) {
+    const e = pubOf(saved, id);
+    return !e || !e.plugin || !!(e.waiting && e.pr);
+  }
+  const verParts = v => String(v).split(/[.+-]/).slice(0, 3).map(Number);
+  function verAtLeast(a, b) {
+    const x = verParts(a), y = verParts(b);
+    for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return true;
+  }
+  // The store payload lists `plugin` at `version` or newer.
+  function liveIn(store, plugin, version) {
+    const list = store && Array.isArray(store.plugins) ? store.plugins : [];
+    const c = list.find(x => x && x.id === plugin);
+    return !!c && typeof c.version === "string" && verAtLeast(c.version, version);
+  }
+
+  return {html, sample, handle, debounce, TABS, hexHsl, hslHex, parseHex, publishSheet, publishUpdate, nextVersion,
+    firstPublish, liveIn};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemeEditor;

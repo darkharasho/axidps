@@ -632,6 +632,7 @@ dependencies = [
  "semver",
  "serde_json",
  "servo",
+ "sha2",
  "tempfile",
  "ureq",
  "url",
@@ -656,6 +657,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "zip",
 ]
 

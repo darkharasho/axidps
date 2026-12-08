@@ -645,6 +645,7 @@ const axidpsHub = (() => {
     ["Plugin sounds", "notifications", "sounds", "audio"],
     ["Volume", "notifications", "volume", "sound loud audio"],
     ["GW2 API keys", "accounts", "gw2api", "api key token account"],
+    ["GitHub sign-in", "accounts", "github", "sign out publish account themes"],
     ["Nexus", "addons", "nexus", "addon loader dll"],
     ["arcdps", "addons", "arcdps", "addon dll"],
     ["arcdps plugins", "addons", "arcdps-plugins", "addon dll"],

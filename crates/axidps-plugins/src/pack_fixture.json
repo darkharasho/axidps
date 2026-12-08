@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "id": "abyss",
+  "label": "Abyss",
+  "colours": {
+    "bg": "#050c14",
+    "bar": "#050c14",
+    "raise": "#0b1724",
+    "raise-hi": "#112133",
+    "btn": "#0f1e2e",
+    "btn-hi": "#172c42",
+    "line": "#14273a",
+    "line-hi": "#1f3a55",
+    "text": "#e2f4f7",
+    "title": "#c9fffa",
+    "dim": "#86a5b3",
+    "faint": "#5a7a88",
+    "accent": "#2ee6d6",
+    "accent-hi": "#8ff5ec",
+    "accent-line": "#11564f",
+    "accent-soft": "rgba(46,230,214,0.12)",
+    "good": "#6fe3a0",
+    "bad": "#ff7a90",
+    "tip": "#03070b"
+  },
+  "font": "IBM Plex Sans",
+  "size": 12,
+  "corners": 14,
+  "controlCorners": 8,
+  "border": 1,
+  "rowHeight": 21,
+  "titleHeight": 32,
+  "titleBar": "flat",
+  "rows": "fill",
+  "bars": "glass",
+  "effects": {
+    "windowLight": "#2a6c8a",
+    "edgeGlow": [
+      "#1a6cff",
+      "#2ee6d6",
+      "#1a6cff"
+    ]
+  },
+  "meName": "accent-hi",
+  "nameEdge": false,
+  "look": {
+    "opacity": 0.88,
+    "blur": 2
+  }
+}
