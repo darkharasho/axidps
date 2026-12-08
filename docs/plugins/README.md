@@ -177,7 +177,7 @@ The folder's name doesn't matter; the manifest's `id` does. The folder may not h
 | `permissions` | no | A list from `fight`, `squad`, `game`, `gw2api`, `wvw` (basic) and `enemies`, `textures`, `combat`, `logs`, `position`, `world`, `build`, `files` (deeper), and `outline`, `cursors` (built in only). Any other name makes the plugin invalid. See [Permissions](permissions.md). |
 | `network` | no | Host names your plugin may reach over HTTPS on port 443, like `api.example.com`, or `*.example.com` for any subdomain (not the bare domain). No scheme, port or path. Public names only: no IP addresses, no single-label names like `localhost`, no `*.com`, and nothing under `.localhost`, `.local`, `.lan`, `.internal` or `.home.arpa`. |
 | `windows` | yes | 1 to 4 windows. A cursor pack (with `cursors`) or a theme pack (with `themes`) may give `[]`. |
-| `cursors` | no | Up to 64 cursor files your plugin brings: paths inside the plugin folder, each a `.cur` or `.png`, like `"cursors/Cutlass Steel.cur"`. The Cursors page lists them under your plugin's name, after the player's own files, and the player picks each one. Needs no permission. `axidps plugin check` reports a listed file that is missing or can't be read. Versions before 1.2.12 ignore it, and refuse a plugin with no windows. See [Cursor packs](#cursor-packs). |
+| `cursors` | no | Up to 64 cursor files your plugin brings: paths inside the plugin folder, each a `.cur` or `.png`, like `"cursors/Cutlass Steel.cur"`. The Cursors page lists them as a set under your plugin's name, and the player picks the whole set. Needs no permission. `axidps plugin check` reports a listed file that is missing or can't be read. Versions before 1.2.12 ignore it, and refuse a plugin with no windows. See [Cursor packs](#cursor-packs). |
 | `themes` | no | Up to 8 theme files your plugin brings: paths inside the plugin folder, each a `.json` file, like `"themes/ash.json"`. They show on the Appearance page under your plugin's name, and the player picks one like a built-in theme. Needs `"api": 2` and no permission. See [Theme packs](#theme-packs). |
 | `fonts` | no | Up to 4 font files your themes use: paths inside the plugin folder, each a `.woff2` or `.ttf`, like `"fonts/Grenze-Bold.woff2"`. A theme names one by its file name without the extension. Needs `"api": 2`. See [Theme packs](#theme-packs). |
 | `channels` | no | Up to 8 channel names (3–48 characters of `a-z 0-9 . -`) your plugin talks to other plugins on: see [Channels](api/hotkeys-channels-gw2api.md#channels). Shown on the plugin's page in the hub. |
@@ -279,11 +279,21 @@ store and they update and uninstall like any other plugin. List the files in `cu
 - The Marketplace shows up to 6 of the pack's cursors (`.cur` or `.png`) as previews.
 - Use `.cur` files with an image for each size you care about (32, 48, 64, 96 and 128) and the
   hotspot on the tip. A `.png` has one image and its hotspot at the top left.
-- While the plugin is on, the Cursors page lists its files under its name. Nothing changes until
-  the player picks one; their choice remembers which plugin it came from, so file names from
-  different packs never clash.
-- If the plugin is turned off or removed, a cursor picked from it shows "file missing" and the
-  game's own cursor comes back.
+- While the plugin is on, the Cursors page lists it as a cursor set under its name. The player
+  picks the whole set, and every cursor it covers changes at once. There is no manifest change:
+  keep listing the files in `cursors`.
+- Name each file after the cursor it replaces: Pointer, Attack, Interact, Talk, Inspect, Spirit,
+  Friendly, Interact off, Text, Resize left-right, Resize up-down, Resize diagonal NE-SW, Resize
+  diagonal NW-SE, Hand, Grab, Grab off, Target, Target off, Spirit blue, Rotate, Rotate friendly,
+  Split, Brush and Dropper. The match ignores case, spaces, `-` and `_`, so `Interact off.cur`,
+  `InteractOff.cur` and `interact-off.png` are the same cursor. A pack needn't have all 24; a
+  cursor it lacks stays the game's own. A file that matches no name is ignored.
+- `Pointer <word>` adds a pointer colour called `<word>` (`Pointer white.cur` is "white"). The
+  plain `Pointer` file is the first colour, shown as "Standard".
+- A pack where no file matches a name is pointer-only: each file is a pointer colour, named after
+  the file (`Ring White.cur` is "Ring White").
+- If the plugin is turned off or removed, its set leaves the gallery and the game's own cursors
+  come back. If it was the picked set, it is picked again when the plugin returns.
 - A pack needs no window, but it may have one (a page to try the cursors on, say).
 
 ## Theme packs
