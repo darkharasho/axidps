@@ -1008,7 +1008,7 @@ function report() {
   if (anchored) save();
   const msg = JSON.stringify({windows, edit_seq: ui.editSeq, hide_zones: !!saved.hideZones,
     // A sheet or an open menu takes Enter and Esc too (hubKey), so the DLL hands them over.
-    text_focus: (!!ui.text || !!hub.ask || !!hub.popOpen || !!(ted && ted.state.popOpen)) && isOpen(hub), snap_gap: snapGap(), click_keys: saved.clickKeys || ""});
+    text_focus: (!!ui.text || !!hub.ask || !!hub.popOpen || !!(ted && (ted.state.popOpen || ted.state.text || ted.state.pick))) && isOpen(hub), snap_gap: snapGap(), click_keys: saved.clickKeys || ""});
   if (msg !== lastReport) { lastReport = msg; toHost(msg); }
 }
 
@@ -3298,6 +3298,11 @@ function hubKey(k) {
     if (k === "Enter" || k === "Escape") { hub.popOpen = null; renderAll(); }
     return true;
   }
+  // The theme editor's typed fields (a colour's hex, the name) take every key; Enter and Esc end them.
+  if (ted && (ted.state.text || ted.state.pick)) {
+    tedAct({kind: ted.state.text ? "key" : "blur", value: k});
+    return true;
+  }
   if (ted && ted.state.popOpen) {
     if (k === "Enter" || k === "Escape") { ted.state = Object.assign({}, ted.state, {popOpen: null}); renderAll(); }
     return true;
@@ -3628,8 +3633,9 @@ function themeCard(e) {
   const items = e.mine ? [["dup", "Duplicate"], ["code", "Copy code"], ["file", "Save file…", ui.thBusy], ["del", "Delete…"]]
     : [["copy", "Make an editable copy"]];
   const open = hub.popOpen === mid;
+  const tip = e.mine ? `copy, save or delete ${t.label}` : `make an editable copy of ${t.label}`;
   const menu = `<div class="seg pop thpop${open ? " open" : ""}"><button class="popbtn${open ? " on" : ""}" data-popopen="${esc(mid)}" ` +
-    `data-tip="more">${icon("lucide:more-horizontal", 13, "dim")}</button>` +
+    `data-tip="${esc(tip)}">${icon("lucide:more-horizontal", 13, "dim")}</button>` +
     (open ? `<div class="gmenu">${items.map(([a, l, dis]) => `<button data-thact="${a}" data-th="${id}"` +
       `${a === "del" ? ' class="danger"' : ""}${dis ? " disabled" : ""}><span class="ck"></span>${esc(l)}</button>`).join("")}</div>` : "") + `</div>`;
   return `<div class="th" data-theme="${id}">${menu}<div class="sw2" style="background:${c("bg")}">` +
@@ -3780,11 +3786,18 @@ function tedOpen(id) {
   tedLeave();
   const m = myThemeList.find(x => String(x.file.id) === id);
   if (!m) return null;
-  ted = {id, live: false, state: {file: m.file, tab: "colours", advanced: {}, host: {publish: false}}};
+  // The host's problems for the file come with it, so the first draw doesn't check it again.
+  ted = {id, live: false, state: {file: m.file, tab: "colours", advanced: {}, host: {publish: false},
+    problems: Array.isArray(m.problems) ? m.problems : undefined}};
   return ted;
 }
 // Leaving the editor: what's waiting is saved now.
 function tedLeave() {
+  if (ted && (ted.state.text || ted.state.pick)) {
+    // A name being typed is kept.
+    const r = TED.handle(ted.state, {kind: "blur"});
+    if (r.changed) { tedKeep(r.state.file); tedSave(r.state.file); }
+  }
   tedSave.flush();
   ted = null;
 }
@@ -3792,9 +3805,23 @@ function tedLeave() {
 function tedKeep(file) {
   myThemeList = myThemeList.map(m => (String(m.file.id) === ted.id ? Object.assign({}, m, {file, problems: ted.state.problems || []}) : m));
 }
+// The editor's changes that touch many colours at once: a note with Undo (the file before).
+const TED_BULK = {fill: "Filled in the other colours.", colourBlind: "Using the colour-blind friendly set.",
+  classReset: "Class colours are back to the usual ones.", fix: "Made it easier to read."};
+function tedUndo(id, file) {
+  if (ted && ted.id === id) { tedAct({kind: "replace", value: file}); return; }
+  // The editor was left: the file goes back all the same.
+  tedLastSent[id] = file;
+  send({myTheme: {save: file}});
+  myThemeList = myThemeList.map(m => (String(m.file.id) === id ? Object.assign({}, m, {file}) : m));
+  if (saved.theme === "my/" + id) applyTheme();
+  renderAll();
+}
 function tedAct(a, live) {
   if (!ted) return;
   const f = ted.state.file;
+  // The editor's field takes the typing from any other hub field.
+  if ((a.kind === "pick" || a.kind === "textStart") && ui.text) endText(true);
   if (a.kind === "copy") { ui.thMsg = ""; ui.copyFor = "theme"; send({copyText: TE.toCode(f)}); renderAll(); return; }
   if (a.kind === "save") {
     if (ui.thBusy) return;
@@ -3810,6 +3837,7 @@ function tedAct(a, live) {
   const r = TED.handle(ted.state, a);
   ted.state = r.state;
   ted.live = !!live;
+  if (r.changed && TED_BULK[a.kind]) { const id = ted.id; hubToast(TED_BULK[a.kind], () => tedUndo(id, f)); }
   if (r.changed) {
     ui.thMsg = "";
     tedKeep(r.state.file);
@@ -3833,10 +3861,17 @@ function renderTed(w) {
   const st = Object.assign({}, ted.state, {busy: ui.thBusy ? "save" : undefined, note: ui.thMsg || ted.state.note,
     use: !tedInUse()});
   const html = TED.html(st, G);
-  if (!ted.live || !el.firstElementChild) { putHtml(el, html); return; }
+  if (!ted.live || !el.firstElementChild) {
+    putHtml(el, html);
+    // A picker just opened low on the page scrolls into view.
+    const pk = ted.state.pick && ted.state.pick.path, box = pk && pk !== el._pickShown && el.querySelector(".tpk");
+    el._pickShown = pk || null;
+    if (box && box.scrollIntoView) box.scrollIntoView({block: "nearest"});
+    return;
+  }
   const tpl = document.createElement("template");
   tpl.innerHTML = html;
-  for (const sel of [".tedbar", ".tedright", ".tednote"]) {
+  for (const sel of [".tedbar", ".tedright", ".tednote", ".tpkhd"]) {
     const from = tpl.content.querySelector(sel), to = el.querySelector(sel);
     if (from && to && to.innerHTML !== from.innerHTML) to.replaceWith(from);
   }
@@ -3844,12 +3879,17 @@ function renderTed(w) {
     const b = el.querySelector(`.tsl input[data-path="${CSS.escape(i.dataset.path)}"] + b`);
     if (b) b.textContent = i.nextElementSibling ? i.nextElementSibling.textContent : "";
   });
-  tpl.content.querySelectorAll(".tsw input[data-path]").forEach(i => {
-    const lab = el.querySelector(`.tsw input[data-path="${CSS.escape(i.dataset.path)}"]`);
-    if (!lab) return;
-    const sw = lab.parentNode, nw = i.parentNode;
+  tpl.content.querySelectorAll(".tsw[data-path]").forEach(nw => {
+    const sw = el.querySelector(`.tsw[data-path="${CSS.escape(nw.dataset.path)}"]`);
+    if (!sw) return;
+    sw.dataset.v = nw.dataset.v;
     sw.querySelector("i").style.background = nw.querySelector("i").style.background;
     sw.querySelector("code").textContent = nw.querySelector("code").textContent;
+  });
+  // The picker's tracks follow the colour (its sliders stay, so the drag goes on).
+  tpl.content.querySelectorAll(".tpk .trk[data-k]").forEach(nt => {
+    const t = el.querySelector(`.tpk .trk[data-k="${nt.dataset.k}"]`);
+    if (t) t.style.background = nt.style.background;
   });
   el._html = null;
 }
@@ -3868,7 +3908,7 @@ function tedClick(e) {
   if (el.classList.contains("seg") && (!v || !el.contains(v))) return;
   tedAct({kind: el.dataset.ted, path: el.dataset.path, value: v ? v.dataset.v : undefined});
 }
-// Sliders and colour pickers: live while dragged, the whole page again when let go.
+// Sliders (the picker's too): live while dragged, the whole page again when let go.
 function tedInput(e, done) {
   const i = e.target;
   if (!i.matches || !i.matches("input[data-ted]")) return;
@@ -5861,6 +5901,10 @@ const hub = defineWindow({
         ted.state = Object.assign({}, ted.state, {popOpen: null});
         renderAll();
       }
+      // Its colour picker and typed name: a click outside them (and the swatches) closes the picker
+      // and keeps the name.
+      if (ted && (ted.state.pick || ted.state.text) && !(e.target.closest && e.target.closest(".tedhost .tpk, .tedhost .tsw, [data-tedfield]")))
+        tedAct({kind: "blur"});
     }, true);
     // The sidebar, and any button that names a page (data-page), go there; back and forward skip
     // pages that have gone since. A disclosure (G.disc) opens and closes.
@@ -6952,6 +6996,7 @@ window.axidps = {
   dismiss() {
     if (ui.intro) { skipIntro(); return; }
     if (ui.text) { endText(true); return; }
+    if (ted && (ted.state.text || ted.state.pick)) { tedAct({kind: "blur"}); return; }
     if (hub.popOpen) { hub.popOpen = null; renderAll(); return; }
     if (hub.ask) { const a = hub.ask; hub.ask = null; renderAll(); if (a.cancel) a.cancel(); return; }
     if (hub.shotView) { hub.shotView = false; renderAll(); return; }
@@ -7027,10 +7072,21 @@ window.axidps = {
     if (next && myThemeList.some(m => m.file.id === next)) { ui.thOpenNext = null; openThemeEditor(next); }
     renderAll();
   },
-  // Save file…: true when the file was written (false: cancelled, or refused).
-  themeFileSaved(ok) {
+  // Save file…: {ok: true} | {cancelled: true} | {error: "<plain words>"} (true/false from older hosts).
+  themeFileSaved(r) {
     ui.thBusy = false;
-    if (ok === true) ui.thMsg = "Saved.";
+    if (r === true || (r && r.ok === true)) ui.thMsg = "Saved.";
+    else if (r && typeof r.error === "string") ui.thMsg = r.error;
+    renderAll();
+  },
+  // A My theme the host couldn't write (the list that follows still has the older file).
+  myThemeSaveFailed(id, msg) {
+    const key = String(id);
+    delete tedLastSent[key];
+    const m = myThemeList.find(x => String(x.file.id) === key);
+    const label = (ted && ted.id === key ? ted.state.file.label : m && m.file.label) || key;
+    ui.thMsg = `Couldn't save ${label}.`;
+    if (typeof msg === "string" && msg) console.warn(`my theme ${key}: ${msg}`);
     renderAll();
   },
   // Import theme…'s Open a file…: {text} | {error} | {cancelled: true}.
@@ -7141,7 +7197,7 @@ if (DEMO.includes("demo")) {
       if (m.profilePaste) { later(() => axidps.profilePasted(clip || null)); return true; }
       if (m.themeFile && typeof m.themeFile === "object" && m.themeFile.save) {
         fileText = JSON.stringify(m.themeFile.save, null, 2);
-        later(() => axidps.themeFileSaved(true));
+        later(() => axidps.themeFileSaved({ok: true}));
         return true;
       }
       if (m.themeFile === "open") { later(() => axidps.themeFileOpened(fileText ? {text: fileText} : {cancelled: true})); return true; }

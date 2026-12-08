@@ -419,7 +419,7 @@ const axidpsThemeEdit = (() => {
     return {list: out, sent: keep};
   }
 
-  return {mergeSent, set, normalize, barModel, setBars, fillIn, fixIt, COLOUR_BLIND, editableCopy, newTheme, freeId, freeLabel,
+  return {toHsl, fromHsl, mergeSent, set, normalize, barModel, setBars, fillIn, fixIt, COLOUR_BLIND, editableCopy, newTheme, freeId, freeLabel,
     toCode, fromCode, fromFileText, importMessage, plain, NAMES, bumpPatch};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemeEdit;

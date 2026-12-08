@@ -5,9 +5,18 @@
 //
 // state: {file, tab, advanced: {colours, bars}, problems (the check's, kept by handle), note,
 //   host: {publish, online}, busy: "save" | "open" | undefined (a host dialog is pending),
-//   use (the windows wear another theme: a Use this theme button by the sample)}.
-// Controls carry data-ted (the action kind), data-path, and data-v on segmented buttons; sliders
-// and colour inputs carry their value, sliders a data-num. The wiring passes {kind, path, value}.
+//   use (the windows wear another theme: a Use this theme button by the sample),
+//   pick: the colour picker open on a swatch ({path: "<kind>|<path>", hex, h, s, l}),
+//   text: the field being typed in ({id: "hex" | "name", value, caret, orig}),
+//   keep: the bars' colours from before Colour by changed ({stops, blood, barOne, meBarColour}),
+//   fixShort: Fix it left problems it couldn't fix}.
+// Controls carry data-ted (the action kind), data-path, and data-v on buttons; sliders carry their
+// value and a data-num. The wiring passes {kind, path, value}.
+// Text fields are drawn, not <input>s (the game hands keys to the page one at a time): a click on
+// one sends textStart; while state.text is set the wiring sends every key as {kind: "key", value}
+// and a click outside the picker and the field as {kind: "blur"}. Colours are picked in the page
+// (Servo hands <input type=color> to the host, which has no picker), so the website and the game
+// share one picker.
 // Plain browser JS; a global in the page, module.exports in Node.
 const axidpsThemeEditor = (() => {
   const node = typeof require === "function";
@@ -31,6 +40,40 @@ const axidpsThemeEditor = (() => {
   // The list effects: how many colours at most, and the first colour's token when switched on.
   const LISTS = {"effects.windowLight": [1, "accent"], "effects.edgeGlow": [3, "accent"], "effects.titleSeam": [2, "accent"]};
 
+  // "#rgb" / "#rrggbb" (the # optional) as "#rrggbb", else null.
+  const parseHex = v => {
+    const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(String(v).trim());
+    if (!m) return null;
+    const x = m[1].length === 3 ? [...m[1]].map(c => c + c).join("") : m[1];
+    return "#" + x.toLowerCase();
+  };
+  // "#rrggbb" <-> [hue 0-360, saturation 0-100, lightness 0-100] (the picker's sliders).
+  const hexHsl = h => { const [a, b, c] = E.toHsl(h); return [a, b * 100, c * 100]; };
+  const hslHex = ([h, s, l]) => E.fromHsl(((Number(h) % 360) + 360) % 360, Math.max(0, Math.min(100, s)) / 100, Math.max(0, Math.min(100, l)) / 100);
+  // The theme's own colours, once each, to pick from.
+  const themeColours = file => [...new Set(Object.values(isObj(file.colours) ? file.colours : {}).map(hexOf))];
+  // One key in a typed field: the value and caret after it, and done ("commit" on Enter, "cancel"
+  // on Esc). Characters `ok` refuses and any past `max` are dropped.
+  const KEY_RE = /^[^\u0000-\u001f\u007f-\u009f\ud800-\udfff]$/;
+  function typeKey(t, key, max, ok) {
+    const v = String(t.value), c = Math.max(0, Math.min(v.length, Number(t.caret) || 0));
+    const out = (value, caret, done = null) => ({value, caret, done});
+    switch (key) {
+      case "Backspace": return c ? out(v.slice(0, c - 1) + v.slice(c), c - 1) : out(v, c);
+      case "Delete": return out(v.slice(0, c) + v.slice(c + 1), c);
+      case "ArrowLeft": return out(v, Math.max(0, c - 1));
+      case "ArrowRight": return out(v, Math.min(v.length, c + 1));
+      case "Home": return out(v, 0);
+      case "End": return out(v, v.length);
+      case "Enter": return out(v, c, "commit");
+      case "Escape": return out(v, c, "cancel");
+    }
+    if (typeof key !== "string" || !KEY_RE.test(key) || !ok(key) || [...v].length >= max) return out(v, c);
+    return out(v.slice(0, c) + key + v.slice(c), c + 1);
+  }
+  // A theme's name: 1-32 characters with no < or > (the check's rule), trimmed.
+  const labelOk = v => [...v].length >= 1 && [...v].length <= 32 && !/[<>]/.test(v);
+
   const problemsOf = (file, packFonts) => {
     const r = C.check(JSON.stringify(file), packFonts || []);
     return r.ok ? [] : r.problems;
@@ -44,11 +87,35 @@ const axidpsThemeEditor = (() => {
   };
 
   // ---- controls -------------------------------------------------------------------------------
-  const swatch = (kind, path, value, tip) => {
-    const h = hexOf(value);
-    return `<label class="tsw"${tip ? ` data-tip="${esc(tip)}"` : ""}><input type="color" value="${h}" data-ted="${kind}" ` +
-      `data-path="${esc(path)}"><i style="background:${h}"></i><code>${h}</code></label>`;
+  // A colour: its swatch and hex; a click opens the picker under it.
+  const swatch = (state, kind, path, value, tip) => {
+    const h = hexOf(value), id = kind + "|" + path, open = !!state.pick && state.pick.path === id;
+    return `<span class="tswrap"><button class="tsw${open ? " on" : ""}" data-ted="pick" data-path="${esc(id)}" data-v="${h}"` +
+      `${tip ? ` data-tip="${esc(tip)}"` : ""}><i style="background:${h}"></i><code>${h}</code></button>${open ? picker(state) : ""}</span>`;
   };
+  // A typed field: shown as text (a click types in it), or with the caret while state.text is it.
+  function field(state, id, value, o = {}) {
+    const t = state.text && state.text.id === id ? state.text : null;
+    if (!t) return `<span class="field${o.cls || ""}" data-ted="textStart" data-path="${id}"${o.tip ? ` data-tip="${esc(o.tip)}"` : ""}>` +
+      `${esc(value)}</span>`;
+    return `<span class="field focus${o.bad ? " bad" : ""}${o.cls || ""}" data-tedfield="${id}">${esc(t.value.slice(0, t.caret))}` +
+      `<i class="caret"></i>${esc(t.value.slice(t.caret))}</span>`;
+  }
+  // The colour picker: the hex (typed), hue, saturation and lightness, and the theme's own colours.
+  function picker(state) {
+    const p = state.pick, t = state.text && state.text.id === "hex" ? state.text : null;
+    const track = {h: "linear-gradient(to right,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)",
+      s: `linear-gradient(to right,${hslHex([p.h, 0, p.l])},${hslHex([p.h, 100, p.l])})`,
+      l: `linear-gradient(to right,#000000,${hslHex([p.h, p.s, 50])},#ffffff)`};
+    const sl = (k, label, max, step) => `<label class="tpkrow"><span>${label}</span><span class="tpksl"><i class="trk" data-k="${k}" ` +
+      `style="background:${track[k]}"></i><input type="range" min="0" max="${max}" step="${step}" value="${+p[k].toFixed(2)}" data-num ` +
+      `data-ted="hsl" data-path="${k}"></span></label>`;
+    const own = themeColours(state.file);
+    return `<div class="tpk"><div class="tpkhd"><i style="background:${p.hex}"></i>` +
+      field(state, "hex", p.hex, {bad: !!t && !parseHex(t.value), cls: " tpkhex", tip: "type a colour like #7aa2f7"}) + `</div>` +
+      sl("h", "Hue", 360, 1) + sl("s", "Saturation", 100, 0.5) + sl("l", "Lightness", 100, 0.5) +
+      `<div class="tpkown">${own.map(c => `<button data-ted="pickHex" data-v="${c}" data-tip="${c}" style="background:${c}"></button>`).join("")}</div></div>`;
+  }
   const slide = (kind, path, min, max, step, value, label) =>
     `<span class="tsl"><input type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-num ` +
     `data-ted="${kind}" data-path="${esc(path)}"><b>${esc(label)}</b></span>`;
@@ -63,7 +130,7 @@ const axidpsThemeEditor = (() => {
 
   // ---- the tabs -------------------------------------------------------------------------------
   function colours(state, G) {
-    const f = state.file, c = k => G.row(E.NAMES[k], swatch("set", "colours." + k, colourOf(f, k)));
+    const f = state.file, c = k => G.row(E.NAMES[k], swatch(state, "set", "colours." + k, colourOf(f, k)));
     const rows = ks => ks.map(c);
     const adv = G.disc({disc: state.advanced || {}}, "colours", "Advanced",
       G.group("Surfaces", rows(["bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi"])) +
@@ -76,10 +143,10 @@ const axidpsThemeEditor = (() => {
     const f = state.file, m = E.barModel(f), s = T.compile(f).s;
     const me = m.meBar || (m.colour === "gradient" ? "bright" : "same");
     const accent = colourOf(f, "accent");
-    const colourRows = m.colour === "one" ? [G.row("Bar colour", swatch("bars", "barOne", m.barOne || accent))]
-      : m.colour === "gradient" ? ["Start", "Middle", "Bright end"].map((l, i) => G.row(l, swatch("bars", "stop." + i, m.stops[i]))) : [];
+    const colourRows = m.colour === "one" ? [G.row("Bar colour", swatch(state, "bars", "barOne", m.barOne || accent))]
+      : m.colour === "gradient" ? ["Start", "Middle", "Bright end"].map((l, i) => G.row(l, swatch(state, "bars", "stop." + i, m.stops[i]))) : [];
     const cc = s.prof;
-    const classRows = T.CLASSES.map((p, i) => G.row(cap(p), swatch("set", "classColours." + p, cc[i + 1])));
+    const classRows = T.CLASSES.map((p, i) => G.row(cap(p), swatch(state, "set", "classColours." + p, cc[i + 1])));
     const adv = G.disc({disc: state.advanced || {}}, "bars", "Advanced",
       G.group("Class colours", classRows, "", `<span class="tedhx">${btn("classReset", "Reset")}</span>`) +
       G.group("", [G.row("Colour-blind friendly set", btn("colourBlind", "Use this set"),
@@ -92,7 +159,7 @@ const axidpsThemeEditor = (() => {
         {sub: "How solid bars are behind text."}),
       G.row("Shape", seg(G, [["fill", "Behind name"], ["line", "Line"], ["row", "Whole row"]], s.rows, "set", "rows")),
       G.row("Your row", seg(G, [["same", "Like others"], ["bright", "Brighter"], ["own", "Own colour"]], me, "bars", "meBar") +
-        (me === "own" ? swatch("bars", "meBarColour", m.meBarColour || colourOf(f, "accent-line")) : ""))]) + adv;
+        (me === "own" ? swatch(state, "bars", "meBarColour", m.meBarColour || colourOf(f, "accent-line")) : ""))]) + adv;
   }
   function names(state, G) {
     const f = state.file, e = isObj(f.effects) ? f.effects : {};
@@ -115,8 +182,8 @@ const axidpsThemeEditor = (() => {
       G.row("Size", slide("set", "titleScale", 0.8, 1.4, 0.05, typeof f.titleScale === "number" ? f.titleScale : 1,
         pct(typeof f.titleScale === "number" ? f.titleScale : 1))),
       G.row("Height", slide("set", "titleHeight", 22, 40, 1, s.bh, s.bh + " px")),
-      G.row("Seam", tog(G, !!seam, "effects.titleSeam") + (seam ? swatch("set", "effects.titleSeam.0", seam[0]) +
-        swatch("set", "effects.titleSeam.1", seam[1] || colourOf(f, "line")) : ""),
+      G.row("Seam", tog(G, !!seam, "effects.titleSeam") + (seam ? swatch(state, "set", "effects.titleSeam.0", seam[0]) +
+        swatch(state, "set", "effects.titleSeam.1", seam[1] || colourOf(f, "line")) : ""),
       {sub: "A short line under the window name."})]);
   }
   function shape(state, G) {
@@ -139,9 +206,9 @@ const axidpsThemeEditor = (() => {
     const light = isHex(e.windowLight) ? e.windowLight : null;
     const glow = Array.isArray(e.edgeGlow) ? e.edgeGlow : null;
     return G.group("", [
-      G.row("Window light", tog(G, !!light, "effects.windowLight") + (light ? swatch("set", "effects.windowLight", light) : ""),
+      G.row("Window light", tog(G, !!light, "effects.windowLight") + (light ? swatch(state, "set", "effects.windowLight", light) : ""),
         {sub: "A soft glow at the top of each window."}),
-      G.row("Edge glow", tog(G, !!glow, "effects.edgeGlow") + (glow ? glow.map((c, i) => swatch("set", "effects.edgeGlow." + i, c) +
+      G.row("Edge glow", tog(G, !!glow, "effects.edgeGlow") + (glow ? glow.map((c, i) => swatch(state, "set", "effects.edgeGlow." + i, c) +
         btn("set", "×", {path: "effects.edgeGlow." + i, value: "remove", tip: "Remove this colour"})).join("") +
         (glow.length < 3 ? btn("set", "+", {path: "effects.edgeGlow", value: "add", tip: "Add a colour"}) : "") : ""),
         {sub: "A glow along the bottom edge of each window."})]);
@@ -180,6 +247,7 @@ const axidpsThemeEditor = (() => {
   function check(state, problems) {
     if (!problems.length) return `<div class="tedcheck"><span class="okay">✓ Easy to read</span></div>`;
     return `<div class="tedcheck bad"><ul>${problems.map(p => `<li>${esc(E.plain(p))}</li>`).join("")}</ul>` +
+      (state.fixShort ? `<p class="gfoot tedshort">${esc("Fix it couldn't fix everything. Try a different background.")}</p>` : "") +
       btn("fix", "Fix it", {primary: true}) + `</div>`;
   }
   function toolbar(state, problems) {
@@ -187,7 +255,8 @@ const axidpsThemeEditor = (() => {
     let pub = "";
     if (h.publish) {
       const tip = problems.length ? E.plain(problems[0]) : h.online === false ? "You're offline." : "";
-      pub = btn("publish", "Publish…", {dis: !!tip, tip});
+      // The reason is written out too: a disabled button shows no tip in every browser.
+      pub = btn("publish", "Publish…", {dis: !!tip, tip}) + (tip ? `<p class="gfoot tedwhy">${esc("Publish isn't available. " + tip)}</p>` : "");
     }
     return `<div class="tedbar">${btn("copy", "Copy code")}${btn("save", "Save file…", {dis: !!state.busy})}${pub}</div>`;
   }
@@ -198,7 +267,9 @@ const axidpsThemeEditor = (() => {
     const use = state.use ? `<p class="gfoot tedhint">Your windows use another theme. ${btn("use", "Use this theme")}</p>` : "";
     const strip = `<div class="seg ttabs" data-tabs>${TABS.map(([id, l]) =>
       `<button data-ted="tab" data-v="${id}"${id === tab ? ' class="on"' : ""}>${esc(l)}</button>`).join("")}</div>`;
-    return `<div class="ted">${toolbar(state, problems)}<div class="tedcols"><div class="tedleft">${strip}` +
+    const name = G.group("", [G.row("Name", field(state, "name", state.file.label || state.file.id || "",
+      {cls: " tedname", tip: "click to rename"}))]);
+    return `<div class="ted">${toolbar(state, problems)}<div class="tedcols"><div class="tedleft">${name}${strip}` +
       `${state.note ? `<p class="gfoot tednote">${esc(state.note)}</p>` : ""}${TAB_HTML[tab](state, G)}</div>` +
       `<div class="tedright">${sample(state.file)}${use}${check(state, problems)}</div></div></div>`;
   }
@@ -234,39 +305,118 @@ const axidpsThemeEditor = (() => {
     if (path === "effects.icons" || path === "meName" || path === "names" || path === "titleFont") return E.set(file, path, v);
     return E.set(file, path, typeof v === "string" ? lowHex(v) : v);
   }
-  function barsPath(file, path, value) {
-    const m = E.barModel(file), next = Object.assign({}, m, {stops: m.stops.slice()});
+  // The Bars tab's change, and the colours kept for later: switching Colour by (or Your row) away
+  // and back brings the gradient stops, the bar colour and your row's colour back.
+  function barsPath(file, path, value, keep) {
+    const m = E.barModel(file), next = Object.assign({}, m, {stops: m.stops.slice()}), k = Object.assign({}, keep);
+    if (m.colour === "gradient") Object.assign(k, {stops: m.stops.slice(), blood: isObj(file.blood) ? file.blood : null});
+    if (m.colour === "one" && m.barOne) k.barOne = m.barOne;
+    if (m.meBar === "own" && m.meBarColour) k.meBarColour = m.meBarColour;
     if (/^stop\.\d$/.test(path)) next.stops[Number(path.slice(5))] = String(value).toLowerCase();
     else if (path === "strength") next.strength = value === null || value === "" ? null : Number(value);
     else next[path] = value;
-    if (path === "colour" && value === "one" && !next.barOne) next.barOne = null;
-    return E.setBars(file, next);
+    const back = path === "colour" && value !== m.colour;
+    if (back && value === "gradient" && k.stops) next.stops = k.stops.slice();
+    if (back && value === "one") next.barOne = k.barOne || null;
+    if (path === "meBar" && value === "own" && m.meBar !== "own" && k.meBarColour) next.meBarColour = k.meBarColour;
+    let out = E.setBars(file, next);
+    if (back && value === "gradient" && k.blood && isObj(out.blood) &&
+      ["from", "to", "end"].every(x => String(k.blood[x]).toLowerCase() === out.blood[x])) out = Object.assign({}, out, {blood: k.blood});
+    return {file: out, keep: k};
+  }
+  // The text being typed ends: a name is kept (commit) if it's a good one; the picker closes with its hex.
+  function endText(next, commit) {
+    const t = next.text;
+    if (!t) return next;
+    next.text = null;
+    if (t.id === "hex") next.pick = null;
+    if (t.id === "name" && commit) {
+      const v = String(t.value).trim();
+      if (labelOk(v) && v !== next.file.label) next.file = E.set(next.file, "label", v);
+    }
+    return next;
   }
   // The state after `action`, and whether the file changed.
   function handle(state, action) {
-    const a = action || {}, next = Object.assign({}, state), f = state.file;
-    let file = f;
+    const a = action || {}, f = state.file;
+    let next = Object.assign({}, state);
+    const apply = (kind, path, value) => {
+      if (kind === "bars") { const r = barsPath(next.file, path, value, next.keep); next.file = r.file; next.keep = r.keep; }
+      else next.file = E.normalize(setPath(next.file, path, value));
+    };
+    // The picker's colour: on its control, and in its sliders (unless a slider moved) and hex field
+    // (unless it is being typed).
+    const pickTo = hex => {
+      const [h, s, l] = hexHsl(hex);
+      next.pick = Object.assign({}, next.pick, {hex}, a.kind === "hsl" ? {} : {h, s, l});
+      const bar = next.pick.path.indexOf("|");
+      apply(next.pick.path.slice(0, bar), next.pick.path.slice(bar + 1), hex);
+      if (a.kind !== "key" && next.text && next.text.id === "hex") next.text = {id: "hex", value: hex, caret: hex.length, orig: next.text.orig};
+    };
     switch (a.kind) {
-      case "tab": if (TAB_HTML[a.value]) next.tab = a.value; return {state: next, changed: false};
-      case "advanced": next.advanced = Object.assign({}, state.advanced, {[a.value]: !(state.advanced || {})[a.value]}); return {state: next, changed: false};
-      case "pop": next.popOpen = state.popOpen === a.value ? null : a.value; return {state: next, changed: false};
-      case "set": next.popOpen = null; file = E.normalize(setPath(f, a.path, a.value)); break;
-      case "bars": file = barsPath(f, a.path, a.value); break;
+      case "tab": if (TAB_HTML[a.value]) next.tab = a.value; break;
+      case "advanced": next.advanced = Object.assign({}, state.advanced, {[a.value]: !(state.advanced || {})[a.value]}); break;
+      case "pop": next.popOpen = state.popOpen === a.value ? null : a.value; break;
+      case "set": next.popOpen = null; apply("set", a.path, a.value); break;
+      case "bars": apply("bars", a.path, a.value); break;
       case "fill": {
         const c = E.fillIn(a.value && a.value.bg || colourOf(f, "bg"), a.value && a.value.accent || colourOf(f, "accent"));
-        file = E.normalize(Object.assign({}, f, {colours: c}));
+        next.file = E.normalize(Object.assign({}, f, {colours: c}));
         break;
       }
-      case "fix": file = E.fixIt(f); break;
-      case "classReset": file = E.normalize(E.set(f, a.path || "classColours", undefined)); break;
+      case "fix": next.file = E.fixIt(f); break;
+      case "classReset": next.file = E.normalize(E.set(f, a.path || "classColours", undefined)); break;
       case "colourBlind":
-        file = E.normalize(E.set(f, "classColours", Object.fromEntries(T.CLASSES.map((p, i) => [p, E.COLOUR_BLIND[i]]))));
+        next.file = E.normalize(E.set(f, "classColours", Object.fromEntries(T.CLASSES.map((p, i) => [p, E.COLOUR_BLIND[i]]))));
         break;
+      // A whole file back (Undo after a bulk change).
+      case "replace": if (isObj(a.value)) next.file = a.value; break;
+      // A swatch: the picker opens on it (closes if it was open on it).
+      case "pick": {
+        const again = !!state.pick && state.pick.path === a.path;
+        next = endText(next, true);
+        next.pick = null;
+        if (again || typeof a.path !== "string" || !a.path.includes("|")) break;
+        const hex = hexOf(a.value), [h, s, l] = hexHsl(hex);
+        Object.assign(next, {pick: {path: a.path, hex, h, s, l}, text: {id: "hex", value: hex, caret: hex.length, orig: hex}, popOpen: null});
+        break;
+      }
+      case "hsl": {
+        if (!next.pick || !["h", "s", "l"].includes(a.path) || !Number.isFinite(Number(a.value))) break;
+        const p = Object.assign({}, next.pick, {[a.path]: Number(a.value)});
+        next.pick = p;
+        pickTo(hslHex([p.h, p.s, p.l]));
+        break;
+      }
+      case "pickHex": { const hx = next.pick && parseHex(a.value); if (hx) pickTo(hx); break; }
+      case "textStart": {
+        if (a.path !== "name" || (state.text && state.text.id === "name")) break;
+        next = endText(next, true);
+        next.pick = null;
+        const v = String(next.file.label || "");
+        next.text = {id: "name", value: v, caret: v.length, orig: v};
+        break;
+      }
+      case "key": {
+        const t = next.text;
+        if (!t) break;
+        const hex = t.id === "hex";
+        const r = typeKey(t, a.value, hex ? 7 : 32, hex ? c => /^[#0-9a-fA-F]$/.test(c) : c => c !== "<" && c !== ">");
+        if (r.done) { next = endText(next, r.done === "commit"); break; }
+        next.text = Object.assign({}, t, {value: r.value, caret: r.caret});
+        // Applied as characters go in (not while deleting, which passes through #rgb on the way).
+        const hx = hex && r.value.length > t.value.length && parseHex(r.value);
+        if (hx) pickTo(hx);
+        break;
+      }
+      // A click outside the picker and the field: the picker closes, a typed name is kept.
+      case "blur": next = endText(next, true); next.pick = null; break;
       default: return {state: next, changed: false};
     }
-    const changed = !same(file, f);
-    next.file = file;
-    if (changed || !Array.isArray(state.problems)) next.problems = problemsOf(file, state.packFonts);
+    const changed = !same(next.file, f);
+    if (changed || !Array.isArray(state.problems)) next.problems = problemsOf(next.file, state.packFonts);
+    if (a.kind === "fix") next.fixShort = next.problems.length > 0;
+    else if (changed) next.fixShort = false;
     return {state: next, changed};
   }
 
@@ -283,6 +433,6 @@ const axidpsThemeEditor = (() => {
     return d;
   }
 
-  return {html, sample, handle, debounce, TABS};
+  return {html, sample, handle, debounce, TABS, hexHsl, hslHex, parseHex};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemeEditor;
