@@ -1123,11 +1123,24 @@ function groupWindow(id) {
       const titles = w.cells.filter(x => !x.ghost).map(x => memberWin(x.k)).filter(Boolean).map(m => m.def.title);
       w.bar.querySelector("b").textContent = titles.join(" + ");
       w.el.querySelector(":scope > .edit b").textContent = titles.join(" + ");
+      seamFeet(w);
     }});
   w.gid = id;
   w.cells = [];
   groups.set(id, w);
   return w;
+}
+
+// Where each column's bottom member sits in its group, for the edge seam (index.html .cell.seam):
+// one gradient across the group's middle, cut into a piece per column. Set only when changed.
+function seamFeet(g) {
+  if (!document.body.classList.contains("fx-edge")) return;
+  const gw = g.grid.offsetWidth + "px";
+  for (const el of g.grid.querySelectorAll(":scope > .win.cell.seam")) {
+    const gx = el.offsetLeft + "px";
+    if (el.style.getPropertyValue("--gx") !== gx) el.style.setProperty("--gx", gx);
+    if (el.style.getPropertyValue("--gw") !== gw) el.style.setProperty("--gw", gw);
+  }
 }
 
 // Put a group's members (and a preview's ghost) into its grid.
@@ -1154,6 +1167,8 @@ function layGroup(g, cells) {
       if (el.style.left || el.style.top) { el.style.left = ""; el.style.top = ""; }
       atlasSlots.delete(el);
       el.classList.add("cell");
+      // The lowest member of its column carries a piece of the merged window's edge seam.
+      el.classList.toggle("seam", !cells.some(y => !y.ghost && y.c === x.c && y.r > x.r));
       el.querySelector(".edit small").textContent = "drag to pull off";
     }
     el.style.gridArea = `${x.r + 1} / ${x.c + 1}`;
@@ -1165,8 +1180,9 @@ function layGroup(g, cells) {
 function release(el) {
   if (el.classList.contains("ghost")) { el.remove(); return; }
   const m = wins.find(w => w.el === el);
-  el.classList.remove("cell");
+  el.classList.remove("cell", "seam");
   el.style.gridArea = "";
+  el.style.removeProperty("--gx"); el.style.removeProperty("--gw");
   const s = el.querySelector(".edit small");
   if (s) s.textContent = "drag to move";
   toAtlas(el);
