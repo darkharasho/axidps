@@ -304,12 +304,16 @@ for (const spec of ["Firebrand", "Berserker", "Scourge", "Spellbreaker", "Herald
   const tokens = hubWin && hubWin[1].match(/--[\w-]+:[^;]+;/g);
   if (!tokens) throw new Error("theme editor: no .win[data-id=\"hub\"] token rule in apps/axidps-overlay/page/index.html");
   blocks.push(`  /* The hub window's theme tokens (.win[data-id="hub"]). */\n  .tedpage { ${tokens.join(" ")} }`);
-  writeFileSync(join(TED, "editor.css"), `/* The theme editor's styles, cut from the overlay's index.html by build.mjs. */\n${blocks.join("\n")}\n`);
+  // The site already serves IBM Plex Sans (Google's woff2, the same weights); the overlay's TTF
+  // @font-face rules would take it over for the whole page, so they stay out, and so do the files.
+  const css = blocks.join("\n").split("\n").filter(l => !/^\s*@font-face\s*\{\s*font-family:\s*"IBM Plex Sans"/.test(l)).join("\n");
+  if (!/@font-face/.test(css)) throw new Error("theme editor: editor.css lost its other @font-face rules");
+  writeFileSync(join(TED, "editor.css"), `/* The theme editor's styles, cut from the overlay's index.html by build.mjs. */\n${css}\n`);
   // The sample's spec icons (theme-editor.js ROWS, loaded as icons/<spec>.png) and the fonts the overlay ships.
   for (const spec of ["Firebrand", "Deadeye", "Chronomancer", "Berserker", "Reaper", "Soulbeast", "Scrapper", "Tempest", "Herald"]) {
     cpSync(join(icons, `${spec}.png`), join(TED, `icons/${spec}.png`));
   }
-  cpSync(join(PAGE, "fonts"), join(TED, "fonts"), {recursive: true, filter: f => !f.endsWith("README.md")});
+  cpSync(join(PAGE, "fonts"), join(TED, "fonts"), {recursive: true, filter: f => !f.endsWith("README.md") && !/IBMPlexSans/.test(f)});
   // The website's own part: the host (theme-editor-page.js) and its load rules, in the site's page.
   for (const f of ["theme-editor-load.js", "theme-editor-page.js"]) cpSync(join(SRC, f), join(TED, f));
   const [extra, body] = readFileSync(join(SRC, "theme-editor.html"), "utf8").split("<!-- body -->");
