@@ -15,6 +15,7 @@ mod addons;
 mod atlas;
 mod files;
 use axidps_plugins::manifest::Manifest;
+mod github;
 mod gw2api;
 mod layers;
 mod mythemes;
