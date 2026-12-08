@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.8 — December 7, 2026
+
+A fix for the character outline lighting up effects around you.
+
+## Fixed
+
+- **Character outline on effects.** The outline could draw rings around effects near your character, such as a mount's dust trail or glowing skill effects. It now outlines only your character, gear and cape.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.7 — December 7, 2026
 
 Better WvW data for plugins, and the Obsidian lava line on uneven merged windows.
