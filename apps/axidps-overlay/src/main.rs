@@ -2322,20 +2322,32 @@ impl App {
         }
         let gh_asks: Vec<_> = st.delegate.github.borrow_mut().drain(..).collect();
         let pub_asks: Vec<_> = st.delegate.publish.borrow_mut().drain(..).collect();
-        if let Some(p) = &self.publish {
-            for a in &gh_asks {
-                p.github(a);
+        // Every start is answered: refused here (no click just before, no settings folder) or by
+        // the worker. Without a worker nobody is signed in.
+        for a in &pub_asks {
+            match (&self.publish, a.get("start")) {
+                (_, Some(s)) if !clicked => Self::js(st, publish::start_refused(s, publish::PRESS_AGAIN)),
+                (Some(p), _) => p.publish(a),
+                (None, Some(s)) => Self::js(st, publish::start_refused(s, publish::NO_SETTINGS)),
+                (None, None) => {}
             }
-            for a in &pub_asks {
-                if a.get("start").is_none() || clicked {
-                    p.publish(a);
+        }
+        match &self.publish {
+            Some(p) => {
+                for a in &gh_asks {
+                    p.github(a);
                 }
-            }
-            for call in p.poll() {
+                // Answers wait in the worker until the page is there to take them.
                 if loaded {
-                    Self::js(st, call);
+                    for call in p.poll() {
+                        Self::js(st, call);
+                    }
                 }
             }
+            None if !gh_asks.is_empty() => {
+                Self::js(st, "window.axidps && window.axidps.github && window.axidps.github(null)".to_string());
+            }
+            None => {}
         }
         let asked: Vec<_> = st.delegate.store.borrow_mut().drain(..).collect();
         let events = match &mut self.plugins.store {

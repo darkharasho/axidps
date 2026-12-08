@@ -244,8 +244,10 @@ const axidpsThemeEditor = (() => {
   }
 
   // ---- the page -------------------------------------------------------------------------------
-  function check(state, problems) {
-    if (!problems.length) return `<div class="tedcheck"><span class="okay">✓ Easy to read</span></div>`;
+  // A tick: the hub's Lucide check when G draws icons (G.icon), else the character.
+  const tick = (G, ink) => (G && G.icon ? G.icon("check", 13, ink) : "✓");
+  function check(state, problems, G) {
+    if (!problems.length) return `<div class="tedcheck"><span class="okay">${tick(G, "good")} Easy to read</span></div>`;
     return `<div class="tedcheck bad"><ul>${problems.map(p => `<li>${esc(E.plain(p))}</li>`).join("")}</ul>` +
       (state.fixShort ? `<p class="gfoot tedshort">${esc("Fix it couldn't fix everything. Try a different background.")}</p>` : "") +
       btn("fix", "Fix it", {primary: true}) + `</div>`;
@@ -274,7 +276,7 @@ const axidpsThemeEditor = (() => {
       {cls: " tedname", tip: "click to rename"}))]);
     return `<div class="ted">${toolbar(state, problems)}<div class="tedcols"><div class="tedleft">${name}${strip}` +
       `${state.note ? `<p class="gfoot tednote">${esc(state.note)}</p>` : ""}${TAB_HTML[tab](state, G)}</div>` +
-      `<div class="tedright">${sample(state.file)}${use}${check(state, problems)}</div></div></div>`;
+      `<div class="tedright">${sample(state.file)}${use}${check(state, problems, G)}</div></div></div>`;
   }
 
   // ---- the reducer ----------------------------------------------------------------------------
@@ -443,18 +445,18 @@ const axidpsThemeEditor = (() => {
   // Steps are the host's: signIn, repo, upload, marketplace (first versions only), waiting, live.
   const STEPS = [["signIn", "Sign in to GitHub"], ["repo", "Make the theme's page on GitHub"],
     ["upload", "Upload version "], ["marketplace", "Add it to the Marketplace"]];
-  function publishSheet(pub) {
+  function publishSheet(pub, G) {
     const p = pub || {}, label = String(p.label || p.theme || ""), v = String(p.version || "");
     const done = Array.isArray(p.done) ? p.done : [];
     const phase = p.phase || "ask";
     const steps = STEPS.filter(([id]) => id !== "marketplace" || p.first).map(([id, l]) => {
       const cls = done.includes(id) || phase === "waiting" || phase === "live" ? "done"
         : phase === "ask" || id !== p.step ? "todo" : phase === "error" ? "bad" : "now";
-      return `<li class="${cls}"><span class="k">${cls === "done" ? "✓" : cls === "bad" ? "!" : ""}</span>${esc(id === "upload" ? l + v : l)}</li>`;
+      return `<li class="${cls}"><span class="k">${cls === "done" ? tick(G, "bg") : cls === "bad" ? "!" : ""}</span>${esc(id === "upload" ? l + v : l)}</li>`;
     }).join("");
     const b = (act, l, primary) => `<button${primary ? ' class="primary"' : ""} data-pub="${act}">${esc(l)}</button>`;
     let title = `Publish “${label}”`, lead = `Puts ${label} in the Marketplace for everyone. It shows under your GitHub name.`;
-    let mid = "", acts = "";
+    let mid = "", acts = "", after = "";
     if (phase === "ask") {
       if (!p.first) { title = `Publish version ${v}?`; lead = `Everyone who has ${label} gets this version.`; }
       acts = b("close", "Cancel") + b("go", "Publish", true);
@@ -479,13 +481,14 @@ const axidpsThemeEditor = (() => {
           `<ul>${k.problems.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
       }
       acts = b("again", "Publish again") + b("close", "Close", true);
+      after = `<p class="pubafter">Publishing again later updates it.</p>`;
     } else if (phase === "live") {
       title = "Live";
       lead = `${label} version ${v} is in the Marketplace.`;
       acts = b("close", "Close") + b("show", "Show in Marketplace", true);
     }
     return `<div class="scrim" data-pub="outside"><div class="sheet pubsheet"><h3>${esc(title)}</h3><p>${esc(lead)}</p>${mid}` +
-      `<ol class="pubsteps">${steps}</ol><div class="acts">${acts}</div></div></div>`;
+      `<ol class="pubsteps">${steps}</ol>${after}<div class="acts">${acts}</div></div></div>`;
   }
   // The sheet after one of the host's reports ({theme, step, done, code, error}).
   function publishUpdate(pub, msg) {

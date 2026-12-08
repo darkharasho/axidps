@@ -800,7 +800,8 @@ pub struct Worker {
     tx: mpsc::Sender<Task>,
     rx: mpsc::Receiver<Out>,
     cancel: RefCell<Arc<AtomicBool>>,
-    running: Cell<bool>,
+    /// Publish runs sent and not yet ended (a start after a cancel waits behind the cancelled one).
+    runs: Cell<u32>,
     checking: RefCell<HashSet<u64>>,
     out: RefCell<Vec<String>>,
 }
@@ -843,6 +844,19 @@ fn check_call(plugin: &str, s: &PrState) -> String {
         PrState::Closed => json!({"plugin": plugin, "state": "closed", "checked": true, "problems": []}),
     };
     format!("window.axidps && window.axidps.publishCheck && window.axidps.publishCheck({v})")
+}
+
+pub const STILL_RUNNING: &str = "A publish is still running. Try again in a moment.";
+pub const PRESS_AGAIN: &str = "Press Publish again to start.";
+pub const NO_SETTINGS: &str = "AxiDPS can't publish here: it has no settings folder.";
+const UNREADABLE: &str = "AxiDPS couldn't read this theme to publish it.";
+const STOPPED: &str = "Publishing isn't working right now. Restart AxiDPS and try again.";
+
+/// The answer to a start that won't run: the sheet shows `why` with Try again.
+pub fn start_refused(start: &Value, why: &str) -> String {
+    let theme = start.pointer("/file/id").and_then(Value::as_str).unwrap_or("");
+    let p = Progress { step: Step::SignIn, done: vec![], code: None, error: Some(why.to_string()), pr: None };
+    progress_call(theme, &p, None)
 }
 
 /// A page's start ask: `{"file": <theme>, "version": "1.0.1", "first": bool}`.
@@ -921,7 +935,7 @@ impl Worker {
             tx,
             rx,
             cancel: RefCell::new(Arc::new(AtomicBool::new(false))),
-            running: Cell::new(false),
+            runs: Cell::new(0),
             checking: RefCell::default(),
             out: RefCell::default(),
         }
@@ -948,14 +962,23 @@ impl Worker {
             self.cancel.borrow().store(true, Ordering::Relaxed);
             return;
         }
-        if let Some(job) = msg.get("start").and_then(job_of) {
-            if self.running.get() {
+        if let Some(start) = msg.get("start") {
+            let Some(job) = job_of(start) else {
+                self.out.borrow_mut().push(start_refused(start, UNREADABLE));
+                return;
+            };
+            // A run still going that wasn't stopped: this start is answered, not queued. One that
+            // was stopped is still winding down (a sign-in wait, a request): this start runs next.
+            if self.runs.get() > 0 && !self.cancel.borrow().load(Ordering::Relaxed) {
+                self.out.borrow_mut().push(start_refused(start, STILL_RUNNING));
                 return;
             }
             let cancel = Arc::new(AtomicBool::new(false));
             *self.cancel.borrow_mut() = cancel.clone();
             if self.tx.send(Task::Publish(job, cancel)).is_ok() {
-                self.running.set(true);
+                self.runs.set(self.runs.get() + 1);
+            } else {
+                self.out.borrow_mut().push(start_refused(start, STOPPED));
             }
             return;
         }
@@ -977,7 +1000,7 @@ impl Worker {
         while let Ok(o) = self.rx.try_recv() {
             match o {
                 Out::Page(c) => calls.push(c),
-                Out::Done => self.running.set(false),
+                Out::Done => self.runs.set(self.runs.get().saturating_sub(1)),
                 Out::Checked(pr) => {
                     self.checking.borrow_mut().remove(&pr);
                 }
@@ -1798,12 +1821,37 @@ mod worker_tests {
     use super::*;
     use crate::github::Resp;
 
-    /// The worker owns its GitHub; the test keeps a handle to script faults.
-    struct Shared(Arc<FakeGitHub>);
+    type Gate = Arc<std::sync::Mutex<Option<mpsc::Receiver<()>>>>;
+
+    /// The worker owns its GitHub; the test keeps a handle to script faults, and a gate: the next
+    /// call waits until the test lets it go.
+    struct Shared(Arc<FakeGitHub>, Gate);
     impl GitHub for Shared {
         fn call(&self, m: &str, u: &str, t: Option<&str>, c: Option<&str>, b: Option<&[u8]>) -> Result<Resp, String> {
+            let gate = self.1.lock().unwrap().take();
+            if let Some(g) = gate {
+                let _ = g.recv();
+            }
             self.0.call(m, u, t, c, b)
         }
+    }
+
+    fn worker(gh: &Arc<FakeGitHub>, dir: &Path) -> (Worker, Gate) {
+        let gate = Gate::default();
+        (Worker::with(dir, Box::new(Shared(gh.clone(), gate.clone())), |_| {}), gate)
+    }
+
+    /// Polls until a publish call carries an outcome, at most 20 s.
+    fn until_outcome(w: &Worker) -> Vec<String> {
+        let mut all = vec![];
+        for _ in 0..4000 {
+            all.extend(w.poll());
+            if args(&all, "publish").iter().any(|p| !p["outcome"].is_null()) {
+                return all;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("no outcome; got {all:?}");
     }
 
     fn theme() -> Value {
@@ -1841,7 +1889,7 @@ mod worker_tests {
     fn fake_github_mode_first_publish_resume_and_update() {
         let gh = Arc::new(FakeGitHub::scripted());
         let dir = tempfile::tempdir().unwrap();
-        let w = Worker::with(dir.path(), Box::new(Shared(gh.clone())), |_| {});
+        let (w, _) = worker(&gh, dir.path());
         w.github(&json!("status"));
         assert_eq!(args(&w.poll(), "github"), vec![Value::Null]);
 
@@ -1877,14 +1925,6 @@ mod worker_tests {
         assert_eq!(p.last().unwrap()["outcome"], json!({"plugin": "playerone.night-theme", "version": "1.0.1", "pr": null, "listed": false}));
         assert_eq!(p.last().unwrap()["done"], json!(["signIn", "repo", "upload"]));
 
-        // Closed mid-way: nothing more is said, and Publish again finishes it.
-        start(&w, "1.0.2", false);
-        w.publish(&json!("cancel"));
-        let calls = until(&w, "github");
-        assert!(args(&calls, "publish").iter().all(|p| p["outcome"].is_null()));
-        start(&w, "1.0.2", false);
-        assert_eq!(args(&until(&w, "github"), "publish").last().unwrap()["outcome"]["version"], "1.0.2");
-
         // Sign out deletes the token file.
         w.github(&json!("signout"));
         assert_eq!(args(&w.poll(), "github"), vec![Value::Null]);
@@ -1900,11 +1940,48 @@ mod worker_tests {
         assert_eq!((j.version.as_str(), j.first), ("1.2.3", false));
         let gh = Arc::new(FakeGitHub::scripted());
         let dir = tempfile::tempdir().unwrap();
-        let w = Worker::with(dir.path(), Box::new(Shared(gh.clone())), |_| {});
+        let (w, _) = worker(&gh, dir.path());
         w.publish(&json!({"check": {"plugin": "bad id!", "pr": 1}}));
-        w.publish(&json!({"start": {"file": theme(), "version": "x"}}));
         std::thread::sleep(Duration::from_millis(50));
         assert!(w.poll().is_empty());
+        // A start that can't run is still answered.
+        w.publish(&json!({"start": {"file": theme(), "version": "x"}}));
+        let p = args(&w.poll(), "publish");
+        assert_eq!(p, vec![json!({"theme": "night", "step": "signIn", "done": [], "code": null, "error": UNREADABLE, "outcome": null})]);
         assert!(gh.calls().is_empty());
+        assert_eq!(args(&[start_refused(&json!({"file": theme()}), NO_SETTINGS)], "publish")[0]["error"], NO_SETTINGS);
+    }
+
+    #[test]
+    fn a_start_after_cancel_runs_next_and_one_while_running_is_answered() {
+        let gh = Arc::new(FakeGitHub::scripted());
+        let dir = tempfile::tempdir().unwrap();
+        github::store(&dir.path().join(""), &github::Saved { token: "gho_fake_player".into(), login: SCRIPTED_LOGIN.into() }).unwrap();
+        let (w, gate) = worker(&gh, dir.path());
+        let (open, wait) = mpsc::channel();
+        *gate.lock().unwrap() = Some(wait);
+
+        // The first run is held on its first request; Cancel, then Publish again at once.
+        start(&w, "1.0.0", true);
+        w.publish(&json!("cancel"));
+        start(&w, "1.0.0", true);
+        // (The held run may have said "repo" already; it can't have said more.)
+        let errors = |calls: &[String]| args(calls, "publish").into_iter().filter(|p| !p["error"].is_null()).collect::<Vec<_>>();
+        assert!(errors(&w.poll()).is_empty(), "the start after a cancel waits its turn");
+        // A third press while that one goes is told, not dropped.
+        start(&w, "1.0.0", true);
+        let e = errors(&w.poll());
+        assert_eq!(e.len(), 1);
+        assert_eq!(e[0]["error"], STILL_RUNNING);
+
+        // Let the held request go: the stopped run ends quietly, then the queued one finishes.
+        open.send(()).unwrap();
+        let calls = until_outcome(&w);
+        let p = args(&calls, "publish");
+        assert!(p.iter().all(|x| x["error"].is_null()), "{p:?}");
+        assert_eq!(p.iter().filter(|x| !x["outcome"].is_null()).count(), 1);
+        assert_eq!(p.last().unwrap()["outcome"]["version"], "1.0.0");
+        // The stopped run wrote nothing: one repo, one release.
+        assert_eq!(gh.s.lock().unwrap().releases.len(), 1);
     }
 }

@@ -104,6 +104,8 @@ test("set, tab, advanced, classReset, colourBlind", () => {
 test("the check panel lists plain problems and Fix it; ok shows the tick", () => {
   const m = midnight();
   assert.ok(page(m, "colours").includes("✓ Easy to read"));
+  // The hub draws the tick as its Lucide check icon.
+  assert.ok(T.html(st(m, "colours"), Object.assign({icon: (n, s, ink) => `<ico ${n} ${ink}>`}, G)).includes("<ico check good> Easy to read"));
   const bad = E.set(m, "colours.text", "#2a2f38");
   const h = page(bad, "colours");
   const first = E.plain(C.check(JSON.stringify(bad), []).problems[0]);
@@ -479,6 +481,10 @@ test("publish sheet: waiting, the Marketplace's check, and Live", () => {
   const all = ["signIn", "repo", "upload", "marketplace"];
   const w = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all}));
   assert.ok(w.includes("Waiting for the Marketplace") && w.includes("Usually live within an hour."));
+  assert.ok(w.includes("</ol><p class=\"pubafter\">Publishing again later updates it.</p>"));
+  assert.ok(/<button data-pub="again">Publish again<\/button><button class="primary" data-pub="close">Close<\/button>/.test(w));
+  const ticked = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all}), {icon: (n, s, ink) => `<ico ${n} ${ink}>`});
+  assert.ok(ticked.includes('<li class="done"><span class="k"><ico check bg></span>Sign in to GitHub</li>'));
   for (const l of ["Sign in to GitHub", "Upload version 1.0.0", "Add it to the Marketplace"]) assert.strictEqual(li(w, l), "done", l);
   const checking = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all, check: {state: "open", checked: false, problems: ["x"]}}));
   assert.ok(checking.includes("The Marketplace is checking the theme.") && !checking.includes("<li>x</li>"));

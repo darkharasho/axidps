@@ -3968,6 +3968,8 @@ function pubGo() {
   send({publish: {start: {file: f, version: p.version, first: p.first}}});
   renderAll();
 }
+// Sign-in is waiting for the player to enter the code on GitHub: only Cancel or Esc stop it.
+const pubSigningIn = () => !!ui.pub && ui.pub.phase === "run" && ui.pub.step === "signIn";
 // Closing the sheet while it runs stops the run (Publish again carries on from where it got to).
 function pubClose() {
   if (ui.pub && ui.pub.phase === "run") send({publish: "cancel"});
@@ -3978,7 +3980,7 @@ function pubClick(e) {
   const b = e.target.closest("[data-pub]");
   if (!b || !ui.pub) return;
   const act = b.dataset.pub;
-  if (act === "outside") { if (e.target === b) pubClose(); return; }
+  if (act === "outside") { if (e.target === b && !pubSigningIn()) pubClose(); return; }
   if (act === "close" || act === "cancel") { pubClose(); return; }
   if (act === "go") { pubGo(); return; }
   if (act === "again") { pubAsk(ui.pub); renderAll(); return; }
@@ -3999,7 +4001,9 @@ function pubReport(msg) {
   const id = String(msg.theme || ""), o = msg.outcome;
   if (ui.pub) ui.pub = TED.publishUpdate(ui.pub, msg);
   if (o && typeof o === "object" && typeof o.plugin === "string" && typeof o.version === "string" && pubSaved(id)) {
-    const e = Object.assign({}, pubSaved(id), {plugin: o.plugin, version: o.version, pr: typeof o.pr === "number" ? o.pr : null, waiting: true});
+    // Listed: the Marketplace list has this version already (the sheet says Live).
+    const e = Object.assign({}, pubSaved(id), {plugin: o.plugin, version: o.version, pr: typeof o.pr === "number" ? o.pr : null,
+      waiting: o.listed !== true});
     delete e.next;
     pubKeep(id, e);
     pubRefresh(true);
@@ -4043,7 +4047,7 @@ function pubCheck() {
 }
 setInterval(() => {
   pubRefresh(false);
-  if (ui.pub && ui.pub.phase === "waiting" && Date.now() - pubLooked >= PUB_CHECK_MS) pubCheck();
+  if (ui.pub && ui.pub.phase === "waiting" && isOpen(hub) && Date.now() - pubLooked >= PUB_CHECK_MS) pubCheck();
 }, 30000);
 // Accounts' GitHub row: who publishing signs in as, and Sign out.
 function githubHtml() {
@@ -5707,6 +5711,8 @@ function flashRow(w) {
 // `go` is a link: the whole row is clickable and ends in a chevron. Everything passed in as text is
 // escaped here; `ctl` and `lead` are HTML from the helpers below. attrs are the row's data attributes.
 const G = {
+  // A Lucide icon (theme-editor.js's ticks).
+  icon: (name, size, ink) => icon("lucide:" + name, size, ink),
   // A group without a title gets the mockup's gap above it instead.
   group: (title, rows, foot, extra) => (title ? `<h4 class="gh"><span>${esc(title)}</span>${extra || ""}</h4>` : `<div class="gsp"></div>`) +
     `<div class="gl">${rows.filter(Boolean).join("")}</div>` + (foot ? `<p class="gfoot">${esc(foot)}</p>` : ""),
@@ -6577,7 +6583,7 @@ const hub = defineWindow({
     devn.dataset.tip = "loaded with your developer pass (developer mode): not store builds";
     devn.style.display = w.devCount ? "" : "none";
     renderShotView(w);
-    putHtml(w.body.querySelector(".pubhost"), ui.pub ? TED.publishSheet(ui.pub) : "");
+    putHtml(w.body.querySelector(".pubhost"), ui.pub ? TED.publishSheet(ui.pub, G) : "");
     const ask = w.body.querySelector(".ask");
     ask.classList.toggle("on", !!w.ask);
     if (w.ask) {
@@ -7154,7 +7160,8 @@ window.axidps = {
     if (ted && (ted.state.text || ted.state.pick)) { tedAct({kind: "blur"}); return; }
     if (hub.popOpen) { hub.popOpen = null; renderAll(); return; }
     if (hub.ask) { const a = hub.ask; hub.ask = null; renderAll(); if (a.cancel) a.cancel(); return; }
-    if (ui.pub) { pubClose(); return; }
+    // The player is in the browser entering the sign-in code: a click outside the hub leaves it running.
+    if (ui.pub && !pubSigningIn()) { pubClose(); return; }
     if (hub.shotView) { hub.shotView = false; renderAll(); return; }
     // A plugin page: Esc goes back to the list (a click outside the hub does too; the DLL sends both as this).
     if (hub.storeOpen && hub.nav && /^store:/.test(hub.nav.page) && !ui.popout && isOpen(hub)) { closePluginPage(hub); return; }
