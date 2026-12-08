@@ -337,3 +337,24 @@ test("codes survive line breaks; version must be 1", () => {
   assert.strictEqual(E.fromCode(code.replace(":1:", ":0:")).error, "That isn't a theme code.");
   assert.strictEqual(E.fromCode(code.replace(":1:", ":2:")).error, "That theme needs a newer AxiDPS.");
 });
+
+test("import messages: plain words, no theme file syntax", () => {
+  const m = E.importMessage;
+  const font = E.fromFileText(JSON.stringify(Object.assign(midnight(), {font: "Comic"}))).error;
+  assert.strictEqual(m(font), "That theme uses a font that comes with a pack, so AxiDPS can't import it.");
+  assert.strictEqual(m("That theme can't be used: Theme: 99999 bytes, at most 65536"), "That theme is too big.");
+  assert.strictEqual(m("That theme can't be used: Format: needs a newer AxiDPS"), "That theme needs a newer AxiDPS.");
+  assert.strictEqual(m("That theme needs a newer AxiDPS."), "That theme needs a newer AxiDPS.");
+  const badId = E.fromCode(E.toCode(Object.assign(midnight(), {id: "Bad Id"}))).error;
+  assert.strictEqual(m(badId), "That isn't a theme AxiDPS can use.");
+  const v1keys = E.fromFileText(JSON.stringify(Object.assign(midnight(), {names: "class"}))).error;
+  assert.strictEqual(m(v1keys), "That isn't a theme AxiDPS can use.");
+  assert.strictEqual(m("That isn't a theme code."), "That isn't a theme code.");
+  assert.strictEqual(m("That file isn't a theme."), "That file isn't a theme.");
+  assert.strictEqual(m("AxiDPS can't read that file."), "AxiDPS can't read that file.");
+  // Whatever comes back, no quotes, #rrggbb or "format".
+  for (const extra of [{label: ""}, {colours: {bg: "red"}}, {look: {blur: 9}}, {bars: "x"}, {effects: {icons: "hidden"}}, {format: "x"}]) {
+    const e = E.fromFileText(JSON.stringify(Object.assign(midnight(), extra))).error;
+    if (e) assert.doesNotMatch(m(e), /["#]|format|rrggbb/, JSON.stringify(extra));
+  }
+});

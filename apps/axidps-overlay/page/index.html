@@ -1354,6 +1354,18 @@
     display: flex; flex-direction: column; gap: 4px; margin-bottom: 5px; outline: 1px solid var(--h-line); }
   .hub .th .sw2 i { display: block; height: 5px; border-radius: 3px; }
   .hub .th.on .sw2 { border-color: var(--h-acc); outline-color: transparent; }
+  /* A theme card's menu (themeCard): a small chevron in the swatch's corner, shown on hover or open. */
+  .hub .th { position: relative; }
+  .hub .th .thpop { position: absolute; top: 4px; right: 4px; z-index: 2; visibility: hidden; }
+  .hub .th:hover .thpop, .hub .th .thpop.open { visibility: visible; }
+  .hub .th .thpop > button.popbtn { width: 20px; height: 20px; padding: 0; justify-content: center; border-radius: 6px; }
+  .hub .th .thpop .gmenu { min-width: 170px; text-align: left; }
+  .hub .themes > .th:nth-child(7n+1) .gmenu, .hub .themes > .th:nth-child(7n+2) .gmenu,
+  .hub .themes > .th:nth-child(7n+3) .gmenu { right: auto; left: 0; }
+  .hub .seg.pop .gmenu button.danger { color: var(--h-bad); }
+  .hub .seg.pop .gmenu button:disabled { opacity: .4; }
+  .hub .th .thedit { display: block; margin: 3px auto 0; height: 20px; padding: 0 8px; font-size: var(--h-fs-sm); }
+  .hub .th.thnew .sw2 { background: none; outline-style: dashed; align-items: center; justify-content: center; }
   .hub .aa { display: flex; align-items: center; gap: 10px; }
   .hub .aa small { font-size: 10px; color: var(--h-dim); }
   .hub .aa big { font-size: 15px; color: var(--h-dim); }

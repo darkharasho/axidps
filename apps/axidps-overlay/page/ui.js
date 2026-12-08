@@ -58,17 +58,20 @@ let packFontList = [], packFontGen = 0;
 // Every theme to pick from (themes.js allThemes): [{theme, pack: {id, name} | null}], the built-ins
 // first, then each enabled pack's. Made again when the plugin list or the pack fonts change.
 let themeList = null, themeListOf = [];
+// My themes, as the host last sent them (axidps.myThemes: [{file, problems}]); a new list each time.
+let myThemeList = [];
 function allThemes() {
-  if (!themeList || themeListOf[0] !== pluginHost.list || themeListOf[1] !== packFontList) {
-    themeList = axidpsThemes.allThemes(pluginHost.list, packFontList);
-    themeListOf = [pluginHost.list, packFontList];
+  if (!themeList || themeListOf[0] !== pluginHost.list || themeListOf[1] !== packFontList || themeListOf[2] !== myThemeList) {
+    themeList = axidpsThemes.allThemes(pluginHost.list, packFontList, myThemeList);
+    themeListOf = [pluginHost.list, packFontList, myThemeList];
   }
   return themeList;
 }
 // A saved theme id as it is kept: a built-in's, or a pack's ("<pluginId>/<themeId>") even while
-// that pack is off or gone, so its theme comes back with it. Anything else is Midnight.
+// that pack is off or gone, so its theme comes back with it, or a My theme's ("my/<id>"). Anything
+// else is Midnight.
 const savedThemeId = id => typeof id === "string" &&
-  (THEMES.some(t => t.id === id) || /^[a-z0-9.-]{3,48}\/[a-z0-9-]{1,32}$/.test(id)) ? id : THEMES[0].id;
+  (THEMES.some(t => t.id === id) || /^([a-z0-9.-]{3,48}|my)\/[a-z0-9-]{1,32}$/.test(id)) ? id : THEMES[0].id;
 // The token values applyTheme last set on :root (opacity applied); plugin frames get the same.
 let lookTokens = {};
 // A theme token's value, e.g. T("accent").
@@ -82,7 +85,7 @@ function alpha(hex, a) {
 // Apply the saved theme and look (saved.theme, saved.opacity, saved.blur). A pack theme whose pack
 // is off or gone draws as Midnight; saved.theme stays, for when the pack is back.
 function applyTheme() {
-  theme = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList);
+  theme = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList, myThemeList);
   const op = Math.max(0.2, Math.min(1, Number(saved.opacity) || 1));
   const root = document.documentElement.style;
   lookTokens = {};
@@ -491,6 +494,7 @@ function exportProfile(id) {
   const code = PF.exportCode(saved, id);
   if (!code) return;
   if (code.length > MAX_CODE) { ui.pfMsg = "That profile is too big to copy."; renderAll(); return; }
+  ui.copyFor = "profile";
   send({copyText: code});
 }
 // Import: the host reads the clipboard and answers profilePasted. It adds the profile (and its
@@ -3605,12 +3609,22 @@ function autoUpdate() { return !(saved.app && saved.app.autoUpdate === false); }
 // A pre-release install gets them either way until it reaches a stable version.
 function betaUpdates() { return !!(saved.app && saved.app.betaUpdates === true); }
 
-// A theme's preview card: its own colours, font, title bar and row bars.
-function themeCard(t) {
-  const c = k => t.t[TOKENS.indexOf(k)];
-  return `<div class="th" data-theme="${esc(t.id)}"><div class="sw2" style="background:${c("bg")}">` +
+// A theme's preview card: its own colours, font, title bar and row bars. Its menu (a chevron in the
+// corner) has Make an editable copy; a My themes card (`e.mine`) has Edit under its name, and its
+// menu Duplicate, Copy code, Save file… and Delete….
+function themeCard(e) {
+  const t = e.theme, c = k => t.t[TOKENS.indexOf(k)], id = esc(t.id), mid = "th:" + t.id;
+  const items = e.mine ? [["dup", "Duplicate"], ["code", "Copy code"], ["file", "Save file…", ui.thBusy], ["del", "Delete…"]]
+    : [["copy", "Make an editable copy"]];
+  const open = hub.popOpen === mid;
+  const menu = `<div class="seg pop thpop${open ? " open" : ""}"><button class="popbtn${open ? " on" : ""}" data-popopen="${esc(mid)}" ` +
+    `data-tip="more">${icon("lucide:more-horizontal", 13, "dim")}</button>` +
+    (open ? `<div class="gmenu">${items.map(([a, l, dis]) => `<button data-thact="${a}" data-th="${id}"` +
+      `${a === "del" ? ' class="danger"' : ""}${dis ? " disabled" : ""}><span class="ck"></span>${esc(l)}</button>`).join("")}</div>` : "") + `</div>`;
+  return `<div class="th" data-theme="${id}">${menu}<div class="sw2" style="background:${c("bg")}">` +
     `<i style="background:${c("accent")};width:60%"></i><i style="background:${c("dim")};opacity:.6;width:85%"></i>` +
-    `<i style="background:${c("dim")};opacity:.4;width:45%"></i></div>${esc(t.label)}</div>`;
+    `<i style="background:${c("dim")};opacity:.4;width:45%"></i></div>${esc(t.label)}` +
+    (e.mine ? `<button class="thedit" data-thact="edit" data-th="${id}">Edit</button>` : "") + `</div>`;
 }
 
 // What a theme pack's menu offers: Update while the store has a newer version, Remove when the store
@@ -3621,11 +3635,12 @@ function packMenuActs(w, id) {
   return [r.store === "update" && "update", r.remove && "remove"].filter(Boolean);
 }
 // Appearance's theme cards: the built-ins, then a group per pack under the pack's name, with its
-// menu (… : Update, Remove) when it has one.
+// menu (… : Update, Remove) when it has one, then My themes with a New theme card, and the last
+// theme action's result (ui.thMsg) under them.
 function themesHtml(all, w) {
-  const grid = list => `<div class="themes">${list.map(e => themeCard(e.theme)).join("")}</div>`;
+  const grid = (list, extra) => `<div class="themes">${list.map(themeCard).join("")}${extra || ""}</div>`;
   const packs = [];
-  for (const e of all) if (e.pack && !packs.some(p => p.id === e.pack.id)) packs.push(e.pack);
+  for (const e of all) if (e.pack && !e.mine && !packs.some(p => p.id === e.pack.id)) packs.push(e.pack);
   const menu = p => {
     const acts = packMenuActs(w, p.id), id = "pk:" + p.id, open = w.popOpen === id;
     if (!acts.length) return "";
@@ -3634,8 +3649,94 @@ function themesHtml(all, w) {
       (open ? `<div class="gmenu">${acts.map(a => `<button data-packact="${a}" data-pk="${esc(p.id)}"${a === "remove" ? ' class="danger"' : ""}>` +
         `<span class="ck"></span>${a === "update" ? "Update" : "Remove"}</button>`).join("")}</div>` : "") + `</div>`;
   };
+  const plus = `<div class="th thnew" data-thnew data-tip="start from Midnight"><div class="sw2">${icon("lucide:plus", 18, "dim")}</div>New theme</div>`;
   return grid(all.filter(e => !e.pack)) + packs.map(p => `<h4 class="gh"><span>${esc(p.name)}</span>${menu(p)}</h4>` +
-    grid(all.filter(e => e.pack && e.pack.id === p.id))).join("");
+    grid(all.filter(e => e.pack && !e.mine && e.pack.id === p.id))).join("") +
+    `<h4 class="gh" data-anchor="my-themes"><span>My themes</span></h4>` + grid(all.filter(e => e.mine), plus) +
+    (ui.thMsg ? `<p class="note">${esc(ui.thMsg)}</p>` : "");
+}
+
+// ---- My themes: copies, new themes, codes, files, import and delete --------------------------
+// Each My theme is a theme file the host keeps in the config folder ({"myTheme": …}); the host
+// answers every change with the whole list again (axidps.myThemes).
+const TE = axidpsThemeEdit;
+const myFiles = () => myThemeList.map(m => m.file);
+// The theme editor's page for a My theme (theme:<id>). Until the hub has that page this does nothing.
+function openThemeEditor(id) {
+  const p = "theme:" + id;
+  if (hubPageOk(hub, p)) hubGo(hub, p);
+}
+// Save a new My theme; its editor opens once the host's list has it.
+function addMyTheme(file, msg) {
+  ui.thMsg = msg || "";
+  ui.thOpenNext = file.id;
+  send({myTheme: {save: file}});
+  renderAll();
+}
+function themeAction(act, id) {
+  const e = allThemes().find(x => x.theme.id === id);
+  if (!e) return;
+  hub.popOpen = null;
+  ui.thMsg = "";
+  const f = e.file, label = e.theme.label;
+  if (act === "edit") { openThemeEditor(f.id); renderAll(); return; }
+  if (act === "copy" || act === "dup") {
+    const r = TE.editableCopy(f, myFiles());
+    addMyTheme(r.file, r.note || `Made ${r.file.label}.`);
+    return;
+  }
+  if (act === "code") {
+    ui.copyFor = "theme";
+    send({copyText: TE.toCode(f)});
+    renderAll();
+    return;
+  }
+  if (act === "file") {
+    if (ui.thBusy) return;
+    ui.thBusy = true;
+    send({themeFile: {save: f}});
+    renderAll();
+    return;
+  }
+  if (act === "del") {
+    hubConfirm(`Delete ${label}? This can't be undone.`, "Delete", () => {
+      send({myTheme: {remove: f.id}});
+      myThemeList = myThemeList.filter(m => m.file.id !== f.id);
+      if (saved.theme === id) pickTheme("midnight"); else renderAll();
+    });
+    return;
+  }
+  renderAll();
+}
+function newMyTheme() {
+  hub.popOpen = null;
+  const f = TE.newTheme(myFiles());
+  addMyTheme(f, `Made ${f.label}.`);
+}
+// Import theme…: a sheet to paste a code or open a file. `msg`: why the last try didn't work.
+function importTheme(msg) {
+  if (ui.thBusy) return;
+  ui.thMsg = "";
+  hubConfirm(`Import a theme? ${msg || "Paste a theme code someone sent you, or open a theme file."}`, "Paste a code",
+    () => send({themePaste: true}),
+    () => { ui.thBusy = true; send({themeFile: "open"}); renderAll(); }, "Open a file…");
+}
+// A theme from a code or a file: added to My themes; one with the same id as a My theme asks
+// Replace (same id) or Keep both (a free id and label, never overwriting).
+function importedTheme(r) {
+  if (r.error) { importTheme(TE.importMessage(r.error)); return; }
+  const f = r.file, have = myFiles().find(x => x.id === f.id);
+  if (!have) { addMyTheme(f, `Added ${f.label} to My themes.`); return; }
+  hubConfirm(`Replace ${have.label}? You already have this theme in My themes. Replace it, or keep both.`, "Replace",
+    () => {
+      ui.thMsg = `Replaced ${have.label}.`;
+      send({myTheme: {save: f}});
+      renderAll();
+    },
+    () => {
+      const l = myFiles(), both = Object.assign({}, f, {id: TE.freeId(l, f.id), label: TE.freeLabel(l, f.label)});
+      addMyTheme(both, `Added ${both.label} to My themes.`);
+    }, "Keep both");
 }
 
 // ---- the Custom windows tab (the builder): a card per window --------------------------------
@@ -5442,7 +5543,10 @@ const hub = defineWindow({
       `<h4 class="gh" data-anchor="theme"><span>Theme</span></h4><div class="themelist"></div>` +
       // More themes come in packs from the store (its Themes section, saved.storeSection).
       G.group("", [G.row("Get more themes", "", {go: true, attrs: `data-page="store" data-storesec="themes"`,
-        anchor: "more-themes"})]) +
+        anchor: "more-themes"}),
+        // Import theme…: a sheet to paste a theme code or open a theme file (importTheme).
+        G.row("Import theme…", "", {go: true, attrs: "data-thimport", anchor: "import-theme",
+          sub: "Add a theme someone sent you, from a code or a file."})]) +
       G.group("Windows", [
         G.row("Transparency", `<div class="slide" data-slide="opacity" data-tip="drag, or click a spot"><u></u><em></em></div>` +
           `<b class="slide-n val"></b>`, {anchor: "opacity"}),
@@ -5857,8 +5961,9 @@ const hub = defineWindow({
       const act = t.closest("[data-act]");
       if (act && act.dataset.act === "toggle" && !act.disabled && !act.classList.contains("dis")) setOpen(x, !listedOpen(x));
     };
+    // The theme cards: a card picks its theme; a pack's menu offers Update or Remove (asked first), as
+    // the Marketplace does; a My theme's menu, Edit and New theme act on My themes.
     q(".themelist").onclick = e => {
-      // A theme pack's menu: open or close it; Update, or Remove (asked first), as the Marketplace does.
       const po = e.target.closest("[data-popopen]");
       if (po) { w.popOpen = w.popOpen === po.dataset.popopen ? null : po.dataset.popopen; renderAll(); return; }
       const pa = e.target.closest("[data-packact]");
@@ -5869,9 +5974,14 @@ const hub = defineWindow({
         renderAll();
         return;
       }
+      const a = e.target.closest("[data-thact]");
+      if (a) { if (!a.disabled) themeAction(a.dataset.thact, a.dataset.th); return; }
+      if (e.target.closest(".gmenu")) return;
+      if (e.target.closest("[data-thnew]")) { newMyTheme(); return; }
       const t = e.target.closest("[data-theme]");
       if (t) pickTheme(t.dataset.theme);
     };
+    q("[data-thimport]").onclick = () => importTheme();
     w.body.querySelectorAll(".seg").forEach(sg => sg.onclick = e => {
       const po = e.target.closest("[data-popopen]");
       if (po) { w.popOpen = w.popOpen === po.dataset.popopen ? null : po.dataset.popopen; renderAll(); return; }
@@ -6137,9 +6247,10 @@ const hub = defineWindow({
     // The theme cards again when the packs' themes change (a pack turned on or off, installed or removed).
     const tl = w.body.querySelector(".themelist"), tall = allThemes();
     const tkey = JSON.stringify([tall.map(e => [e.theme.id, e.theme.label, e.theme.t, e.pack && e.pack.name,
-      e.pack && packMenuActs(w, e.pack.id)]), w.popOpen]);
+      e.pack && !e.mine && packMenuActs(w, e.pack.id)]), w.popOpen, !!ui.thBusy, ui.thMsg || ""]);
     if (tl.dataset.key !== tkey) { tl.innerHTML = themesHtml(tall, w); tl.dataset.key = tkey; }
     w.body.querySelectorAll(".th").forEach(t => t.classList.toggle("on", t.dataset.theme === theme.id));
+    w.body.querySelector("[data-thimport]").classList.toggle("dis", !!ui.thBusy);
     // A theme's own opacity may sit between the buttons (Midnight's 94%): light the nearest.
     const op = Number(saved.opacity) || 1;
     const near = OPACITY.reduce((x, y) => Math.abs(y - op) < Math.abs(x - op) ? y : x);
@@ -6566,7 +6677,7 @@ window.axidps = {
     refit();
     pluginHost.setList(list);
     // A pack theme in use: its pack turned off, removed or back.
-    const now = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList);
+    const now = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList, myThemeList);
     if (JSON.stringify(now) !== JSON.stringify(theme)) { applyTheme(); renderAll(); }
   },
   // The enabled packs' fonts (host: right after each plugin list; the preview: /_fonts.json):
@@ -6730,9 +6841,45 @@ window.axidps = {
     renderAll();
   },
   // The host's answers to Options > Profiles' Export (copied or not) and Import (the clipboard's text).
+  // A theme's Copy code (ui.copyFor "theme") comes back here too.
   profileCopied(ok) {
-    ui.pfMsg = ok ? "Copied. Send it to someone, they press Import." : "Couldn't copy to the clipboard. Try again.";
+    const fail = "Couldn't copy to the clipboard. Try again.";
+    if (ui.copyFor === "theme") ui.thMsg = ok ? "Theme code copied." : fail;
+    else ui.pfMsg = ok ? "Copied. Send it to someone, they press Import." : fail;
+    ui.copyFor = "";
     renderAll();
+  },
+  // My themes ([{file, problems}]): at page load and after each change. The theme in use is
+  // applied again if it changed; a theme just made opens in the editor once it's here.
+  myThemes(list) {
+    myThemeList = Array.isArray(list) ? list.filter(m => m && typeof m === "object" && m.file && typeof m.file === "object") : [];
+    const now = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList, myThemeList);
+    if (JSON.stringify(now) !== JSON.stringify(theme)) applyTheme();
+    const next = ui.thOpenNext;
+    if (next && myThemeList.some(m => m.file.id === next)) { ui.thOpenNext = null; openThemeEditor(next); }
+    renderAll();
+  },
+  // Save file…: true when the file was written (false: cancelled, or refused).
+  themeFileSaved(ok) {
+    ui.thBusy = false;
+    if (ok === true) ui.thMsg = "Saved.";
+    renderAll();
+  },
+  // Import theme…'s Open a file…: {text} | {error} | {cancelled: true}.
+  themeFileOpened(r) {
+    ui.thBusy = false;
+    renderAll();
+    if (!r || typeof r !== "object" || r.cancelled) return;
+    if (typeof r.error === "string") { importTheme(r.error); return; }
+    importedTheme(TE.fromFileText(r.text));
+  },
+  // Import theme…'s Paste a code: the clipboard's text, or null.
+  themePasted(text) {
+    if (typeof text !== "string" || !text.trim()) {
+      importTheme("AxiDPS couldn't find a theme code on the clipboard. Copy one, then press Paste a code.");
+      return;
+    }
+    importedTheme(TE.fromCode(text));
   },
   profilePasted(text) { importProfile(text); },
   // The host's answer to a plugin's copy to the clipboard.

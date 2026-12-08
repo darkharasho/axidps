@@ -495,3 +495,53 @@ test("your name is white on your own and your bright gradient bar, in bars windo
   const white = html.indexOf("body.fx-meown .bl.me .n, body.fx-meown tr.me td.name");
   assert.ok(white > html.indexOf("body.fx-mename tr.me td.name") && white > html.indexOf("body.fx-names td.name"));
 });
+
+// ---- My themes: the player's own theme files, after the packs ---------------------------------
+
+const myFile = (extra) => Object.assign(JSON.parse(JSON.stringify(byId("midnight"))), {id: "mine", label: "Mine"}, extra);
+
+test("allThemes: My themes come after the packs as my/<id>, failing contrast or not", () => {
+  // Text the colour of the background: the check fails it, but it compiles and lists.
+  const hard = myFile({id: "hard", label: "Hard", colours: Object.assign({}, byId("midnight").colours, {text: "#12151b"})});
+  const mine = [{file: myFile(), problems: []}, {file: hard, problems: ["contrast: text on bg is 1.0:1, needs 7:1"]},
+    {file: {id: "Bad Id"}, problems: []}, null, {problems: []}];
+  const all = Th.allThemes([forgePack()], FORGE_FONTS, mine);
+  assert.deepStrictEqual(all.map(e => e.theme.id), Th.BUILTIN.map(f => f.id).concat("kappa.forge/forge", "my/mine", "my/hard"));
+  const my = all.filter(e => e.mine);
+  assert.deepStrictEqual(my.map(e => e.pack), [{id: "my", name: "My themes"}, {id: "my", name: "My themes"}]);
+  assert.deepStrictEqual(my[1].problems, ["contrast: text on bg is 1.0:1, needs 7:1"]);
+  assert.deepStrictEqual(my[0].problems, []);
+  assert.strictEqual(my[1].theme.t[TOKENS_TEXT], "#12151b");
+  assert.strictEqual(my[1].theme.label, "Hard");
+  // Each entry keeps its file (for copies, codes and files); built-ins and packs too.
+  assert.strictEqual(my[0].file.id, "mine");
+  assert.strictEqual(all[0].file.id, "midnight");
+  assert.strictEqual(all[9].file.id, "forge");
+  assert.ok(!all[0].mine && !all[9].mine);
+  // No list: no My themes.
+  assert.strictEqual(Th.allThemes([], []).length, Th.BUILTIN.length);
+  assert.strictEqual(Th.allThemes([], [], "no").length, Th.BUILTIN.length);
+});
+const TOKENS_TEXT = Th.TOKENS.indexOf("text");
+
+test("resolveTheme: a My theme by my/<id>, Midnight when it's gone", () => {
+  const mine = [{file: myFile({colours: Object.assign({}, byId("midnight").colours, {bg: "#00ff00"})}), problems: []}];
+  const t = Th.resolveTheme("my/mine", [], [], mine);
+  assert.strictEqual(t.id, "my/mine");
+  assert.strictEqual(t.t[0], "#00ff00");
+  assert.strictEqual(Th.resolveTheme("my/mine", [], [], []).id, "midnight");
+  assert.strictEqual(Th.resolveTheme("my/mine", [], []).id, "midnight");
+  // A built-in's own id never finds a My theme with the same id.
+  assert.strictEqual(Th.resolveTheme("midnight", [], [], [{file: myFile({id: "midnight"}), problems: []}]).t[0], "#12151b");
+});
+
+test("ui.js keeps a saved my/<id> and resolves with My themes", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const src = ui.slice(ui.indexOf("const savedThemeId"), ui.indexOf("// The token values applyTheme"));
+  const savedThemeId = new Function("THEMES", "return " + src.slice(src.indexOf("id =>")).replace(/;\s*$/, ""))(
+    Th.BUILTIN.map(f => ({id: f.id})));
+  assert.strictEqual(savedThemeId("my/mine"), "my/mine");
+  assert.strictEqual(savedThemeId("my/Bad"), "midnight");
+  assert.strictEqual(savedThemeId("kappa.forge/forge"), "kappa.forge/forge");
+  assert.match(ui, /theme = axidpsThemes\.resolveTheme\(saved\.theme, pluginHost\.list, packFontList, myThemeList\)/);
+});

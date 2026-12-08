@@ -587,6 +587,8 @@ const axidpsHub = (() => {
   const SETTINGS = [
     ["Theme", "appearance", "theme", "midnight glass terminal ember verdant frost contrast obsidian break colour color"],
     ["Get more themes", "appearance", "more-themes", "marketplace store theme packs download new"],
+    ["My themes", "appearance", "my-themes", "make create new edit custom own theme editor colours"],
+    ["Import theme", "appearance", "import-theme", "paste code file open share"],
     // The Cursors page's Get more cursors opens the Marketplace's Cursors section; search goes there
     // straight away (sec: the section it opens on, saved.storeSection), the Cursors page or not.
     ["Get more cursors", "store", "", "marketplace store cursor packs mouse pointer download new", "cursors"],

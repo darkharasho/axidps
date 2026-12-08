@@ -349,6 +349,16 @@ const axidpsThemeEdit = (() => {
     try { o = JSON.parse(b64d(m[2])); } catch (e) { return {error: notCode}; }
     return admit(o, notCode);
   }
+  // An import's error as the sheet shows it: the refusals that would quote the theme file (a pack's
+  // font, too big, a newer format, anything else wrong with it) in plain words; the rest as they are.
+  function importMessage(error) {
+    const s = String(error == null ? "" : error), why = s.replace(/^That theme can't be used: /, "");
+    if (why === s) return s;
+    if (/is not a bundled font/.test(why)) return "That theme uses a font that comes with a pack, so AxiDPS can't import it.";
+    if (/ bytes, at most /.test(why)) return "That theme is too big.";
+    if (/needs a newer AxiDPS/.test(why)) return "That theme needs a newer AxiDPS.";
+    return "That isn't a theme AxiDPS can use.";
+  }
   function fromFileText(text) {
     let o;
     try { o = JSON.parse(String(text)); } catch (e) { return {error: "That file isn't a theme."}; }
@@ -388,6 +398,6 @@ const axidpsThemeEdit = (() => {
   }
 
   return {set, normalize, barModel, setBars, fillIn, fixIt, COLOUR_BLIND, editableCopy, newTheme, freeId, freeLabel,
-    toCode, fromCode, fromFileText, plain, NAMES, bumpPatch};
+    toCode, fromCode, fromFileText, importMessage, plain, NAMES, bumpPatch};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemeEdit;

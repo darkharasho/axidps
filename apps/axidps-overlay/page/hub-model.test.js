@@ -1093,3 +1093,15 @@ test("searchEntries finds a pack by name and opens where it's used", () => {
   assert.match(dusk.kw, /dark/);
   assert.strictEqual(H.searchSettings("crisp", out)[0].page, "plugin:axidps.cursors");
 });
+
+test("My themes and Import theme are in the settings search, on Appearance", () => {
+  const all = H.searchEntries({});
+  assert.ok(H.searchSettings("new theme", all).some(e => e.anchor === "my-themes"));
+  for (const [q, anchor] of [["my themes", "my-themes"], ["theme editor", "my-themes"],
+    ["import", "import-theme"], ["theme code", "import-theme"]]) {
+    const hit = H.searchSettings(q, all);
+    assert.strictEqual(hit[0] && hit[0].anchor, anchor, q);
+    assert.strictEqual(hit[0].page, "appearance", q);
+  }
+  assert.strictEqual(H.searchSettings("import", all)[0].label, "Import theme");
+});
