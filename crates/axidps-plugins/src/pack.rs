@@ -15,7 +15,7 @@ pub struct Pack {
 }
 
 /// The pack's README. Names only the login.
-pub fn readme(label: &str, login: &str, _plugin_id: &str) -> String {
+pub fn readme(label: &str, login: &str) -> String {
     // A label can carry newlines; keep it to one line so it can't open markdown blocks.
     let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
     format!(
@@ -48,7 +48,7 @@ pub fn theme_pack(
     });
     let manifest = to_bytes(&manifest)?;
     let theme_bytes = to_bytes(theme)?;
-    let readme = readme(label, login, plugin_id).replace("{theme-id}", id).into_bytes();
+    let readme = readme(label, login).replace("{theme-id}", id).into_bytes();
 
     let dir = tempfile::tempdir().map_err(|e| vec![format!("cannot make a temp folder: {e}")])?;
     let io = |e: std::io::Error| vec![format!("cannot write the pack: {e}")];
@@ -122,14 +122,14 @@ mod tests {
 
     #[test]
     fn readme_has_only_login() {
-        let r = readme("Midnight", "someone", "someone.night-theme");
+        let r = readme("Midnight", "someone");
         let want = "# Midnight\n\nA theme for [AxiDPS](https://dps.axi.link), made with the AxiDPS theme editor by someone.\n\n## Install\n\nIn AxiDPS, open **Marketplace \u{203a} Themes** and search for \"Midnight\". Or open\n**Appearance \u{203a} Import theme\u{2026}** and pick `themes/{theme-id}.json` from this repository.\n";
         assert_eq!(r, want);
     }
 
     #[test]
     fn readme_label_is_one_line() {
-        let r = readme("Mid\n\n# Night", "someone", "x");
+        let r = readme("Mid\n\n# Night", "someone");
         assert!(r.starts_with("# Mid # Night\n\n"), "{r}");
     }
 

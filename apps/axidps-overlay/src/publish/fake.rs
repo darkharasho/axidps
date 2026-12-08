@@ -37,6 +37,8 @@ pub struct Repo {
     pub tags: BTreeMap<String, String>,
     /// `owner/name` (lowercased) of the repo this is a fork of.
     pub parent: Option<String>,
+    /// Other logins that may push to it (collaborators), lowercased.
+    pub push: Vec<String>,
 }
 
 pub struct Asset {
@@ -101,6 +103,8 @@ pub struct State {
     pub faults: Vec<Fault>,
     /// Answer release assets without their `digest` (as older releases do).
     pub no_digest: bool,
+    /// Answer repos without `permissions` (as GitHub does for some tokens).
+    pub no_permissions: bool,
     /// GitHub makes forks in the background: this many GETs of a fork answer 404 first.
     pub fork_pending: u32,
     /// commit sha → the registry `check` run's status ("queued", "in_progress", "completed").
@@ -167,8 +171,24 @@ impl FakeGitHub {
             let sha = s.commit(f);
             refs.insert("main".to_string(), sha);
         }
-        let r = Repo { owner: owner.into(), name: name.into(), default_branch: "main".into(), refs, tags: BTreeMap::new(), parent: None };
+        let r = Repo { owner: owner.into(), name: name.into(), default_branch: "main".into(), refs, tags: BTreeMap::new(), parent: None, push: vec![] };
         s.repos.insert(key(owner, name), r);
+    }
+
+    /// A published release `tag` at the default branch's head, by `author`, with `body` and
+    /// (when given) one asset.
+    pub fn add_release(&self, owner: &str, name: &str, tag: &str, author: &str, body: &str, asset: Option<(&str, &[u8])>) {
+        let mut s = self.s.lock().unwrap();
+        let k = key(owner, name);
+        let head = s.repos[&k].refs.get("main").cloned().unwrap_or_default();
+        s.repos.get_mut(&k).unwrap().tags.insert(tag.into(), head);
+        let id = s.id();
+        let assets = asset.map(|(n, b)| {
+            let aid = s.id();
+            vec![Asset { id: aid, name: n.into(), bytes: b.to_vec(), content_type: "application/zip".into() }]
+        }).unwrap_or_default();
+        s.releases.push(Release { repo: k, id, tag: tag.into(), name: tag.into(), author: author.into(), draft: false,
+            prerelease: false, target: "main".into(), body: body.into(), assets });
     }
 
     /// A new commit on a repo's default branch: its files plus `files`.
@@ -242,7 +262,12 @@ impl State {
         r.refs.get(b).and_then(|sha| self.commits.get(sha)).cloned().unwrap_or_default()
     }
 
-    fn repo_json(&self, k: &str) -> Value {
+    fn can_push(&self, k: &str, who: Option<&str>) -> bool {
+        let r = &self.repos[k];
+        who.is_some_and(|w| w.eq_ignore_ascii_case(&r.owner) || r.push.contains(&w.to_lowercase()))
+    }
+
+    fn repo_json(&self, k: &str, who: Option<&str>) -> Value {
         let r = &self.repos[k];
         let mut v = json!({"name": r.name, "full_name": format!("{}/{}", r.owner, r.name),
             "owner": {"login": r.owner}, "default_branch": r.default_branch, "private": false,
@@ -250,6 +275,10 @@ impl State {
         if let Some(p) = &r.parent {
             let p = &self.repos[p];
             v["parent"] = json!({"full_name": format!("{}/{}", p.owner, p.name)});
+        }
+        if let Some(w) = who.filter(|_| !self.no_permissions) {
+            let admin = w.eq_ignore_ascii_case(&r.owner);
+            v["permissions"] = json!({"admin": admin, "push": self.can_push(k, who), "pull": true});
         }
         v
     }
@@ -314,7 +343,7 @@ impl State {
             // POST /repos/{o}/{r}/releases/{id}/assets?name=
             let ("POST", ["repos", o, r, "releases", id, "assets"]) = (method, segs) else { return not_found() };
             let k = key(o, r);
-            if who.map(str::to_lowercase) != Some(o.to_lowercase()) {
+            if !self.repos.contains_key(&k) || !self.can_push(&k, who) {
                 return resp(403, json!({"message": "Forbidden"}));
             }
             let Some(i) = self.releases.iter().position(|x| x.repo == k && x.id.to_string() == *id) else { return not_found() };
@@ -342,9 +371,9 @@ impl State {
             if self.repos.contains_key(&k) {
                 return resp(422, json!({"message": "Repository creation failed.", "errors": [{"message": "name already exists on this account"}]}));
             }
-            let r = Repo { owner: l.into(), name, default_branch: "main".into(), refs: BTreeMap::new(), tags: BTreeMap::new(), parent: None };
+            let r = Repo { owner: l.into(), name, default_branch: "main".into(), refs: BTreeMap::new(), tags: BTreeMap::new(), parent: None, push: vec![] };
             self.repos.insert(k.clone(), r);
-            return resp(201, self.repo_json(&k));
+            return resp(201, self.repo_json(&k, who));
         }
         let ["repos", o, r, rest @ ..] = segs else { return not_found() };
         let k = key(o, r);
@@ -355,7 +384,7 @@ impl State {
             self.fork_pending -= 1;
             return not_found();
         }
-        let owner = who.map(str::to_lowercase) == Some(o.to_lowercase());
+        let owner = self.can_push(&k, who);
         if method != "GET" && who.is_none() {
             return resp(401, json!({"message": "Requires authentication"}));
         }
@@ -372,7 +401,7 @@ impl State {
             return resp(403, json!({"message": "Resource not accessible by integration"}));
         }
         match (method, rest) {
-            ("GET", []) => resp(200, self.repo_json(&k)),
+            ("GET", []) => resp(200, self.repo_json(&k, who)),
             ("GET", ["contents", path @ ..]) => {
                 let path = path.join("/");
                 let files = self.files(&k, query.get("ref").map(String::as_str));
@@ -421,6 +450,13 @@ impl State {
                 self.repos.get_mut(&k).unwrap().refs.insert(branch, c.clone());
                 resp(if created { 201 } else { 200 }, json!({"content": {"path": path, "sha": sha}, "commit": {"sha": c}}))
             }
+            ("GET", ["releases"]) => {
+                // Newest first, as GitHub lists them; drafts are left out (only their author sees them).
+                let list: Vec<Value> = (0..self.releases.len()).rev()
+                    .filter(|&i| self.releases[i].repo == k && !self.releases[i].draft)
+                    .map(|i| self.release_json(i)).collect();
+                resp(200, Value::Array(list))
+            }
             ("GET", ["releases", "tags", tag]) => match self.releases.iter().position(|x| x.repo == k && x.tag == *tag && !x.draft) {
                 Some(i) => resp(200, self.release_json(i)),
                 None => not_found(),
@@ -464,10 +500,10 @@ impl State {
                 if !self.repos.contains_key(&fk) {
                     let up = &self.repos[&k];
                     let refs = up.refs.iter().filter(|(b, _)| **b == up.default_branch).map(|(b, s)| (b.clone(), s.clone())).collect();
-                    let f = Repo { owner: l, name: up.name.clone(), default_branch: up.default_branch.clone(), refs, tags: BTreeMap::new(), parent: Some(k.clone()) };
+                    let f = Repo { owner: l, name: up.name.clone(), default_branch: up.default_branch.clone(), refs, tags: BTreeMap::new(), parent: Some(k.clone()), push: vec![] };
                     self.repos.insert(fk.clone(), f);
                 }
-                resp(202, self.repo_json(&fk))
+                resp(202, self.repo_json(&fk, who))
             }
             ("GET", ["git", "ref", kind @ ("heads" | "tags"), name @ ..]) => {
                 let r = &self.repos[&k];
@@ -529,7 +565,9 @@ impl State {
                 resp(200, Value::Array(list))
             }
             ("POST", ["pulls"]) => {
+                // A same-repo pull request names only the branch; GitHub labels it `owner:branch`.
                 let head = s("head");
+                let head = if head.contains(':') { head } else { format!("{}:{head}", self.repos[&k].owner) };
                 if self.pulls.iter().any(|p| p.repo == k && p.state == "open" && p.head.eq_ignore_ascii_case(&head)) {
                     return resp(422, json!({"message": "Validation Failed", "errors": [{"message": format!("A pull request already exists for {head}.")}]}));
                 }
