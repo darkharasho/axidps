@@ -3,6 +3,23 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.12 — December 8, 2026
+
+Pick a whole cursor set at once, and the AxiDPS button now matches the game's menu icons.
+
+## New
+
+- **Cursor sets.** The Cursors page (hub → Plugins → Cursors) now picks a whole set: click a card and every game cursor changes to match, with **Undo** to go back. Hover the **Try it** spots to see the cursors before you play, and pick a **Pointer** colour and **Size** under Look. **Add your own** turns a folder of `.cur` files into a set, and **Get more** opens the Marketplace's cursor packs. A pack's **…** menu has Update and Remove. Your current cursors move over to a set by themselves the first time you start. (#165)
+- **For theme and plugin authors:** themes can use `"format": 2`, which adds optional keys for bar colours, a glass finish, bar strength, your own row's bar, class colours and class-coloured names. Plugin windows get the theme's class colours too. Old themes look the same. Cursor packs now show up only as sets on the Cursors page. See the plugin docs at https://dps.axi.link. (#167, #165)
+
+## Fixed
+
+- **AxiDPS button size and place.** The button was bigger than the game's menu icons, and since today's Hall of Monuments update it covered the new icon (v1.3.11 moved it clear, but too far). It's now the same size as the game's icons, lined up with them, in the slot right after the last one, at every interface size. (#168)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.11 — December 8, 2026
 
 The AxiDPS button moves over for the new Hall of Monuments icon.
