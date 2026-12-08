@@ -1182,7 +1182,8 @@
     // the host refuses anything else that would touch a folder the player added.
     storeAct(id, act) {
       const env = this.env;
-      const m = storeModel(this.store, "", this.list).cards.find(c => c.id === id);
+      // Every listed row, whatever the section: cards alone are Plugins, so packs were never found.
+      const m = storeModel(this.store, "", this.list).listed.find(c => c.id === id);
       if (!env || !m || m.busy) return;
       const go = what => env.toHost(JSON.stringify({store: {[what]: id}}));
       // The card showed what the plugin asks for, so Install (or Update of a plugin that is on) is

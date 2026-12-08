@@ -2706,6 +2706,23 @@ test("fetchList: the preview's plugin list keeps themes, and its fonts go to pac
 const mkTheme = (id, extra) => Object.assign({}, require("./themes.js").BUILTIN[0], { id, label: id }, extra);
 const pack = (id, contents, extra) => listing(id, Object.assign({ permissions: [], contents, noCode: true }, extra));
 
+test("store actions work on cursor and theme packs, not only on Plugins rows", () => {
+  const s = storePayload([
+    pack("c.only", { windows: 0, cursors: 4, fonts: 0, themes: [] }),
+    pack("t.only", { windows: 0, cursors: 0, fonts: 0, themes: [mkTheme("a")] }),
+    pack("t.old", { windows: 0, cursors: 0, fonts: 0, themes: [mkTheme("b")] }, { installed: "1.0.0", update: "1.1.0" }),
+    pack("c.have", { windows: 0, cursors: 1, fonts: 0, themes: [] }, { installed: "1.0.0" }),
+  ]);
+  const { h, sent } = storeHost(s, { plugins: {}, pos: {}, open: {}, cfg: {} }, true);
+  h.storeAct("c.only", "install");
+  h.storeAct("t.only", "install");
+  h.storeAct("t.old", "update");
+  h.storeAct("c.have", "uninstall");
+  const out = sent.map(t => JSON.parse(t)).filter(m => !m.save);
+  assert.deepStrictEqual(out, [{ store: { install: "c.only" } }, { store: { install: "t.only" } },
+    { store: { update: "t.old" } }, { store: { filesSize: "c.have" } }], "uninstall starts by asking the files size");
+});
+
 test("storeModel sections: a row is in every section it qualifies for", () => {
   const s = storePayload([
     pack("t.only", { windows: 0, cursors: 0, fonts: 1, themes: [mkTheme("a"), mkTheme("b")] }),
