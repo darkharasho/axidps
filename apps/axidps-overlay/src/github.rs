@@ -34,6 +34,16 @@ pub trait GitHub: Send + Sync {
     ) -> Result<Resp, String>;
 }
 
+/// A token goes only to GitHub's API hosts, over https.
+fn token_ok(url: &str, token: Option<&str>) -> Result<(), String> {
+    if token.is_some()
+        && !(url.starts_with("https://api.github.com/") || url.starts_with("https://uploads.github.com/"))
+    {
+        return Err("refusing to send the GitHub token to that address".to_string());
+    }
+    Ok(())
+}
+
 /// The real network: one agent, 20 s per request, user agent `axidps`.
 pub struct UreqGitHub(ureq::Agent);
 
@@ -58,6 +68,7 @@ impl GitHub for UreqGitHub {
         content_type: Option<&str>,
         body: Option<&[u8]>,
     ) -> Result<Resp, String> {
+        token_ok(url, token)?;
         let device = url.starts_with("https://github.com/login/");
         let mut b = ureq::http::Request::builder()
             .method(method)
@@ -101,6 +112,7 @@ pub fn with_retries(
     sleep: &dyn Fn(Duration),
 ) -> Result<Resp, String> {
     const BACKOFF: [u64; 2] = [1, 3];
+    token_ok(url, token)?;
     let mut last = String::new();
     for attempt in 0..3 {
         let mut wait = BACKOFF.get(attempt).copied();
@@ -164,13 +176,25 @@ pub fn start_device(gh: &dyn GitHub) -> Result<DeviceCode, String> {
     })
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(PartialEq)]
 pub enum Poll {
     Pending,
     SlowDown,
     Token(String),
     Expired,
     Denied,
+}
+
+impl std::fmt::Debug for Poll {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Poll::Pending => f.write_str("Pending"),
+            Poll::SlowDown => f.write_str("SlowDown"),
+            Poll::Token(_) => f.write_str("Token(<redacted>)"),
+            Poll::Expired => f.write_str("Expired"),
+            Poll::Denied => f.write_str("Denied"),
+        }
+    }
 }
 
 pub fn poll_device(gh: &dyn GitHub, device_code: &str) -> Result<Poll, String> {
@@ -226,24 +250,36 @@ pub fn store(config: &Path, s: &Saved) -> Result<(), String> {
     let es = |e: std::io::Error| clean(&format!("could not save the GitHub sign-in: {}", e.kind()));
     std::fs::create_dir_all(config).map_err(es)?;
     let file = config.join(TOKEN_FILE);
-    let tmp = config.join("github.json.tmp");
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = config.join(format!("github.json.{}.{n}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
     {
         use std::io::Write;
         let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
+        // create_new is O_EXCL: never follows a link or reuses a file with other permissions.
+        o.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             o.mode(0o600);
         }
         let mut f = o.open(&tmp).map_err(es)?;
-        f.write_all(text.as_bytes()).map_err(es)?;
-        f.sync_all().map_err(es)?;
+        let w = f.write_all(text.as_bytes()).and_then(|_| f.sync_all());
+        if let Err(e) = w {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(es(e));
+        }
     }
     std::fs::rename(&tmp, &file).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         es(e)
-    })
+    })?;
+    #[cfg(unix)]
+    if let Ok(d) = std::fs::File::open(config) {
+        let _ = d.sync_all();
+    }
+    Ok(())
 }
 
 pub fn forget(config: &Path) {
@@ -259,16 +295,18 @@ mod tests {
     struct Fake {
         script: Mutex<Vec<Result<Resp, String>>>,
         seen: Mutex<Vec<(String, String, Option<String>)>>,
+        sent: Mutex<Vec<(Option<String>, String)>>,
     }
     impl Fake {
         fn new(mut v: Vec<Result<Resp, String>>) -> Fake {
             v.reverse();
-            Fake { script: Mutex::new(v), seen: Mutex::new(vec![]) }
+            Fake { script: Mutex::new(v), seen: Mutex::new(vec![]), sent: Mutex::new(vec![]) }
         }
     }
     impl GitHub for Fake {
-        fn call(&self, m: &str, u: &str, t: Option<&str>, _c: Option<&str>, _b: Option<&[u8]>) -> Result<Resp, String> {
+        fn call(&self, m: &str, u: &str, t: Option<&str>, c: Option<&str>, b: Option<&[u8]>) -> Result<Resp, String> {
             self.seen.lock().unwrap().push((m.into(), u.into(), t.map(str::to_string)));
+            self.sent.lock().unwrap().push((c.map(str::to_string), String::from_utf8_lossy(b.unwrap_or(&[])).into_owned()));
             self.script.lock().unwrap().pop().expect("script ran out")
         }
     }
@@ -297,6 +335,12 @@ mod tests {
         let Poll::Token(t) = poll_device(&gh, &d.device_code).unwrap() else { panic!() };
         assert_eq!(login(&gh, &t).unwrap(), "darkharasho");
         assert_eq!(gh.seen.lock().unwrap().last().unwrap().2.as_deref(), Some("gho_x"));
+        let sent = gh.sent.lock().unwrap();
+        assert_eq!(sent[0], (Some(FORM.to_string()), "client_id=Ov23liRNa1e7p1BExUXB&scope=public_repo".to_string()));
+        assert_eq!(
+            sent[1].1,
+            "client_id=Ov23liRNa1e7p1BExUXB&device_code=dc&grant_type=urn:ietf:params:oauth:grant-type:device_code"
+        );
     }
 
     #[test]
@@ -343,8 +387,31 @@ mod tests {
     }
 
     #[test]
+    fn token_only_to_github_api() {
+        let gh = Fake::new(vec![]);
+        for u in ["http://api.github.com/user", "https://example.com/user", "https://github.com/login/x"] {
+            assert!(with_retries(&gh, "GET", u, Some("t"), None, None, &|_| {}).is_err());
+            assert!(token_ok(u, Some("t")).is_err());
+        }
+        assert!(token_ok("https://uploads.github.com/x", Some("t")).is_ok());
+        assert!(gh.seen.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn poll_debug_redacts() {
+        assert_eq!(format!("{:?}", Poll::Token("secret".into())), "Token(<redacted>)");
+    }
+
+    #[test]
     fn token_file_private() {
         let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let old = dir.path().join("github.json.tmp");
+            std::fs::write(&old, "x").unwrap();
+            std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
         assert!(load(dir.path()).is_none());
         store(dir.path(), &Saved { token: "t".into(), login: "l".into() }).unwrap();
         let s = load(dir.path()).unwrap();
@@ -355,7 +422,11 @@ mod tests {
             let m = std::fs::metadata(dir.path().join("github.json")).unwrap().permissions().mode();
             assert_eq!(m & 0o777, 0o600);
         }
-        assert!(!dir.path().join("github.json.tmp").exists());
+        let tmps = std::fs::read_dir(dir.path()).unwrap().filter(|e| {
+            let n = e.as_ref().unwrap().file_name().to_string_lossy().into_owned();
+            n.ends_with(".tmp") && n != "github.json.tmp"
+        });
+        assert_eq!(tmps.count(), 0);
         forget(dir.path());
         assert!(load(dir.path()).is_none());
     }
