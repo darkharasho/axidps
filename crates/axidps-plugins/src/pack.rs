@@ -16,6 +16,8 @@ pub struct Pack {
 
 /// The pack's README. Names only the login.
 pub fn readme(label: &str, login: &str, _plugin_id: &str) -> String {
+    // A label can carry newlines; keep it to one line so it can't open markdown blocks.
+    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
     format!(
         "# {label}\n\nA theme for [AxiDPS](https://dps.axi.link), made with the AxiDPS theme editor by {login}.\n\n## Install\n\nIn AxiDPS, open **Marketplace \u{203a} Themes** and search for \"{label}\". Or open\n**Appearance \u{203a} Import theme\u{2026}** and pick `themes/{{theme-id}}.json` from this repository.\n"
     )
@@ -62,7 +64,8 @@ pub fn theme_pack(
 
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
+        .compression_method(zip::CompressionMethod::Deflated)
+        .last_modified_time(zip::DateTime::default());
     for (name, bytes) in [
         (crate::MANIFEST_FILE, &manifest),
         (theme_path.as_str(), &theme_bytes),
@@ -120,7 +123,20 @@ mod tests {
     #[test]
     fn readme_has_only_login() {
         let r = readme("Midnight", "someone", "someone.night-theme");
-        assert!(r.contains("by someone."));
-        assert!(r.contains("search for \"Midnight\""));
+        let want = "# Midnight\n\nA theme for [AxiDPS](https://dps.axi.link), made with the AxiDPS theme editor by someone.\n\n## Install\n\nIn AxiDPS, open **Marketplace \u{203a} Themes** and search for \"Midnight\". Or open\n**Appearance \u{203a} Import theme\u{2026}** and pick `themes/{theme-id}.json` from this repository.\n";
+        assert_eq!(r, want);
+    }
+
+    #[test]
+    fn readme_label_is_one_line() {
+        let r = readme("Mid\n\n# Night", "someone", "x");
+        assert!(r.starts_with("# Mid # Night\n\n"), "{r}");
+    }
+
+    #[test]
+    fn pack_zip_is_identical_across_runs() {
+        let a = theme_pack(&night(), "someone.night-theme", "1.0.0", "someone").unwrap();
+        let b = theme_pack(&night(), "someone.night-theme", "1.0.0", "someone").unwrap();
+        assert_eq!(a.zip, b.zip);
     }
 }
