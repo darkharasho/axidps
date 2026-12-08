@@ -196,7 +196,7 @@ function pWin(id) {
 const KEYS = ["bg", "bar", "raise", "raise-hi", "btn", "btn-hi", "line", "line-hi", "text", "title", "dim", "faint",
   "accent", "accent-hi", "accent-line", "accent-soft", "good", "bad", "tip"];
 function pAppearance() {
-  const {THEMES, current} = window.axidpsThemes;
+  const {THEMES, current} = window.axidpsSiteTheme;
   const sample = [["Sentinel Vael", 92], ["Darkpaw", 81], ["Morrow Kestrel", 70], ["Ironwake", 58]];
   return `<div class="h-pv"><div class="h-pvwin"><div class="win-bar"><b>Meter</b><span class="h-pvst">● 1:42</span></div>` +
     sample.map(([n, f], k) => `<div class="h-pvr"><i style="width:${Math.round(f * .8)}%"></i><span class="h-pvn">${k + 1}</span><span class="h-grow">${n}</span><span>${(f * 0.21).toFixed(1)}k</span></div>`).join("") +
@@ -209,7 +209,7 @@ function pAppearance() {
         `<i style="background:${c("dim")};width:44%"></i></span>${esc(t.label)}</button>`;
     }).join("") + `</div><p class="h-foot">Themes change this whole page too. The hub keeps its own look in every theme, as in game.</p>`;
 }
-function pickTheme(id) { window.axidpsThemes.apply(id); }
+function pickTheme(id) { window.axidpsSiteTheme.apply(id); }
 
 function pProfiles() {
   return group("Profiles", S.profiles.map(pr => row(pr.name, pr.on ? `<span class="h-val">In use</span>`
@@ -351,7 +351,7 @@ root.addEventListener("keydown", e => {
   const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
   if (!d) return;
   e.preventDefault();
-  const {THEMES, current} = window.axidpsThemes, n = THEMES[(THEMES.findIndex(t => t.id === current()) + d + THEMES.length) % THEMES.length];
+  const {THEMES, current} = window.axidpsSiteTheme, n = THEMES[(THEMES.findIndex(t => t.id === current()) + d + THEMES.length) % THEMES.length];
   pickTheme(n.id); $(`[data-theme-id="${n.id}"]`)?.focus();
 });
 document.addEventListener("axidps-theme", () => { if (S.page === "appearance") draw(); });

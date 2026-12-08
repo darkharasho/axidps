@@ -12,7 +12,7 @@ const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 // ---------- theme picker ----------
 {
   const row = $(".theme-row");
-  const {THEMES, apply, current} = window.axidpsThemes;
+  const {THEMES, apply, current} = window.axidpsSiteTheme;
   for (const th of THEMES) {
     const b = document.createElement("button");
     b.className = "swatch"; b.type = "button"; b.setAttribute("role", "radio"); b.dataset.theme = th.id;
