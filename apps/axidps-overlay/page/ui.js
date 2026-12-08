@@ -1135,11 +1135,24 @@ function groupWindow(id) {
 // one gradient across the group's middle, cut into a piece per column. Set only when changed.
 function seamFeet(g) {
   if (!document.body.classList.contains("fx-edge")) return;
-  const gw = g.grid.offsetWidth + "px";
-  for (const el of g.grid.querySelectorAll(":scope > .win.cell.seam")) {
-    const gx = el.offsetLeft + "px";
-    if (el.style.getPropertyValue("--gx") !== gx) el.style.setProperty("--gx", gx);
-    if (el.style.getPropertyValue("--gw") !== gw) el.style.setProperty("--gw", gw);
+  // Side-by-side bottom panes whose bottoms line up are one run with one glow; a stack that ends
+  // higher or lower starts its own run, so uneven stacks get a glow per bottom edge.
+  const feet = [...g.grid.querySelectorAll(":scope > .win.cell.seam")]
+    .map(el => ({ el, x: el.offsetLeft, r: el.offsetLeft + el.offsetWidth, b: el.offsetTop + el.offsetHeight }))
+    .sort((a, b) => a.x - b.x);
+  const runs = [];
+  for (const f of feet) {
+    const run = runs[runs.length - 1];
+    if (run && Math.abs(run[0].b - f.b) <= 1) run.push(f);
+    else runs.push([f]);
+  }
+  for (const run of runs) {
+    const x0 = run[0].x, gw = run[run.length - 1].r - x0 + "px";
+    for (const f of run) {
+      const gx = f.x - x0 + "px";
+      if (f.el.style.getPropertyValue("--gx") !== gx) f.el.style.setProperty("--gx", gx);
+      if (f.el.style.getPropertyValue("--gw") !== gw) f.el.style.setProperty("--gw", gw);
+    }
   }
 }
 

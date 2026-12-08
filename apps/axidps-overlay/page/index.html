@@ -100,8 +100,9 @@
     height: 2px; pointer-events: none;
     background: var(--fx-edge); }
   /* A merged window's seam runs along the bottom pane of each column (ui.js marks them .seam and
-     sets --gx, the pane's left in the group, and --gw, the group's width): one gradient over the
-     group's middle, so stacks of uneven height still show a single seam, stepped. Only the panes
+     sets --gx, the pane's left in its run, and --gw, the run's width). A run is the side-by-side
+     bottom panes whose bottoms line up: one gradient over each run's middle, so an even group has
+     one seam and stacks of uneven height get one per bottom edge. Only the panes
      are drawn in game, so the group's own bottom edge can't carry it. */
   body.fx-edge .mgrid > .win.cell.seam::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0;
     height: 2px; pointer-events: none; background: var(--fx-edge) no-repeat;
