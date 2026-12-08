@@ -302,6 +302,9 @@ fn log_dir_of(text: Option<&str>) -> Result<std::path::PathBuf, &'static str> {
 /// The AxiDPS community Discord (the AxiApps server), opened from Software update.
 const DISCORD_INVITE: &str = "https://discord.gg/UjzMXMGXEg";
 
+/// Where the GitHub sign-in code is typed (the Publish sheet's Copy code and open GitHub).
+const GITHUB_DEVICE: &str = "https://github.com/login/device";
+
 /// Shows `dir` in the file manager, or opens a link in the browser (Explorer, or whatever
 /// `xdg-open` picks); false when it couldn't be started.
 fn open_external(dir: impl AsRef<std::ffi::OsStr>) -> bool {
@@ -793,6 +796,13 @@ struct Delegate {
     theme_file_open: Cell<bool>,
     /// The theme editor's paste (`{"themePaste": true}`): the clipboard's text goes to the page.
     theme_paste: Cell<bool>,
+    /// The theme editor's Publish sheet (`{"publish": ...}`) and the GitHub sign-in asks
+    /// (`{"github": "status" | "signout"}`), for the publish worker.
+    publish: RefCell<Vec<serde_json::Value>>,
+    github: RefCell<Vec<serde_json::Value>>,
+    /// The Publish sheet's **Copy code and open GitHub** (`{"openUrl": GITHUB_DEVICE}`): only
+    /// that address opens.
+    open_github: Cell<bool>,
     /// Software update's **Update now** (`{"updateNow": true}`): asks the launcher to install the
     /// waiting update although the game runs.
     update_now: Cell<bool>,
@@ -958,6 +968,21 @@ impl WebViewDelegate for Delegate {
                 }
             }
             None => {}
+        }
+        if let Some(m) = v.get("publish") {
+            let mut q = self.publish.borrow_mut();
+            if q.len() < 16 {
+                q.push(m.clone());
+            }
+        }
+        if let Some(m) = v.get("github") {
+            let mut q = self.github.borrow_mut();
+            if q.len() < 16 {
+                q.push(m.clone());
+            }
+        }
+        if v.get("openUrl").and_then(|x| x.as_str()) == Some(GITHUB_DEVICE) {
+            self.open_github.set(true);
         }
         if v.get("themePaste").and_then(|x| x.as_bool()) == Some(true) {
             self.theme_paste.set(true);
@@ -1257,6 +1282,8 @@ struct App {
     me_account: Option<String>,
     /// Plugins' stored files and downloads; None when there is no data folder.
     files: Option<files::Files>,
+    /// Publishing My themes, and the GitHub sign-in; None without a config folder.
+    publish: Option<publish::Worker>,
     /// World layers (icons and trails); None without a data folder or when the files can't be made.
     layers: Option<layers::Layers>,
     /// The `world` plugins last told to the layers worker.
@@ -2287,6 +2314,29 @@ impl App {
         if st.delegate.rescan.take() {
             Self::js(st, self.plugins.scan());
         }
+        // The theme editor's Publish sheet and the GitHub sign-in. A publish starts, and GitHub
+        // opens, only right after a click.
+        let clicked = notify::copy_allowed(self.last_click, Instant::now());
+        if st.delegate.open_github.take() && clicked && !open_external(GITHUB_DEVICE) {
+            println!("open github: cannot start the browser");
+        }
+        let gh_asks: Vec<_> = st.delegate.github.borrow_mut().drain(..).collect();
+        let pub_asks: Vec<_> = st.delegate.publish.borrow_mut().drain(..).collect();
+        if let Some(p) = &self.publish {
+            for a in &gh_asks {
+                p.github(a);
+            }
+            for a in &pub_asks {
+                if a.get("start").is_none() || clicked {
+                    p.publish(a);
+                }
+            }
+            for call in p.poll() {
+                if loaded {
+                    Self::js(st, call);
+                }
+            }
+        }
         let asked: Vec<_> = st.delegate.store.borrow_mut().drain(..).collect();
         let events = match &mut self.plugins.store {
             Some(s) => {
@@ -2781,6 +2831,7 @@ fn main() -> anyhow::Result<()> {
         gw2: None,
         me_account: None,
         files,
+        publish: config.as_deref().map(publish::Worker::open),
         layers,
         told_layers: None,
         told_layers_map: 0,

@@ -2,8 +2,6 @@
 //! policy, the OAuth device flow (public client id, no secret) and the player's token file
 //! `<config>/github.json`, readable only by the player where the system allows. The token is
 //! never logged and never sent to the page; error strings carry statuses, never bodies.
-// Wired in by the publish steps; until then nothing outside the tests calls it.
-#![allow(dead_code)]
 
 use std::path::Path;
 use std::time::Duration;

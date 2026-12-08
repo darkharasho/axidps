@@ -15,6 +15,8 @@ use crate::github::{GitHub, Resp};
 
 pub type Files = BTreeMap<String, Vec<u8>>;
 
+pub const SCRIPTED_LOGIN: &str = "PlayerOne";
+
 #[derive(Clone, Debug)]
 pub struct Call {
     pub method: String,
@@ -132,6 +134,20 @@ fn not_found() -> Resp {
 impl FakeGitHub {
     pub fn new() -> FakeGitHub {
         FakeGitHub::default()
+    }
+
+    /// The debug host's `AXIDPS_FAKE_GITHUB=1` world: one player, PlayerOne, who signs in after
+    /// two "not yet" answers, and the Marketplace list with one theme in it.
+    pub fn scripted() -> FakeGitHub {
+        let gh = FakeGitHub::new();
+        gh.user(SCRIPTED_LOGIN, "gho_fake_player");
+        gh.user("darkharasho", "gho_fake_registry");
+        gh.add_repo("darkharasho", "axidps-plugins", &[("README.md", b"# Plugins\n"), ("plugins/darkharasho.dusk-theme.json", b"{}\n")]);
+        let mut s = gh.s.lock().unwrap();
+        s.device = Some("gho_fake_player".into());
+        s.device_pending = 2;
+        drop(s);
+        gh
     }
 
     pub fn user(&self, login: &str, token: &str) {

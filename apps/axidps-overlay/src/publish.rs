@@ -2,11 +2,12 @@
 //! theme's repo `<login>/axidps-<theme-id>-theme` with its three files, and release the pack zip,
 //! all on the player's own account with their own token. Every step looks at what already
 //! exists before it acts, so closing AxiDPS mid-way and pressing Publish again carries on.
-// Wired in by the host's worker (Task 5); until then only the tests call it.
-#![allow(dead_code)]
 
-use std::path::Path;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use axidps_plugins::pack::theme_pack;
@@ -16,7 +17,9 @@ use serde_json::{json, Value};
 
 use crate::github::{self, with_retries, GitHub, Poll, Resp, Saved};
 
-#[cfg(test)]
+// The tests' GitHub, and the debug host's `AXIDPS_FAKE_GITHUB=1` one.
+#[cfg(any(test, debug_assertions))]
+#[cfg_attr(not(test), allow(dead_code))]
 mod fake;
 
 pub struct Job {
@@ -771,6 +774,216 @@ fn fork(api: &Api, login: &str, waited: &mut u64) -> Result<String, Stop> {
             404 => fork_not_ready(api, waited)?,
             _ => return Err(refused("show your copy of the Marketplace list", &r)),
         }
+    }
+}
+
+// ---- the host's worker ------------------------------------------------------------------------
+
+enum Task {
+    Publish(Job, Arc<AtomicBool>),
+    Check { plugin: String, pr: u64 },
+}
+
+enum Out {
+    Page(String),
+    /// A publish run ended (the next may start).
+    Done,
+    /// A pull request look ended.
+    Checked(u64),
+}
+
+/// The page's `{"publish": ...}` and `{"github": ...}` asks, answered off the main thread (each
+/// GitHub request can take seconds): one run at a time, then pull request looks, in order.
+/// Answers are page calls; the token never is one.
+pub struct Worker {
+    config: PathBuf,
+    tx: mpsc::Sender<Task>,
+    rx: mpsc::Receiver<Out>,
+    cancel: RefCell<Arc<AtomicBool>>,
+    running: Cell<bool>,
+    checking: RefCell<HashSet<u64>>,
+    out: RefCell<Vec<String>>,
+}
+
+/// `window.axidps.github({login} | null)`: who is signed in, never the token.
+fn github_call(config: &Path) -> String {
+    let who = github::load(config).map_or(Value::Null, |s| json!({"login": s.login}));
+    format!("window.axidps && window.axidps.github && window.axidps.github({who})")
+}
+
+fn step_name(s: Step) -> &'static str {
+    match s {
+        Step::SignIn => "signIn",
+        Step::Repo => "repo",
+        Step::Upload => "upload",
+        Step::Marketplace => "marketplace",
+        Step::Waiting => "waiting",
+        Step::Live => "live",
+    }
+}
+
+/// `window.axidps.publish({theme, step, done, code, error, outcome})`.
+fn progress_call(theme: &str, p: &Progress, outcome: Option<&Outcome>) -> String {
+    let outcome = outcome.map_or(Value::Null, |o| match o {
+        Outcome::Listed { plugin_id, version } => json!({"plugin": plugin_id, "version": version, "pr": null, "listed": true}),
+        Outcome::Waiting { plugin_id, version, pr } => json!({"plugin": plugin_id, "version": version, "pr": pr, "listed": false}),
+    });
+    let v = json!({
+        "theme": theme, "step": step_name(p.step), "done": p.done.iter().map(|s| step_name(*s)).collect::<Vec<_>>(),
+        "code": p.code.as_ref().map(|(user, url)| json!({"user": user, "url": url})),
+        "error": p.error, "outcome": outcome,
+    });
+    format!("window.axidps && window.axidps.publish && window.axidps.publish({v})")
+}
+
+fn check_call(plugin: &str, s: &PrState) -> String {
+    let v = match s {
+        PrState::Open { checked, problems, .. } => json!({"plugin": plugin, "state": "open", "checked": checked, "problems": problems}),
+        PrState::Merged => json!({"plugin": plugin, "state": "merged", "checked": true, "problems": []}),
+        PrState::Closed => json!({"plugin": plugin, "state": "closed", "checked": true, "problems": []}),
+    };
+    format!("window.axidps && window.axidps.publishCheck && window.axidps.publishCheck({v})")
+}
+
+/// A page's start ask: `{"file": <theme>, "version": "1.0.1", "first": bool}`.
+fn job_of(v: &Value) -> Option<Job> {
+    let theme = v.get("file").filter(|f| f.get("id").and_then(Value::as_str).is_some_and(|id| !id.is_empty()))?;
+    let version = v.get("version").and_then(Value::as_str)?;
+    let mut parts = version.split('.');
+    let ok = (0..3).all(|_| parts.next().is_some_and(|p| !p.is_empty() && p.len() <= 6 && p.bytes().all(|b| b.is_ascii_digit())))
+        && parts.next().is_none();
+    ok.then(|| Job { theme: theme.clone(), version: version.to_string(), first: v.get("first").and_then(Value::as_bool) == Some(true) })
+}
+
+impl Worker {
+    /// The real GitHub, or (debug builds, `AXIDPS_FAKE_GITHUB=1`) the scripted fake, signed in
+    /// apart from the player's own sign-in (`<config>/github-fake/`).
+    pub fn open(config: &Path) -> Worker {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("AXIDPS_FAKE_GITHUB").is_some_and(|v| v == "1") {
+            println!("publish: using the fake GitHub (AXIDPS_FAKE_GITHUB=1)");
+            return Worker::with(&config.join("github-fake"), Box::new(fake::FakeGitHub::scripted()), std::thread::sleep);
+        }
+        Worker::with(config, Box::new(github::UreqGitHub::new()), std::thread::sleep)
+    }
+
+    pub fn with(config: &Path, gh: Box<dyn GitHub>, sleep: fn(Duration)) -> Worker {
+        let (tx, tasks) = mpsc::channel::<Task>();
+        let (out, rx) = mpsc::channel::<Out>();
+        let dir = config.to_path_buf();
+        std::thread::Builder::new()
+            .name("publish".into())
+            .spawn(move || {
+                let page = |s: String| out.send(Out::Page(s)).is_ok();
+                for task in tasks {
+                    match task {
+                        Task::Publish(job, cancel) => {
+                            let theme = job.theme.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                            let mut last = None;
+                            let r = run(&*gh, &dir, &job, &mut |p| {
+                                last = Some(p.clone());
+                                page(progress_call(&theme, p, None));
+                            }, &cancel, &sleep);
+                            match (&r, &last) {
+                                (Ok(o), Some(p)) => {
+                                    page(progress_call(&theme, p, Some(o)));
+                                }
+                                (Err(e), _) => println!("publish: {} stopped: {}", crate::log_id(&theme), axidps_plugins::logline::clean(e)),
+                                _ => {}
+                            }
+                            page(github_call(&dir));
+                            if out.send(Out::Done).is_err() {
+                                break;
+                            }
+                        }
+                        Task::Check { plugin, pr } => {
+                            match check_pr(&*gh, &dir, pr) {
+                                Ok(s) => {
+                                    page(check_call(&plugin, &s));
+                                }
+                                Err(e) => {
+                                    println!("publish: pull request {pr}: {}", axidps_plugins::logline::clean(&e));
+                                    if e == SIGN_IN_AGAIN {
+                                        page(github_call(&dir));
+                                    }
+                                }
+                            }
+                            if out.send(Out::Checked(pr)).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            })
+            .expect("publish worker thread");
+        Worker {
+            config: config.to_path_buf(),
+            tx,
+            rx,
+            cancel: RefCell::new(Arc::new(AtomicBool::new(false))),
+            running: Cell::new(false),
+            checking: RefCell::default(),
+            out: RefCell::default(),
+        }
+    }
+
+    /// `{"github": "status" | "signout"}`. Signing out deletes the token file (GitHub still
+    /// lists the app until the player revokes it there; the page says so).
+    pub fn github(&self, msg: &Value) {
+        match msg.as_str() {
+            Some("status") => {}
+            Some("signout") => {
+                github::forget(&self.config);
+                println!("publish: signed out of GitHub");
+            }
+            _ => return,
+        }
+        self.out.borrow_mut().push(github_call(&self.config));
+    }
+
+    /// `{"publish": {"start": {...}} | "cancel" | {"check": {"plugin", "pr"}}}`. A start while a
+    /// run is going is dropped (the page shows that run).
+    pub fn publish(&self, msg: &Value) {
+        if msg.as_str() == Some("cancel") {
+            self.cancel.borrow().store(true, Ordering::Relaxed);
+            return;
+        }
+        if let Some(job) = msg.get("start").and_then(job_of) {
+            if self.running.get() {
+                return;
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            *self.cancel.borrow_mut() = cancel.clone();
+            if self.tx.send(Task::Publish(job, cancel)).is_ok() {
+                self.running.set(true);
+            }
+            return;
+        }
+        let c = msg.get("check");
+        let plugin = c.and_then(|c| c.get("plugin")).and_then(Value::as_str);
+        let pr = c.and_then(|c| c.get("pr")).and_then(Value::as_u64);
+        if let (Some(plugin), Some(pr)) = (plugin, pr)
+            && crate::log_id(plugin) != "?"
+            && self.checking.borrow_mut().insert(pr)
+            && self.tx.send(Task::Check { plugin: plugin.to_string(), pr }).is_err()
+        {
+            self.checking.borrow_mut().remove(&pr);
+        }
+    }
+
+    /// The page calls to make since the last poll.
+    pub fn poll(&self) -> Vec<String> {
+        let mut calls = std::mem::take(&mut *self.out.borrow_mut());
+        while let Ok(o) = self.rx.try_recv() {
+            match o {
+                Out::Page(c) => calls.push(c),
+                Out::Done => self.running.set(false),
+                Out::Checked(pr) => {
+                    self.checking.borrow_mut().remove(&pr);
+                }
+            }
+        }
+        calls
     }
 }
 
@@ -1576,5 +1789,122 @@ mod tests {
         // Cut at the dot: the dot goes too.
         assert_eq!(plugin_id("abcdefghijabcdefghijabcdefghijabcdefghijabcdefg", "x").unwrap(), "abcdefghijabcdefghijabcdefghijabcdefghijabcdefg");
         assert!(plugin_id("AxiDPS", "night").is_err());
+    }
+}
+
+#[cfg(test)]
+mod worker_tests {
+    use super::fake::{FakeGitHub, Fault, SCRIPTED_LOGIN};
+    use super::*;
+    use crate::github::Resp;
+
+    /// The worker owns its GitHub; the test keeps a handle to script faults.
+    struct Shared(Arc<FakeGitHub>);
+    impl GitHub for Shared {
+        fn call(&self, m: &str, u: &str, t: Option<&str>, c: Option<&str>, b: Option<&[u8]>) -> Result<Resp, String> {
+            self.0.call(m, u, t, c, b)
+        }
+    }
+
+    fn theme() -> Value {
+        let mut v: Value =
+            serde_json::from_str(include_str!("../../../crates/axidps-plugins/src/pack_fixture.json")).unwrap();
+        v["id"] = json!("night");
+        v["label"] = json!("Midnight");
+        v
+    }
+
+    /// The calls' arguments for `window.axidps.<name>(...)`.
+    fn args(calls: &[String], name: &str) -> Vec<Value> {
+        let pre = format!("window.axidps.{name}(");
+        calls.iter().filter_map(|c| c.rsplit_once(&pre)).map(|(_, a)| serde_json::from_str(&a[..a.len() - 1]).unwrap()).collect()
+    }
+
+    /// Polls until a call to `name` comes (a run ends with `github`), at most 20 s.
+    fn until(w: &Worker, name: &str) -> Vec<String> {
+        let mut all = vec![];
+        for _ in 0..4000 {
+            all.extend(w.poll());
+            if !args(&all, name).is_empty() {
+                return all;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("no {name} call; got {all:?}");
+    }
+
+    fn start(w: &Worker, version: &str, first: bool) {
+        w.publish(&json!({"start": {"file": theme(), "version": version, "first": first}}));
+    }
+
+    #[test]
+    fn fake_github_mode_first_publish_resume_and_update() {
+        let gh = Arc::new(FakeGitHub::scripted());
+        let dir = tempfile::tempdir().unwrap();
+        let w = Worker::with(dir.path(), Box::new(Shared(gh.clone())), |_| {});
+        w.github(&json!("status"));
+        assert_eq!(args(&w.poll(), "github"), vec![Value::Null]);
+
+        // First publish: sign in with the code, the four steps, waiting on the pull request.
+        start(&w, "1.0.0", true);
+        let calls = until(&w, "github");
+        let p = args(&calls, "publish");
+        assert_eq!(p[0]["step"], "signIn");
+        assert_eq!(p[0]["code"], json!({"user": "WDJB-MJHT", "url": "https://github.com/login/device"}));
+        let steps: Vec<_> = p.iter().map(|x| x["step"].as_str().unwrap().to_string()).collect();
+        assert_eq!(steps, ["signIn", "repo", "upload", "marketplace", "waiting", "waiting"]);
+        let last = p.last().unwrap();
+        assert_eq!(last["done"], json!(["signIn", "repo", "upload", "marketplace"]));
+        let pr = gh.s.lock().unwrap().pulls[0].number;
+        assert_eq!(last["outcome"], json!({"plugin": "playerone.night-theme", "version": "1.0.0", "pr": pr, "listed": false}));
+        assert_eq!(args(&calls, "github"), vec![json!({"login": SCRIPTED_LOGIN})]);
+        assert!(calls.iter().all(|c| !c.contains("gho_")), "a token reached the page");
+
+        // The Marketplace looks at its pull request.
+        w.publish(&json!({"check": {"plugin": "playerone.night-theme", "pr": pr}}));
+        let c = args(&until(&w, "publishCheck"), "publishCheck");
+        assert_eq!(c[0], json!({"plugin": "playerone.night-theme", "state": "open", "checked": false, "problems": []}));
+
+        // An update that fails on the upload says why; trying again carries on.
+        gh.fault(Fault { method: "POST", path: "/assets", status: Some(500), apply: false, times: 3 });
+        start(&w, "1.0.1", false);
+        let p = args(&until(&w, "github"), "publish");
+        let last = p.last().unwrap();
+        assert_eq!((last["step"].as_str(), last["outcome"].is_null()), (Some("upload"), true));
+        assert!(last["error"].as_str().unwrap().contains("GitHub"), "{last}");
+        start(&w, "1.0.1", false);
+        let p = args(&until(&w, "github"), "publish");
+        assert_eq!(p.last().unwrap()["outcome"], json!({"plugin": "playerone.night-theme", "version": "1.0.1", "pr": null, "listed": false}));
+        assert_eq!(p.last().unwrap()["done"], json!(["signIn", "repo", "upload"]));
+
+        // Closed mid-way: nothing more is said, and Publish again finishes it.
+        start(&w, "1.0.2", false);
+        w.publish(&json!("cancel"));
+        let calls = until(&w, "github");
+        assert!(args(&calls, "publish").iter().all(|p| p["outcome"].is_null()));
+        start(&w, "1.0.2", false);
+        assert_eq!(args(&until(&w, "github"), "publish").last().unwrap()["outcome"]["version"], "1.0.2");
+
+        // Sign out deletes the token file.
+        w.github(&json!("signout"));
+        assert_eq!(args(&w.poll(), "github"), vec![Value::Null]);
+        assert!(!dir.path().join("github.json").exists());
+    }
+
+    #[test]
+    fn bad_starts_and_checks_are_dropped() {
+        assert!(job_of(&json!({"file": theme(), "version": "1.0"})).is_none());
+        assert!(job_of(&json!({"file": theme(), "version": "1.0.0-rc.1"})).is_none());
+        assert!(job_of(&json!({"file": {"label": "x"}, "version": "1.0.0"})).is_none());
+        let j = job_of(&json!({"file": theme(), "version": "1.2.3"})).unwrap();
+        assert_eq!((j.version.as_str(), j.first), ("1.2.3", false));
+        let gh = Arc::new(FakeGitHub::scripted());
+        let dir = tempfile::tempdir().unwrap();
+        let w = Worker::with(dir.path(), Box::new(Shared(gh.clone())), |_| {});
+        w.publish(&json!({"check": {"plugin": "bad id!", "pr": 1}}));
+        w.publish(&json!({"start": {"file": theme(), "version": "x"}}));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(w.poll().is_empty());
+        assert!(gh.calls().is_empty());
     }
 }
