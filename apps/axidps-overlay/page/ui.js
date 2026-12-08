@@ -1752,7 +1752,7 @@ const nameBar = (col, frac, me) => rowStyle() === "row" ? "none" : rowBar(col, f
 function nameCell(p, frac) {
   const col = profCol(p.prof);
   return `<td class="l name" data-tip="${esc(p.account)}" style="border-left-color:${col};--pc:${col};background:${nameBar(col, frac, p.me)}">` +
-    `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}${esc(p.name)}</td>`;
+    `${p.spec ? `<img class="spec" src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}${esc(p.name)}</td>`;
 }
 
 // ---- table columns: their order and widths, dragged in Arrange ----
@@ -2607,11 +2607,11 @@ defineWindow({
       const frac = (Math.max(0, r.v) / top * 100).toFixed(1);
       const col = r.prof !== undefined ? profCol(r.prof) : v.col;
       const lead = r.icon !== undefined ? iconImg(r.icon)
-        : r.spec ? `<img class="sk" src="icons/${encodeURIComponent(r.spec)}.png" alt="">` : "";
+        : r.spec ? `<img class="sk spec" src="icons/${encodeURIComponent(r.spec)}.png" alt="">` : "";
       const sel = v.pick && r.icon !== undefined;
       const on = v.pick ? sel && r.icon === pick : r.panel && r.icon === w.pin;
       return `<tr class="p${on ? " sel" : ""}"${sel ? ` data-skill="${r.icon}"` : ""}${r.panel ? ` data-panel="${r.icon}"` : ""}${rowAttr(col, frac)}>` +
-        `<td class="l name" style="border-left-color:${col};background:${nameBar(col, frac)}">` +
+        `<td class="l name" style="border-left-color:${col};--pc:${col};background:${nameBar(col, frac, false)}">` +
         `${lead}${esc(r.name)}</td>` + r.cells.map(c => `<td>${esc(c)}</td>`).join("") + `</tr>`;
     }).join("");
     if (relayout) {
@@ -3024,7 +3024,7 @@ function renderCustom(w) {
       return `<div class="bl${p.me ? " me" : ""}" data-acct="${esc(p.account)}" data-tip="${esc(p.account)}" style="border-left-color:${col};--pc:${col};` +
         `background:${rowBar(col, frac(r), theme, rowStyle(), p.me)}"><span class="n">` +
         `${rk ? `<span class="rk">${p.subgroup && spec.rows === "both" ? "" : r.rank || w.offset + i + 1}</span>` : ""}` +
-        `${p.spec ? `<img src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}` +
+        `${p.spec ? `<img class="spec" src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}` +
         `${esc(p.subgroup ? groupName(p, spec.nameMax) : axidpsCustom.shortName(p.name, spec.nameMax))}</span>` +
         `<span class="v${part(s, p) ? " part" : ""}">${esc(barText(spec.stats, r, p, view))}</span></div>`;
     }).join("") + blanks;

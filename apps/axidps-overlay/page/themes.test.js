@@ -450,3 +450,12 @@ test("a one-colour bar with no colour falls back to class; a faded gradient fade
   assert.match(g.fx.vars["--blood-end"], /^#/);
   assert.ok(!Th.FX_CLASSES.includes("fx-mebright"));
 });
+
+test("hidden icons hide spec icons only", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.strictEqual((ui.match(/<img class="(?:sk )?spec" src="icons\//g) || []).length, 3, "every spec icon in a name cell has class spec");
+  assert.doesNotMatch(ui, /<img (?:class="sk" )?src="icons\/\$\{encodeURIComponent\((?:p|r)\.spec\)/);
+  assert.match(html, /body\.fx-noicons td\.name img\.spec, body\.fx-noicons \.bl \.n img\.spec \{ display: none; \}/);
+  assert.doesNotMatch(html, /fx-noicons td\.name img,/);
+});

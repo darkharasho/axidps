@@ -110,8 +110,8 @@
     background-position: calc(var(--gw, 0px) * .18 - var(--gx, 0px)) 0; }
   /* names "class": names in their class colour (ui.js sets --pc beside the edge colour). */
   body.fx-names td.name, body.fx-names .bl .n { color: var(--pc); }
-  /* icons "hidden": no spec icons. */
-  body.fx-noicons td.name img, body.fx-noicons .bl .n img { display: none; }
+  /* icons "hidden": no spec icons (skill and boon icons stay). */
+  body.fx-noicons td.name img.spec, body.fx-noicons .bl .n img.spec { display: none; }
   /* meName: your own name in another colour token. */
   body.fx-mename tr.me td.name, body.fx-mename .bl.me .n { color: var(--me-name); }
   /* bars "blood": the stops (--blood-*) burn brighter on your own row, where the text turns bold
