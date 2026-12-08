@@ -905,8 +905,9 @@
         }
       }
       case "cursors": {
-        const kinds = ["pick", "migrate", "action", "rename"].filter(k => own(m, k));
+        const kinds = ["pick", "migrate", "action", "rename", "preview"].filter(k => own(m, k));
         if (kinds.length !== 1) return false;
+        if (kinds[0] === "preview") return m.preview === null || (typeof m.preview === "string" && m.preview.length <= 40);
         if (kinds[0] === "rename") {
           const r = m.rename;
           return !!r && typeof r === "object" && typeof r.set === "string" && r.set.startsWith("folder:")
@@ -2161,6 +2162,7 @@
           // A pick goes on rebuilt: set, colour and size only.
           const pick = own(m, "pick") ? {set: m.pick.set, colour: m.pick.colour, size: m.pick.size} : null;
           const rename = own(m, "rename") ? {set: m.rename.set, name: m.rename.name} : null;
+          if (own(m, "preview")) { env.toHost(JSON.stringify({cursors: {preview: m.preview}})); break; }
           env.toHost(JSON.stringify({cursors: pick ? {pick} : rename ? {rename}
             : own(m, "migrate") ? {migrate: m.migrate} : {action: m.action}}));
           break;

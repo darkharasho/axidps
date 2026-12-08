@@ -1893,6 +1893,10 @@ test("cursors messages: pick, migrate and actions are checked", () => {
   assert.strictEqual(ok({ migrate: { a: "x".repeat(17000) } }), false);
   for (const a of ["import", "open", "refresh", "add", "more"]) assert.strictEqual(ok({ action: a }), true);
   assert.strictEqual(ok({ action: "nope" }), false);
+  assert.strictEqual(ok({ preview: "Attack" }), true);
+  assert.strictEqual(ok({ preview: null }), true);
+  assert.strictEqual(ok({ preview: 5 }), false);
+  assert.strictEqual(ok({ preview: "x".repeat(41) }), false);
   assert.strictEqual(ok({ rename: { set: "folder:A", name: "B" } }), true);
   assert.strictEqual(ok({ rename: { set: "p.x", name: "B" } }), false, "only folder sets");
   assert.strictEqual(ok({ rename: { set: "folder:A", name: "" } }), false);
@@ -1920,6 +1924,8 @@ test("cursors: more opens the store; a pick goes to the host", () => {
   assert.deepStrictEqual(JSON.parse(sent[2]), { cursors: { pick: { set: "p.x", colour: "white", size: 64 } } });
   h.handle(real, { axidps: 1, type: "cursors", rename: { set: "folder:A", name: "B", extra: 1 } });
   assert.deepStrictEqual(JSON.parse(sent[3]), { cursors: { rename: { set: "folder:A", name: "B" } } });
+  h.handle(real, { axidps: 1, type: "cursors", preview: "Attack" });
+  assert.deepStrictEqual(JSON.parse(sent[4]), { cursors: { preview: "Attack" } });
 });
 
 test("cursors: only a bundled plugin naming the permission reaches the host", () => {

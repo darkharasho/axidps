@@ -82,10 +82,12 @@
     renderSets();
 
     const size = settings.size;
+    // In the game the real cursor turns into the spot's (cursors.preview); in a plain browser the
+    // CSS cursor does it.
     $("spots").innerHTML = TRY.map(n => {
       const t = thumbOf(n);
-      return `<div class="spot" data-spot>${t ? `<img class="pic" src="${esc(t)}" alt="">` : `<span class="q">?</span>`}<span>${esc(n)}</span>` +
-        (t ? `<img class="follow" src="${esc(t)}" alt="" style="width:${size}px;height:${size}px">` : "") + `</div>`;
+      return `<div class="spot" data-spot="${esc(n)}"${t ? ` style="cursor:url('${esc(t)}') 0 0, auto"` : ""}>` +
+        `${t ? `<img class="pic" src="${esc(t)}" alt="">` : `<span class="q">?</span>`}<span>${esc(n)}</span></div>`;
     }).join("");
 
     const ch = chosenNow();
@@ -260,19 +262,22 @@
     }
   });
 
-  // Try it: the cursor follows the mouse inside a spot, at the chosen size.
+  // Try it: while the mouse is on a spot the game's cursor is that one, at the chosen size. The
+  // host ends it by itself unless asked again, so it's asked again while the mouse stays.
+  const PREVIEW_AGAIN_MS = 500;
+  let previewing = null, previewAt = 0;
+  function preview(name) {
+    const now = Date.now();
+    if (name === previewing && (!name || now - previewAt < PREVIEW_AGAIN_MS)) return;
+    previewing = name; previewAt = now;
+    axidps.cursors.preview(name);
+  }
   document.addEventListener("mousemove", e => {
-    for (const sp of document.querySelectorAll("[data-spot]")) {
-      const r = sp.getBoundingClientRect();
-      const inside = e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
-      const f = sp.querySelector(".follow");
-      sp.classList.toggle("over", inside && !!f);
-      if (inside && f) { f.style.left = (e.clientX - r.left) + "px"; f.style.top = (e.clientY - r.top) + "px"; }
-    }
+    const sp = e.target.closest && e.target.closest("[data-spot]");
+    preview(sp ? sp.dataset.spot : null);
   });
-  document.addEventListener("mouseleave", () => {
-    for (const sp of document.querySelectorAll("[data-spot]")) sp.classList.remove("over");
-  });
+  document.addEventListener("mouseleave", () => preview(null));
+  window.addEventListener("blur", () => preview(null));
 
   axidps.on("settings", raw => {
     const first = settings === null;

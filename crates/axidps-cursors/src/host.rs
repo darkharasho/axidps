@@ -52,6 +52,9 @@ pub fn game_dir_from_app_json(config: &Path) -> Option<PathBuf> {
 const FOLDER_CHECK_MS: u64 = 1000;
 /// How often Custom Cursors is looked for (its setup, and whether Nexus loads it).
 const CC_CHECK_MS: u64 = 5000;
+/// A Try it preview ends this long after the page last asked for it (the page asks again while
+/// the mouse stays on a spot), so a page that goes away can't leave it on.
+const PREVIEW_MS: u64 = 1500;
 /// Thumb sides: cards, colours and the game's pictures; the chosen set's 24 cursors.
 const SMALL: u32 = 32;
 const LARGE: u32 = 64;
@@ -71,7 +74,13 @@ pub struct Cursors {
     /// Per name, the 32 px picture of the first `TABLE` id for it that's been seen.
     game: Vec<Option<String>>,
     pick: Option<Pick>,
+    /// The pick's replacements.
     entries: Vec<wire::Entry>,
+    /// What the file holds: `entries`, or a Try it preview's while one is on.
+    written: Vec<wire::Entry>,
+    /// Try it: every game cursor shows this name's cursor until the time (ms), so the real
+    /// cursor over the page is the one being tried. Its replacements, when there's a picture.
+    preview: Option<(usize, u64, Option<Vec<wire::Entry>>)>,
     /// Why a name's file couldn't be used, by name.
     problems: BTreeMap<String, String>,
     /// The enabled plugins' cursor packs.
@@ -110,6 +119,8 @@ impl Cursors {
             game: vec![None; NAMES.len()],
             pick: None,
             entries: Vec::new(),
+            written: Vec::new(),
+            preview: None,
             problems: BTreeMap::new(),
             packs: Vec::new(),
             sets: Vec::new(),
@@ -195,11 +206,41 @@ impl Cursors {
         self.problems = problems.into_iter()
             .filter_map(|(id, why)| Some((crate::names::name_of(id)?.to_string(), why)))
             .collect();
-        if entries != self.entries {
-            wire::write(&mut self.map, &entries, now_ms);
-            self.entries = entries;
+        self.entries = entries;
+        if let Some(n) = self.preview.as_ref().map(|p| p.0) {
+            let e = self.preview_entries(n);
+            if let Some(p) = self.preview.as_mut() {
+                p.2 = e;
+            }
         }
+        self.flush(now_ms);
         self.dirty = true;
+    }
+
+    /// Writes the replacements that should show now, when they differ from the file's.
+    fn flush(&mut self, now_ms: u64) {
+        let want = match &self.preview {
+            Some((_, _, Some(e))) => e.clone(),
+            _ => self.entries.clone(),
+        };
+        if want != self.written {
+            wire::write(&mut self.map, &want, now_ms);
+            self.written = want;
+        }
+    }
+
+    /// Every game cursor as name `n` of the picked set at its size, or as the game's own picture
+    /// of it (hotspot top left) when the set has none. None without a picture.
+    fn preview_entries(&self, n: usize) -> Option<Vec<wire::Entry>> {
+        let from_set = self.picked().and_then(|(set, colour, size)| {
+            sets::file_for(set, colour, n).and_then(|f| crate::choice::entry(0, &f.1, size, None).ok())
+        });
+        let base = from_set.or_else(|| {
+            self.seen.iter()
+                .find(|s| crate::names::TABLE.iter().any(|&(id, m)| m == n && id == s.id))
+                .map(|s| wire::Entry { id: 0, w: s.w, h: s.h, hot_x: 0, hot_y: 0, bgra: s.bgra.clone() })
+        })?;
+        Some(crate::names::TABLE.iter().map(|&(id, _)| wire::Entry { id, ..base.clone() }).collect())
     }
 
     /// Custom Cursors: a setup to import (`found`) and running in the game (`enabled`). The
@@ -332,6 +373,19 @@ impl Cursors {
             }
             return Some(self.state());
         }
+        if let Some(p) = v.get("preview") {
+            // Try it: on while the mouse is on a spot, off when it leaves. Nothing to tell the page.
+            let n = p.as_str().and_then(|name| NAMES.iter().position(|x| *x == name));
+            self.preview = match n {
+                Some(n) if self.preview.as_ref().is_some_and(|q| q.0 == n) => {
+                    self.preview.take().map(|(n, _, e)| (n, now_ms + PREVIEW_MS, e))
+                }
+                Some(n) => Some((n, now_ms + PREVIEW_MS, self.preview_entries(n))),
+                None => None,
+            };
+            self.flush(now_ms);
+            return None;
+        }
         if let Some(r) = v.get("rename").filter(|r| r.is_object()) {
             let from = r.get("set").and_then(Value::as_str)?.strip_prefix("folder:")?.to_string();
             let to = r.get("name").and_then(Value::as_str)?;
@@ -387,6 +441,10 @@ impl Cursors {
     /// saw and changes to the folder. Returns the state when the page should hear it.
     pub fn tick(&mut self, now_ms: u64) -> Option<String> {
         wire::heartbeat(&mut self.map, now_ms);
+        if self.preview.as_ref().is_some_and(|p| now_ms >= p.1) {
+            self.preview = None;
+            self.flush(now_ms);
+        }
         let mut grew = false;
         for s in wire::read_seen(&self.map) {
             if crate::names::name_of(s.id).is_none() && self.logged_unknown.insert(s.id) {
@@ -496,6 +554,32 @@ mod tests {
         assert_eq!(s["chosen"]["id"], "game");
         assert!(s["chosen"]["cursors"].as_array().unwrap().iter().all(|c| c["own"] == false));
         assert!(wire::read(&shm(&t), 3000).unwrap().1.is_empty());
+    }
+
+    #[test]
+    fn try_it_preview_shows_one_cursor_everywhere_then_ends() {
+        let mut t = setup(None);
+        put(t.c.folder(), "Mine/Attack.cur", &file(32, 255));
+        t.c.on_page(&json!({"pick": {"set": "folder:Mine", "colour": null, "size": 64}}), 1000);
+        assert!(t.c.on_page(&json!({"preview": "Attack"}), 1000).is_none(), "nothing to tell the page");
+        let (_, es) = wire::read(&shm(&t), 1000).unwrap();
+        assert_eq!(es.len(), TABLE.len(), "every game cursor shows Attack");
+        assert!(es.iter().any(|e| e.id == POINTER) && es.iter().all(|e| (e.w, e.hot_x) == (64, 4)));
+        // Asked again while the mouse stays: still on past the first deadline.
+        t.c.on_page(&json!({"preview": "Attack"}), 1000 + PREVIEW_MS - 1);
+        t.c.tick(1000 + PREVIEW_MS + 10);
+        assert_eq!(wire::read(&shm(&t), 1000 + PREVIEW_MS + 10).unwrap().1.len(), TABLE.len());
+        // Not asked again: it ends by itself, and the set's own replacements are back.
+        t.c.tick(1000 + 2 * PREVIEW_MS);
+        assert_eq!(wire::read(&shm(&t), 1000 + 2 * PREVIEW_MS).unwrap().1.iter().map(|e| e.id).collect::<Vec<_>>(), [ATTACK]);
+        // Leaving ends it at once; a name with no picture (unseen, not in the set) changes nothing.
+        t.c.on_page(&json!({"preview": "Attack"}), 5000);
+        t.c.on_page(&json!({"preview": null}), 5001);
+        assert_eq!(wire::read(&shm(&t), 5001).unwrap().1.len(), 1);
+        t.c.on_page(&json!({"preview": "Talk"}), 5002);
+        assert_eq!(wire::read(&shm(&t), 5002).unwrap().1.len(), 1);
+        t.c.on_page(&json!({"preview": "Nope"}), 5003);
+        assert_eq!(wire::read(&shm(&t), 5003).unwrap().1.len(), 1);
     }
 
     #[test]

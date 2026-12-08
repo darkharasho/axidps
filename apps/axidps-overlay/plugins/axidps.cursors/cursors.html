@@ -63,11 +63,6 @@
     justify-content: center; gap: 6px; color: rgba(255,255,255,.85); text-shadow: 0 1px 2px #000; }
   .spot:hover { background: rgba(0,0,0,.4); border-color: rgba(255,255,255,.2); }
   .spot .pic, .spot .q { width: 32px; height: 32px; line-height: 32px; }
-  /* The real cursor hides while the set's one follows the mouse. */
-  .spot.over { cursor: none; }
-  .spot .follow { position: absolute; left: 0; top: 0; pointer-events: none; display: none; }
-  .spot.over .follow { display: block; }
-  .spot.over .pic, .spot.over .q, .spot.over span { visibility: hidden; }
 
   /* Groups of rows */
   .group { background: var(--raise); border: var(--bw) solid var(--line); border-radius: var(--r); overflow: hidden; }
