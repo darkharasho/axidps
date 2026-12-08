@@ -17,8 +17,9 @@ and shows **Undo**, which puts the last set back.
   *N* sets** to see every set, and **Show fewer** to go back.
 - Type in **Search sets** to find a set by name. If nothing matches, it says "No set called
   "x". Look in the Marketplace".
-- Under **Try it**, hover each spot (Pointer, Attack, Interact, Talk, Hand, Text) to see that
-  cursor from the set you picked, without going in game.
+- Under **Try it**, hover each spot (Pointer, Attack, Interact, Talk, Hand, Text) and your
+  cursor turns into that one from the set you picked, so you can see it without finding it in
+  game. It goes back as soon as you move off.
 - A set that doesn't have a cursor leaves that one as the game's own. Open **See every cursor**
   to see all 24 and where each one comes from.
 
