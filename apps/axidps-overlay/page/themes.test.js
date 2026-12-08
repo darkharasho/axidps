@@ -60,6 +60,10 @@ const BEFORE = [
   return {...th, s};
 });
 
+const PROF_VARS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => "--prof-" + i);
+// A compiled s cut to the keys the old shape had (the new fields are tested below).
+const oldShape = (s, want) => Object.fromEntries(Object.keys(want).map(k => [k, s[k]]));
+const noProf = fx => ({classes: fx.classes, vars: Object.fromEntries(Object.entries(fx.vars).filter(([k]) => !k.startsWith("--prof-")))});
 const byId = id => Th.BUILTIN.find(f => f.id === id);
 const compiled = id => Th.compile(byId(id));
 
@@ -82,9 +86,10 @@ test("compile(midnight) gives today's THEMES[0] t, s and look", () => {
   assert.strictEqual(c.id, "midnight");
   assert.strictEqual(c.label, "Midnight");
   assert.deepStrictEqual(c.t, BEFORE[0].t);
-  assert.deepStrictEqual(c.s, BEFORE[0].s);
+  assert.deepStrictEqual(oldShape(c.s, BEFORE[0].s), BEFORE[0].s);
   assert.deepStrictEqual(c.look, BEFORE[0].look);
-  assert.deepStrictEqual(c.fx, {classes: [], vars: {}});
+  assert.deepStrictEqual(c.fx.classes, []);
+  assert.deepStrictEqual(Object.keys(c.fx.vars), PROF_VARS);
 });
 
 test("compile gives every built-in's t, s and look as before", () => {
@@ -93,12 +98,12 @@ test("compile gives every built-in's t, s and look as before", () => {
     assert.strictEqual(c.id, b.id);
     assert.strictEqual(c.label, b.label);
     assert.deepStrictEqual(c.t, b.t, b.id + " t");
-    assert.deepStrictEqual(c.s, b.s, b.id + " s");
+    assert.deepStrictEqual(oldShape(c.s, b.s), b.s, b.id + " s");
     assert.deepStrictEqual(c.look, b.look, b.id + " look");
   }
   // Only Obsidian and Break have effects.
   for (const id of ["midnight", "glass", "terminal", "ember", "verdant", "frost", "contrast"])
-    assert.deepStrictEqual(compiled(id).fx, {classes: [], vars: {}}, id);
+    assert.deepStrictEqual(noProf(compiled(id).fx), {classes: [], vars: {}}, id);
 });
 
 test("Obsidian: window light, lava edge, no name edge, your own name in accent-hi", () => {
@@ -177,7 +182,7 @@ test("compile never throws: garbage gives Midnight", () => {
   assert.strictEqual(c.s.fs, 12);
   assert.strictEqual(c.s.rows, "fill");
   assert.deepStrictEqual(c.look, [0.94, 1]);
-  assert.deepStrictEqual(c.fx, {classes: [], vars: {}});
+  assert.deepStrictEqual(noProf(c.fx), {classes: [], vars: {}});
 });
 
 test("labels pass through unchanged (ui.js escapes them where drawn)", () => {
@@ -195,7 +200,8 @@ test("applyFx: sets a theme's classes and variables and clears the last theme's"
   assert.strictEqual(vars.get("--blood-a"), "#1a0000");
   Th.applyFx(compiled("midnight").fx, body, style);
   assert.deepStrictEqual([...classes].filter(c => c.startsWith("fx-")), []);
-  assert.deepStrictEqual([...vars.keys()], ["--bg"]);
+  assert.deepStrictEqual([...vars.keys()].filter(k => !k.startsWith("--prof-")), ["--bg"]);
+  assert.strictEqual(vars.get("--prof-1"), "#72c1d9");
   assert.ok(classes.has("caps") && classes.has("bar-flat"), "other classes stay");
   // Every class and variable compile can make is one applyFx clears.
   for (const id of ["obsidian", "break"]) {
@@ -382,4 +388,33 @@ test("toPlugins diffs the look without the font data", () => {
   assert.doesNotMatch(fn, /JSON\.stringify\(lookOf\(\)\)/);
   assert.match(fn, /packFontGen/);
   assert.match(ui, /packFontList = axidpsThemes\.checkFonts\(fonts\);\s*packFontGen\+\+;/);
+});
+
+test("old bars map onto the new fields", () => {
+  const by = id => Th.compile(Th.BUILTIN.find(f => f.id === id)).s;
+  assert.deepStrictEqual([by("midnight").barColour, by("midnight").finish, by("midnight").meBar], ["class", "flat", "same"]);
+  assert.deepStrictEqual([by("obsidian").barColour, by("obsidian").finish], ["class", "glass"]);
+  assert.deepStrictEqual([by("break").barColour, by("break").strength, by("break").meBar], ["gradient", 1, "bright"]);
+  assert.strictEqual(by("midnight").strength, 56 / 255);
+  assert.strictEqual(by("obsidian").strength, 85 / 255);
+});
+
+test("format 2 keys", () => {
+  const f = Object.assign({}, Th.BUILTIN[0], {format: 2, barColour: "one", barOne: "#3A4A6A", finish: "glass",
+    barStrength: 0.5, meBar: "own", meBarColour: "#7a1a1a", names: "class", classColours: {thief: "#00ff00"},
+    effects: {icons: "hidden"}});
+  const c = Th.compile(f);
+  assert.deepStrictEqual([c.s.barColour, c.s.barOne, c.s.finish, c.s.strength, c.s.meBar, c.s.meBarColour, c.s.names],
+    ["one", "#3a4a6a", "glass", 0.5, "own", "#7a1a1a", "class"]);
+  assert.strictEqual(c.s.prof[5], "#00ff00");
+  assert.strictEqual(c.s.prof[1], "#72c1d9");
+  assert.strictEqual(c.s.prof[0], "#888");
+  for (const k of ["fx-noicons", "fx-names", "fx-meown"]) assert.ok(c.fx.classes.includes(k), k);
+  assert.strictEqual(c.fx.vars["--prof-5"], "#00ff00");
+  assert.strictEqual(c.fx.vars["--me-bar"], "#7a1a1a");
+  assert.strictEqual(c.s.bars, "glass");
+});
+
+test("every theme sets all nine --prof vars", () => {
+  for (const f of Th.BUILTIN) for (let i = 1; i <= 9; i++) assert.ok(Th.compile(f).fx.vars["--prof-" + i], f.id + i);
 });

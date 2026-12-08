@@ -105,11 +105,16 @@ const axidpsThemes = (() => {
   //   fx-mename (--me-name): meName, your own name in that token
   //   fx-blood (--blood-a/-b/-end, --blood-me-a/-me-b/-me-end): bars "blood"; your own row burns
   //     brighter and its text turns bold white
+  //   fx-noicons: effects.icons "hidden", no spec icons
+  //   fx-names: names "class", names in their class colour
+  //   fx-meown (--me-bar): meBar "own", your own bar in meBarColour
+  //   fx-mebright: reserved for meBar "bright" (Task 5's CSS); --prof-1..9: the class colours, always set
   //   fx-tsp (--tsp), fx-tscale (--tscale): titleSpacing (em) and titleScale, the window names
   const FX_CLASSES = ["fx-light", "fx-edge", "fx-seam", "fx-bleach", "fx-noedge", "fx-mename", "fx-blood",
-    "fx-tsp", "fx-tscale"];
+    "fx-tsp", "fx-tscale", "fx-noicons", "fx-names", "fx-meown", "fx-mebright"];
   const FX_VARS = ["--fx-light", "--fx-edge", "--fx-seam", "--fx-seam-line", "--me-name", "--blood-a", "--blood-b",
-    "--blood-end", "--blood-me-a", "--blood-me-b", "--blood-me-end", "--tsp", "--tscale"];
+    "--blood-end", "--blood-me-a", "--blood-me-b", "--blood-me-end", "--tsp", "--tscale", "--me-bar",
+    "--prof-1", "--prof-2", "--prof-3", "--prof-4", "--prof-5", "--prof-6", "--prof-7", "--prof-8", "--prof-9"];
   // Numeric fields: [s key, default (Midnight's), lo, hi], the ranges theme.rs clamps to.
   const NUMBERS = {size: ["fs", 12, 10, 15], corners: ["r", 10, 0, 16], controlCorners: ["rs", 6, 0, 10],
     border: ["bw", 1, 0, 2], rowHeight: ["rh", 21, 16, 26], titleHeight: ["bh", 32, 22, 40]};
@@ -173,14 +178,20 @@ const axidpsThemes = (() => {
         "--fx-seam-line": line || (s.bar === "line" ? "var(--accent-line)" : "var(--line)")});
     }
     if (e.icons === "bleach") on("fx-bleach");
+    if (e.icons === "hidden") on("fx-noicons");
+    if (s.names === "class") on("fx-names");
+    if (s.meBar === "own" && s.meBarColour) on("fx-meown", {"--me-bar": s.meBarColour});
     if (file.nameEdge === false) on("fx-noedge");
     if (typeof file.meName === "string" && TOKENS.includes(file.meName)) on("fx-mename", {"--me-name": `var(--${file.meName})`});
-    if (s.bars === "blood") {
+    if (s.barColour === "gradient") {
       const b = isObj(file.blood) && BLOOD.every(([k]) => isHex(file.blood[k])) ? file.blood : bloodStops(t);
-      on("fx-blood", Object.fromEntries(BLOOD.map(([k, v]) => [v, b[k].toLowerCase()])));
+      // Your own row's stops differ only with meBar "bright"; otherwise it burns like the rest.
+      const stops = s.meBar === "bright" ? b : {...b, meFrom: b.from, meTo: b.to, meEnd: b.end};
+      on("fx-blood", Object.fromEntries(BLOOD.map(([k, v]) => [v, stops[k].toLowerCase()])));
     }
     if (isNum(file.titleSpacing)) on("fx-tsp", {"--tsp": cssNum(clamp(file.titleSpacing, 0, 0.4)) + "em"});
     if (isNum(file.titleScale)) on("fx-tscale", {"--tscale": String(clamp(file.titleScale, 0.8, 1.4))});
+    for (let i = 1; i <= 9; i++) vars["--prof-" + i] = s.prof[i];
     return {classes, vars};
   }
 
@@ -208,7 +219,28 @@ const axidpsThemes = (() => {
     s.bar = pick(file.titleBar, ["flat", "fill", "line"]);
     s.rows = pick(file.rows, ["fill", "line", "row"]);
     if (file.caps === true) s.caps = true;
-    s.bars = pick(file.bars, ["plain", "glass", "blood"]);
+    // Format 2 keys, else the old `bars` (plain, glass, blood) mapped onto them.
+    const lower = v => (isHex(v) ? v.toLowerCase() : null);
+    const bars = pick(file.bars, ["plain", "glass", "blood"]);
+    const f2 = file.format === 2;
+    if (f2) {
+      s.barColour = pick(file.barColour, ["class", "one", "gradient"]);
+      s.finish = pick(file.finish, ["flat", "glass"]);
+    } else {
+      s.barColour = bars === "blood" ? "gradient" : "class";
+      s.finish = bars === "glass" ? "glass" : "flat";
+    }
+    s.strength = f2 && isNum(file.barStrength) ? clamp(file.barStrength, 0, 1)
+      : s.barColour === "gradient" ? 1 : s.finish === "glass" ? GLASS_STRENGTH : FLAT_STRENGTH;
+    s.barOne = f2 ? lower(file.barOne) : null;
+    s.meBar = f2 && ["same", "bright", "own"].includes(file.meBar) ? file.meBar : s.barColour === "gradient" ? "bright" : "same";
+    s.meBarColour = f2 ? lower(file.meBarColour) : null;
+    if (s.meBar === "own" && !s.meBarColour) s.meBar = "same";
+    s.names = f2 && file.names === "class" ? "class" : "text";
+    const cc = f2 && isObj(file.classColours) ? file.classColours : {};
+    s.prof = ["#888", ...CLASSES.map((n, i) => lower(cc[n]) || DEFAULT_CLASS[i])];
+    // Kept until Task 5 moves ui.js and hub-model.js onto the fields above.
+    s.bars = s.barColour === "gradient" ? "blood" : s.finish === "glass" ? "glass" : "plain";
     const l = isObj(file.look) ? file.look : {};
     const look = [isNum(l.opacity) ? clamp(l.opacity, 0.2, 1) : 0.94, isNum(l.blur) ? clamp(Math.round(l.blur), 0, 3) : 1];
     const label = typeof file.label === "string" && file.label ? file.label : file.id;
