@@ -158,7 +158,16 @@ const axidpsThemeEdit = (() => {
   // ---- fix it ---------------------------------------------------------------------------------
   const PROBLEM = /^contrast: (.+?) on (.+) is ([\d.]+):1, needs ([\d.]+):1$/;
   const TEXTS = ["text", "dim", "title", "faint"];
-  const problems = f => { const r = check(JSON.stringify(f), []); return r.ok ? [] : r.problems; };
+  // The check's problems for a file; fixIt keeps answers by file text while it runs (it asks about
+  // the same candidates many times).
+  let memo = null;
+  function problems(f) {
+    const text = JSON.stringify(f), hit = memo && memo.get(text);
+    if (hit) return hit;
+    const r = check(text, []), out = r.ok ? [] : r.problems;
+    if (memo) memo.set(text, out);
+    return out;
+  }
   // The bar strength the check uses.
   function strengthOf(f) {
     const m = barModel(f);
@@ -184,48 +193,86 @@ const axidpsThemeEdit = (() => {
   }
   // Problems drawn on a bar mixed in at the bar strength.
   const onBar = on => / bar$|^barOne$|^its bar$|^blood$/.test(on);
+  // Lower the bar strength in 0.05 steps (floor 0.2, format 2 only) until `gone`; if even the floor
+  // doesn't do it, the strength stays as it was.
   function lowerStrength(f, gone) {
-    if (f.format !== 2) return f;
-    for (let s = strengthOf(f); s > 0.2 && !gone(f);) {
+    if (f.format !== 2) return null;
+    for (let s = strengthOf(f), g = f; s > 0.2;) {
       s = Math.max(0.2, round((s - 0.05) * 100) / 100);
-      f = set(f, "barStrength", s);
+      g = set(g, "barStrength", s);
+      if (gone(g)) return g;
     }
-    return f;
+    return null;
   }
-  // Move the colour at `path` in lightness, away from `ref` first, by the smallest step that passes.
+  // Move the colour at `path` in lightness, away from `ref` first, by the smallest step that passes;
+  // null when no step does.
+  // Steps of 4%, then back 1% at a time to the smallest that still passes.
   function moveUntil(f, path, ref, gone) {
     const start = lower(get(f, path)), l0 = lum(start), first = lum(start) >= lum(ref) ? 1 : -1;
-    let best = null;
+    const at = l => set(f, path, withL(start, l));
     for (const d of [first, -first]) {
-      for (let k = 1; k <= 100; k++) {
-        const l = l0 + d * k * 0.01, g = set(f, path, withL(start, l));
-        if (gone(g)) return g;
-        if (l <= 0 || l >= 1) { best = best || g; break; }
+      for (let k = 4; k < 104; k += 4) {
+        const l = l0 + d * Math.min(k, 100) * 0.01;
+        let g = at(l);
+        if (!gone(g)) { if (l <= 0 || l >= 1) break; continue; }
+        for (let j = k - 1; j > k - 4 && gone(at(l0 + d * j * 0.01)); j--) g = at(l0 + d * j * 0.01);
+        return g;
       }
     }
-    return best || f;
+    return null;
   }
-  // Fix the first problem; returns the new file.
-  function fixOne(f, problem) {
-    const [, fg, on] = PROBLEM.exec(problem), key = `contrast: ${fg} on ${on} is `;
-    const gone = g => !problems(g).some(q => q.startsWith(key));
-    if (onBar(on)) { f = lowerStrength(f, gone); if (gone(f)) return f; }
+  // A problem's identity: a contrast line without its ratio, anything else as it is.
+  const keyOf = q => { const m = PROBLEM.exec(q); return m ? `contrast: ${m[1]} on ${m[2]} is ` : q; };
+  // Fix one problem without adding any: the new file, or null when it can't be. `deep`: when no
+  // single move does it, a move that fixes it but adds problems, then a strict pass over those,
+  // counts as one step if together they add none.
+  function fixOne(f, problem, deep) {
+    const key = keyOf(problem), had = new Set(problems(f).map(keyOf));
+    const clean = g => { const ks = problems(g).map(keyOf); return !ks.includes(key) && ks.every(k => had.has(k)); };
+    const strict = tryFix(f, problem, clean);
+    if (strict || !deep) return strict;
+    const loose = tryFix(f, problem, g => !problems(g).some(q => keyOf(q) === key));
+    const after = loose && run(loose, false, k => !had.has(k));
+    return after && clean(after) ? after : null;
+  }
+  function tryFix(f, problem, gone) {
+    const [, fg, on] = PROBLEM.exec(problem);
+    const weaker = onBar(on) ? lowerStrength(f, gone) : null;
+    if (weaker) return weaker;
+    // Then the colour, at the strength the file had; failing that, at the floor (a class name on its
+    // own bar at full strength needs both).
+    const moved = moveColour(f, fg, on, gone);
+    if (moved || !weakest(f, on)) return moved;
+    return moveColour(weakest(f, on), fg, on, gone);
+  }
+  const weakest = (f, on) => (onBar(on) && f.format === 2 && strengthOf(f) > 0.2 ? set(f, "barStrength", 0.2) : null);
+  function moveColour(f, fg, on, gone) {
     // The derived gradient stops and default class colours become the file's own to move.
     if (/^blood\./.test(on) || on === "blood") f = set(f, "blood", blood6(f));
     const {path, ref} = knob(f, fg, on);
     if (path.startsWith("classColours.")) f = set(f, path, profColour(f, path.slice(13)));
     return moveUntil(f, path, ref, gone);
   }
-  // The file with every contrast problem fixed by moving only the colours the check names (and
-  // first lowering the bar strength for problems on bars).
+  // The file with its contrast problems fixed by moving only the colours the check names (first
+  // lowering the bar strength for problems on bars). Each step fixes one problem and adds none; a
+  // problem no step fixes is left as it is. Never returns a file with more problems than it got.
   function fixIt(file) {
-    let f = clone(file);
-    for (let i = 0; i < 80; i++) {
-      const p = problems(f).find(q => PROBLEM.test(q));
+    memo = new Map();
+    try {
+      const f = run(clone(file), true);
+      return problems(f).length > problems(file).length ? clone(file) : f;
+    } finally { memo = null; }
+  }
+  // Fix problems one at a time (only those `want` picks by key), skipping any that can't be.
+  function run(f, deep, want) {
+    const skipped = new Set();
+    for (let i = 0; i < 200; i++) {
+      // Problems on bars first: lowering the strength makes room for the colour moves after.
+      const open = problems(f).filter(q => PROBLEM.test(q) && !skipped.has(keyOf(q)) && (!want || want(keyOf(q))));
+      const p = open.find(q => onBar(PROBLEM.exec(q)[2])) || open[0];
       if (!p) break;
-      const next = fixOne(f, p);
-      if (JSON.stringify(next) === JSON.stringify(f)) break;
-      f = next;
+      const next = fixOne(f, p, deep);
+      if (next) f = next; else skipped.add(keyOf(p));
     }
     return f;
   }
@@ -284,8 +331,9 @@ const axidpsThemeEdit = (() => {
   }
   function fromCode(text) {
     const notCode = "That isn't a theme code.";
-    const m = /^axidps-theme:(\d+):([A-Za-z0-9_-]+)$/.exec(String(text == null ? "" : text).trim());
-    if (!m) return {error: notCode};
+    // Codes pasted from chat may be wrapped over lines.
+    const m = /^axidps-theme:(\d+):([A-Za-z0-9_-]+)$/.exec(String(text == null ? "" : text).replace(/\s+/g, ""));
+    if (!m || Number(m[1]) < CODE_VERSION) return {error: notCode};
     if (Number(m[1]) > CODE_VERSION) return {error: "That theme needs a newer AxiDPS."};
     let o;
     try { o = JSON.parse(b64d(m[2])); } catch (e) { return {error: notCode}; }

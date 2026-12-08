@@ -277,3 +277,56 @@ test("bumpPatch", () => {
   assert.strictEqual(E.bumpPatch("2.3.9"), "2.3.10");
   assert.strictEqual(E.bumpPatch("nope"), "1.0.0");
 });
+
+test("fixIt never makes a theme worse (repro)", () => {
+  const f = withColours(Object.assign(midnight(), {format: 2, barColour: "one", barOne: "#e0e0ff", barStrength: 1}),
+    {faint: "#2a2d33", raise: "#808080"});
+  const before = ok(f).problems, g = E.fixIt(f), after = ok(g).ok ? [] : ok(g).problems;
+  assert.ok(after.length < before.length, JSON.stringify(after));
+  // Text on the bars is fixed by strength; text stays readable on the background.
+  assert.ok(!after.some(q => q.startsWith("contrast: text on barOne")), JSON.stringify(after));
+  assert.ok(!after.some(q => q.startsWith("contrast: text on bg")), JSON.stringify(after));
+  assert.strictEqual(g.colours.raise, "#808080");
+});
+
+test("fixIt keeps the strength when the floor doesn't help", () => {
+  // A guardian name as dark as the background: a weaker bar can't help, so the strength stays at 1
+  // and the colour moves.
+  const f = Object.assign(midnight(), {format: 2, barColour: "one", barOne: "#1c2028", barStrength: 1, names: "class",
+    classColours: {guardian: "#14171d"}});
+  assert.ok(ok(f).problems.includes("contrast: guardian on barOne is 1.0:1, needs 4.5:1"), JSON.stringify(ok(f).problems));
+  const g = E.fixIt(f);
+  assert.ok(ok(g).ok, JSON.stringify(ok(g).problems));
+  assert.strictEqual(g.barStrength, 1);
+});
+
+test("fixIt on random format 2 themes: never more problems", () => {
+  let seed = 12345;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const any = list => list[Math.floor(rnd() * list.length)];
+  const colour = () => hsl(rnd() * 360, rnd(), any([0.05, 0.2, 0.5, 0.8, 0.95]) + rnd() * 0.05);
+  let improved = 0;
+  for (let i = 0; i < 300; i++) {
+    const base = any(B.BUILTIN.filter(f => !f.bars));
+    const c = rnd() < 0.5 ? E.fillIn(colour(), colour()) : Object.assign({}, base.colours);
+    for (const k of ["text", "dim", "faint", "raise"]) if (rnd() < 0.3) c[k] = colour();
+    const f = Object.assign(JSON.parse(JSON.stringify(base)), {format: 2, colours: c,
+      barColour: any(["one", "class", "gradient"]), barStrength: any([0.3, 0.6, 1]), names: any(["class", "text"]),
+      meBar: any(["own", "bright", "same"])});
+    if (f.barColour === "one") f.barOne = colour();
+    if (f.meBar === "own") f.meBarColour = colour();
+    const before = ok(f).ok ? 0 : ok(f).problems.length;
+    const g = E.fixIt(f), after = ok(g).ok ? 0 : ok(g).problems.length;
+    assert.ok(after <= before, i + " " + before + " -> " + after);
+    if (after < before) improved++;
+  }
+  assert.ok(improved > 100, String(improved));
+});
+
+test("codes survive line breaks; version must be 1", () => {
+  const code = E.toCode(midnight());
+  const wrapped = code.slice(0, 20) + "\n  " + code.slice(20, 50) + " \r\n" + code.slice(50);
+  assert.deepStrictEqual(E.fromCode(wrapped).file, midnight());
+  assert.strictEqual(E.fromCode(code.replace(":1:", ":0:")).error, "That isn't a theme code.");
+  assert.strictEqual(E.fromCode(code.replace(":1:", ":2:")).error, "That theme needs a newer AxiDPS.");
+});
