@@ -67,6 +67,9 @@ pub const MAX_THEME_BYTES: usize = 8 * 1024;
 
 /// Text on a surface needs this contrast ratio (WCAG AA for normal text).
 const TEXT_CONTRAST: f64 = 4.5;
+/// Class-coloured names on their own class bar need this much (large-text level: the bar
+/// behind is the same hue, so a name only has to stand apart, not read as body text).
+const BAR_NAME_CONTRAST: f64 = 3.0;
 /// `faint` (hints, empty states) on `bg` needs this much.
 const FAINT_CONTRAST: f64 = 3.0;
 
@@ -347,11 +350,13 @@ pub fn check_theme(bytes: &[u8], pack_fonts: &[String]) -> Result<Checked, Vec<S
             FAINT_CONTRAST,
         );
         let blood_ok = o.get("blood").is_none() || blood.is_some();
+        let mut gradient = None;
         if blood_bars && blood_ok {
             let b = match &blood {
                 Some(b) => b.clone(),
                 None => blood_from(&col("accent"), &col("accent-line")),
             };
+            gradient = Some(b.clone());
             let stop = |k: &str| b[k].as_str().unwrap_or_default().to_owned();
             for k in ["from", "to"] {
                 floor(
@@ -374,27 +379,68 @@ pub fn check_theme(bytes: &[u8], pack_fonts: &[String]) -> Result<Checked, Vec<S
                 );
             }
         }
+        let class_bars = v2 && matches!(bar_colour, None | Some("class"));
+        let cls = |i: usize| -> String {
+            class_colours
+                .get(CLASSES[i])
+                .and_then(Value::as_str)
+                .unwrap_or(DEFAULT_CLASS[i])
+                .to_owned()
+        };
+        // Class and one bars mix in at the theme's strength (or its finish's); gradient at full.
+        let s = t.get("barStrength").and_then(Value::as_f64).unwrap_or_else(|| {
+            if !matches!(bar_colour, Some("class" | "one") | None) {
+                1.0
+            } else if o.get("finish").and_then(Value::as_str) == Some("glass") {
+                GLASS_STRENGTH
+            } else {
+                FLAT_STRENGTH
+            }
+        });
+        let mix = |c: &str| bar_mix(&col("bg"), c, s);
         if bar_colour == Some("one")
             && let Some(one) = &bar_one
         {
-            let s = t.get("barStrength").and_then(Value::as_f64).unwrap_or_else(|| {
-                if o.get("finish").and_then(Value::as_str) == Some("glass") {
-                    GLASS_STRENGTH
-                } else {
-                    FLAT_STRENGTH
+            floor(&mut out, "text", "barOne", &col("text"), &mix(one), TEXT_CONTRAST);
+        }
+        if class_bars {
+            for (i, name) in CLASSES.iter().enumerate() {
+                let (bar, bg) = (mix(&cls(i)), format!("{name} bar"));
+                floor(&mut out, "text", &bg, &col("text"), &bar, TEXT_CONTRAST);
+            }
+        }
+        if me_bar == Some("bright") {
+            if bar_colour == Some("one")
+                && let Some(one) = &bar_one
+            {
+                let (bar, bg) = (mix(&bright(one)), "your bright bar");
+                floor(&mut out, "text", bg, &col("text"), &bar, TEXT_CONTRAST);
+            } else if class_bars {
+                for (i, name) in CLASSES.iter().enumerate() {
+                    let bar = mix(&bright(&cls(i)));
+                    let bg = format!("your bright {name} bar");
+                    floor(&mut out, "text", &bg, &col("text"), &bar, TEXT_CONTRAST);
                 }
-            });
-            let mix = bar_mix(&col("bg"), one, s);
-            floor(&mut out, "text", "barOne", &col("text"), &mix, TEXT_CONTRAST);
+            }
         }
         if v2 && o.get("names").and_then(Value::as_str) == Some("class") {
             for (i, name) in CLASSES.iter().enumerate() {
-                let fg = class_colours
-                    .get(*name)
-                    .and_then(Value::as_str)
-                    .unwrap_or(DEFAULT_CLASS[i]);
                 for bg in ["bg", "raise"] {
-                    floor(&mut out, name, bg, fg, &col(bg), TEXT_CONTRAST);
+                    floor(&mut out, name, bg, &cls(i), &col(bg), TEXT_CONTRAST);
+                }
+            }
+            for (i, name) in CLASSES.iter().enumerate() {
+                let fg = cls(i);
+                if bar_colour == Some("one") {
+                    if let Some(one) = &bar_one {
+                        floor(&mut out, name, "barOne", &fg, &mix(one), TEXT_CONTRAST);
+                    }
+                } else if class_bars {
+                    floor(&mut out, name, "its bar", &fg, &mix(&fg), BAR_NAME_CONTRAST);
+                } else if let Some(b) = &gradient {
+                    let stop = |k: &str| mix(b[k].as_str().unwrap_or_default());
+                    let low = contrast(&fg, &stop("from")).min(contrast(&fg, &stop("to")));
+                    floor_ratio(&mut out, name, "blood", low, TEXT_CONTRAST);
                 }
             }
         }
@@ -457,6 +503,16 @@ pub fn bar_mix(bg: &str, colour: &str, strength: f64) -> String {
         (b + (c - b) * a + 0.5).floor().clamp(0.0, 255.0) as u8
     };
     hex([mix(0), mix(1), mix(2)])
+}
+
+/// Your own bar with `meBar` "bright": each channel lifted 35% of the way to white,
+/// `round(c + (255 - c) * 0.35)` with `round(x)` = `floor(x + 0.5)`. Lower-case `#rrggbb`.
+pub fn bright(colour: &str) -> String {
+    hex(rgb(colour).map(|c| {
+        (f64::from(c) + (255.0 - f64::from(c)) * 0.35 + 0.5)
+            .floor()
+            .min(255.0) as u8
+    }))
 }
 
 /// The WCAG contrast ratio of two `#rrggbb` colours, from 1 to 21.
@@ -788,7 +844,11 @@ fn luminance(h: &str) -> f64 {
 /// Push a problem when `fg` on `bg` is under `need`. The ratio shows rounded down to one decimal,
 /// so a failing 4.47 reads 4.4, never 4.5.
 fn floor(out: &mut Vec<String>, fg_name: &str, bg_name: &str, fg: &str, bg: &str, need: f64) {
-    let r = contrast(fg, bg);
+    floor_ratio(out, fg_name, bg_name, contrast(fg, bg), need);
+}
+
+/// [`floor`] for a ratio already worked out.
+fn floor_ratio(out: &mut Vec<String>, fg_name: &str, bg_name: &str, r: f64, need: f64) {
     if r < need {
         let shown = (r * 10.0).floor() / 10.0;
         out.push(format!(
@@ -815,6 +875,7 @@ mod tests {
     fn fixtures() {
         let cases: Vec<Value> =
             serde_json::from_str(include_str!("../tests/theme-fixtures.json")).unwrap();
+        let mut bad = Vec::new();
         for c in &cases {
             let name = c["name"].as_str().unwrap();
             let bytes = serde_json::to_vec(&c["theme"]).unwrap();
@@ -830,21 +891,22 @@ mod tests {
                     .map(|a| a.iter().map(|s| s.as_str().unwrap().to_owned()).collect())
                     .unwrap_or_default()
             };
+            let want_ok = c["ok"].as_bool().unwrap();
             match check_theme(&bytes, &fonts) {
-                Ok(got) => {
-                    assert!(
-                        c["ok"].as_bool().unwrap(),
-                        "{name}: passed, expected {:?}",
-                        strs("problems")
-                    );
-                    assert_eq!(got.warnings, strs("warnings"), "{name}");
+                Ok(_) if !want_ok => bad.push(format!(
+                    "{name}: passed, expected {:?}",
+                    strs("problems")
+                )),
+                Ok(got) if got.warnings != strs("warnings") => {
+                    bad.push(format!("{name}: warnings {:?}", got.warnings));
                 }
-                Err(p) => {
-                    assert!(!c["ok"].as_bool().unwrap(), "{name}: refused with {p:?}");
-                    assert_eq!(p, strs("problems"), "{name}");
+                Err(p) if want_ok || p != strs("problems") => {
+                    bad.push(format!("{name}: refused with {p:?}"));
                 }
+                _ => {}
             }
         }
+        assert!(bad.is_empty(), "fixtures that differ:\n{}", bad.join("\n"));
     }
 
     #[test]

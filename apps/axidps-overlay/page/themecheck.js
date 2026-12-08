@@ -10,6 +10,8 @@ const axidpsThemeCheck = (() => {
   const BUNDLED_FONTS = ["IBM Plex Sans", "Fira Code", "Lato", "Cinzel", "system"];
   const MAX_THEME_BYTES = 8 * 1024;
   const TEXT_CONTRAST = 4.5, FAINT_CONTRAST = 3.0;
+  // Class-coloured names on their own class bar (the same hue behind) only have to stand apart.
+  const BAR_NAME_CONTRAST = 3.0;
   // The last eight (barColour on) need "format": 2.
   const KEYS = ["format", "id", "label", "colours", "font", "titleFont", "size", "corners", "controlCorners",
     "border", "rowHeight", "titleHeight", "titleBar", "rows", "caps", "bars", "blood", "effects", "titleSpacing",
@@ -47,8 +49,13 @@ const axidpsThemeCheck = (() => {
   // The blood stops for a theme that leaves blood out (themes.js bloodStops: the same maths).
   const bloodFrom = (accent, accentLine) => T.bloodStops({accent, "accent-line": accentLine});
 
+  // Your own bar with meBar "bright": each channel lifted 35% of the way to white (theme.rs bright).
+  const bright = h => hex(rgb(h).map(c => Math.min(255, round(c + (255 - c) * 0.35))));
+
   function floorC(out, fgName, bgName, fg, bg, need) {
-    const r = contrast(fg, bg);
+    floorRatio(out, fgName, bgName, contrast(fg, bg), need);
+  }
+  function floorRatio(out, fgName, bgName, r, need) {
     if (r < need) out.push(`contrast: ${fgName} on ${bgName} is ${(Math.floor(r * 10) / 10).toFixed(1)}:1, needs ${need}:1`);
   }
 
@@ -307,19 +314,45 @@ const axidpsThemeCheck = (() => {
       }
       floorC(out, "faint", "bg", col("faint"), col("bg"), FAINT_CONTRAST);
       const bloodOk = bv === undefined || blood !== null;
+      let gradient = null;
       if (bloodBars && bloodOk) {
         const b = blood || bloodFrom(col("accent"), col("accent-line"));
+        gradient = b;
         for (const k of ["from", "to"]) floorC(out, "text", `blood.${k}`, col("text"), b[k], TEXT_CONTRAST);
         for (const k of ["meFrom", "meTo"]) floorC(out, "white", `blood.${k}`, "#ffffff", b[k], TEXT_CONTRAST);
       }
-      if (barColour === "one" && barOne !== null) {
-        const s = isNum(t.barStrength) ? t.barStrength : get(o, "finish") === "glass" ? GLASS_STRENGTH : FLAT_STRENGTH;
-        floorC(out, "text", "barOne", col("text"), barMix(col("bg"), barOne, s), TEXT_CONTRAST);
+      const classBars = v2 && (barColour === null || barColour === "class");
+      const cls = i => (has(classColours, CLASSES[i]) ? classColours[CLASSES[i]] : DEFAULT_CLASS[i]);
+      // Class and one bars mix in at the theme's strength (or its finish's); gradient at full.
+      const s = isNum(t.barStrength) ? t.barStrength
+        : !(barColour === null || barColour === "class" || barColour === "one") ? 1
+        : get(o, "finish") === "glass" ? GLASS_STRENGTH : FLAT_STRENGTH;
+      const mix = c => barMix(col("bg"), c, s);
+      if (barColour === "one" && barOne !== null) floorC(out, "text", "barOne", col("text"), mix(barOne), TEXT_CONTRAST);
+      if (classBars) {
+        CLASSES.forEach((name, i) => floorC(out, "text", `${name} bar`, col("text"), mix(cls(i)), TEXT_CONTRAST));
+      }
+      if (meBar === "bright") {
+        if (barColour === "one" && barOne !== null) {
+          floorC(out, "text", "your bright bar", col("text"), mix(bright(barOne)), TEXT_CONTRAST);
+        } else if (classBars) {
+          CLASSES.forEach((name, i) =>
+            floorC(out, "text", `your bright ${name} bar`, col("text"), mix(bright(cls(i))), TEXT_CONTRAST));
+        }
       }
       if (v2 && get(o, "names") === "class") {
         CLASSES.forEach((name, i) => {
-          const fg = has(classColours, name) ? classColours[name] : DEFAULT_CLASS[i];
-          for (const bg of ["bg", "raise"]) floorC(out, name, bg, fg, col(bg), TEXT_CONTRAST);
+          for (const bg of ["bg", "raise"]) floorC(out, name, bg, cls(i), col(bg), TEXT_CONTRAST);
+        });
+        CLASSES.forEach((name, i) => {
+          const fg = cls(i);
+          if (barColour === "one") {
+            if (barOne !== null) floorC(out, name, "barOne", fg, mix(barOne), TEXT_CONTRAST);
+          } else if (classBars) floorC(out, name, "its bar", fg, mix(fg), BAR_NAME_CONTRAST);
+          else if (gradient) {
+            const low = Math.min(contrast(fg, mix(gradient.from)), contrast(fg, mix(gradient.to)));
+            floorRatio(out, name, "blood", low, TEXT_CONTRAST);
+          }
         });
       }
       if (meBarColour !== null) floorC(out, "white", "meBarColour", "#ffffff", meBarColour, TEXT_CONTRAST);
