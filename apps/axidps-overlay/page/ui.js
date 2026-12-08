@@ -3484,21 +3484,26 @@ function paintLauncher(cv, hot, live, colors) {
     g.fillStyle = "#8fdc5c"; g.fill();
   }
 }
+// The axidps button's place, sized like the game's menu icons: one every 30 px at "normal" interface
+// size, their glyphs about 20 tall and centred 15 down. Ours is drawn 24 square (the meter is 26 of
+// its 32), so it reads the same size. `k` is the interface scale (menu zone 330 wide at normal);
+// x, y is the 30-wide slot's top left, `g` the glyph's.
+function launcherSlot() {
+  const m = ui.zones.find(z => z.id === "menu");
+  const k = m ? m.w / 330 : 1, size = Math.round(30 * k), glyph = Math.round(24 * k);
+  // Blish HUD and Nexus put their own icons in the slot after the menu, so with either running the
+  // button goes just right of the target bar at the top centre, where their rows never reach.
+  const t = ui.zones.find(z => z.id === "target");
+  const x = t && ui.zones.some(z => z.id === "blish" || z.id === "nexus") ? Math.round(t.x + t.w + 8 * k) : Math.round(m ? m.w : 330);
+  const g = [x + Math.round((size - glyph) / 2), Math.round(15 * k - glyph / 2)];
+  return {x, y: 0, size, glyph, g};
+}
 const launcher = defineWindow({
   id: "launcher", title: "axidps button", open: true, bare: true,
-  // The slot after the game's last menu icon: its icons are 32 wide at the top edge at "normal"
-  // interface size, so the menu zone (11 icons, 352 wide at normal) ends where the next slot starts.
-  // Blish HUD and Nexus put their own icons in that slot, so with either running the button goes
-  // just right of the target bar at the top centre, where their rows never reach.
-  at: () => {
-    const m = ui.zones.find(z => z.id === "menu");
-    const k = m ? m.w / 352 : 1, pad = (32 * k - 32) / 2;
-    const t = ui.zones.find(z => z.id === "target");
-    if (t && ui.zones.some(z => z.id === "blish" || z.id === "nexus")) return [Math.round(t.x + t.w + 8 * k), Math.max(0, Math.round(pad))];
-    return [Math.round((m ? m.w : 352) + pad), Math.max(0, Math.round(pad))];
-  },
+  // The slot after the game's last menu icon (the menu zone ends where it starts).
+  at: () => { const s = launcherSlot(); return [s.x, s.y]; },
   mount(w) {
-    w.body.innerHTML = `<div class="launch"><canvas width="32" height="32"></canvas></div>`;
+    w.body.innerHTML = `<div class="launch"><canvas></canvas></div>`;
     const b = w.body.firstChild;
     // Popped out, the button brings the full hub back rather than closing it.
     b.onclick = () => { if (!ui.editing) { if (ui.popout) popIn(); else setOpen(hub, !isOpen(hub)); } };
@@ -3508,10 +3513,15 @@ const launcher = defineWindow({
   render(w) {
     const live = !!(ui.live && ui.live.state === "fight" && !ui.cleared);
     const hot = !!w.hot || isOpen(hub);
-    const key = `${hot}${live}`;
+    const {size, glyph, g} = launcherSlot();
+    const key = `${hot}${live}${size}${glyph}`;
     if (w.drawn === key) return;
     w.drawn = key;
-    paintLauncher(w.body.querySelector("canvas"), hot, live);
+    const b = w.body.firstChild, cv = b.querySelector("canvas");
+    b.style.width = b.style.height = size + "px";
+    b.style.paddingTop = g[1] + "px";
+    cv.width = cv.height = glyph;
+    paintLauncher(cv, hot, live);
   },
 });
 
@@ -6339,8 +6349,8 @@ function startIntro() {
   });
   const button = introCap(axidpsIntro.BUTTON);
   box.append(button);
-  const slot = launcher.def.at();
-  const plan = axidpsIntro.layout({screen: ui.screen, slot: [slot[0], slot[1], 32],
+  const slot = launcherSlot();
+  const plan = axidpsIntro.layout({screen: ui.screen, slot: [slot.g[0], slot.g[1], slot.glyph],
     button: [Math.ceil(button.offsetWidth), Math.ceil(button.offsetHeight)],
     wins: tour.map(t => ({id: t.id, x: t.x, y: t.y, w: t.w, h: t.h, stays: t.stays, cap: t.cap}))});
   const sched = axidpsIntro.schedule(plan);
@@ -6970,7 +6980,7 @@ if (DEMO.includes("demo")) {
   axidps.gameui([{id: "minimap", label: "Minimap", x: 2200, y: 1064, w: 360, h: 376},
     {id: "skills", label: "Skill bar", x: 880, y: 1265, w: 800, h: 175},
     {id: "chat", label: "Chat (default size)", x: 0, y: 1150, w: 550, h: 290},
-    {id: "menu", label: "Menu bar", x: 0, y: 0, w: 352, h: 42},
+    {id: "menu", label: "Menu bar", x: 0, y: 0, w: 330, h: 42},
     {id: "party", label: "Party / squad", x: 0, y: 44, w: 400, h: 330},
     {id: "target", label: "Target", x: 1000, y: 0, w: 560, h: 120},
     {id: "tracker", label: "Event tracker", x: 2240, y: 0, w: 320, h: 560}]);
