@@ -77,13 +77,29 @@ pub fn list(dir: &Path) -> (Vec<Value>, Vec<String>) {
     (found.into_iter().map(|f| f.2).collect(), log)
 }
 
-/// Write `<id>.json` (pretty, 2-space indent) through a temporary file and a rename.
-pub fn save(dir: &Path, file: &Value) -> Result<(), String> {
-    let id = good_id(file).map_err(|e| format!("cannot save: {e}"))?;
+/// The pretty text (2-space indent) a theme file is written as, or why it can't be saved: the id
+/// and size rules of [`save`].
+pub fn file_text(file: &Value) -> Result<String, String> {
+    good_id(file).map_err(|e| format!("cannot save: {e}"))?;
     let text = serde_json::to_string_pretty(file).map_err(|e| e.to_string())?;
     if text.len() > MAX_THEME_BYTES {
         return Err(format!("cannot save: bigger than {MAX_THEME_BYTES} bytes"));
     }
+    Ok(text)
+}
+
+/// The lines of `log` not printed yet. `seen` is then cut down to the lines still in `log`, so a
+/// file that is fixed and breaks again logs again.
+pub fn new_lines(seen: &mut std::collections::HashSet<String>, log: Vec<String>) -> Vec<String> {
+    let fresh: Vec<String> = log.iter().filter(|l| !seen.contains(*l)).cloned().collect();
+    *seen = log.into_iter().collect();
+    fresh
+}
+
+/// Write `<id>.json` (pretty, 2-space indent) through a temporary file and a rename.
+pub fn save(dir: &Path, file: &Value) -> Result<(), String> {
+    let text = file_text(file)?;
+    let id = good_id(file)?;
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot save: {e}"))?;
     let tmp = dir.join(format!("{id}.tmp"));
     let to = dir.join(format!("{id}.json"));
@@ -161,6 +177,25 @@ mod tests {
         assert_eq!(l[0]["file"], midnight("amy", "Amy"));
         assert!(std::fs::read_to_string(sub.join("amy.json")).unwrap().contains("\n  \"format\""));
         assert!(!sub.join("amy.tmp").exists());
+    }
+
+    #[test]
+    fn new_lines_only_once_and_again_after_a_fix() {
+        let mut seen = std::collections::HashSet::new();
+        let l = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(new_lines(&mut seen, l(&["a", "b"])), l(&["a", "b"]));
+        assert_eq!(new_lines(&mut seen, l(&["a", "b"])), Vec::<String>::new());
+        assert_eq!(new_lines(&mut seen, l(&["b", "c"])), l(&["c"]));
+        assert_eq!(new_lines(&mut seen, l(&["a"])), l(&["a"]));
+    }
+
+    #[test]
+    fn file_text_checks_id_and_size() {
+        assert!(file_text(&midnight("ok", "Ok")).is_ok());
+        assert!(file_text(&midnight("Bad", "x")).is_err());
+        let mut big = midnight("big", "x");
+        big["pad"] = "x".repeat(9000).into();
+        assert!(file_text(&big).is_err());
     }
 
     #[test]

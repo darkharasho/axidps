@@ -1247,6 +1247,8 @@ struct App {
     cursor_dir_picked: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
     /// A theme file dialog running off the main thread: the page call to make when it closes.
     theme_dialog: Option<std::sync::mpsc::Receiver<String>>,
+    /// Skipped My themes files already printed to the log.
+    my_themes_logged: std::collections::HashSet<String>,
     /// The player's GW2 API key and plugins' subtokens (started with the first ask).
     gw2: Option<gw2api::Gw2Api>,
     /// The account the player is logged into, from the live feed (`:Name.1234`); the last seen.
@@ -1556,12 +1558,12 @@ impl App {
     }
 
     /// The page call that gives the hub the player's own themes (logging the files it skipped).
-    fn my_themes_call(&self) -> String {
+    fn my_themes_call(logged: &mut std::collections::HashSet<String>) -> String {
         let Some(config) = axidps_protocol::paths::config_dir() else {
             return "window.axidps && window.axidps.myThemes && window.axidps.myThemes([])".into();
         };
         let (list, log) = mythemes::list(&mythemes::dir(&config));
-        for line in log {
+        for line in mythemes::new_lines(logged, log) {
             println!("{line}");
         }
         format!(
@@ -1792,7 +1794,7 @@ impl App {
                     .unwrap_or_else(|| "null".into());
                 Self::js(st, format!("axidps.restore({saved})"));
                 Self::js(st, self.plugins.scan());
-                Self::js(st, self.my_themes_call());
+                Self::js(st, Self::my_themes_call(&mut self.my_themes_logged));
                 if self.forge_test && !self.forged {
                     self.forged = true;
                     for m in [
@@ -1982,35 +1984,40 @@ impl App {
                         }
                     }
                 }
-                Self::js(st, self.my_themes_call());
+                Self::js(st, Self::my_themes_call(&mut self.my_themes_logged));
             }
-            if let Some(file) = st.delegate.theme_file_save.take()
-                && self.theme_dialog.is_none()
-                && notify::copy_allowed(self.last_click, Instant::now())
-            {
+            if let Some(file) = st.delegate.theme_file_save.take() {
+                let text = mythemes::file_text(&file);
+                let mut started = false;
+                if self.theme_dialog.is_none()
+                    && notify::copy_allowed(self.last_click, Instant::now())
+                    && let Ok(text) = text
+                {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let name = file.get("id").and_then(|x| x.as_str()).unwrap_or("theme").to_string();
                 let spawned = std::thread::Builder::new().name("theme-save".into()).spawn(move || {
-                    let ok = serde_json::to_string_pretty(&file).ok().is_some_and(|text| {
-                        rfd::FileDialog::new()
-                            .set_title("Save theme")
-                            .set_file_name(format!("{name}.json"))
-                            .add_filter("Theme", &["json"])
-                            .save_file()
-                            .is_some_and(|p| std::fs::write(p, text).is_ok())
-                    });
+                    let ok = rfd::FileDialog::new()
+                        .set_title("Save theme")
+                        .set_file_name(format!("{name}.json"))
+                        .add_filter("Theme", &["json"])
+                        .save_file()
+                        .is_some_and(|p| std::fs::write(p, text).is_ok());
                     let _ = tx.send(format!(
                         "window.axidps && window.axidps.themeFileSaved && window.axidps.themeFileSaved({ok})"
                     ));
                 });
                 if spawned.is_ok() {
                     self.theme_dialog = Some(rx);
+                    started = true;
+                }
+                }
+                if !started {
+                    Self::js(st, "window.axidps && window.axidps.themeFileSaved && window.axidps.themeFileSaved(false)".into());
                 }
             }
-            if st.delegate.theme_file_open.take()
-                && self.theme_dialog.is_none()
-                && notify::copy_allowed(self.last_click, Instant::now())
-            {
+            if st.delegate.theme_file_open.take() {
+                let mut started = false;
+                if self.theme_dialog.is_none() && notify::copy_allowed(self.last_click, Instant::now()) {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let spawned = std::thread::Builder::new().name("theme-open".into()).spawn(move || {
                     use std::io::Read;
@@ -2043,6 +2050,11 @@ impl App {
                 });
                 if spawned.is_ok() {
                     self.theme_dialog = Some(rx);
+                    started = true;
+                }
+                }
+                if !started {
+                    Self::js(st, "window.axidps && window.axidps.themeFileOpened && window.axidps.themeFileOpened({\"cancelled\":true})".into());
                 }
             }
             if let Some(got) = self.theme_dialog.as_ref().map(|rx| rx.try_recv()) {
@@ -2752,6 +2764,7 @@ fn main() -> anyhow::Result<()> {
         log_dir_picked: None,
         cursor_dir_picked: None,
         theme_dialog: None,
+        my_themes_logged: Default::default(),
         gw2: None,
         me_account: None,
         files,
