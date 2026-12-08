@@ -357,7 +357,7 @@ const ui = {
 // else its id); plugins: {<plugin id>: {enabled, granted}}; dev: developer mode and devtools: its
 // developer-tools server (the host reads both at start); pwin: {<plugin window full id>: {bar,
 // clear}}, the host's own options for that window. myThemes: {<My theme id>: {plugin, version, pr,
-// waiting, next}}, what Publish made of it (axidpsThemeEditor.nextVersion).
+// waiting, since (when it started waiting, ms), next}}, what Publish made of it (axidpsThemeEditor.nextVersion).
 let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94, blur: 1, rows: 15, core: {}, app: {},
   tables: [], custom: [], hideZones: false, compact: false, textSize: 100, plugins: {}, pwin: {}, dev: false, devtools: false, storeAutoUpdate: true, storeSort: "popular",
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", rowBars: {}, width: {}, noFight: {}, names: {},
@@ -704,7 +704,7 @@ function setOpen(w, on, how = "player") {
   // again for what its page shows (as arriving there does).
   if (w === hub && !on) { ui.popout = null; hub.popOpen = null; tedSave.flush(); }
   if (w === hub && on && !isOpen(w) && w.nav) { hubPageAsk(w.nav.page); heroVisit(w.nav.page, true); }
-  if (w === hub && on && !isOpen(w)) pubRefresh(true);
+  if (w === hub && on && !isOpen(w)) { pubRefresh(true); pubCheckAll(); }
   if (w.def.session) ui.session[w.id] = on;
   else { saved.open[w.key] = on; save(); }
   // Closed (by hand too): a plugin window opened beside another lets go of it first.
@@ -3929,16 +3929,24 @@ function tedInput(e, done) {
 // ui.pub is the sheet (axidpsThemeEditor.publishSheet draws it); the host does the GitHub work
 // ({publish: ...}) and reports each step (axidps.publish). saved.myThemes keeps what each theme
 // was published as, and whether it's still waiting for the Marketplace: while one is, the store
-// list is fetched again every 10 minutes (and when the hub opens) until it lists that version,
-// and a first version's pull request is looked at every 2 minutes while the sheet shows it.
+// list is fetched again every 10 minutes (for a day; after that only when the hub opens) until it
+// lists that version. A first version's pull request is looked at every 2 minutes while the sheet
+// shows it, and when the hub opens (at most every 2 minutes), so one main has moved past is
+// brought up to date even with the sheet closed.
 const GITHUB_DEVICE = "https://github.com/login/device";
-const PUB_REFRESH_MS = 10 * 60000, PUB_CHECK_MS = 2 * 60000;
+const PUB_REFRESH_MS = 10 * 60000, PUB_CHECK_MS = 2 * 60000, PUB_LATE_MS = 24 * 3600000;
 let pubRefreshed = 0, pubLooked = 0;
+// The Marketplace's last look at each theme's pull request, by theme id (this session only).
+const pubChecks = {};
 const pubSaved = id => (saved.myThemes && saved.myThemes[id] && typeof saved.myThemes[id] === "object" ? saved.myThemes[id] : null);
 function pubKeep(id, e) { saved.myThemes = Object.assign({}, saved.myThemes, {[id]: e}); save(); }
+// Waiting for more than a day.
+const pubLate = e => !!(e && e.waiting && typeof e.since === "number" && Date.now() - e.since > PUB_LATE_MS);
 function pubStatus(id) {
-  const e = pubSaved(id);
-  return e && e.plugin && e.version ? {version: e.version, waiting: !!e.waiting} : null;
+  const e = pubSaved(id), k = pubChecks[id];
+  if (!e || !e.plugin || !e.version) return null;
+  const problems = e.waiting && k && k.state === "open" && k.checked && Array.isArray(k.problems) ? k.problems : [];
+  return {version: e.version, waiting: !!e.waiting, late: pubLate(e), problems};
 }
 const storeOnline = () => !(pluginHost.store && pluginHost.store.state === "offline");
 const pubFile = id => (ted && ted.id === id ? ted.state.file : (myThemeList.find(x => String(x.file.id) === id) || {}).file);
@@ -3948,7 +3956,8 @@ function openPublish(id) {
   if (!f) return;
   const e = pubSaved(id), base = {theme: id, label: f.label || id, code: null, error: null, check: null};
   if (e && e.waiting && e.plugin && typeof e.next !== "string") {
-    ui.pub = Object.assign(base, {version: e.version, first: !!e.pr, phase: "waiting", step: "waiting", done: []});
+    ui.pub = Object.assign(base, {version: e.version, first: !!e.pr, phase: "waiting", step: "waiting", done: [],
+      late: pubLate(e), check: pubChecks[id] || null});
     pubCheck();
   } else pubAsk(base);
   renderAll();
@@ -4000,11 +4009,16 @@ function pubReport(msg) {
   if (!msg || typeof msg !== "object") return;
   const id = String(msg.theme || ""), o = msg.outcome;
   if (ui.pub) ui.pub = TED.publishUpdate(ui.pub, msg);
+  // The host decided the version (past one that's out already): a try that stops carries on at it.
+  const s0 = pubSaved(id);
+  if (!o && s0 && typeof s0.next === "string" && typeof msg.version === "string" && msg.version && msg.version !== s0.next)
+    pubKeep(id, Object.assign({}, s0, {next: msg.version}));
   if (o && typeof o === "object" && typeof o.plugin === "string" && typeof o.version === "string" && pubSaved(id)) {
     // Listed: the Marketplace list has this version already (the sheet says Live).
     const e = Object.assign({}, pubSaved(id), {plugin: o.plugin, version: o.version, pr: typeof o.pr === "number" ? o.pr : null,
-      waiting: o.listed !== true});
+      waiting: o.listed !== true, since: Date.now()});
     delete e.next;
+    delete pubChecks[id];
     pubKeep(id, e);
     pubRefresh(true);
     pubLive();
@@ -4012,12 +4026,14 @@ function pubReport(msg) {
   renderAll();
 }
 function pubChecked(r) {
-  if (!r || typeof r !== "object" || !ui.pub) return;
-  const e = pubSaved(ui.pub.theme);
-  if (!e || e.plugin !== r.plugin) return;
-  ui.pub = Object.assign({}, ui.pub, {check: r});
+  if (!r || typeof r !== "object") return;
+  const hit = Object.entries(saved.myThemes || {}).find(([, e]) => e && e.plugin === r.plugin && e.pr);
+  if (!hit) return;
+  const [id, e] = hit;
+  pubChecks[id] = r;
+  if (ui.pub && ui.pub.theme === id) ui.pub = Object.assign({}, ui.pub, {check: r});
   // In: the store list catches up with it within the hour.
-  if (r.state === "merged") pubKeep(ui.pub.theme, Object.assign({}, e, {pr: null}));
+  if (r.state === "merged") pubKeep(id, Object.assign({}, e, {pr: null}));
   renderAll();
 }
 // The waiting themes the store list now has at their version are live.
@@ -4032,10 +4048,11 @@ function pubLive() {
   }
   if (any) { saved.myThemes = all; save(); }
 }
-const pubWaiting = () => Object.values(saved.myThemes || {}).some(e => e && e.waiting);
+// Waiting themes; after a day, only the hub opening (`now`) looks again.
+const pubWaiting = now => Object.values(saved.myThemes || {}).some(e => e && e.waiting && (now || !pubLate(e)));
 // The store list again (at most every 10 minutes unless `now`) while a theme waits for it.
 function pubRefresh(now) {
-  if (!pubWaiting() || (!now && Date.now() - pubRefreshed < PUB_REFRESH_MS)) return;
+  if (!pubWaiting(now) || (!now && Date.now() - pubRefreshed < PUB_REFRESH_MS)) return;
   pubRefreshed = Date.now();
   send({store: "refresh"});
 }
@@ -4044,6 +4061,14 @@ function pubCheck() {
   if (!e || !e.plugin || !e.pr) return;
   pubLooked = Date.now();
   send({publish: {check: {plugin: e.plugin, pr: e.pr}}});
+}
+// Every waiting pull request, when the hub opens (at most every 2 minutes).
+function pubCheckAll() {
+  if (Date.now() - pubLooked < PUB_CHECK_MS) return;
+  const open = Object.values(saved.myThemes || {}).filter(e => e && e.waiting && e.plugin && e.pr);
+  if (!open.length) return;
+  pubLooked = Date.now();
+  for (const e of open) send({publish: {check: {plugin: e.plugin, pr: e.pr}}});
 }
 setInterval(() => {
   pubRefresh(false);

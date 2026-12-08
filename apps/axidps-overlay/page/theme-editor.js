@@ -4,7 +4,8 @@
 // handle(state, action) is the one place every control goes through.
 //
 // state: {file, tab, advanced: {colours, bars}, problems (the check's, kept by handle), note,
-//   host: {publish, online, status: {version, waiting} of a theme published before}, busy: "save" | "open" | undefined (a host dialog is pending),
+//   host: {publish, online, status: {version, waiting, late (waiting over a day), problems (the
+//   Marketplace's)} of a theme published before}, busy: "save" | "open" | undefined (a host dialog is pending),
 //   use (the windows wear another theme: a Use this theme button by the sample),
 //   pick: the colour picker open on a swatch ({path: "<kind>|<path>", hex, h, s, l}),
 //   text: the field being typed in ({id: "hex" | "name", value, caret, orig}),
@@ -261,7 +262,13 @@ const axidpsThemeEditor = (() => {
       pub = btn("publish", "Publish…", {dis: !!tip, tip}) + (tip ? `<p class="gfoot tedwhy">${esc("Publish isn't available. " + tip)}</p>` : "");
       // A theme published before: where its last version is.
       const s = h.status;
-      if (s && s.version) pub += `<p class="gfoot tedpub">${esc(`Version ${s.version} is ${s.waiting ? "waiting for" : "in"} the Marketplace.`)}</p>`;
+      if (s && s.version) {
+        const bad = s.waiting && Array.isArray(s.problems) && s.problems.length;
+        const say = bad ? `The Marketplace found a problem with version ${s.version}: ${s.problems[0]}`
+          : s.waiting && s.late ? "Not in the Marketplace yet after a day. Open the sheet to see why."
+          : `Version ${s.version} is ${s.waiting ? "waiting for" : "in"} the Marketplace.`;
+        pub += `<p class="gfoot tedpub">${esc(say)}</p>`;
+      }
     }
     return `<div class="tedbar">${btn("copy", "Copy code")}${btn("save", "Save file…", {dis: !!state.busy})}${pub}</div>`;
   }
@@ -441,7 +448,8 @@ const axidpsThemeEditor = (() => {
   // ---- Publish --------------------------------------------------------------------------------
   // The Publish sheet. pub: {theme, label, version, first, phase: "ask" | "run" | "error" |
   // "waiting" | "live", step, done: [steps], code: {user, url} | null, error, check: the
-  // Marketplace's look at its pull request ({state: "open" | "merged" | "closed", checked, problems})}.
+  // Marketplace's look at its pull request ({state: "open" | "merged" | "closed", checked, problems}),
+  // late: waiting more than a day}.
   // Steps are the host's: signIn, repo, upload, marketplace (first versions only), waiting, live.
   const STEPS = [["signIn", "Sign in to GitHub"], ["repo", "Make the theme's page on GitHub"],
     ["upload", "Upload version "], ["marketplace", "Add it to the Marketplace"]];
@@ -463,7 +471,9 @@ const axidpsThemeEditor = (() => {
     } else if (phase === "run") {
       const c = p.code && p.step === "signIn" ? p.code : null;
       if (c) {
-        mid = `<p class="pubhow">Enter this code on GitHub to let AxiDPS publish for you.</p><div class="pubcode">${esc(c.user)}</div>` +
+        mid = `<p class="pubhow">Enter this code on GitHub to let AxiDPS publish for you. Signing in lets AxiDPS change your ` +
+          `public repositories on GitHub. To send a new theme to the Marketplace, it usually makes a copy of the Marketplace ` +
+          `list on your account.</p><div class="pubcode">${esc(c.user)}</div>` +
           `<div class="pubcopy">${b("code", "Copy code and open GitHub", true)}</div>`;
       }
       acts = b("cancel", "Cancel");
@@ -472,7 +482,7 @@ const axidpsThemeEditor = (() => {
       acts = b("close", "Close") + b("go", "Try again", true);
     } else if (phase === "waiting") {
       title = "Waiting for the Marketplace";
-      lead = "Usually live within an hour.";
+      lead = p.late ? "Not in the Marketplace yet after a day." : "Usually live within an hour.";
       const k = p.check || {};
       if (k.state === "closed") mid = `<p class="puberr">The Marketplace didn't take this version. Change what it found, then publish again.</p>`;
       else if (k.state === "open" && !k.checked) mid = `<p class="pubhow">The Marketplace is checking the theme.</p>`;
@@ -480,8 +490,10 @@ const axidpsThemeEditor = (() => {
         mid = `<div class="puberr"><p>The Marketplace found a problem. Change it, then publish again.</p>` +
           `<ul>${k.problems.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
       }
-      acts = b("again", "Publish again") + b("close", "Close", true);
-      after = `<p class="pubafter">Publishing again later updates it.</p>`;
+      // Publish again only helps when the Marketplace said no or found something to change.
+      const wrong = k.state === "closed" || (k.state === "open" && k.checked && Array.isArray(k.problems) && k.problems.length > 0);
+      acts = (wrong ? b("again", "Publish again") : "") + b("close", "Close", true);
+      if (wrong) after = `<p class="pubafter">Publishing again later updates it.</p>`;
     } else if (phase === "live") {
       title = "Live";
       lead = `${label} version ${v} is in the Marketplace.`;
@@ -495,7 +507,9 @@ const axidpsThemeEditor = (() => {
     if (!pub || !msg || msg.theme !== pub.theme) return pub;
     const step = typeof msg.step === "string" ? msg.step : pub.step;
     const phase = msg.error ? "error" : step === "live" ? "live" : step === "waiting" ? "waiting" : "run";
-    return Object.assign({}, pub, {phase, step, done: Array.isArray(msg.done) ? msg.done : [],
+    // The host may publish past the asked version (one that's out already): its version wins.
+    const version = typeof msg.version === "string" && msg.version ? msg.version : pub.version;
+    return Object.assign({}, pub, {phase, step, version, done: Array.isArray(msg.done) ? msg.done : [],
       code: msg.code && typeof msg.code === "object" ? msg.code : null, error: msg.error ? String(msg.error) : null});
   }
   // saved.myThemes[id]: {plugin, version, pr, waiting, next (a version being published, kept until

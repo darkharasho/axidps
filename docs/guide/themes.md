@@ -51,19 +51,26 @@ A theme that doesn't pass still works. You can use it as it is, but you can't pu
 and install it. It shows under your GitHub name. A theme has to pass the readability check first.
 
 1. **Sign in to GitHub.** AxiDPS shows a code. **Copy code and open GitHub** copies it and opens
-   GitHub, where you paste it. You only do this once. It lets AxiDPS make repositories on your
-   account (a repository is a place on GitHub where files are kept). You can take that back any
-   time at github.com/settings/applications.
+   GitHub, where you paste it. You only do this once. Signing in lets AxiDPS change your public
+   repositories on GitHub (a repository is a place on GitHub where files are kept): it makes and
+   updates your themes' repositories with it. You can take that back any time at
+   github.com/settings/applications.
 2. **Make the theme's page on GitHub.** This makes a public repository on your account called
    `axidps-<theme-id>-theme`.
 3. **Upload version 1.0.0.** The theme goes into that repository.
 4. **Add it to the Marketplace.** The first time, this sends the Marketplace a request to list
-   your theme.
+   your theme. To send it, AxiDPS usually makes a copy of the Marketplace list on your account
+   (a repository called `axidps-plugins`).
 5. **Waiting for the Marketplace.** It's usually live within an hour. When it is, the sheet says
-   **Live**, and **Show in Marketplace** takes you to it.
+   **Live**, and **Show in Marketplace** takes you to it. If it still isn't in after a day, the
+   editor says so; open **Publish…** to see why.
 
 If you stop partway, or something goes wrong, **Publish** again picks up where it stopped. If the
 Marketplace finds a problem, it says what, and you can change it and publish again.
+
+A version that's already out is never changed. If your theme's repository already has that
+version, AxiDPS publishes the next one instead (for example 1.0.4 when 1.0.3 is out), and the
+sheet shows the number it used.
 
 ## Update a published theme
 

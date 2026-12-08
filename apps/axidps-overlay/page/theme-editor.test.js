@@ -466,6 +466,9 @@ test("publish sheet: sign-in shows the code big with Copy code and open GitHub",
   assert.ok(h.includes('<div class="pubcode">WDJB-MJHT</div>'));
   assert.ok(/<button class="primary" data-pub="code">Copy code and open GitHub<\/button>/.test(h));
   assert.strictEqual(li(h, "Sign in to GitHub"), "now");
+  // What signing in allows, said plainly.
+  assert.ok(h.includes("Signing in lets AxiDPS change your public repositories on GitHub."), h);
+  assert.ok(h.includes("copy of the Marketplace list on your account"), h);
   assert.ok(!T.publishSheet(pub({step: "repo", done: ["signIn"]})).includes("pubcode"));
 });
 
@@ -481,8 +484,9 @@ test("publish sheet: waiting, the Marketplace's check, and Live", () => {
   const all = ["signIn", "repo", "upload", "marketplace"];
   const w = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all}));
   assert.ok(w.includes("Waiting for the Marketplace") && w.includes("Usually live within an hour."));
-  assert.ok(w.includes("</ol><p class=\"pubafter\">Publishing again later updates it.</p>"));
-  assert.ok(/<button data-pub="again">Publish again<\/button><button class="primary" data-pub="close">Close<\/button>/.test(w));
+  // Nothing wrong: just Close.
+  assert.ok(!w.includes("Publish again") && !w.includes("pubafter"), w);
+  assert.ok(/<div class="acts"><button class="primary" data-pub="close">Close<\/button><\/div>/.test(w), w);
   const ticked = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all}), {icon: (n, s, ink) => `<ico ${n} ${ink}>`});
   assert.ok(ticked.includes('<li class="done"><span class="k"><ico check bg></span>Sign in to GitHub</li>'));
   for (const l of ["Sign in to GitHub", "Upload version 1.0.0", "Add it to the Marketplace"]) assert.strictEqual(li(w, l), "done", l);
@@ -491,8 +495,15 @@ test("publish sheet: waiting, the Marketplace's check, and Live", () => {
   const bad = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all,
     check: {state: "open", checked: true, problems: ["the zip's manifest isn't valid"]}}));
   assert.ok(bad.includes("<li>the zip&#39;s manifest isn&#39;t valid</li>"));
-  const closed = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all, check: {state: "closed", problems: []}}));
-  assert.ok(closed.includes("Publish again"));
+  // Problems or a closed request: Publish again, and what it does.
+  for (const h of [bad, T.publishSheet(pub({phase: "waiting", step: "waiting", done: all, check: {state: "closed", problems: []}}))]) {
+    assert.ok(/<button data-pub="again">Publish again<\/button><button class="primary" data-pub="close">Close<\/button>/.test(h), h);
+    assert.ok(h.includes("</ol><p class=\"pubafter\">Publishing again later updates it.</p>"));
+  }
+  assert.ok(!checking.includes("Publish again"));
+  // Still not in after a day: it says so.
+  const late = T.publishSheet(pub({phase: "waiting", step: "waiting", done: all, late: true}));
+  assert.ok(late.includes("Not in the Marketplace yet after a day.") && !late.includes("Usually live within an hour."), late);
   const live = T.publishSheet(pub({phase: "live", step: "live", done: all}));
   assert.ok(live.includes("<h3>Live</h3>") && live.includes("Ember version 1.0.0 is in the Marketplace."));
   assert.ok(/<button class="primary" data-pub="show">Show in Marketplace<\/button>/.test(live));
@@ -508,6 +519,11 @@ test("publishUpdate: the host's reports move the sheet on; another theme's are i
   assert.strictEqual(T.publishUpdate(p, {theme: "ember", step: "live", done: []}).phase, "live");
   const c = T.publishUpdate(p, {theme: "ember", step: "signIn", done: [], code: {user: "AB-CD", url: "https://github.com/login/device"}});
   assert.deepStrictEqual(c.code, {user: "AB-CD", url: "https://github.com/login/device"});
+  // The host's version (past one that's out already) is the one the sheet names.
+  const v = T.publishUpdate(p, {theme: "ember", step: "upload", done: ["signIn", "repo"], version: "1.0.4"});
+  assert.strictEqual(v.version, "1.0.4");
+  assert.strictEqual(li(T.publishSheet(v), "Upload version 1.0.4"), "now");
+  assert.strictEqual(T.publishUpdate(p, {theme: "ember", step: "repo", done: [], version: null}).version, "1.0.0");
 });
 
 test("nextVersion: 1.0.0 first, the bumped patch after, the same one again after a stopped try", () => {
@@ -539,4 +555,10 @@ test("toolbar: a published theme says where it is", () => {
   const l = page(m, "colours", {host: {publish: true, online: true, status: {version: "1.0.2", waiting: false}}});
   assert.ok(l.includes("Version 1.0.2 is in the Marketplace."));
   assert.ok(!page(m, "colours", {host: {publish: true, online: true}}).includes("Marketplace."));
+  // Waiting more than a day: where to look; the Marketplace's problems when it found some.
+  const late = page(m, "colours", {host: {publish: true, online: true, status: {version: "1.0.0", waiting: true, late: true}}});
+  assert.ok(late.includes("Not in the Marketplace yet after a day. Open the sheet to see why."), late);
+  const bad = page(m, "colours", {host: {publish: true, online: true,
+    status: {version: "1.0.0", waiting: true, late: true, problems: ["the zip has no icon"]}}});
+  assert.ok(bad.includes("The Marketplace found a problem with version 1.0.0: the zip has no icon"), bad);
 });
