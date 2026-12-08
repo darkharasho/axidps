@@ -52,7 +52,10 @@ const axidpsThemeEditor = (() => {
     `<span class="tsl"><input type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-num ` +
     `data-ted="${kind}" data-path="${esc(path)}"><b>${esc(label)}</b></span>`;
   const btn = (act, label, o = {}) => `<button${o.primary ? ' class="primary"' : ""} data-ted="${act}"` +
-    `${o.path ? ` data-path="${esc(o.path)}"` : ""}${o.tip ? ` data-tip="${esc(o.tip)}"` : ""}${o.dis ? " disabled" : ""}>${esc(label)}</button>`;
+    `${o.path ? ` data-path="${esc(o.path)}"` : ""}${o.value ? ` data-v="${esc(o.value)}"` : ""}${o.tip ? ` data-tip="${esc(o.tip)}"` : ""}${o.dis ? " disabled" : ""}>${esc(label)}</button>`;
+  // A long choice (the fonts) as the hub's pop-up menu, in a box the controls' handler reads.
+  const pop = (G, state, opts, v, path) => `<div class="seg pop" data-ted="set" data-path="${esc(path)}">` +
+    G.pop({popOpen: state.popOpen}, path, opts, v) + `</div>`;
   const seg = (G, opts, v, kind, path) => G.seg(opts, v, `data-ted="${kind}" data-path="${esc(path)}"`);
   const tog = (G, on, path) => G.tog(on, `data-ted="set" data-path="${esc(path)}" data-v="toggle"`);
   const pct = x => Math.round(x * 100) + "%";
@@ -73,7 +76,7 @@ const axidpsThemeEditor = (() => {
     const me = m.meBar || (m.colour === "gradient" ? "bright" : "same");
     const accent = colourOf(f, "accent");
     const colourRows = m.colour === "one" ? [G.row("Bar colour", swatch("bars", "barOne", m.barOne || accent))]
-      : m.colour === "gradient" ? ["Start", "Middle", "End"].map((l, i) => G.row(l, swatch("bars", "stop." + i, m.stops[i]))) : [];
+      : m.colour === "gradient" ? ["Start", "Middle", "Bright end"].map((l, i) => G.row(l, swatch("bars", "stop." + i, m.stops[i]))) : [];
     const cc = s.prof;
     const classRows = T.CLASSES.map((p, i) => G.row(cap(p), swatch("set", "classColours." + p, cc[i + 1])));
     const adv = G.disc({disc: state.advanced || {}}, "bars", "Advanced",
@@ -104,7 +107,7 @@ const axidpsThemeEditor = (() => {
     const seam = isObj(f.effects) && Array.isArray(f.effects.titleSeam) ? f.effects.titleSeam : null;
     return G.group("", [
       G.row("Style", seg(G, [["flat", "Flat"], ["fill", "Filled"], ["line", "Accent line"]], s.bar, "set", "titleBar")),
-      G.row("Font", seg(G, [["", "Same as text"]].concat(FONTS), f.titleFont || "", "set", "titleFont")),
+      G.row("Font", pop(G, state, [["", "Same as text"]].concat(FONTS), f.titleFont || "", "titleFont")),
       G.row("Capitals", tog(G, f.caps === true, "caps")),
       G.row("Letter spacing", slide("set", "titleSpacing", 0, 0.4, 0.02, typeof f.titleSpacing === "number" ? f.titleSpacing : 0,
         (typeof f.titleSpacing === "number" ? f.titleSpacing : 0).toFixed(2) + " em")),
@@ -119,7 +122,7 @@ const axidpsThemeEditor = (() => {
     const f = state.file, s = T.compile(f).s, look = isObj(f.look) ? f.look : {};
     const op = typeof look.opacity === "number" ? look.opacity : 0.94, bl = typeof look.blur === "number" ? look.blur : 1;
     return G.group("", [
-      G.row("Font", seg(G, FONTS, f.font || "IBM Plex Sans", "set", "font")),
+      G.row("Font", pop(G, state, FONTS, f.font || "IBM Plex Sans", "font")),
       G.row("Text size", slide("set", "size", 10, 15, 0.5, s.fs, s.fs + " px")),
       G.row("Row height", slide("set", "rowHeight", 16, 26, 1, s.rh, s.rh + " px")),
       G.row("Window corners", slide("set", "corners", 0, 16, 1, s.r, s.r + " px")),
@@ -137,8 +140,9 @@ const axidpsThemeEditor = (() => {
     return G.group("", [
       G.row("Window light", tog(G, !!light, "effects.windowLight") + (light ? swatch("set", "effects.windowLight", light) : ""),
         {sub: "A soft glow at the top of each window."}),
-      G.row("Edge glow", tog(G, !!glow, "effects.edgeGlow") + (glow ? glow.map((c, i) => swatch("set", "effects.edgeGlow." + i, c)).join("") +
-        (glow.length < 3 ? btn("set", "+", {path: "effects.edgeGlow", tip: "add a colour"}).replace('data-ted="set"', 'data-ted="set" data-v="add"') : "") : ""),
+      G.row("Edge glow", tog(G, !!glow, "effects.edgeGlow") + (glow ? glow.map((c, i) => swatch("set", "effects.edgeGlow." + i, c) +
+        btn("set", "×", {path: "effects.edgeGlow." + i, value: "remove", tip: "Remove this colour"})).join("") +
+        (glow.length < 3 ? btn("set", "+", {path: "effects.edgeGlow", value: "add", tip: "Add a colour"}) : "") : ""),
         {sub: "A glow along the bottom edge of each window."})]);
   }
   const TAB_HTML = {colours, bars, names, title, shape, effects};
@@ -147,6 +151,12 @@ const axidpsThemeEditor = (() => {
   const ROWS = [["Kappa", "Firebrand", 1, 1.24], ["Break", "Deadeye", 5, 1.12], ["Axi", "Chronomancer", 7, 1.02, true],
     ["Shadoww", "Berserker", 2, 0.95], ["Larvy", "Reaper", 8, 0.86], ["Erik", "Soulbeast", 4, 0.78],
     ["Trail", "Scrapper", 3, 0.7], ["Pix", "Tempest", 6, 0.62], ["Vee", "Herald", 9, 0.55]];
+  // The theme's variables for the sample, plus a reset of every effect variable the theme doesn't set
+  // (and the text scale), so nothing of the player's live theme reaches it.
+  function sampleVars(t) {
+    const set = new Set(Object.keys(t.fx.vars));
+    return T.scopeVars(t) + ";--title-scale:1;" + T.FX_VARS.filter(k => !set.has(k)).map(k => `${k}:initial`).join(";");
+  }
   // The meter in the theme, drawn as the windows draw it: the real markup classes (td.name, img.spec,
   // --pc, tr.me), bars from rowBar, and the theme's fx classes on the window (index.html's .tsamp rules
   // mirror the body.fx-* ones).
@@ -160,7 +170,7 @@ const axidpsThemeEditor = (() => {
         `<td class="l name" style="border-left-color:${col};--pc:${col};background:${esc(cell)}">` +
         `<img class="spec" src="icons/${encodeURIComponent(spec)}.png" alt="">${esc(name)}</td><td class="r">${v.toFixed(2)}M</td></tr>`;
     }).join("");
-    return `<div class="mkpv big tedpv" style="${esc(T.scopeVars(t))}"><div class="pvwin tsamp tb-${s.bar}${s.caps ? " caps" : ""}` +
+    return `<div class="mkpv big tedpv" style="${esc(sampleVars(t))}"><div class="pvwin tsamp tb-${s.bar}${s.caps ? " caps" : ""}` +
       `${t.fx.classes.length ? " " + t.fx.classes.join(" ") : ""}">` +
       `<div class="bar"><b>${esc(t.label)}</b></div><table class="tsrows"><tbody>${rows}</tbody></table></div></div>`;
   }
@@ -196,7 +206,7 @@ const axidpsThemeEditor = (() => {
   // The file after `set` on `path`: bools and list effects (colours as arrays) have their own rules.
   function setPath(file, path, value, accent) {
     let v = value === "" ? undefined : value;
-    if (NUMERIC.includes(path)) v = Number(value);
+    if (NUMERIC.includes(path) && v !== undefined) v = Number(value);
     if (path === "colours.accent-soft" && isHex(v)) {
       const m = /,\s*([\d.]+)\s*\)\s*$/.exec(String(colourOf(file, "accent-soft")));
       const [r, g, b] = [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16));
@@ -236,7 +246,8 @@ const axidpsThemeEditor = (() => {
     switch (a.kind) {
       case "tab": if (TAB_HTML[a.value]) next.tab = a.value; return {state: next, changed: false};
       case "advanced": next.advanced = Object.assign({}, state.advanced, {[a.value]: !(state.advanced || {})[a.value]}); return {state: next, changed: false};
-      case "set": file = E.normalize(setPath(f, a.path, a.value)); break;
+      case "pop": next.popOpen = state.popOpen === a.value ? null : a.value; return {state: next, changed: false};
+      case "set": next.popOpen = null; file = E.normalize(setPath(f, a.path, a.value)); break;
       case "bars": file = barsPath(f, a.path, a.value); break;
       case "fill": {
         const c = E.fillIn(a.value && a.value.bg || colourOf(f, "bg"), a.value && a.value.accent || colourOf(f, "accent"));

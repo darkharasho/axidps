@@ -457,7 +457,7 @@ test("hidden icons hide spec icons only", () => {
   assert.strictEqual((ui.match(/<img class="(?:sk )?spec" src="icons\//g) || []).length, 4,
     "every spec icon in a name cell and the details header has class spec");
   assert.doesNotMatch(ui, /<img (?:class="sk" )?src="icons\/\$\{encodeURIComponent\((?:p\.|r\.)?spec\)/);
-  assert.match(html, /body\.fx-noicons td\.name img\.spec, body\.fx-noicons \.bl \.n img\.spec, body\.fx-noicons \.dhead \.who img\.spec \{ display: none; \}/);
+  assert.match(html, /body\.fx-noicons td\.name img\.spec:not\(\.tsamp \*\), body\.fx-noicons \.bl \.n img\.spec, body\.fx-noicons \.dhead \.who img\.spec,\s*[^{]*tsamp\.fx-noicons td\.name img\.spec \{ display: none; \}/);
   assert.doesNotMatch(html, /fx-noicons td\.name img,/);
 });
 
@@ -489,8 +489,8 @@ test("a gradient with meBar same marks your row plain (fx-mesame); Break is unch
 
 test("your name is white on your own and your bright gradient bar, in bars windows and tables", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.match(html, /body\.fx-blood:not\(\.fx-mesame\) tr\.me td, body\.fx-blood:not\(\.fx-mesame\) \.bl\.me \{ color: #ffffff; font-weight: 600; \}/);
-  assert.match(html, /body\.fx-blood:not\(\.fx-mesame\) \.bl\.me \.n, body\.fx-blood:not\(\.fx-mesame\) tr\.me td\.name,\s*body\.fx-meown \.bl\.me \.n, body\.fx-meown tr\.me td\.name \{ color: #fff; \}/);
+  assert.match(html, /body\.fx-blood:not\(\.fx-mesame\) tr\.me td:not\(\.tsamp \*\), body\.fx-blood:not\(\.fx-mesame\) \.bl\.me,\s*[^{]*tsamp\.fx-blood:not\(\.fx-mesame\) tr\.me td \{ color: #ffffff; font-weight: 600; \}/);
+  assert.match(html, /body\.fx-blood:not\(\.fx-mesame\) \.bl\.me \.n, body\.fx-blood:not\(\.fx-mesame\) tr\.me td\.name:not\(\.tsamp \*\),\s*body\.fx-meown \.bl\.me \.n, body\.fx-meown tr\.me td\.name:not\(\.tsamp \*\),[^{]*\{ color: #fff; \}/);
   // It comes after the rules it has to beat at equal weight (meName, class names).
   const white = html.indexOf("body.fx-meown .bl.me .n, body.fx-meown tr.me td.name");
   assert.ok(white > html.indexOf("body.fx-mename tr.me td.name") && white > html.indexOf("body.fx-names td.name"));

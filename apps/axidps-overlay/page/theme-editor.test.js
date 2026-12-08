@@ -12,6 +12,7 @@ const G = {
   group: (title, rows, foot, extra) => `[group ${title}${extra || ""}]${rows.filter(Boolean).join("")}${foot || ""}[/group]`,
   row: (label, ctl, o = {}) => `<row ${label}>${o.sub || ""}${ctl || ""}</row>`,
   seg: (opts, v, attrs) => `<seg ${attrs || ""}>${opts.map(([o, l]) => (String(o) === String(v) ? `*${l}*` : l)).join("|")}</seg>`,
+  pop: (w, id, opts, v) => `<popbtn ${id}>${(opts.find(([o]) => String(o) === String(v)) || opts[0])[1]}</popbtn>${w.popOpen === id ? opts.map(o => o[1]).join("|") : ""}`,
   tog: (on, attrs) => `<tog ${on ? "on" : "off"} ${attrs || ""}>`,
   disc: (w, id, label, body) => `<disc ${id}>${label}${w.disc && w.disc[id] ? body : ""}</disc>`,
 };
@@ -47,7 +48,7 @@ test("the Colours tab hides Advanced until opened; the gradient shows three stop
   const m = midnight();
   assert.ok(!page(m, "colours", {}).includes("Raised hover"));
   const g = T.html(st(E.setBars(m, Object.assign(E.barModel(m), {colour: "gradient"})), "bars"), G);
-  assert.ok(g.includes("Start") && g.includes("Middle") && g.includes("End"));
+  assert.ok(g.includes("Start") && g.includes("Middle") && g.includes("Bright end"));
   assert.ok(!page(m, "bars", {}).includes("Middle"));
 });
 
@@ -165,4 +166,34 @@ test("list effects: toggle on adds the accent, add and remove edge glow colours"
   const num = T.handle(st(m, "shape"), {kind: "set", path: "corners", value: "4"});
   assert.strictEqual(num.state.file.corners, 4);
   for (const tab of ["colours", "bars", "names", "title", "shape", "effects"]) assert.ok(T.html(num.state, G).length > 100);
+});
+
+test("an empty value clears a numeric key; fonts use the pop-up menu", () => {
+  const m = Object.assign(midnight(), {titleScale: 1.2});
+  const r = T.handle(st(m, "title"), {kind: "set", path: "titleScale", value: ""});
+  assert.strictEqual(r.state.file.titleScale, undefined);
+  assert.ok(page(m, "shape").includes("<popbtn font>"));
+  assert.ok(T.handle(st(m, "shape"), {kind: "pop", value: "font"}).state.popOpen === "font");
+  const g = T.html(st(E.set(m, "effects.edgeGlow", ["#112233", "#445566"]), "effects"), G);
+  assert.ok(g.includes('data-v="remove"') && g.includes('data-v="add"') && g.includes("Add a colour"));
+  const gr = T.html(st(E.setBars(m, Object.assign(E.barModel(m), {colour: "gradient"})), "bars"), G);
+  assert.ok(gr.includes("Bright end"));
+});
+
+test("the sample resets effect variables the theme doesn't set", () => {
+  const s = T.sample(midnight());
+  assert.ok(s.includes("--me-name:initial") && s.includes("--blood-me-a:initial") && s.includes("--title-scale:1"));
+});
+
+test("index.html: every fx rule lists the sample, and body rules skip it", () => {
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "index.html"), "utf8");
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").split("}").map(r => r.split("{")[0].trim());
+  const S = ".ted .mkpv .pvwin.tsamp";
+  for (const fx of ["noedge", "light", "edge", "names", "noicons", "mename", "blood", "seam", "tsp", "tscale", "bleach", "meown"])
+    assert.ok(rules.some(r => r.includes(`${S}.fx-${fx}`)), "fx-" + fx);
+  const body = rules.flatMap(r => r.split(",").map(x => x.trim())).filter(x => /^body\.fx-/.test(x) && / (td|tr\.me|img)/.test(x)
+    && !/\.bl\b|\.dhead/.test(x));
+  assert.ok(body.length >= 8);
+  for (const sel of body) assert.ok(sel.includes(":not(.tsamp *)"), sel);
+  assert.ok(css.includes(".hub .mkpv.big.tedpv"));
 });
