@@ -459,3 +459,9 @@ test("hidden icons hide spec icons only", () => {
   assert.match(html, /body\.fx-noicons td\.name img\.spec, body\.fx-noicons \.bl \.n img\.spec \{ display: none; \}/);
   assert.doesNotMatch(html, /fx-noicons td\.name img,/);
 });
+
+test("the look sent to plugins carries the theme's class colours", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const fn = ui.slice(ui.indexOf("function lookOf()"), ui.indexOf("const sentToPlugins"));
+  assert.match(fn, /prof: theme\.s\.prof/);
+});

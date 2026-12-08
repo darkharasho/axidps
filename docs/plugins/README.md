@@ -320,7 +320,7 @@ One theme per file, at most 8 KB, as JSON. Colours are `#rrggbb`; `accent-soft` 
 
 | Key | Required | Rules |
 | --- | --- | --- |
-| `format` | yes | `1`. A newer number makes the theme "need a newer AxiDPS". |
+| `format` | yes | `1`, or `2` if the file uses any of the format 2 keys below. A newer number makes the theme "need a newer AxiDPS". |
 | `id` | yes | 1–32 characters of `a-z 0-9 -`. Unique within the pack: a second theme file with the same `id` is refused. |
 | `label` | yes | The name players see: 1–32 characters, no `<` or `>`. Sentence case. |
 | `colours` | yes | All 19 colours below. |
@@ -348,12 +348,37 @@ The 19 colours, all required: `bg`, `bar`, `raise`, `raise-hi`, `btn`, `btn-hi`,
 `line-hi`, `text`, `title`, `dim`, `faint`, `accent`, `accent-hi`, `accent-line`, `accent-soft`,
 `good`, `bad`, `tip`. They are the same names as the [theming variables](api/theming.md).
 
+Format 2 adds these keys, all optional. A file that uses any of them must say `"format": 2`, so an
+older AxiDPS lists it as "needs a newer AxiDPS" instead of drawing it wrong.
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `barColour` | `"class"` (default), `"one"`, `"gradient"` | Where the bar colour comes from. `"gradient"` uses the `blood` stops. |
+| `barOne` | `#rrggbb` | The bar colour with `"one"`. |
+| `finish` | `"flat"` (default), `"glass"` | The bar finish, for every colour source. |
+| `barStrength` | 0.2–1 | How strong the bar is behind the text. |
+| `meBar` | `"same"`, `"bright"`, `"own"` | Your row's bar. Default: `"bright"` with a gradient, `"same"` otherwise. Brighter mixes 35% white into a class or one-colour bar. |
+| `meBarColour` | `#rrggbb` | Your row's bar with `"own"`. |
+| `classColours` | The nine class names, each `#rrggbb` | Replaces the class colours wherever this theme draws. Missing ones keep the default. |
+| `names` | `"text"` (default), `"class"` | The name colour in tables and bars. |
+| `effects.icons` | adds `"hidden"` | Hides spec icons. |
+
+`bars` is the format 1 way to say the same thing: `plain` is class colour with a flat finish,
+`glass` is class colour with a glass finish, and `blood` is a gradient with a flat finish. A file
+with both `bars` and the format 2 bar keys is refused.
+
+Class colours also reach plugin windows: see [Theming](api/theming.md).
+
 Numbers outside their range are clamped to it, and unknown keys are ignored. Both only warn.
 
 Contrast is checked so every theme is readable. `text`, `dim` and `title` must reach 4.5:1
 against `bg`, `bar` and `raise`; `faint` must reach 3:1 against `bg`. With blood bars, white must
 reach 4.5:1 against `meFrom` and `meTo`, and `text` against `from` and `to`. A theme below these
 is refused.
+
+Format 2 adds three checks. `text` must reach 4.5:1 against `barOne` at its strength over `bg`.
+With `"names": "class"`, each class colour must reach 4.5:1 against `bg` and `raise`. With
+`"meBar": "own"`, white must reach 4.5:1 against `meBarColour`.
 
 ### Fonts
 

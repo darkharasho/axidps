@@ -892,7 +892,7 @@ function lookOf() {
   // fonts: the pack fonts the theme uses, as data: URLs the frame adds as @font-face.
   return {theme: theme.id, tokens: Object.assign({}, lookTokens), style: Object.assign({}, theme.s),
     fonts: axidpsThemes.themeFonts(theme, packFontList), opacity: Math.max(0.2, Math.min(1, Number(saved.opacity) || 1)), compact: !!saved.compact, rows: maxRows(),
-    textScale: textScale()};
+    textScale: textScale(), prof: theme.s.prof};
 }
 const sentToPlugins = {look: "", edit: false, live: undefined, cleared: false};
 // Forward what changed since the last render to the frames.

@@ -20,6 +20,16 @@ Colours (the `look` event's `tokens`, set as `--<name>`):
 The player's opacity setting is already applied to `--bg`, `--bar`, `--raise` and `--raise-hi`.
 Your page's own background is transparent: the window around it draws the background.
 
+Class colours (the `look` event's `prof`, set as `--prof-1` to `--prof-9`):
+
+| Variable | Use |
+| --- | --- |
+| `--prof-1` … `--prof-9` | The class colours, in profession order: Guardian, Warrior, Engineer, Ranger, Thief, Elementalist, Mesmer, Necromancer, Revenant. |
+
+A theme can change them. `axidpsKit.PROF` and `axidpsKit.profColor(id)` follow the theme too: the
+same array is updated in place, so you can keep a reference to it. `prof` in the `look` event has
+ten colours, `0` (unknown) to `9`. Without a theme setting they are the usual class colours.
+
 Shape and type (the `look` event's `style`):
 
 | Variable | Use |
