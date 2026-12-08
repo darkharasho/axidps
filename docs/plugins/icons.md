@@ -26,18 +26,18 @@ for another, open an issue with its Lucide name. (Written by `tools/lucide-icons
 | `keyboard` | `layers` | `layout-dashboard` | `layout-grid` | `lightbulb` | `line-chart` |
 | `link` | `list` | `list-checks` | `loader-2` | `lock` | `mail` |
 | `map` | `map-pin` | `maximize-2` | `medal` | `megaphone` | `message-circle` |
-| `message-square` | `mic` | `minus` | `minus-circle` | `moon` | `mountain` |
-| `mouse-pointer` | `mouse-pointer-2` | `move` | `music` | `navigation` | `notebook-pen` |
-| `package` | `package-check` | `paintbrush` | `palette` | `pen-tool` | `percent` |
-| `pickaxe` | `picture-in-picture-2` | `pie-chart` | `plane` | `plug` | `plus` |
-| `plus-circle` | `puzzle` | `radar` | `radio` | `refresh-cw` | `repeat` |
-| `rocket` | `rotate-ccw` | `satellite` | `scan-face` | `scissors` | `scroll` |
-| `search` | `search-x` | `settings` | `share-2` | `shield` | `shield-alert` |
-| `shield-check` | `shield-half` | `ship` | `shopping-bag` | `shopping-cart` | `shuffle` |
-| `siren` | `skull` | `sliders-horizontal` | `snowflake` | `sparkles` | `star` |
-| `store` | `sun` | `sword` | `swords` | `table-2` | `tag` |
-| `target` | `telescope` | `tent` | `terminal` | `timer` | `trash-2` |
-| `trees` | `trending-up` | `trophy` | `unlock` | `user` | `user-check` |
-| `user-plus` | `user-round` | `users` | `video` | `volume-1` | `volume-2` |
-| `wallet` | `wand-2` | `wifi` | `wind` | `wrench` | `x` |
-| `x-circle` | `zap` |
+| `message-square` | `mic` | `minus` | `minus-circle` | `moon` | `more-horizontal` |
+| `mountain` | `mouse-pointer` | `mouse-pointer-2` | `move` | `music` | `navigation` |
+| `notebook-pen` | `package` | `package-check` | `paintbrush` | `palette` | `pen-tool` |
+| `percent` | `pickaxe` | `picture-in-picture-2` | `pie-chart` | `plane` | `plug` |
+| `plus` | `plus-circle` | `puzzle` | `radar` | `radio` | `refresh-cw` |
+| `repeat` | `rocket` | `rotate-ccw` | `satellite` | `scan-face` | `scissors` |
+| `scroll` | `search` | `search-x` | `settings` | `share-2` | `shield` |
+| `shield-alert` | `shield-check` | `shield-half` | `ship` | `shopping-bag` | `shopping-cart` |
+| `shuffle` | `siren` | `skull` | `sliders-horizontal` | `snowflake` | `sparkles` |
+| `star` | `store` | `sun` | `sword` | `swords` | `table-2` |
+| `tag` | `target` | `telescope` | `tent` | `terminal` | `timer` |
+| `trash-2` | `trees` | `trending-up` | `trophy` | `unlock` | `user` |
+| `user-check` | `user-plus` | `user-round` | `users` | `video` | `volume-1` |
+| `volume-2` | `wallet` | `wand-2` | `wifi` | `wind` | `wrench` |
+| `x` | `x-circle` | `zap` |

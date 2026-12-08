@@ -16,7 +16,9 @@ the player's theme, and a small settings store, and you can set the window's tit
 
 The player installs a plugin by putting its folder in their plugins folder, then turns it on
 from the hub: it shows in the Marketplace and in the sidebar's Plugins. Its page there shows
-what the plugin asks for, and nothing loads until the player turns it on.
+what the plugin asks for, and nothing loads until the player turns it on. A cursor or theme pack
+with no windows and no permissions asks for nothing, so it is on as soon as it's there and has
+no page of its own (see [Cursor packs](#cursor-packs) and [Theme packs](#theme-packs)).
 
 ## Developing
 
@@ -292,9 +294,14 @@ store and they update and uninstall like any other plugin. List the files in `cu
   plain `Pointer` file is the first colour, shown as "Standard".
 - A pack where no file matches a name is pointer-only: each file is a pointer colour, named after
   the file (`Ring White.cur` is "Ring White").
-- If the plugin is turned off or removed, its set leaves the gallery and the game's own cursors
-  come back. If it was the picked set, it is picked again when the plugin returns.
-- A pack needs no window, but it may have one (a page to try the cursors on, say).
+- A pack with no windows and no permissions (No code) has no page, sidebar entry or switch in
+  the hub: it is always on, and the player updates or removes it from its card's **…** on the
+  Cursors page. Removing the picked set's pack goes back to the game's own cursors.
+- A plugin with windows that brings cursors too keeps its page and switch. If it is turned off
+  or removed, its set leaves the gallery and the game's own cursors come back. If it was the
+  picked set, it is picked again when the plugin returns.
+- A pack needs no window, but it may have one (a page to try the cursors on, say). It is then a
+  plugin with a page of its own.
 
 ## Theme packs
 
@@ -316,7 +323,9 @@ give it `"windows": []`, no permissions and no network, and the Marketplace mark
 - `themes` lists up to 8 theme files, `fonts` up to 4 font files (`.woff2` or `.ttf`, at most
   512 KB each and 1 MB together). Both need `"api": 2`.
 - While the plugin is on, its themes show on the Appearance page under its name. Nothing changes
-  until the player picks one; the choice remembers which plugin it came from.
+  until the player picks one; the choice remembers which plugin it came from. A theme pack with
+  no windows and no permissions has no page or switch: it is always on, and its **…** on
+  Appearance has Update and Remove. Removing the pack of the theme in use goes back to Midnight.
 - If the plugin is turned off or removed while its theme (or font) is in use, the windows fall back to
   Midnight. This applies to pack fonts only: a bundled font is always there. The choice is kept, and the theme comes back when the pack does.
 - A pack theme styles the overlay windows only. The hub always keeps its own colours and font.

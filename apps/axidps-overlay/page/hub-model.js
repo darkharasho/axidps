@@ -459,14 +459,26 @@ const axidpsHub = (() => {
   // What the hub shows for `page` now (ctx: {windows, plugins, store}, the listed window ids, installed
   // plugin ids and store plugin ids). A window that went away falls back to Windows; a plugin that was
   // removed to its store page if the store still lists it, else the store; anything unknown to Windows.
+  // ctx.packs: the installed packs ({id: "cursors" | "themes"}, plugin-host packOf): a pack has no
+  // page of its own, so its page is where it's used (packTarget).
   function pageFallback(page, ctx) {
     const c = ctx || {}, has = (list, id) => Array.isArray(list) && list.includes(id);
     const k = pageKind(page);
     if (k.kind === "page") return k.id;
     if (k.kind === "win") return has(c.windows, k.id) ? page : "windows";
+    if (k.kind === "plugin" && packTarget(page, c.packs) !== page) return packTarget(page, c.packs);
     if (k.kind === "plugin") return has(c.plugins, k.id) ? page : has(c.store, k.id) ? "store:" + k.id : "store";
     if (k.kind === "store") return has(c.store, k.id) || has(c.plugins, k.id) ? page : "store";
     return "windows";
+  }
+  // A pack (an installed plugin that only brings cursors or themes) has no page or sidebar entry of
+  // its own: its page is where what it brings is picked, the Cursors page or Appearance. packs: {id:
+  // "cursors" | "themes"}. Any other page comes back as it is.
+  const PACK_PAGE = {cursors: "plugin:axidps.cursors", themes: "appearance"};
+  function packTarget(page, packs) {
+    const k = pageKind(page);
+    if (k.kind !== "plugin" || !packs || typeof packs !== "object" || !own(packs, k.id)) return page;
+    return own(PACK_PAGE, packs[k.id]) ? PACK_PAGE[packs[k.id]] : page;
   }
   // An old tab or Options page name (plugins and the demo still ask for those) as a page id.
   const OLD_PAGE = {windows: "windows", tables: "windows", store: "store", plugins: "store", appearance: "appearance",
@@ -535,10 +547,12 @@ const axidpsHub = (() => {
   // The sidebar: the top pages (the store with its update count), the installed plugins (on ones
   // first, each with its summary line and Off when off) and the General pages (Other addons with a dot
   // while a clash needs the player). plugins: [{id, title, summary, description, icon, on, dev}].
-  function sidebar({plugins, updates, clash} = {}) {
+  // packs ({id: kind}, see packTarget) aren't listed: they live on the page they bring things to.
+  function sidebar({plugins, updates, clash, packs} = {}) {
     const top = TOP_PAGES.map(([id, label]) => ({id, label, icon: id, tile: pageTile(id),
       badge: id === "store" && updates > 0 ? Number(updates) : 0}));
-    const list = (Array.isArray(plugins) ? plugins : []).filter(p => p && p.id != null);
+    const isPack = id => !!packs && typeof packs === "object" && own(packs, String(id));
+    const list = (Array.isArray(plugins) ? plugins : []).filter(p => p && p.id != null && !isPack(p.id));
     const mine = list.filter(p => p.on).concat(list.filter(p => !p.on)).map(p => ({id: "plugin:" + p.id,
       label: String(p.title || p.id), sub: pluginSummary(p.summary, p.description), icon: p.icon || "plug",
       tile: pluginTile({id: p.id, icon: p.icon, pick: p.pick, accent: p.accent, on: !!p.on}), off: !p.on, dev: !!p.dev}));
@@ -645,8 +659,9 @@ const axidpsHub = (() => {
   // The whole search list: SETTINGS, then the windows (each its own page), axidps's own hotkeys, the
   // installed plugins (their page, settings and hotkeys) and the store's other plugins.
   // windows: [{id, name, note, sets: [WINDOW_SETTINGS keys]}]; ownKeys: [{name, fullId}]; plugins: [{id, title, summary, description,
-  // tags, fields: [label | {label, anchor}], keys: [{name, fullId}]}]; storeOnly: [{id, title,
-  // description, tags}]. A field given as just its label is anchored by its place, "pf:<i>".
+  // tags, fields: [label | {label, anchor}], keys: [{name, fullId}], pack: "cursors" | "themes"
+  // for a pack}]; storeOnly: [{id, title, description, tags}]. A field given as just its label is
+  // anchored by its place, "pf:<i>". A pack is found by its name and opens where it's used.
   function searchEntries({windows, ownKeys, plugins, storeOnly} = {}) {
     const out = SETTINGS.slice(), arr = v => Array.isArray(v) ? v : [];
     const key = (k, title) => ({label: String(k.name), where: "Hotkeys · " + title, page: "hotkeys",
@@ -659,9 +674,17 @@ const axidpsHub = (() => {
       }
     }
     for (const k of arr(ownKeys)) if (k && k.name) out.push(key(k, "AxiDPS"));
+    // A pack is found by what it brings, too ("themes", "cursors").
+    const SEC_WORDS = {plugins: "plugin", cursors: "cursor cursors pack", themes: "theme themes pack"};
     for (const p of arr(plugins)) {
       if (!p || p.id == null) continue;
       const title = String(p.title || p.id);
+      if (own(PACK_PAGE, p.pack)) {
+        const page = PACK_PAGE[p.pack];
+        out.push({label: title, where: PAGE_TITLE[page] || BUILTIN_PLUGIN_TITLE[page], page, anchor: p.pack === "themes" ? "theme" : "",
+          kw: [SEC_WORDS[p.pack], pluginSummary(p.summary, p.description)].concat(arr(p.tags)).join(" ")});
+        continue;
+      }
       out.push({label: title, where: "Plugins", page: "plugin:" + p.id, anchor: "",
         kw: ["plugin", pluginSummary(p.summary, p.description)].concat(arr(p.tags)).join(" ")});
       arr(p.fields).forEach((f, i) => {
@@ -671,8 +694,6 @@ const axidpsHub = (() => {
       });
       for (const k of arr(p.keys)) if (k && k.name) out.push(key(k, title));
     }
-    // A pack is found by what it brings, too ("themes", "cursors").
-    const SEC_WORDS = {plugins: "plugin", cursors: "cursor cursors pack", themes: "theme themes pack"};
     for (const p of arr(storeOnly)) if (p && p.id != null)
       out.push({label: String(p.title || p.id), where: "Marketplace", page: "store:" + p.id, anchor: "",
         kw: ["install get", p.description || ""].concat(arr(p.sections && p.sections.length ? p.sections : ["plugins"])
@@ -791,7 +812,7 @@ const axidpsHub = (() => {
   }
 
   return {TABS, tabFor, addonRows, addonName, heroStep, themeSampleHtml, scopedSample, marketThemeCard,
-    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, homePage, pageFallback, pageFor, pluginSummary, sidebar,
+    TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, sidebarFor, homePage, pageFallback, PACK_PAGE, packTarget, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, sortRows, heroPick, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,
     minEnemies, minEnemiesStep, minEnemiesText, enemyGap, enemyGapStep, enemyGapText, shortPath};

@@ -37,12 +37,19 @@ Neither shows a message. They apply at once.
 
 ## Getting more sets
 
-**Get more** opens the Marketplace's Cursors section, which lists plugins that bring cursors.
-While such a plugin is on, it shows up in the gallery as a set under its own name. Its page in
-the hub says "Adds *N* cursors".
+**Get more** opens the Marketplace's Cursors section, which lists cursor packs and plugins that
+bring cursors. A cursor pack shows up in the gallery as a set under its own name as soon as it's
+installed. A pack has no switch and no page of its own: this page is where you use it.
 
-If you turn the plugin off or remove it, its card leaves the gallery and the game's own cursors
-come back. Your choice is not forgotten: turn the plugin back on and its set is picked again.
+A pack's card has a **…** button with:
+
+- **Update**, when a newer version is ready.
+- **Remove**, which asks first. If the pack was your set, the game's own cursors come back.
+
+A plugin that brings cursors as well as windows works the same way while it's on, but you turn
+it off or remove it from its own page. If you do, its card leaves the gallery and the game's own
+cursors come back. Your choice is not forgotten: turn the plugin back on and its set is picked
+again.
 
 ## Your own sets
 

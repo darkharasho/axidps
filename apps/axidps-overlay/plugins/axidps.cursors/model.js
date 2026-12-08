@@ -122,8 +122,19 @@ const cursorsModel = (() => {
     return set.covers === 24 ? "All 24" : set.covers + " of 24";
   }
 
+  // What a pack card's menu offers: the host's `actions` it knows ("update", "remove"), in that order.
+  function packActs(set) {
+    const a = set && set.kind === "pack" && Array.isArray(set.actions) ? set.actions : [];
+    return ["update", "remove"].filter(x => a.includes(x));
+  }
+
+  // Whether pack `id` is no longer among the sets (it was removed).
+  function packGone(sets, id) {
+    return Array.isArray(sets) && !sets.some(s => s && s.id === id);
+  }
+
   return {SIZES, DEFAULT_SIZE, MAX_CARDS, MAX_RECENT, settingsOf, needsMigration, shouldAutoImport,
-    withPick, withColour, withRename, nameProblem, cardLine, gallery, colourLine, badge};
+    withPick, withColour, withRename, nameProblem, cardLine, gallery, colourLine, badge, packActs, packGone};
 })();
 if (typeof window !== "undefined") window.cursorsModel = cursorsModel;
 if (typeof module !== "undefined" && module.exports) module.exports = cursorsModel;

@@ -14,6 +14,10 @@
   // The chosen card's check (Lucide's check, drawn here: the page has no icon font).
   const CHECK = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" ` +
     `stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
+  // A pack card's menu button (Lucide's more-horizontal, drawn here too).
+  const DOTS = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" ` +
+    `stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>` +
+    `<circle cx="5" cy="12" r="1"/></svg>`;
   // The answer each request waits for, and the words before its error.
   const WANTS = {migrate: "migrated", import: "imported", add: "added", rename: "renamed"};
   const FAILED = {migrate: "Couldn't move your cursors over: ", import: "Couldn't import: ", add: "Couldn't add that folder: ",
@@ -26,6 +30,8 @@
   let all = false, query = "", gridOpen = false;
   let pending = null;     // "migrate" | "import" | "add": what was last asked of the host
   let undo = null, toastTimer = 0;
+  let menuFor = null;     // the pack whose card menu is open
+  let removing = null;    // the pack asked to be removed: once it's gone, if it was the set, Game's own
 
   const setId = () => settings.set || "game";
   function pick() {
@@ -56,15 +62,25 @@
     return Object.assign({}, ch, {colour: settings.colours[ch.id] || ch.colour});
   }
 
+  // A pack's … menu: Update (when there's a newer version) and Remove, as the host offers them.
+  function packMenu(s) {
+    const acts = M.packActs(s);
+    if (!acts.length) return "";
+    const open = menuFor === s.id;
+    return `<button class="dots${open ? " on" : ""}" data-menu="${esc(s.id)}" title="Update or remove">${DOTS}</button>` +
+      (open ? `<div class="menu">${acts.map(a => `<button data-pack="${a}"${a === "remove" ? ' class="danger"' : ""}>` +
+        `${a === "update" ? "Update" : "Remove"}</button>`).join("")}</div>` : "");
+  }
+
   function renderSets() {
     const sets = (state && state.sets) || [];
     const cards = M.gallery(sets, shownRecent, setId(), {all, query});
     let h = cards.map(s => {
       const c = s.card || [];
-      return `<div class="set${s.id === setId() ? " on" : ""}" data-set="${esc(s.id)}">` +
+      return `<div class="set${s.id === setId() ? " on" : ""}${M.packActs(s).length ? " hasmenu" : ""}" data-set="${esc(s.id)}">` +
         `<div class="art">${img(c[0])}${img(c[1], "big")}${img(c[2])}</div>` +
         (s.id === setId() ? `<div class="ck">${CHECK}</div>` : "") +
-        (s.kind === "folder" ? `<div class="tag">Custom</div>` : "") +
+        (s.kind === "folder" ? `<div class="tag">Custom</div>` : "") + packMenu(s) +
         `<div class="nm">${esc(s.name)}</div><div class="sub">${esc(M.cardLine(s))}</div></div>`;
     }).join("");
     const q = query.trim();
@@ -198,6 +214,20 @@
 
   document.addEventListener("click", e => {
     if (!settings) return;
+    // A pack card's menu: open or close it, or Update / Remove (the hub asks before removing).
+    const mb = e.target.closest("[data-menu], [data-pack]");
+    if (mb && mb.dataset.menu !== undefined) { menuFor = menuFor === mb.dataset.menu ? null : mb.dataset.menu; renderSets(); return; }
+    if (mb) {
+      const id = menuFor;
+      menuFor = null;
+      if (id) {
+        if (mb.dataset.pack === "remove") removing = id;
+        axidps.cursors.pack(id, mb.dataset.pack);
+      }
+      renderSets();
+      return;
+    }
+    if (menuFor) { menuFor = null; renderSets(); }
     const t = e.target.closest("[data-set], [data-col], [data-all], [data-more], #disc, button");
     if (!t) return;
     if (t.dataset.set !== undefined) {
@@ -243,6 +273,7 @@
     axidps.cursors.rename(set, name);
   }
   document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && menuFor) { menuFor = null; renderSets(); return; }
     if (e.target.id !== "name") return;
     if (e.key === "Enter") { e.preventDefault(); rename(); e.target.blur(); }
     if (e.key === "Escape") {
@@ -293,6 +324,12 @@
   axidps.on("cursors", s => {
     state = s && typeof s === "object" ? s : null;
     if (state && state.report && settings) onReport(state.report);
+    // The pack asked to be removed has gone: when it was the set, Game's own again.
+    if (state && removing && settings && M.packGone(state.sets, removing)) {
+      const was = removing;
+      removing = null;
+      if (settings.set === was) save(Object.assign({}, settings, {set: "game"}));
+    }
     maybeAutoImport();
     render();
   });

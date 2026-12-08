@@ -80,3 +80,17 @@ test("colourLine and badge", () => {
     "White · 2 colours in this set");
   assert.deepStrictEqual([M.badge(sets[1]), M.badge(sets[3])], ["All 24", "9 of 24"]);
 });
+
+test("packActs: a pack card's menu, in a fixed order", () => {
+  assert.deepStrictEqual(M.packActs({ kind: "pack", actions: ["remove", "update"] }), ["update", "remove"]);
+  assert.deepStrictEqual(M.packActs({ kind: "pack", actions: ["remove", "install"] }), ["remove"]);
+  assert.deepStrictEqual(M.packActs({ kind: "pack" }), []);
+  assert.deepStrictEqual(M.packActs({ kind: "folder", actions: ["remove"] }), [], "only packs");
+  assert.deepStrictEqual(M.packActs(null), []);
+});
+
+test("packGone: the pack is no longer a set", () => {
+  assert.strictEqual(M.packGone([{ id: "game" }, { id: "a.b" }], "a.b"), false);
+  assert.strictEqual(M.packGone([{ id: "game" }], "a.b"), true);
+  assert.strictEqual(M.packGone(undefined, "a.b"), false, "no list yet: not gone");
+});

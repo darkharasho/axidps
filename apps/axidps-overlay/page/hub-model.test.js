@@ -1052,3 +1052,44 @@ test("heroPick_none_without_data", () => {
   assert.strictEqual(H.heroPick(rows, "newest"), null);
   assert.strictEqual(H.heroPick(rows, "popular"), null);
 });
+
+// ---- packs: no page or sidebar entry of their own ------------------------------------------------
+test("packTarget sends a pack's page to where it's used", () => {
+  const packs = { "pip.crisp-cursors": "cursors", "ivy.dusk-theme": "themes" };
+  assert.strictEqual(H.packTarget("plugin:pip.crisp-cursors", packs), "plugin:axidps.cursors");
+  assert.strictEqual(H.packTarget("plugin:ivy.dusk-theme", packs), "appearance");
+  assert.strictEqual(H.packTarget("plugin:jo.dps-log", packs), "plugin:jo.dps-log");
+  assert.strictEqual(H.packTarget("store:pip.crisp-cursors", packs), "store:pip.crisp-cursors", "its store page stays");
+  assert.strictEqual(H.packTarget("plugin:x.y", { "x.y": "nope" }), "plugin:x.y");
+  assert.strictEqual(H.packTarget("plugin:x.y", null), "plugin:x.y");
+  assert.strictEqual(H.packTarget("windows", packs), "windows");
+  // The page shown for one (a remembered page, history): the same.
+  const ctx = { plugins: ["pip.crisp-cursors", "ivy.dusk-theme", "axidps.cursors"], store: [], packs };
+  assert.strictEqual(H.pageFallback("plugin:pip.crisp-cursors", ctx), "plugin:axidps.cursors");
+  assert.strictEqual(H.pageFallback("plugin:ivy.dusk-theme", ctx), "appearance");
+  assert.strictEqual(H.pageFallback("plugin:axidps.cursors", ctx), "plugin:axidps.cursors");
+});
+
+test("sidebar leaves packs out", () => {
+  const sec = H.sidebar({ plugins: [{ id: "a.code", title: "Code", on: true }, { id: "b.pack", title: "Pack", on: true }],
+    packs: { "b.pack": "cursors" } });
+  const plugins = sec.find(s => s.title === "Plugins");
+  assert.deepStrictEqual(plugins.items.map(i => i.id), ["plugin:a.code"]);
+  // Only packs: no Plugins heading at all.
+  const only = H.sidebar({ plugins: [{ id: "b.pack", title: "Pack", on: true }], packs: { "b.pack": "themes" } });
+  assert.strictEqual(only.some(s => s.title === "Plugins"), false);
+});
+
+test("searchEntries finds a pack by name and opens where it's used", () => {
+  const out = H.searchEntries({ plugins: [
+    { id: "pip.crisp-cursors", title: "Crisp Cursors", pack: "cursors", fields: ["ignored"] },
+    { id: "ivy.dusk-theme", title: "Dusk", pack: "themes", tags: ["dark"] }] });
+  const crisp = out.filter(e => e.label === "Crisp Cursors");
+  assert.deepStrictEqual(crisp.map(e => [e.page, e.where]), [["plugin:axidps.cursors", "Cursors"]]);
+  assert.strictEqual(out.some(e => e.label === "ignored"), false);
+  const dusk = out.find(e => e.label === "Dusk");
+  assert.deepStrictEqual([dusk.page, dusk.where, dusk.anchor], ["appearance", "Appearance", "theme"]);
+  assert.match(dusk.kw, /theme/);
+  assert.match(dusk.kw, /dark/);
+  assert.strictEqual(H.searchSettings("crisp", out)[0].page, "plugin:axidps.cursors");
+});

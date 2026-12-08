@@ -681,7 +681,8 @@ b, strong { font-weight: 600; }
       // set (colour null if it has no colours); migrate(choices) turns old per-cursor choices into a
       // set; add() asks for a folder, rename(set, name) renames a folder set ("folder:<name>"),
       // preview(name) shows that cursor in the game for a moment (call again to keep it, null to stop),
-      // more() opens the Marketplace's Cursors section. The state
+      // more() opens the Marketplace's Cursors section, pack(id, "update" | "remove") updates or
+      // removes an installed cursor pack (a set whose `actions` list it; Remove asks first). The state
       // comes back as the "cursors" event.
       cursors: {
         pick(p) {
@@ -700,6 +701,7 @@ b, strong { font-weight: 600; }
         preview(name) { post("cursors", {preview: name == null ? null : String(name).slice(0, 40)}); },
         rename(set, name) { post("cursors", {rename: {set: String(set ?? ""), name: String(name ?? "")}}); },
         more() { post("cursors", {action: "more"}); },
+        pack(id, act) { post("cursors", {pack: {id: String(id ?? ""), act: String(act ?? "")}}); },
         import() { post("cursors", {action: "import"}); },
         openFolder() { post("cursors", {action: "open"}); },
         refresh() { post("cursors", {action: "refresh"}); },

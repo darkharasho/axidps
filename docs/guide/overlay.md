@@ -51,7 +51,8 @@ The sidebar has three parts:
 - At the top: **Windows**, **Appearance**, **Profiles** and the **Marketplace**. A number on
   the Marketplace is how many of your plugins have an update.
 - **Plugins**: each plugin you have, with a short line on what it does. A plugin that is off
-  says **Off**. Click one for its page (see [A plugin's page](#a-plugins-page)).
+  says **Off**. Click one for its page (see [A plugin's page](#a-plugins-page)). Cursor and
+  theme packs aren't listed here: you use them on the Cursors page and in Appearance.
 - **General**: **Hotkeys**, **Combat & logs**, **Notifications**, **Accounts**, **Other
   addons** and **Software update**. A dot on Other addons means another addon is stopping one of
   axidps's own (see [Switching arcdps, Nexus and plugins off](install.md#switching-arcdps-nexus-and-plugins-off)).
@@ -242,8 +243,11 @@ look as you change it.
 Click a theme to use it. Each theme brings its own see-through level and blur, which you can
 change afterwards. Themes from a theme pack show under the pack's name; **Get more themes**
 opens the Marketplace's Themes section. A pack theme styles your windows only: the hub keeps
-its own look. If the pack is turned off or removed while you use its theme, the windows go back
-to Midnight, and the theme returns when the pack does.
+its own look. A theme pack has no switch and no page of its own; the **…** beside its name has
+**Update** (when a newer version is ready) and **Remove**, which asks first. Removing the pack
+whose theme you use goes back to Midnight. If a plugin that brings themes as well as windows is
+turned off while you use its theme, the windows go back to Midnight, and the theme returns when
+the plugin does.
 
 | Theme | Font | Notes |
 | --- | --- | --- |
@@ -400,7 +404,8 @@ servers it **Connects to**) and how far it is trusted (**Reviewed** or **Not rev
 - **UPDATE** installs a newer version.
 - **REPLACE** swaps a plugin you added yourself for the store's version. Your copy is kept.
   In the list such a plugin shows **OPEN**; **REPLACE** is beside it on its store page.
-- **OPEN** goes to the page of a plugin you have.
+- **OPEN** goes to the page of a plugin you have. For a cursor or theme pack it goes to where
+  you use it: the Cursors page or Appearance. Packs are always on, so they have no switch.
 
 Every plugin runs in a sandbox and gets only what you allowed. A few permissions are basic:
 your fight, your squad and which map you're on work for any plugin. Anything more, like your
@@ -410,7 +415,8 @@ by hand, see [Installing](../plugins/README.md#installing) in the plugin guide.
 
 ### A plugin's page
 
-Each plugin you have has a page, from the sidebar's **Plugins**. From the top:
+Each plugin you have has a page, from the sidebar's **Plugins**. Cursor and theme packs don't:
+they have nothing to set, so they live on the Cursors page and in Appearance. From the top:
 
 - Its tile, name and what it does, who made it, its version and how far it is trusted
   (**Reviewed**, **Not reviewed yet**, or **Comes with AxiDPS**), and a switch to turn it on or

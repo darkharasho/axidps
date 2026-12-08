@@ -155,6 +155,10 @@ function pickTheme(id) {
   renderAll();
   demoSync({theme: t.id});
 }
+// A plugin the store removed: when the theme in use was its, the default theme (the first) again.
+function packRemoved(id) {
+  if (typeof saved.theme === "string" && saved.theme.startsWith(id + "/")) pickTheme(THEMES[0].id);
+}
 // The browser demo only (no host): keep `?page=` / `?theme=` in the address up to date, so a reload
 // on save (`axidps plugin preview`) comes back to the same view, and tell the workbench around it
 // (workbench.html) what changed. `vals`: {page, theme}.
@@ -3602,12 +3606,28 @@ function themeCard(t) {
     `<i style="background:${c("dim")};opacity:.4;width:45%"></i></div>${esc(t.label)}</div>`;
 }
 
-// Appearance's theme cards: the built-ins, then a group per pack under the pack's name.
-function themesHtml(all) {
+// What a theme pack's menu offers: Update while the store has a newer version, Remove when the store
+// installed it (the Marketplace's own), nothing while it works on it or for a plugin that isn't a pack.
+function packMenuActs(w, id) {
+  const r = (w.storeRows || []).find(x => x.id === id);
+  if (!r || r.busy || !isPack(id)) return [];
+  return [r.store === "update" && "update", r.remove && "remove"].filter(Boolean);
+}
+// Appearance's theme cards: the built-ins, then a group per pack under the pack's name, with its
+// menu (… : Update, Remove) when it has one.
+function themesHtml(all, w) {
   const grid = list => `<div class="themes">${list.map(e => themeCard(e.theme)).join("")}</div>`;
   const packs = [];
   for (const e of all) if (e.pack && !packs.some(p => p.id === e.pack.id)) packs.push(e.pack);
-  return grid(all.filter(e => !e.pack)) + packs.map(p => `<h4 class="gh"><span>${esc(p.name)}</span></h4>` +
+  const menu = p => {
+    const acts = packMenuActs(w, p.id), id = "pk:" + p.id, open = w.popOpen === id;
+    if (!acts.length) return "";
+    return `<div class="seg pop pkmenu"><button class="popbtn${open ? " on" : ""}" data-popopen="${esc(id)}" ` +
+      `data-tip="update or remove ${esc(p.name)}">${icon("lucide:more-horizontal", 15, "dim")}</button>` +
+      (open ? `<div class="gmenu">${acts.map(a => `<button data-packact="${a}" data-pk="${esc(p.id)}"${a === "remove" ? ' class="danger"' : ""}>` +
+        `<span class="ck"></span>${a === "update" ? "Update" : "Remove"}</button>`).join("")}</div>` : "") + `</div>`;
+  };
+  return grid(all.filter(e => !e.pack)) + packs.map(p => `<h4 class="gh"><span>${esc(p.name)}</span>${menu(p)}</h4>` +
     grid(all.filter(e => e.pack && e.pack.id === p.id))).join("");
 }
 
@@ -4373,7 +4393,8 @@ function renderOptions(w) {
     showPage(el, mine ? mine.has(el.dataset.op) : el.dataset.op === nav.sel);
   });
   // Notifications: each plugin's own switches, a link to its page.
-  const rows = (w.storeRows || []).filter(r => r.installed && r.toggle === "disable");
+  const packs = pluginHost.packs();
+  const rows = (w.storeRows || []).filter(r => r.installed && r.toggle === "disable" && !Object.prototype.hasOwnProperty.call(packs, r.id));
   putHtml(w.body.querySelector(".notif-plugs"), rows.length ? G.group("Per plugin", rows.map(r => {
     const m = (saved.pluginMute || {})[r.id] || {};
     const what = [!m.toast && "Notices", !m.sound && "Sounds"].filter(Boolean).join(", ") || "Off";
@@ -4664,9 +4685,11 @@ const plugVer = r => r.store === "update" && r.have && r.have !== r.version
 function plugRowAct(r) {
   if (r.busy) return `<button disabled>Working…</button>`;
   if (PLUGIN_BUTTON[r.store]) return `<button data-sact="${r.store}" class="primary">${esc(PLUGIN_BUTTON[r.store])}</button>`;
-  if (r.installed) return `<button data-page="plugin:${esc(r.id)}" data-tip="its page: on or off, settings, Remove">Open</button>`;
+  if (r.installed) return `<button data-page="plugin:${esc(r.id)}" data-tip="${isPack(r.id) ? "where you pick it" : "its page: on or off, settings, Remove"}">Open</button>`;
   return "";
 }
+// A pack (plugin-host packOf): no page or switch of its own; Open goes where it's used.
+const isPack = id => Object.prototype.hasOwnProperty.call(pluginHost.packs(), id);
 // The store page's buttons: Install, Update or Replace yours, and Open for one you have (its page
 // has the rest: on or off, its settings, Remove).
 function storeActs(r) {
@@ -4777,7 +4800,7 @@ function renderPlugins(w) {
       `<button data-sact="refresh">Try again</button></div>` +
       (mine.length ? G.group("Installed", mine.map(r => { const tl = tileOf(r), on = r.toggle === "disable";
         return G.row(`<b>${esc(r.title)}</b>`, "", {labelHtml: true, ind: true, go: true, lead: G.mini(tl.colour, tl.icon),
-          sub: [r.have || r.version, on ? "On" : "Off"].filter(Boolean).join(" · "), attrs: `data-p="${esc(r.id)}"`}); })) : "");
+          sub: [r.have || r.version, isPack(r.id) ? "" : on ? "On" : "Off"].filter(Boolean).join(" · "), attrs: `data-p="${esc(r.id)}"`}); })) : "");
   } else if (filter === "all" && sec === "themes") {
     // Theme packs: a card each, its first theme drawn as a small meter in its own look.
     const rows = pm.rows.filter(r => !bundled(r.id));
@@ -4817,7 +4840,7 @@ function renderPlugins(w) {
   } else if (filter === "installed") {
     html += pm.rows.length ? G.group("", pm.rows.map(r => { const tl = tileOf(r), on = r.toggle === "disable";
       return G.row(`<b>${esc(r.title)}</b>`, storePill(r), {labelHtml: true, ind: true, lead: G.mini(tl.colour, tl.icon),
-        sub: [axidpsHub.pluginSummary(r.summary, r.description), r.have || r.version, on ? "On" : "Off"].filter(Boolean).join(" · "),
+        sub: [axidpsHub.pluginSummary(r.summary, r.description), r.have || r.version, isPack(r.id) ? "" : on ? "On" : "Off"].filter(Boolean).join(" · "),
         attrs: `data-p="${esc(r.id)}"`}); })) : "";
   } else {
     html += pm.rows.length
@@ -5064,9 +5087,10 @@ const OPT_PAGE = {appearance: "look", profiles: "profiles", hotkeys: "hotkeys", 
 // The hub's corners (the design mockup's), for its window and the DLL's backdrop behind it.
 const HUB_R = 14;
 // Go to `page` (a hub-model page id): history, then what that page needs asked for.
+// A pack's page is where it's used (hub-model packTarget): the Cursors page or Appearance.
 function hubGo(w, page) {
   if (!w.nav) w.nav = axidpsHub.navStart();
-  w.nav = axidpsHub.navGo(w.nav, page);
+  w.nav = axidpsHub.navGo(w.nav, axidpsHub.packTarget(page, pluginHost.packs()));
   hubArrive(w);
 }
 // What a page asks the host for each time it is shown: Accounts their state, Other addons a fresh scan.
@@ -5102,7 +5126,8 @@ function hubArrive(w, back) {
 }
 // Is `page` still there (a window or plugin can go while it is in the history)?
 const hubCtx = w => ({windows: windowItems().map(i => i.id),
-  plugins: pluginHost.list.filter(p => p && typeof p === "object").map(p => String(p.id)), store: w.storeIds || []});
+  plugins: pluginHost.list.filter(p => p && typeof p === "object").map(p => String(p.id)), store: w.storeIds || [],
+  packs: pluginHost.packs()});
 function hubPageOk(w, page) {
   return axidpsHub.pageFallback(page, hubCtx(w)) === page;
 }
@@ -5148,7 +5173,7 @@ function sidebarHtml(w) {
     plugins: rows.map(r => ({id: r.id, title: r.title, summary: r.summary || "", description: r.description,
       icon: r.icon, pick: (pluginHost.list.find(x => x && typeof x === "object" && String(x.id) === r.id) || {}).icon,
       accent: accentOf(r.id), on: r.toggle === "disable", dev: r.dev})),
-    updates: w.nUpd || 0, clash: axidpsHub.clashNotes(ui.clash, saved.clashOk).length > 0});
+    packs: pluginHost.packs(), updates: w.nUpd || 0, clash: axidpsHub.clashNotes(ui.clash, saved.clashOk).length > 0});
   const act = axidpsHub.sidebarFor(w.nav.page);
   return sec.map(s => (s.title ? `<div class="sh">${esc(s.title)}</div>` : "") + s.items.map(i => {
     const on = i.id === act;
@@ -5173,7 +5198,10 @@ function hubFindEntries(w) {
   const binds = pluginHost.bindings();
   const hm = axidpsHub.hotkeyRows(binds, null, true, pluginHost.canOwnKeys === true);
   const hubIds = new Set(pluginHost.hubPages(pluginHost.list, saved, {hosted: HOSTED}).map(pg => pg.fullId));
+  const packs = pluginHost.packs();
   const plugins = rows.filter(r => r.installed).map(r => {
+    if (Object.prototype.hasOwnProperty.call(packs, r.id))
+      return {id: r.id, title: r.title, summary: r.summary || "", description: r.description, tags: r.tags, pack: packs[r.id]};
     const p = pluginHost.list.find(x => x && typeof x === "object" && String(x.id) === r.id);
     const on = r.toggle === "disable" && p;
     const fields = on ? pluginHost.panelModel(p, saved).filter(sc => !hubIds.has(sc.fullId))
@@ -5592,8 +5620,10 @@ const hub = defineWindow({
       }
       const nb = e.target.closest("[data-nav]");
       if (nb) {
-        const ok = p => hubPageOk(w, p);
+        // A pack's page in the history goes where the pack is used.
+        const packs = pluginHost.packs(), ok = p => hubPageOk(w, axidpsHub.packTarget(p, packs));
         w.nav = nb.dataset.nav === "back" ? axidpsHub.navBack(w.nav, ok) : axidpsHub.navForward(w.nav, ok);
+        w.nav = Object.assign({}, w.nav, {page: axidpsHub.packTarget(w.nav.page, packs)});
         hubArrive(w, nb.dataset.nav === "back");
         return;
       }
@@ -5820,7 +5850,21 @@ const hub = defineWindow({
       const act = t.closest("[data-act]");
       if (act && act.dataset.act === "toggle" && !act.disabled && !act.classList.contains("dis")) setOpen(x, !listedOpen(x));
     };
-    q(".themelist").onclick = e => { const t = e.target.closest("[data-theme]"); if (t) pickTheme(t.dataset.theme); };
+    q(".themelist").onclick = e => {
+      // A theme pack's menu: open or close it; Update, or Remove (asked first), as the Marketplace does.
+      const po = e.target.closest("[data-popopen]");
+      if (po) { w.popOpen = w.popOpen === po.dataset.popopen ? null : po.dataset.popopen; renderAll(); return; }
+      const pa = e.target.closest("[data-packact]");
+      if (pa) {
+        w.popOpen = null;
+        if (packMenuActs(w, pa.dataset.pk).includes(pa.dataset.packact))
+          pluginHost.storeAct(pa.dataset.pk, pa.dataset.packact === "remove" ? "uninstall" : "update");
+        renderAll();
+        return;
+      }
+      const t = e.target.closest("[data-theme]");
+      if (t) pickTheme(t.dataset.theme);
+    };
     w.body.querySelectorAll(".seg").forEach(sg => sg.onclick = e => {
       const po = e.target.closest("[data-popopen]");
       if (po) { w.popOpen = w.popOpen === po.dataset.popopen ? null : po.dataset.popopen; renderAll(); return; }
@@ -6085,8 +6129,9 @@ const hub = defineWindow({
     }
     // The theme cards again when the packs' themes change (a pack turned on or off, installed or removed).
     const tl = w.body.querySelector(".themelist"), tall = allThemes();
-    const tkey = JSON.stringify(tall.map(e => [e.theme.id, e.theme.label, e.theme.t, e.pack && e.pack.name]));
-    if (tl.dataset.key !== tkey) { tl.innerHTML = themesHtml(tall); tl.dataset.key = tkey; }
+    const tkey = JSON.stringify([tall.map(e => [e.theme.id, e.theme.label, e.theme.t, e.pack && e.pack.name,
+      e.pack && packMenuActs(w, e.pack.id)]), w.popOpen]);
+    if (tl.dataset.key !== tkey) { tl.innerHTML = themesHtml(tall, w); tl.dataset.key = tkey; }
     w.body.querySelectorAll(".th").forEach(t => t.classList.toggle("on", t.dataset.theme === theme.id));
     // A theme's own opacity may sit between the buttons (Midnight's 94%): light the nearest.
     const op = Number(saved.opacity) || 1;
@@ -6695,7 +6740,7 @@ window.axidps = {
   },
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
-  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm,
+  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm, removed: packRemoved,
   openStore: sec => { saved.storeSection = sec; save(); hubGo(hub, "store"); },
   hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast, typing: pluginTyping,
   openPage: openPluginHubPage, packFonts: f => window.axidps.packFonts(f)});
@@ -6838,6 +6883,19 @@ if (DEMO.includes("demo")) {
     {file: "arcdps_player_outline.dll", on: false, want: false}, {file: "d3d9_arcdps_sct.dll", on: false, want: true}]});
   // ?demo&...&tab=store: the Store tab with a canned list (pluginHost.sampleStore).
   if (DEMO.includes("store")) { axidps.plugins(pluginHost.sampleStoreList()); axidps.store(pluginHost.sampleStore()); }
+  // ?demo&store&packs: two packs installed, Crisp Cursors (an update waiting) and Dusk Themes: no
+  // sidebar entries, their … menus on the Cursors page and in Appearance.
+  if (DEMO.includes("packs") && pluginHost.store) {
+    const have = {"pip.crisp-cursors": {installed: "1.0.0", update: "1.1.0", version: "1.1.0"}, "ivy.dusk-themes": {installed: "1.0.0"}};
+    const rows = pluginHost.store.plugins.map(r => have[r.id] ? Object.assign({}, r, have[r.id]) : r);
+    axidps.store(Object.assign({}, pluginHost.store, {plugins: rows}));
+    const entry = (r, extra) => Object.assign({id: r.id, name: r.name, version: "1.0.0", author: r.author, api: 2, permissions: [],
+      network: [], windows: [], hotkeys: [], channels: [], gw2api: [], cursors: [], themes: [], bundled: false, trust: r.trust}, extra);
+    const row = id => rows.find(r => r.id === id);
+    // Kept through the preview's own plugin list, as the sample plugin is.
+    pluginHost.addDemo(entry(row("pip.crisp-cursors"), {cursors: ["Pointer.cur"]}));
+    pluginHost.addDemo(entry(row("ivy.dusk-themes"), {themes: row("ivy.dusk-themes").contents.themes}));
+  }
   // ?demo&sample: a plugin that is on and has everything a plugin page can show (pluginHost.sampleTimer):
   // settings, a hub page with Pop out, hotkeys, an update waiting in the store, and a notice.
   if (DEMO.includes("sample")) {
@@ -6852,7 +6910,9 @@ if (DEMO.includes("demo")) {
     ui.toasts.forEach(t => { t.until += 600000; });
     syncToasts();
   }
-  axidps.cursors(sampleCursors());
+  const cs = sampleCursors();
+  if (DEMO.includes("packs")) cs.sets.push(Object.assign({}, cs.sets[4], {id: "pip.crisp-cursors", name: "Crisp Cursors"}));
+  axidps.cursors(cs);
   // The Cursors page's picks, matching the sample's chosen set (unless the demo has saved its own).
   if (!saved.cfg || typeof saved.cfg !== "object") saved.cfg = {};
   if (!saved.cfg["axidps.cursors/settings"]) saved.cfg["axidps.cursors/settings"] = {set: "example.tyria-cursors",

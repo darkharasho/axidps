@@ -531,6 +531,8 @@ test("cursors posts picks, migrations and actions, and the state reaches the plu
   assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", preview: null });
   sdk.cursors.rename("folder:A", "B");
   assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", rename: { set: "folder:A", name: "B" } });
+  sdk.cursors.pack("pip.crisp-cursors", "remove");
+  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", pack: { id: "pip.crisp-cursors", act: "remove" } });
   assert.strictEqual(sdk.cursors.set, undefined);
   let got = null;
   sdk.on("cursors", s => { got = s; });

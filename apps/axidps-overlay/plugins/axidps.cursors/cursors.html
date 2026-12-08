@@ -42,6 +42,17 @@
     color: var(--bg); display: flex; align-items: center; justify-content: center; }
   .set .tag { position: absolute; top: 11px; left: 11px; font-size: calc(var(--fs) * .8); font-weight: 600;
     color: var(--accent-hi); background: var(--accent-soft); border-radius: 8px; padding: 0 6px; line-height: 16px; }
+  /* A pack card's menu (…): bottom right, quiet until pointed at */
+  .set .dots { position: absolute; right: 6px; bottom: 6px; width: 24px; height: 22px; padding: 0; display: flex;
+    align-items: center; justify-content: center; background: none; border: 0; color: var(--faint); }
+  .set .dots:hover, .set .dots.on { background: var(--btn-hi); color: var(--text); }
+  .set.hasmenu .nm, .set.hasmenu .sub { margin-right: 26px; }
+  .set .menu { position: absolute; right: 6px; top: calc(100% - 4px); z-index: 6; min-width: 120px; padding: 4px;
+    display: flex; flex-direction: column; background: var(--raise-hi); border: var(--bw) solid var(--line-hi);
+    border-radius: var(--r); box-shadow: 0 8px 24px rgba(0,0,0,.5); cursor: default; }
+  .set .menu button { background: none; border: 0; text-align: left; padding: 4px 10px; border-radius: var(--rs); }
+  .set .menu button:hover { background: var(--accent-soft); }
+  .set .menu button.danger { color: var(--bad); }
   .showall { grid-column: 1 / -1; text-align: center; padding: 2px 0 0; }
   .empty { grid-column: 1 / -1; color: var(--dim); padding: 16px; text-align: center; background: var(--raise);
     border: var(--bw) dashed var(--line-hi); border-radius: var(--r); }

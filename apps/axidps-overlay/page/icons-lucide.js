@@ -120,6 +120,7 @@ const axidpsLucide = (() => {
     "minus": [["path",{"d":"M5 12h14"}]],
     "minus-circle": [["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M8 12h8"}]],
     "moon": [["path",{"d":"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"}]],
+    "more-horizontal": [["circle",{"cx":"12","cy":"12","r":"1"}],["circle",{"cx":"19","cy":"12","r":"1"}],["circle",{"cx":"5","cy":"12","r":"1"}]],
     "mountain": [["path",{"d":"m8 3 4 8 5-5 5 15H2L8 3z"}]],
     "mouse-pointer": [["path",{"d":"m3 3 7.07 16.97 2.51-7.39 7.39-2.51L3 3z"}],["path",{"d":"m13 13 6 6"}]],
     "mouse-pointer-2": [["path",{"d":"m4 4 7.07 17 2.51-7.39L21 11.07z"}]],
