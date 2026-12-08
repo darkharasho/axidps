@@ -206,6 +206,20 @@ mod tests {
         assert!(problems.contains_key(&0xc61bf5c62d2e6dd8)); // public-check:ok
     }
 
+    /// A folder opened so its times can be set: Windows needs backup semantics and write access.
+    fn open_dir(p: &Path) -> std::fs::File {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            std::fs::OpenOptions::new().write(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(p).unwrap()
+        }
+        #[cfg(not(windows))]
+        {
+            std::fs::File::open(p).unwrap()
+        }
+    }
+
     #[test]
     fn stamp_changes_when_a_set_folder_changes() {
         let d = tempfile::tempdir().unwrap();
@@ -215,7 +229,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(10));
         put(d.path(), "S/Talk.cur", &file(2, 1));
         let later = before.unwrap() + std::time::Duration::from_secs(5);
-        std::fs::File::open(d.path().join("S")).unwrap().set_modified(later).unwrap();
+        open_dir(&d.path().join("S")).set_modified(later).unwrap();
         assert_ne!(stamp(d.path()), before);
         assert_eq!(stamp(&d.path().join("missing")), None);
     }
