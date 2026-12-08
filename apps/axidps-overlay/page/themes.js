@@ -317,7 +317,16 @@ const axidpsThemes = (() => {
     return out.join(";");
   }
 
-  return {TOKENS, BUILTIN, FX_CLASSES, FX_VARS, compile, bloodStops, applyFx, familyName, checkFonts, fontFaceCss, packFamilies,
+  // The professions in id order 1-9 (as a theme's classColours names them), the colours a theme gets
+  // when it sets none, and how strongly a flat / glass bar mixes into the background (the old 38 / 55
+  // hex alphas). The same as theme.rs; themecheck.js re-exports them.
+  const CLASSES = ["guardian", "warrior", "engineer", "ranger", "thief", "elementalist", "mesmer", "necromancer",
+    "revenant"];
+  const DEFAULT_CLASS = ["#72c1d9", "#ffd166", "#d09c59", "#8cdc82", "#c08f95", "#f68a87", "#b679d5", "#52a76f",
+    "#d16e5a"];
+  const FLAT_STRENGTH = 56 / 255, GLASS_STRENGTH = 85 / 255;
+
+  return {TOKENS, CLASSES, DEFAULT_CLASS, FLAT_STRENGTH, GLASS_STRENGTH, BUILTIN, FX_CLASSES, FX_VARS, compile, bloodStops, applyFx, familyName, checkFonts, fontFaceCss, packFamilies,
     allThemes, resolveTheme, themeFonts, scopeVars};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemes;
