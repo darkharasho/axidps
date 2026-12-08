@@ -19,6 +19,7 @@ test("nothing kept starts a new theme from Midnight", () => {
   for (const kept of [null, undefined, ""]) {
     const r = L.startFile(kept, E, T);
     assert.equal(r.from, "new");
+    assert.equal(r.lost, undefined);
     assert.equal(r.file.id, "my-theme");
     assert.deepEqual(r.file.colours, T.BUILTIN[0].colours);
   }
@@ -45,6 +46,7 @@ test("a kept theme that doesn't compile, or isn't JSON, gives Midnight, never a 
   for (const kept of [JSON.stringify(broken), "{not json", "[1,2]", "42", "null", JSON.stringify(Object.assign(mine(), {id: "Bad Id!"}))]) {
     const r = L.startFile(kept, E, T);
     assert.equal(r.from, "lost", kept);
+    assert.equal(r.lost, kept, "the unreadable text comes back to be kept aside");
     assert.equal(r.file.id, "my-theme");
     assert.ok(T.compile(r.file).id === "my-theme");
   }

@@ -9,7 +9,8 @@ const axidpsThemeEditorLoad = (() => {
   // The file the editor starts on, from the work kept in localStorage (its JSON text, or null):
   // the kept file when it still passes the check's import rules; else the kept file as it is when it
   // still compiles (the check then lists what's wrong, with Fix it); else a new theme from Midnight,
-  // never a blank page. E: axidpsThemeEdit; T: axidpsThemes.
+  // never a blank page; then `lost` is the kept text, for the page to put aside before it's overwritten.
+  // E: axidpsThemeEdit; T: axidpsThemes.
   function startFile(text, E, T) {
     if (typeof text === "string" && text) {
       const r = E.fromFileText(text);
@@ -19,7 +20,7 @@ const axidpsThemeEditorLoad = (() => {
       // compile falls back to Midnight for a file it can't use, so "compiles" is "keeps its own id".
       const c = o && typeof o === "object" && !Array.isArray(o) ? T.compile(o) : null;
       if (c && c.id === o.id) return {file: o, from: "kept"};
-      return {file: E.newTheme([]), from: "lost"};
+      return {file: E.newTheme([]), from: "lost", lost: text};
     }
     return {file: E.newTheme([]), from: "new"};
   }

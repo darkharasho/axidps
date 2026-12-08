@@ -53,6 +53,8 @@ let state = {file: start.file, tab: "colours", advanced: {}, host: {publish: fal
 // msg: the line by the tabs (a file that couldn't be opened); copyBox: the code to copy by hand.
 let msg = start.from === "lost" ? "Your saved theme couldn't be opened, so this is a new one from Midnight." : "";
 let copyBox = null, live = false, frame = 0;
+// Unreadable kept work is put aside (under KEY + ":lost") before the new theme takes its place.
+if (start.from === "lost") { try { localStorage.setItem(KEY + ":lost", start.lost); } catch (e) { /* not kept */ } }
 if (start.from !== "kept") keep(state.file);
 
 // ---- drawing ---------------------------------------------------------------------------------
