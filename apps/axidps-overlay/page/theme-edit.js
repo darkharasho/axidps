@@ -397,7 +397,22 @@ const axidpsThemeEdit = (() => {
     return m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : "1.0.0";
   }
 
-  return {set, normalize, barModel, setBars, fillIn, fixIt, COLOUR_BLIND, editableCopy, newTheme, freeId, freeLabel,
+  // The host's My themes list with the files sent but not yet echoed in place of the host's older
+  // ones. sent: {id: file}. Returns {list, sent}: sent keeps only ids still waiting (the host's file
+  // differs from what was sent) and still listed.
+  function mergeSent(list, sent) {
+    const keep = {};
+    const out = list.map(m => {
+      const id = String(m.file.id), f = sent[id];
+      if (!f) return m;
+      if (JSON.stringify(m.file) === JSON.stringify(f)) return m;
+      keep[id] = f;
+      return Object.assign({}, m, {file: f});
+    });
+    return {list: out, sent: keep};
+  }
+
+  return {mergeSent, set, normalize, barModel, setBars, fillIn, fixIt, COLOUR_BLIND, editableCopy, newTheme, freeId, freeLabel,
     toCode, fromCode, fromFileText, importMessage, plain, NAMES, bumpPatch};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsThemeEdit;

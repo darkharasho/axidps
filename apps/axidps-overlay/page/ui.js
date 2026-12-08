@@ -3713,6 +3713,7 @@ function themeAction(act, id) {
     hubConfirm({title: `Delete ${label}?`, body: "This can't be undone."}, "Delete", () => {
       if (ted && ted.id === f.id) { tedSave.cancel(); ted = null; }
       send({myTheme: {remove: f.id}});
+      delete tedLastSent[f.id];
       myThemeList = myThemeList.filter(m => m.file.id !== f.id);
       if (saved.theme === id) pickTheme("midnight"); else renderAll();
     });
@@ -3767,7 +3768,10 @@ function importedTheme(r) {
 // in use the player's windows follow along, at most once a frame.
 const TED = axidpsThemeEditor;
 let ted = null; // {id, state, live: a slider or colour picker is being dragged}
-const tedSave = TED.debounce(file => send({myTheme: {save: file}}), 400);
+// lastSent: the file last saved per id, until the host's list carries it (a list sent before the
+// save arrived must not bring the older file back).
+let tedLastSent = {};
+const tedSave = TED.debounce(file => { tedLastSent[file.id] = file; send({myTheme: {save: file}}); }, 400);
 let tedFrame = 0;
 const tedInUse = () => !!ted && saved.theme === "my/" + ted.id;
 // The editor for My theme `id`, from the list (null if it isn't there).
@@ -3810,6 +3814,11 @@ function tedAct(a, live) {
     ui.thMsg = "";
     tedKeep(r.state.file);
     tedSave(r.state.file);
+    // While dragging, the page and the restyle share one frame.
+    if (live) {
+      if (!tedFrame) tedFrame = requestAnimationFrame(() => { tedFrame = 0; if (tedInUse()) applyTheme(); renderAll(); });
+      return;
+    }
     if (tedInUse() && !tedFrame) tedFrame = requestAnimationFrame(() => { tedFrame = 0; applyTheme(); });
   }
   renderAll();
@@ -6999,8 +7008,19 @@ window.axidps = {
   // applied again if it changed; a theme just made opens in the editor once it's here.
   myThemes(list) {
     myThemeList = Array.isArray(list) ? list.filter(m => m && typeof m === "object" && m.file && typeof m.file === "object") : [];
+    // The theme open in the editor was removed outside AxiDPS: close it, so leaving doesn't make the file again.
+    if (ted && !myThemeList.some(m => String(m.file.id) === ted.id)) {
+      tedSave.cancel();
+      delete tedLastSent[ted.id];
+      ted = null;
+      if (hub.nav && axidpsHub.pageKind(hub.nav.page).kind === "theme") hubGo(hub, "appearance");
+    }
+    // Saves the host hasn't echoed yet stay over its older files.
+    const merged = TE.mergeSent(myThemeList, tedLastSent);
+    myThemeList = merged.list;
+    tedLastSent = merged.sent;
     // The theme open in the editor is as the editor has it (a later change may not be saved yet).
-    if (ted && myThemeList.some(m => String(m.file.id) === ted.id)) tedKeep(ted.state.file);
+    if (ted) tedKeep(ted.state.file);
     const now = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList, myThemeList);
     if (JSON.stringify(now) !== JSON.stringify(theme)) applyTheme();
     const next = ui.thOpenNext;

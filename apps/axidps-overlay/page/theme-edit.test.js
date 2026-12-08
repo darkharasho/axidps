@@ -358,3 +358,18 @@ test("import messages: plain words, no theme file syntax", () => {
     if (e) assert.doesNotMatch(m(e), /["#]|format|rrggbb/, JSON.stringify(extra));
   }
 });
+
+test("mergeSent: a save the host hasn't echoed stays over its older list", () => {
+  const a = midnight(), b = Object.assign(midnight(), {id: "b", label: "B"});
+  const edited = withColours(a, {accent: "#123456"});
+  const old = [{file: a, problems: []}, {file: b, problems: []}];
+  const r = E.mergeSent(old, {[a.id]: edited});
+  assert.deepStrictEqual(r.list[0].file, edited);
+  assert.strictEqual(r.list[1], old[1]);
+  assert.deepStrictEqual(Object.keys(r.sent), [a.id]);
+  // the host's list now carries it: done waiting
+  const r2 = E.mergeSent([{file: edited, problems: []}], r.sent);
+  assert.deepStrictEqual(r2.sent, {});
+  // a theme no longer listed is dropped from the waiting ones
+  assert.deepStrictEqual(E.mergeSent([], r.sent), {list: [], sent: {}});
+});

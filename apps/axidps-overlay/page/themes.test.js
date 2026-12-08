@@ -545,3 +545,9 @@ test("ui.js keeps a saved my/<id> and resolves with My themes", () => {
   assert.strictEqual(savedThemeId("kappa.forge/forge"), "kappa.forge/forge");
   assert.match(ui, /theme = axidpsThemes\.resolveTheme\(saved\.theme, pluginHost\.list, packFontList, myThemeList\)/);
 });
+
+test("deleting the theme in use: it falls back to Midnight and other saved ids are untouched", () => {
+  assert.strictEqual(Th.resolveTheme("my/gone", [], undefined, []).id, "midnight");
+  assert.strictEqual(Th.resolveTheme("break", [], undefined, []).id, "break");
+  assert.strictEqual(Th.resolveTheme("kappa.forge/forge", [], undefined, []).id, "midnight");
+});
