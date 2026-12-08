@@ -65,58 +65,23 @@ pub fn parse(v: &Value) -> BTreeMap<u64, Choice> {
         .collect()
 }
 
-/// The replacements for `choices` from files in `dir` (the player's) or in `packs`, and why any
-/// choice made none, by id. A choice from a pack that is gone or turned off is "file missing".
-pub fn entries(
-    choices: &BTreeMap<u64, Choice>,
-    dir: &Path,
-    packs: &[crate::pack::Pack],
-) -> (Vec<Entry>, BTreeMap<u64, String>) {
-    use axidps_overlay_shm::cursors::MAX_ENTRIES;
-    let mut out = Vec::new();
-    let mut problems = BTreeMap::new();
-    for (&id, c) in choices {
-        if out.len() == MAX_ENTRIES {
-            problems.insert(id, "too many cursors chosen".to_string());
-            continue;
-        }
-        let Some(ext) = crate::cursor_ext(&c.file) else {
-            problems.insert(id, "not a cursor file".to_string());
-            continue;
-        };
-        let path = match &c.plugin {
-            None => Some(dir.join(&c.file)),
-            Some(p) => packs.iter().find(|k| &k.id == p).and_then(|k| k.file(&c.file)).cloned(),
-        };
-        let img = match path.map(std::fs::read) {
-            None | Some(Err(_)) => Err("file missing".to_string()),
-            Some(Ok(b)) => crate::image::decode(&b, ext),
-        };
-        let img = match img.and_then(|imgs| crate::image::pick(&imgs, c.size).cloned().ok_or("no images".into())) {
-            Ok(i) => crate::image::scale(&i, c.size),
-            Err(e) => {
-                problems.insert(id, e);
-                continue;
-            }
-        };
-        let (hot_x, hot_y) = c.hotspot.unwrap_or((img.hot_x, img.hot_y));
-        out.push(Entry {
-            id,
-            w: img.w,
-            h: img.h,
-            hot_x: hot_x.min(img.w - 1),
-            hot_y: hot_y.min(img.h - 1),
-            bgra: img.bgra,
-        });
-    }
-    (out, problems)
+/// One game cursor's replacement from the file at `path`, scaled to `size`; `hotspot` (pixels of
+/// that size) overrides the file's own. Errors: "not a cursor file", "file missing", or why the
+/// file can't be read as a cursor.
+pub fn entry(id: u64, path: &Path, size: u32, hotspot: Option<(u32, u32)>) -> Result<Entry, String> {
+    let ext = path.file_name().and_then(|n| n.to_str()).and_then(crate::cursor_ext).ok_or("not a cursor file")?;
+    let bytes = std::fs::read(path).map_err(|_| "file missing".to_string())?;
+    let imgs = crate::image::decode(&bytes, ext)?;
+    let img = crate::image::pick(&imgs, size).cloned().ok_or("no images".to_string())?;
+    let img = crate::image::scale(&img, size);
+    let (hot_x, hot_y) = hotspot.unwrap_or((img.hot_x, img.hot_y));
+    Ok(Entry { id, w: img.w, h: img.h, hot_x: hot_x.min(img.w - 1), hot_y: hot_y.min(img.h - 1), bgra: img.bgra })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::image::tests::{cur, dib32};
-    use crate::pack::Pack;
     use serde_json::json;
 
     fn write_cur(dir: &Path, name: &str, side: u32, hot: (u16, u16)) {
@@ -125,42 +90,14 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_falls_back() {
+    fn entry_scales_and_keeps_or_overrides_the_hotspot() {
         let d = tempfile::tempdir().unwrap();
         write_cur(d.path(), "a.cur", 32, (2, 2));
-        let c = parse(&json!({
-            "0000000000000001": {"file": "a.cur", "size": 48, "hotspot": null},
-            "0000000000000002": {"file": "gone.cur", "size": 48, "hotspot": null},
-        }));
-        let (es, problems) = entries(&c, d.path(), &[]);
-        assert_eq!(es.len(), 1);
-        assert_eq!((es[0].id, es[0].w, es[0].h, es[0].hot_x, es[0].hot_y), (1, 48, 48, 3, 3));
-        assert_eq!(problems.keys().copied().collect::<Vec<_>>(), [2]);
-    }
-
-    #[test]
-    fn a_pack_choice_reads_the_packs_file() {
-        let mine = tempfile::tempdir().unwrap();
-        let pack_dir = tempfile::tempdir().unwrap();
-        write_cur(mine.path(), "a.cur", 32, (1, 1));
-        std::fs::create_dir(pack_dir.path().join("c")).unwrap();
-        write_cur(&pack_dir.path().join("c"), "a.cur", 64, (5, 5));
-        let pack = Pack {
-            id: "m.cutlass".into(), name: "Cutlass".into(), version: "1.0.0".into(),
-            files: vec![("c/a.cur".into(), pack_dir.path().join("c/a.cur"))],
-        };
-        let c = parse(&json!({
-            "0000000000000001": {"file": "c/a.cur", "plugin": "m.cutlass", "size": 64},
-            "0000000000000002": {"file": "a.cur", "size": 64},
-            "0000000000000003": {"file": "c/a.cur", "plugin": "m.gone", "size": 64},
-            "0000000000000004": {"file": "c/b.cur", "plugin": "m.cutlass", "size": 64},
-        }));
-        assert_eq!(c[&1].plugin.as_deref(), Some("m.cutlass"));
-        let (es, problems) = entries(&c, mine.path(), std::slice::from_ref(&pack));
-        let hot: Vec<_> = es.iter().map(|e| (e.id, e.hot_x)).collect();
-        assert_eq!(hot, [(1, 5), (2, 2)], "the pack's own file, not the player's same-named one");
-        assert_eq!(problems.get(&3).map(String::as_str), Some("file missing"), "pack gone or off");
-        assert_eq!(problems.get(&4).map(String::as_str), Some("file missing"), "not in the pack");
+        let e = entry(1, &d.path().join("a.cur"), 48, None).unwrap();
+        assert_eq!((e.id, e.w, e.h, e.hot_x, e.hot_y), (1, 48, 48, 3, 3));
+        assert_eq!(entry(1, &d.path().join("a.cur"), 48, Some((99, 5))).unwrap().hot_x, 47);
+        assert_eq!(entry(1, &d.path().join("gone.cur"), 48, None).unwrap_err(), "file missing");
+        assert_eq!(entry(1, &d.path().join("a.txt"), 48, None).unwrap_err(), "not a cursor file");
     }
 
     #[test]
@@ -174,18 +111,6 @@ mod tests {
         }));
         assert_eq!(c.keys().copied().collect::<Vec<_>>(), [1, 5]);
         assert_eq!(c[&5].plugin, None, "null: the player's own folder");
-    }
-
-    #[test]
-    fn choice_hotspot_overrides_file() {
-        let d = tempfile::tempdir().unwrap();
-        write_cur(d.path(), "a.cur", 32, (2, 2));
-        let c = parse(&json!({"00000000000000ff": {"file": "a.cur", "size": 32, "hotspot": [10, 11]}}));
-        let (es, _) = entries(&c, d.path(), &[]);
-        assert_eq!((es[0].hot_x, es[0].hot_y), (10, 11));
-        // Outside the image: clamped.
-        let c = parse(&json!({"00000000000000ff": {"file": "a.cur", "size": 32, "hotspot": [99, 0]}}));
-        assert_eq!(entries(&c, d.path(), &[]).0[0].hot_x, 31);
     }
 
     #[test]

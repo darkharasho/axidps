@@ -257,54 +257,66 @@ pub fn png_data_url(img: &Image) -> String {
     format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(out))
 }
 
+/// A `.cur` file from (w, h, hot_x, hot_y, entry data) entries.
+pub(crate) fn cur(entries: &[(u32, u32, u16, u16, Vec<u8>)]) -> Vec<u8> {
+    let mut out = vec![0, 0, 2, 0];
+    out.extend((entries.len() as u16).to_le_bytes());
+    let mut off = 6 + 16 * entries.len();
+    let mut data: Vec<u8> = Vec::new();
+    for (w, h, hx, hy, d) in entries {
+        out.push(if *w >= 256 { 0 } else { *w as u8 });
+        out.push(if *h >= 256 { 0 } else { *h as u8 });
+        out.extend([0, 0]);
+        out.extend(hx.to_le_bytes());
+        out.extend(hy.to_le_bytes());
+        out.extend((d.len() as u32).to_le_bytes());
+        out.extend((off as u32).to_le_bytes());
+        off += d.len();
+        data.extend(d);
+    }
+    out.extend(data);
+    out
+}
+
+pub(crate) fn header(w: u32, h: u32, bpp: u16) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend(40u32.to_le_bytes());
+    b.extend((w as i32).to_le_bytes());
+    b.extend(((h * 2) as i32).to_le_bytes());
+    b.extend(1u16.to_le_bytes());
+    b.extend(bpp.to_le_bytes());
+    b.extend([0u8; 24]);
+    b
+}
+
+pub(crate) fn mask_stride(w: u32) -> usize {
+    (w as usize).div_ceil(32) * 4
+}
+
+/// A 32 bpp DIB entry from top-down BGRA pixels (all-zero AND mask).
+pub(crate) fn dib32(w: u32, h: u32, top_down: &[u8]) -> Vec<u8> {
+    let mut d = header(w, h, 32);
+    for y in (0..h as usize).rev() {
+        d.extend(&top_down[y * w as usize * 4..(y + 1) * w as usize * 4]);
+    }
+    d.extend(vec![0u8; mask_stride(w) * h as usize]);
+    d
+}
+
+/// A `.cur` file with `img` as its one 32 bpp entry, at the image's hotspot.
+pub fn encode_cur(img: &Image) -> Vec<u8> {
+    cur(&[(img.w, img.h, img.hot_x as u16, img.hot_y as u16, dib32(img.w, img.h, &img.bgra))])
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-
-    /// A `.cur` file from (w, h, hot_x, hot_y, entry data) entries.
-    pub fn cur(entries: &[(u32, u32, u16, u16, Vec<u8>)]) -> Vec<u8> {
-        let mut out = vec![0, 0, 2, 0];
-        out.extend((entries.len() as u16).to_le_bytes());
-        let mut off = 6 + 16 * entries.len();
-        let mut data: Vec<u8> = Vec::new();
-        for (w, h, hx, hy, d) in entries {
-            out.push(if *w >= 256 { 0 } else { *w as u8 });
-            out.push(if *h >= 256 { 0 } else { *h as u8 });
-            out.extend([0, 0]);
-            out.extend(hx.to_le_bytes());
-            out.extend(hy.to_le_bytes());
-            out.extend((d.len() as u32).to_le_bytes());
-            out.extend((off as u32).to_le_bytes());
-            off += d.len();
-            data.extend(d);
-        }
-        out.extend(data);
-        out
-    }
-
-    fn header(w: u32, h: u32, bpp: u16) -> Vec<u8> {
-        let mut b = Vec::new();
-        b.extend(40u32.to_le_bytes());
-        b.extend((w as i32).to_le_bytes());
-        b.extend(((h * 2) as i32).to_le_bytes());
-        b.extend(1u16.to_le_bytes());
-        b.extend(bpp.to_le_bytes());
-        b.extend([0u8; 24]);
-        b
-    }
-
-    fn mask_stride(w: u32) -> usize {
-        (w as usize).div_ceil(32) * 4
-    }
-
-    /// A 32 bpp DIB entry from top-down BGRA pixels (all-zero AND mask).
-    pub fn dib32(w: u32, h: u32, top_down: &[u8]) -> Vec<u8> {
-        let mut d = header(w, h, 32);
-        for y in (0..h as usize).rev() {
-            d.extend(&top_down[y * w as usize * 4..(y + 1) * w as usize * 4]);
-        }
-        d.extend(vec![0u8; mask_stride(w) * h as usize]);
-        d
+    pub(crate) use super::{cur, dib32};
+    #[test]
+    fn encode_cur_round_trips() {
+        let img = Image { w: 3, h: 2, hot_x: 2, hot_y: 1, bgra: (0..24).collect() };
+        let back = decode(&encode_cur(&img), "cur").unwrap();
+        assert_eq!(back, vec![img]);
     }
 
     /// A 1 bpp DIB entry: `xor` and `and` as top-down rows of bools.

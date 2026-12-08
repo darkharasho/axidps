@@ -127,8 +127,7 @@ impl Cursors {
 
     /// Turns the choices into replacements and writes them.
     fn apply(&mut self, now_ms: u64) {
-        let (entries, problems) =
-            crate::choice::entries(&crate::choice::parse(&self.choices), &self.folder, &self.packs);
+        let (entries, problems) = entries(&crate::choice::parse(&self.choices), &self.folder, &self.packs);
         self.problems = problems;
         if entries != self.entries {
             wire::write(&mut self.map, &entries, now_ms);
@@ -395,4 +394,36 @@ mod tests {
         std::fs::write(d.path().join("app.json"), r#"{"gw2_path": null}"#).unwrap();
         assert!(game_dir_from_app_json(d.path()).is_none());
     }
+}
+
+/// Temporary (Task 6 rewrites the host): the old per-choice loop on top of `choice::entry`.
+fn entries(
+    choices: &std::collections::BTreeMap<u64, crate::choice::Choice>,
+    dir: &std::path::Path,
+    packs: &[crate::pack::Pack],
+) -> (Vec<wire::Entry>, std::collections::BTreeMap<u64, String>) {
+    let mut out = Vec::new();
+    let mut problems = std::collections::BTreeMap::new();
+    for (&id, c) in choices {
+        if out.len() == axidps_overlay_shm::cursors::MAX_ENTRIES {
+            problems.insert(id, "too many cursors chosen".to_string());
+            continue;
+        }
+        let path = match &c.plugin {
+            None => Some(dir.join(&c.file)),
+            Some(p) => packs.iter().find(|k| &k.id == p).and_then(|k| k.file(&c.file)).cloned(),
+        };
+        let r = match path {
+            _ if crate::cursor_ext(&c.file).is_none() => Err("not a cursor file".to_string()),
+            None => Err("file missing".to_string()),
+            Some(p) => crate::choice::entry(id, &p, c.size, c.hotspot),
+        };
+        match r {
+            Ok(e) => out.push(e),
+            Err(e) => {
+                problems.insert(id, e);
+            }
+        }
+    }
+    (out, problems)
 }
