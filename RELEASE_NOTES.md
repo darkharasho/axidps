@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.9 — December 7, 2026
+
+A fix for WvW logs that lost their squad when you changed maps.
+
+## Fixed
+
+- **Logs after a map change.** A fight that ended as you left a WvW map could be saved with no squad, your own side listed as enemies and none of your damage (AxiBridge showed it as "no squad, 100+ enemies"). The game sends the next map's details a few seconds before the map change itself, and those got mixed into the fight. AxiDPS now ends the fight the moment your character leaves the map, so the log keeps your squad, your damage and the right enemies. (#162)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.8 — December 7, 2026
 
 A fix for the character outline lighting up effects around you.
