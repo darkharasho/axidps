@@ -628,6 +628,8 @@ pub struct LiveStats {
     condi_skills: BTreeSet<u32>,
     /// The feed's `relay`: who is sharing (see `relay::sharing`), or null without a relay.
     relay: Value,
+    /// The DLL could not find its game code (the game updated): no fight can start.
+    game_updated: bool,
     /// Where the POV and the squad were this fight (game x, y), for its name.
     track: Vec<[f32; 2]>,
     squad_track: Vec<[f32; 2]>,
@@ -775,6 +777,7 @@ impl LiveStats {
             removed: BTreeMap::new(),
             condi_skills: BTreeSet::new(),
             relay: Value::Null,
+            game_updated: false,
             track: Vec::new(),
             squad_track: Vec::new(),
             name_cache: None,
@@ -1818,6 +1821,14 @@ impl LiveStats {
     /// Follow the processor after `step` was applied to it (`outcome` is what that returned):
     /// fight start and end, live events, and game time.
     pub fn after_step(&mut self, p: &Processor, step: &Step, outcome: Option<&FightOutcome>) {
+        match *step {
+            Step::Header { group_state, .. }
+            | Step::Push(_, Event::Status { group_state, .. })
+            | Step::Prime(_, Event::Status { group_state, .. }) => {
+                self.game_updated = axidps_protocol::v2::game_updated(&group_state);
+            }
+            _ => {}
+        }
         let (time, ev) = match *step {
             Step::Push(t, ev) => (Some(t), Some(ev)),
             Step::Tick(t) => (Some(t), None),
@@ -2806,6 +2817,7 @@ impl LiveStats {
             "held_detail": held_detail,
             "held_ms": held_ms,
             "relay": self.relay,
+            "game_updated": self.game_updated,
         })
     }
 }
@@ -3356,6 +3368,27 @@ mod tests {
         assert_eq!(p["cc"], 2);
         assert_eq!(p["breakbar"], 42.5);
         assert_eq!(p["damage"], 0);
+    }
+
+    #[test]
+    fn game_updated_follows_the_dll_status() {
+        let r = world();
+        let p = processor();
+        let mut l = LiveStats::new();
+        assert_eq!(l.snapshot(&r, 0)["game_updated"], false);
+        let mut gs = [0xFF; 16];
+        gs[0] = 0;
+        gs[axidps_protocol::v2::GROUP_IDENTITY] = axidps_protocol::v2::GROUP_NOT_FOUND;
+        l.after_step(&p, &Step::Header { group_state: gs, dll_version: 1 }, None);
+        assert_eq!(l.snapshot(&r, 0)["game_updated"], true);
+        gs[axidps_protocol::v2::GROUP_IDENTITY] = 0;
+        let ev = Event::Status { unix_s: 0, dll_version: 1, group_state: gs };
+        l.after_step(&p, &Step::Push(10, ev), None);
+        assert_eq!(l.snapshot(&r, 0)["game_updated"], false);
+        // Core capture's own anchors failing says the same; an older DLL's 0xFF says nothing.
+        gs[0] = axidps_protocol::v2::GROUP_NOT_FOUND;
+        l.after_step(&p, &Step::Header { group_state: gs, dll_version: 1 }, None);
+        assert_eq!(l.snapshot(&r, 0)["game_updated"], true);
     }
 
     #[test]
@@ -4309,6 +4342,7 @@ mod tests {
             [
                 "detail",
                 "fight",
+                "game_updated",
                 "healing",
                 "held_detail",
                 "held_ms",
