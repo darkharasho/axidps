@@ -514,22 +514,18 @@ test("sdk opened reaches the plugin", () => {
   assert.deepStrictEqual(got, { from: null, data: null });
 });
 
-test("cursors posts choices and actions, and the state reaches the plugin", () => {
+test("cursors posts picks, migrations and actions, and the state reaches the plugin", () => {
   const w = fakeWin();
   const sdk = makeSdk(w);
   const last = () => w.posted[w.posted.length - 1].m;
-  const choices = { "00000000000000aa": { file: "a.cur", size: 48, hotspot: null } };
-  sdk.cursors.set(choices);
-  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", choices });
-  assert.notStrictEqual(last().choices, choices);
-  sdk.cursors.import();
-  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", action: "import" });
-  sdk.cursors.openFolder();
-  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", action: "open" });
-  sdk.cursors.refresh();
-  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", action: "refresh" });
-  sdk.cursors.set([1]);
-  assert.match(last().msg, /cursors.set needs an object/);
+  sdk.cursors.pick({ set: "p.x", colour: "white", size: 64 });
+  assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", pick: { set: "p.x", colour: "white", size: 64 } });
+  sdk.cursors.migrate({ "0000000000000001": { file: "a.cur" } });
+  assert.deepStrictEqual(last().migrate, { "0000000000000001": { file: "a.cur" } });
+  for (const [fn, action] of [["import", "import"], ["openFolder", "open"], ["refresh", "refresh"], ["add", "add"], ["more", "more"]]) {
+    sdk.cursors[fn](); assert.deepStrictEqual(last(), { axidps: 1, type: "cursors", action });
+  }
+  assert.strictEqual(sdk.cursors.set, undefined);
   let got = null;
   sdk.on("cursors", s => { got = s; });
   w.fromPage({ axidps: 1, type: "cursors", state: { files: [], game: [{ id: "1" }] } });

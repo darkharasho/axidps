@@ -1877,14 +1877,37 @@ test("cursors permission text and gate", () => {
   assert.strictEqual(ph.host.hasCursors({ plugin: plugin("axidps.perf", { bundled: true, permissions: ["fight"] }) }), false);
 });
 
-test("accept: cursors carries choices or one known action", () => {
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: {} }), true);
-  for (const a of ["import", "open", "refresh"]) assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", action: a }), true);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", action: "delete" }), false);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors" }), false);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: {}, action: "import" }), false);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: [1] }), false);
-  assert.strictEqual(ph.accept({ axidps: 1, type: "cursors", choices: { a: "x".repeat(17000) } }), false);
+test("cursors messages: pick, migrate and actions are checked", () => {
+  const ok = c => ph.accept({ axidps: 1, type: "cursors", ...c });
+  assert.strictEqual(ok({ pick: { set: "game", colour: null, size: 48 } }), true);
+  assert.strictEqual(ok({ pick: { set: "p.x", colour: "white", size: 64 } }), true);
+  assert.strictEqual(ok({ pick: { set: "", colour: null, size: 48 } }), false);
+  assert.strictEqual(ok({ pick: { set: "x".repeat(201), colour: null, size: 48 } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: 5, size: 48 } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: null, size: "48" } }), false);
+  assert.strictEqual(ok({ pick: { set: "a", colour: null, size: 48 }, action: "import" }), false);
+  assert.strictEqual(ok({ migrate: {} }), true);
+  assert.strictEqual(ok({ migrate: [1] }), false);
+  assert.strictEqual(ok({ migrate: { a: "x".repeat(17000) } }), false);
+  for (const a of ["import", "open", "refresh", "add", "more"]) assert.strictEqual(ok({ action: a }), true);
+  assert.strictEqual(ok({ action: "nope" }), false);
+  assert.strictEqual(ok({}), false);
+  assert.strictEqual(ok({ choices: {} }), false);
+});
+
+test("cursors: more opens the store; a pick goes to the host", () => {
+  const { h, ent } = feedHost();
+  const sent = [], opened = [];
+  h.env.toHost = t => sent.push(t);
+  h.env.openStore = s => opened.push(s);
+  const real = ent("axidps.cursors", ["cursors"]); real.plugin.bundled = true;
+  h.handle(real, { axidps: 1, type: "cursors", action: "more" });
+  assert.deepStrictEqual(opened, ["cursors"]);
+  assert.strictEqual(sent.length, 0);
+  h.handle(real, { axidps: 1, type: "cursors", pick: { set: "game", colour: null, size: 48 } });
+  assert.deepStrictEqual(JSON.parse(sent[0]), { cursors: { pick: { set: "game", colour: null, size: 48 } } });
+  h.handle(real, { axidps: 1, type: "cursors", action: "add" });
+  assert.deepStrictEqual(JSON.parse(sent[1]), { cursors: { action: "add" } });
 });
 
 test("cursors: only a bundled plugin naming the permission reaches the host", () => {
@@ -1896,8 +1919,8 @@ test("cursors: only a bundled plugin naming the permission reaches the host", ()
   h.handle(player, { axidps: 1, type: "cursors", action: "import" });
   assert.strictEqual(sent.length, 1);
   assert.match(sent[0], /only for built-in plugins/);
-  h.handle(real, { axidps: 1, type: "cursors", choices: { "00000000000000aa": { file: "a.cur", size: 48 } } });
-  assert.deepStrictEqual(JSON.parse(sent[1]), { cursors: { choices: { "00000000000000aa": { file: "a.cur", size: 48 } } } });
+  h.handle(real, { axidps: 1, type: "cursors", pick: { set: "p.x", colour: null, size: 48 } });
+  assert.deepStrictEqual(JSON.parse(sent[1]), { cursors: { pick: { set: "p.x", colour: null, size: 48 } } });
   h.handle(real, { axidps: 1, type: "cursors", action: "open" });
   assert.deepStrictEqual(JSON.parse(sent[2]), { cursors: { action: "open" } });
 });
@@ -1925,9 +1948,9 @@ test("cursors: dropping the plugin's last frame turns the replacements off", () 
   h.env.toHost = t => sent.push(t);
   h.env.removeWindow = () => {};
   const real = ent("axidps.cursors", ["cursors"]); real.plugin.bundled = true;
-  h.handle(real, { axidps: 1, type: "cursors", choices: { "00000000000000aa": { file: "a.cur", size: 48 } } });
+  h.handle(real, { axidps: 1, type: "cursors", pick: { set: "p.x", colour: null, size: 48 } });
   h.drop(real);
-  assert.deepStrictEqual(JSON.parse(sent[sent.length - 1]), { cursors: { choices: {} } });
+  assert.deepStrictEqual(JSON.parse(sent[sent.length - 1]), { cursors: { pick: { set: "game", colour: null, size: 48 } } });
   // A plugin that never set any sends nothing.
   const other = ent("axidps.perf", ["fight"]); other.plugin.bundled = true;
   const n = sent.length;

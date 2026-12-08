@@ -6699,6 +6699,7 @@ window.axidps = {
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
   posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm,
+  openStore: sec => { saved.storeSection = sec; save(); hubGo(hub, "store"); },
   hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast, typing: pluginTyping,
   openPage: openPluginHubPage, packFonts: f => window.axidps.packFonts(f)});
 renderAll();

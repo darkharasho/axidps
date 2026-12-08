@@ -905,12 +905,17 @@
         }
       }
       case "cursors": {
-        const hasChoices = own(m, "choices"), hasAction = own(m, "action");
-        if (hasChoices === hasAction) return false;
-        if (hasAction) return ["import", "open", "refresh"].includes(m.action);
-        if (!m.choices || typeof m.choices !== "object" || Array.isArray(m.choices)) return false;
+        const kinds = ["pick", "migrate", "action"].filter(k => own(m, k));
+        if (kinds.length !== 1) return false;
+        if (kinds[0] === "action") return ["import", "open", "refresh", "add", "more"].includes(m.action);
+        if (kinds[0] === "pick") {
+          const p = m.pick;
+          return !!p && typeof p === "object" && typeof p.set === "string" && p.set.length >= 1 && p.set.length <= 200
+            && (p.colour === null || typeof p.colour === "string") && typeof p.size === "number";
+        }
+        if (!m.migrate || typeof m.migrate !== "object" || Array.isArray(m.migrate)) return false;
         try {
-          const j = JSON.stringify(m.choices);
+          const j = JSON.stringify(m.migrate);
           return typeof j === "string" && utf8Len(j) <= MAX_SETTINGS;
         } catch (e) {
           return false;
@@ -1489,7 +1494,7 @@
       // The Cursors plugin is off: the game's own cursors again.
       if (this.cursorsOwner === ent.plugin.id && !this.entries.some(e => e !== ent && e.plugin.id === ent.plugin.id)) {
         this.cursorsOwner = null;
-        this.env.toHost(JSON.stringify({cursors: {choices: {}}}));
+        this.env.toHost(JSON.stringify({cursors: {pick: {set: "game", colour: null, size: 48}}}));
       }
       if (ent.w) this.env.removeWindow(ent.w);
       if (ent.hub && ent.frame && ent.frame.parentNode) ent.frame.parentNode.removeChild(ent.frame);
@@ -2145,8 +2150,10 @@
               msg: "cursors is only for built-in plugins; ignored"}}));
             return;
           }
-          if (own(m, "choices")) this.cursorsOwner = ent.plugin.id;
-          env.toHost(JSON.stringify({cursors: own(m, "choices") ? {choices: m.choices} : {action: m.action}}));
+          // Get more cursors: the Marketplace's Cursors section; the host has nothing to do.
+          if (m.action === "more") { if (typeof env.openStore === "function") env.openStore("cursors"); break; }
+          if (own(m, "pick") || own(m, "migrate")) this.cursorsOwner = ent.plugin.id;
+          env.toHost(JSON.stringify({cursors: own(m, "pick") ? {pick: m.pick} : own(m, "migrate") ? {migrate: m.migrate} : {action: m.action}}));
           break;
         }
         case "outline": {
