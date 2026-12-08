@@ -2,90 +2,60 @@ const test = require("node:test");
 const assert = require("node:assert");
 const M = require("./model.js");
 
-const state = {
-  files: [{ name: "a.cur", thumb: "data:a", error: null }, { name: "bad.cur", thumb: null, error: "damaged" }],
-  game: [{ id: "00000000000000aa", thumb: "data:g1" }, { id: "00000000000000bb", thumb: "data:g2" }],
-  problems: { "00000000000000bb": "file missing" },
-  cc: { found: true, enabled: false },
-};
+const sets = [{ id: "game", name: "Game's own", kind: "game", covers: 0, pointerOnly: false, colours: 1 },
+  { id: "p.t", name: "Tyria cursors", kind: "pack", covers: 24, pointerOnly: false, colours: 6 },
+  { id: "p.r", name: "Ring cursors", kind: "pack", covers: 1, pointerOnly: true, colours: 4 },
+  { id: "folder:Mine", name: "Mine", kind: "folder", covers: 9, pointerOnly: false, colours: 1 },
+  ...Array.from({ length: 10 }, (_, i) => ({ id: "p." + i, name: "Pack " + i, kind: "pack", covers: 22, pointerOnly: false, colours: 1 }))];
+const ids = l => l.map(s => s.id);
 
-test("rows: one per game cursor, in order, with the choice and any problem", () => {
-  const r = M.rows(state, { "00000000000000bb": { file: "gone.cur", size: 64, hotspot: null } });
-  assert.deepStrictEqual(r.map(x => x.id), ["00000000000000aa", "00000000000000bb"]);
-  assert.deepStrictEqual(r[0], { id: "00000000000000aa", label: "Cursor 1", gameThumb: "data:g1", file: null, plugin: null,
-    fileLabel: null, packName: null, fileThumb: null, size: 48, problem: null });
-  assert.deepStrictEqual(r[1], { id: "00000000000000bb", label: "Cursor 2", gameThumb: "data:g2", file: "gone.cur", plugin: null,
-    fileLabel: "gone.cur", packName: null, fileThumb: null, size: 64, problem: "file missing" });
-  const named = Object.assign({}, M.NAMES); M.NAMES["00000000000000aa"] = "Arrow";
-  assert.strictEqual(M.rows(state, {})[0].label, "Arrow");
-  for (const k of Object.keys(M.NAMES)) if (!(k in named)) delete M.NAMES[k];
-  assert.deepStrictEqual(M.rows(null, {}), []);
+test("settingsOf cleans bad values and keeps old choices", () => {
+  assert.deepStrictEqual(M.settingsOf({ size: 50, recent: "x", choices: { a: 1 } }),
+    { set: null, colours: {}, size: 48, recent: [], choices: { a: 1 }, imported: false });
 });
-
-test("rows: a chosen file's thumbnail comes from the folder list", () => {
-  const r = M.rows(state, { "00000000000000aa": { file: "a.cur", size: 48, hotspot: null } });
-  assert.strictEqual(r[0].fileThumb, "data:a");
+test("needsMigration and shouldAutoImport", () => {
+  assert.strictEqual(M.needsMigration(M.settingsOf({ choices: { a: {} } })), true);
+  assert.strictEqual(M.needsMigration(M.settingsOf({ set: "game", choices: { a: {} } })), false);
+  assert.strictEqual(M.shouldAutoImport(M.settingsOf({}), { cc: { found: true } }), true);
+  assert.strictEqual(M.shouldAutoImport(M.settingsOf({ set: "game" }), { cc: { found: true } }), false);
 });
-
-test("withChoice sets, keeps the hotspot only for the same file, and removes", () => {
-  const c0 = { "00000000000000aa": { file: "a.cur", size: 48, hotspot: [3, 4] } };
-  assert.deepStrictEqual(M.withChoice(c0, "00000000000000aa", "a.cur", 64)["00000000000000aa"], { file: "a.cur", size: 64, hotspot: [3, 4] });
-  assert.deepStrictEqual(M.withChoice(c0, "00000000000000aa", "b.cur", 48)["00000000000000aa"], { file: "b.cur", size: 48, hotspot: null });
-  assert.deepStrictEqual(M.withChoice(c0, "00000000000000aa", null, 48), {});
-  assert.deepStrictEqual(c0["00000000000000aa"].hotspot, [3, 4], "the old object is untouched");
-  assert.deepStrictEqual(M.withChoice({}, "00000000000000cc", "a.cur", 50)["00000000000000cc"].size, 48, "bad size: 48");
+test("withPick puts the set first in recent, never game, at most 7", () => {
+  let s = M.settingsOf({});
+  for (const id of ["p.0", "p.1", "p.2", "p.3", "p.4", "p.5", "p.6", "p.7", "p.0", "game"]) s = M.withPick(s, id);
+  assert.strictEqual(s.set, "game");
+  assert.deepStrictEqual(s.recent, ["p.0", "p.7", "p.6", "p.5", "p.4", "p.3", "p.2"]);
 });
-
-test("shouldAutoImport: only a fresh setup with Custom Cursors found", () => {
-  assert.strictEqual(M.shouldAutoImport({}, state), true);
-  assert.strictEqual(M.shouldAutoImport({ imported: true }, state), false);
-  assert.strictEqual(M.shouldAutoImport({ choices: { x: {} } }, state), false);
-  assert.strictEqual(M.shouldAutoImport({}, Object.assign({}, state, { cc: { found: false, enabled: false } })), false);
-  assert.strictEqual(M.shouldAutoImport({}, null), false);
+test("withColour keeps other sets' colours", () => {
+  const s = M.withColour(M.withPick(M.settingsOf({ colours: { a: "x" } }), "p.t"), "white");
+  assert.deepStrictEqual(s.colours, { a: "x", "p.t": "white" });
 });
-
-test("usable files: those without an error", () => {
-  assert.deepStrictEqual(M.usableFiles(state).map(f => f.name), ["a.cur"]);
+test("cardLine", () => {
+  assert.deepStrictEqual(sets.slice(0, 4).map(M.cardLine),
+    ["The standard cursors", "All 24 cursors · 6 colours", "Pointer only · 4 colours", "Your files · 9 of 24"]);
+  assert.strictEqual(M.cardLine(sets[4]), "22 of 24 cursors");
 });
-
-const packs = Object.assign({}, state, {
-  files: state.files.concat([{ name: "Steel.cur", thumb: "data:mine", error: null }]),
-  packs: [
-    { id: "m.cutlass", name: "Cutlass", files: [{ name: "cursors/Steel.cur", thumb: "data:pack", error: null },
-      { name: "cursors/Broken.cur", thumb: null, error: "damaged" }] },
-    { id: "m.empty", name: "Empty", files: [{ name: "x.cur", thumb: null, error: "damaged" }] },
-  ],
+test("gallery: collapsed is game then recent, chosen takes the last place", () => {
+  assert.deepStrictEqual(ids(M.gallery(sets, ["p.t", "gone"], "p.t", {})), ["game", "p.t"]);
+  const recent = ["p.0", "p.1", "p.2", "p.3", "p.4", "p.5", "p.6"];
+  assert.deepStrictEqual(ids(M.gallery(sets, recent, "p.9", {})), ["game", "p.0", "p.1", "p.2", "p.3", "p.4", "p.5", "p.9"]);
+  assert.deepStrictEqual(ids(M.gallery(sets, ["p.t"], "folder:Mine", {})), ["game", "p.t", "folder:Mine"]);
 });
-
-test("rows: a pack's file shows its own thumbnail, its name without folders, and the pack", () => {
-  const r = M.rows(packs, { "00000000000000aa": { file: "cursors/Steel.cur", plugin: "m.cutlass", size: 48, hotspot: null },
-    "00000000000000bb": { file: "Steel.cur", size: 48, hotspot: null } });
-  assert.deepStrictEqual([r[0].fileThumb, r[0].fileLabel, r[0].packName, r[0].plugin], ["data:pack", "Steel.cur", "Cutlass", "m.cutlass"]);
-  assert.deepStrictEqual([r[1].fileThumb, r[1].packName, r[1].plugin], ["data:mine", null, null], "same name, the player's own");
-  const gone = M.rows(packs, { "00000000000000aa": { file: "a.cur", plugin: "m.removed", size: 48 } })[0];
-  assert.deepStrictEqual([gone.fileThumb, gone.packName], [null, null], "pack gone: no thumbnail or name");
+test("gallery: a missing chosen set is not shown", () => {
+  assert.deepStrictEqual(ids(M.gallery(sets, [], "p.gone", {})), ["game"]);
 });
-
-test("withChoice: a pack file keeps its plugin; the hotspot stays only for the same file of the same pack", () => {
-  const c0 = { "00000000000000aa": { file: "c/a.cur", plugin: "m.x", size: 48, hotspot: [3, 4] } };
-  assert.deepStrictEqual(M.withChoice(c0, "00000000000000aa", "c/a.cur", 64, "m.x")["00000000000000aa"],
-    { file: "c/a.cur", plugin: "m.x", size: 64, hotspot: [3, 4] });
-  assert.deepStrictEqual(M.withChoice(c0, "00000000000000aa", "c/a.cur", 48, "m.y")["00000000000000aa"].hotspot, null);
-  assert.deepStrictEqual(M.withChoice(c0, "00000000000000aa", "c/a.cur", 48)["00000000000000aa"],
-    { file: "c/a.cur", size: 48, hotspot: null }, "no plugin: the player's own file, no plugin key");
+test("gallery: all and search sort by name after game", () => {
+  assert.deepStrictEqual(ids(M.gallery(sets, [], null, { all: true })).slice(0, 4), ["game", "folder:Mine", "p.0", "p.1"]);
+  assert.deepStrictEqual(ids(M.gallery(sets, [], null, { query: "RING" })), ["p.r"]);
+  assert.deepStrictEqual(ids(M.gallery(sets, [], null, { query: "zzz" })), []);
 });
-
-test("groups: the player's files, then each pack with usable files, by the order given", () => {
-  const g = M.groups(packs);
-  assert.deepStrictEqual(g.map(x => [x.plugin, x.name, x.files.map(f => f.name)]), [
-    [null, null, ["a.cur", "Steel.cur"]],
-    ["m.cutlass", "Cutlass", ["cursors/Steel.cur"]],
-  ]);
-  assert.deepStrictEqual(M.groups(state).length, 1, "no packs: one group");
-  assert.deepStrictEqual(M.groups(null), [{ plugin: null, name: null, files: [] }]);
+test("gallery: names sort case-insensitively", () => {
+  const l = [sets[0], { id: "z", name: "Zed", kind: "folder", covers: 1, colours: 1 }, { id: "a", name: "alpha", kind: "folder", covers: 1, colours: 1 }];
+  assert.deepStrictEqual(ids(M.gallery(l, [], null, { all: true })), ["game", "a", "z"]);
 });
-
-test("fileLabel: the name without folders", () => {
-  assert.strictEqual(M.fileLabel("cursors/sub/Steel Glow.cur"), "Steel Glow.cur");
-  assert.strictEqual(M.fileLabel("a.cur"), "a.cur");
+test("colourLine and badge", () => {
+  assert.strictEqual(M.colourLine({ id: "game", colours: [] }), "The game's pointer");
+  assert.strictEqual(M.colourLine({ id: "p.x", colours: [{ key: "standard", label: "Standard" }] }), "This set has one pointer");
+  assert.strictEqual(M.colourLine({ id: "p.x", colour: "white", colours: [{ key: "standard", label: "Standard" }, { key: "white", label: "White" }] }),
+    "White · 2 colours in this set");
+  assert.deepStrictEqual([M.badge(sets[1]), M.badge(sets[3])], ["All 24", "9 of 24"]);
 });

@@ -1,73 +1,102 @@
-// Cursors: the pure parts of its hub page (rows, choices, when to import). Plain browser JS; a
-// global in the page, module.exports in Node.
+// Cursors: the pure parts of its hub page (settings, recent sets, gallery order, labels). Plain
+// browser JS; a global in the page, module.exports in Node.
 const cursorsModel = (() => {
   const SIZES = [32, 48, 64, 96, 128];
   const DEFAULT_SIZE = 48;
-  // Names for the game's cursors, by id, as they become known. Unknown ones are "Cursor N".
-  const NAMES = {};
+  const MAX_CARDS = 8;
+  const MAX_RECENT = 7;
 
-  // A file's name without its folders (a pack lists paths like "cursors/Steel.cur").
-  function fileLabel(name) {
-    return String(name).split("/").pop();
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, {sensitivity: "base"});
+
+  // The saved settings, cleaned. `choices` (old per-cursor picks) and `imported` pass through.
+  function settingsOf(raw) {
+    const r = raw && typeof raw === "object" ? raw : {};
+    const colours = {};
+    if (r.colours && typeof r.colours === "object" && !Array.isArray(r.colours)) {
+      for (const [k, v] of Object.entries(r.colours)) if (typeof v === "string") colours[k] = v;
+    }
+    return {
+      set: typeof r.set === "string" ? r.set : null,
+      colours,
+      size: SIZES.includes(r.size) ? r.size : DEFAULT_SIZE,
+      recent: Array.isArray(r.recent) ? r.recent.filter(x => typeof x === "string").slice(0, MAX_RECENT) : [],
+      choices: r.choices === undefined ? {} : r.choices,
+      imported: r.imported === undefined ? false : r.imported,
+    };
   }
 
-  // One row per game cursor the DLL has seen, in the order the host lists them. A choice with a
-  // `plugin` is a file from that plugin's cursor pack; without, one from the player's folder.
-  function rows(state, choices) {
-    if (!state || !Array.isArray(state.game)) return [];
-    const files = new Map((state.files || []).map(f => [f.name, f]));
-    const packs = new Map((state.packs || []).map(p => [p.id, p]));
-    const problems = state.problems || {};
-    return state.game.map((g, i) => {
-      const c = choices && choices[g.id];
-      const plugin = c && c.plugin ? c.plugin : null;
-      const pack = plugin ? packs.get(plugin) : null;
-      const f = !c ? null : plugin ? pack && (pack.files || []).find(x => x.name === c.file) : files.get(c.file);
-      return {
-        id: g.id, label: NAMES[g.id] || "Cursor " + (i + 1), gameThumb: g.thumb,
-        file: c ? c.file : null, plugin, fileLabel: c ? fileLabel(c.file) : null,
-        packName: pack ? pack.name : null,
-        fileThumb: f && !f.error ? f.thumb : null,
-        size: c && SIZES.includes(c.size) ? c.size : DEFAULT_SIZE,
-        problem: problems[g.id] || null,
-      };
-    });
+  const hasChoices = s => Object.keys((s && s.choices) || {}).length > 0;
+
+  // Old per-cursor picks exist and no set is chosen yet.
+  function needsMigration(s) {
+    return !s.set && hasChoices(s);
   }
 
-  // `choices` with game cursor `id` showing `file` at `size` (null file: the game's own), from
-  // plugin `plugin`'s pack if given. The hotspot stays only for the same file of the same pack.
-  function withChoice(choices, id, file, size, plugin) {
-    const out = Object.assign({}, choices);
-    if (file === null) { delete out[id]; return out; }
-    const was = choices[id];
-    const same = was && was.file === file && (was.plugin || null) === (plugin || null);
-    out[id] = Object.assign({file}, plugin ? {plugin} : {},
-      {size: SIZES.includes(size) ? size : DEFAULT_SIZE, hotspot: same ? was.hotspot : null});
-    return out;
+  // Import Custom Cursors by itself once: nothing chosen, never imported, and a setup found.
+  function shouldAutoImport(s, state) {
+    return !!state && !!state.cc && state.cc.found === true && !s.imported && !s.set && !hasChoices(s);
   }
 
-  // Import Custom Cursors by itself once: nothing chosen yet, never imported, and a setup found.
-  function shouldAutoImport(settings, state) {
-    return !!state && !!state.cc && state.cc.found === true && !settings.imported
-      && Object.keys(settings.choices || {}).length === 0;
+  function withPick(s, setId) {
+    const recent = setId === "game" ? s.recent
+      : [setId, ...s.recent.filter(x => x !== setId)].slice(0, MAX_RECENT);
+    return Object.assign({}, s, {set: setId, recent});
   }
 
-  function usableFiles(state) {
-    return ((state && state.files) || []).filter(f => !f.error);
+  function withColour(s, key) {
+    return Object.assign({}, s, {colours: Object.assign({}, s.colours, {[s.set]: key})});
   }
 
-  // The files to pick from: the player's own (plugin and name null), then each plugin's pack
-  // that has a usable file, under the plugin's name.
-  function groups(state) {
-    const out = [{plugin: null, name: null, files: usableFiles(state)}];
-    for (const p of (state && state.packs) || []) {
-      const files = (p.files || []).filter(f => !f.error);
-      if (files.length) out.push({plugin: p.id, name: p.name, files});
+  function cardLine(set) {
+    if (set.kind === "game") return "The standard cursors";
+    let line;
+    if (set.pointerOnly) line = "Pointer only";
+    else if (set.kind === "folder") line = "Your files · " + set.covers + " of 24";
+    else if (set.covers === 24) line = "All 24 cursors";
+    else line = set.covers + " of 24 cursors";
+    return set.colours > 1 ? line + " · " + set.colours + " colours" : line;
+  }
+
+  // The cards to show: with a query, matches; with `all`, everything; else Game's own, the recent
+  // sets that still exist, and the chosen set (which takes the last place when full).
+  function gallery(sets, shownRecent, chosen, opts) {
+    const o = opts || {};
+    const game = sets.find(s => s.id === "game");
+    const rest = sets.filter(s => s.id !== "game");
+    const q = String(o.query || "").trim().toLowerCase();
+    if (q) {
+      const hit = rest.filter(s => String(s.name).toLowerCase().includes(q)).sort(byName);
+      const g = game && String(game.name).toLowerCase().includes(q) ? [game] : [];
+      return [...g, ...hit];
+    }
+    if (o.all) return [...(game ? [game] : []), ...rest.sort(byName)];
+    const byId = new Map(rest.map(s => [s.id, s]));
+    const out = game ? [game] : [];
+    const seen = new Set();
+    for (const id of shownRecent || []) {
+      if (byId.has(id) && !seen.has(id) && out.length < MAX_CARDS) { seen.add(id); out.push(byId.get(id)); }
+    }
+    const c = byId.get(chosen);
+    if (c && !seen.has(c.id)) {
+      if (out.length < MAX_CARDS) out.push(c); else out[out.length - 1] = c;
     }
     return out;
   }
 
-  return {SIZES, NAMES, rows, withChoice, shouldAutoImport, usableFiles, groups, fileLabel};
+  function colourLine(chosen) {
+    if (chosen.id === "game") return "The game's pointer";
+    const cs = chosen.colours || [];
+    if (cs.length <= 1) return "This set has one pointer";
+    const cur = cs.find(c => c.key === chosen.colour) || cs[0];
+    return cur.label + " · " + cs.length + " colours in this set";
+  }
+
+  function badge(set) {
+    return set.covers === 24 ? "All 24" : set.covers + " of 24";
+  }
+
+  return {SIZES, DEFAULT_SIZE, MAX_CARDS, MAX_RECENT, settingsOf, needsMigration, shouldAutoImport,
+    withPick, withColour, cardLine, gallery, colourLine, badge};
 })();
 if (typeof window !== "undefined") window.cursorsModel = cursorsModel;
 if (typeof module !== "undefined" && module.exports) module.exports = cursorsModel;
