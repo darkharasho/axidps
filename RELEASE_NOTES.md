@@ -3,6 +3,20 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.4.0 — December 9, 2026
+
+AxiDPS now works in PvP matches.
+
+## New
+
+- **PvP matches.** A whole match counts as one fight: leaving combat, dying and running back don't split it. It ends a minute after your team stops fighting, or when you leave the map. Your team shows on the meter with your squad, and every match is saved as a log, even in solo queue. The Heart of the Mists still works like PvE. (#176)
+- **Better condition damage estimates in PvP.** In matches AxiDPS now reads each player's PvP amulet, rune and sigils instead of their PvE gear. (#176)
+- **Hide in PvP matches.** A new option next to "Hide with the world map" hides AxiDPS's windows during a match. It's off by default. (#176)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.18 — December 9, 2026
 
 A fix for AxiDPS not showing up on some Windows PCs.
