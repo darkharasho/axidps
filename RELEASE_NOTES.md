@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.16 — December 9, 2026
+
+Notification and hotkey settings now stay the way you set them.
+
+## Fixed
+
+- **Notification settings turned themselves back on.** **Plugin notices**, **Plugin sounds**, the notice volume and each plugin's own notice and sound settings went back to their defaults every time AxiDPS started. They now stay as you set them. (#175)
+- **Changed hotkeys went back to their defaults.** Hotkeys you changed, for AxiDPS and for plugins, now stay changed after a restart. (#175)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.15 — December 8, 2026
 
 Publish your themes to the Marketplace, make them on the website, and a clear message when a game update stops AxiDPS.
