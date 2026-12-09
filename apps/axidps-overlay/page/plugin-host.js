@@ -874,6 +874,24 @@
     if (Object.keys(one).length) all[id] = one; else delete all[id];
     return all;
   }
+  // The saved notification and hotkey choices, checked, for restore (ui.js keeps only the keys it
+  // names): the hub's notices and sounds switches (on unless off), the volume (unset: 60 %),
+  // each plugin's mutes and each hotkey's key ("" for none).
+  function savedPluginPrefs(s) {
+    s = s || {};
+    const obj = v => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    const pluginMute = {};
+    for (const [id, m] of Object.entries(obj(s.pluginMute))) {
+      const one = {};
+      for (const t of ["toast", "sound"]) if (obj(m)[t] === true) one[t] = true;
+      if (Object.keys(one).length) pluginMute[id] = one;
+    }
+    const hotkeys = Object.fromEntries(Object.entries(obj(s.hotkeys))
+      .filter(([, k]) => typeof k === "string" && k.length <= MAX_TEXT));
+    return {pluginNotices: s.pluginNotices !== false, pluginSounds: s.pluginSounds !== false,
+      pluginVolume: Number.isFinite(s.pluginVolume) ? Math.max(0, Math.min(100, Math.round(s.pluginVolume))) : undefined,
+      pluginMute, hotkeys};
+  }
   function notifyGate(at, id, type, now) {
     const k = id + "\n" + type, last = at.get(k);
     if (last !== undefined && now - last < NOTIFY_GAP[type]) return false;
@@ -2524,7 +2542,7 @@
 
   const pure = {packOf, packKinds, packsToTurnOn, packActions, cursorsWithActions, worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleTimer, sampleMedia, migrateSaved, clampSize, accept,
     logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
-    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, notifyAllowed, muteToggle, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
+    panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, notifyAllowed, muteToggle, savedPluginPrefs, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;
   if (typeof module !== "undefined" && module.exports) module.exports = Object.assign({host}, pure);

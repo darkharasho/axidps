@@ -7059,6 +7059,9 @@ window.axidps = {
         // introSeen: true counts as version 1, so the current tour shows once.
         introVersion: Number.isFinite(s.introVersion) ? s.introVersion : s.introSeen === true ? 1 : 0,
         rows: s.rows ?? Math.max(15, ...Object.values(s.cfg || {}).map(c => (c && c.maxRows) || 0))};
+      // Notifications and hotkeys (were dropped here, so they went back to their defaults each start).
+      Object.assign(saved, pluginHost.savedPluginPrefs(s));
+      if (saved.pluginVolume === undefined) delete saved.pluginVolume;
     }
     // A fresh install (nothing saved): the intro is due, and stays due until it has run.
     if (!(s && s.v === 1)) { saved.introVersion = 0; migrated = true; }
