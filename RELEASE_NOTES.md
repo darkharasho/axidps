@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.18 — December 9, 2026
+
+A fix for AxiDPS not showing up on some Windows PCs.
+
+## Fixed
+
+- **AxiDPS didn't show on some Windows PCs.** If another program had left a Wine setting in the Windows registry, AxiDPS took the PC for Linux and never connected to the game, so nothing appeared. It now checks properly and starts as it should.
+- **WvW upgrade logging.** The debug log for missing WvW upgrades now only records your team's objectives on the map you're on, so it stays short enough to be useful.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.17 — December 9, 2026
 
 Better logging to track down missing WvW upgrades.
