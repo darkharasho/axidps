@@ -12,6 +12,16 @@ pub fn is_wvw_map(map_type: u32) -> bool {
     (9..=15).contains(&map_type)
 }
 
+/// Heart of the Mists, the PvP lobby: a PvP map, but its golems and duels are no match.
+pub const HEART_OF_THE_MISTS: u32 = 350;
+
+/// Whether a map is a PvP match map: MumbleLink map type 2 (PvP), 6 (tournament) or 8 (user
+/// tournament), but not the Heart of the Mists lobby. There a fight lasts the match, and the
+/// POV's team is its side.
+pub fn is_pvp_match(map_type: u32, map_id: u32) -> bool {
+    matches!(map_type, 2 | 6 | 8) && map_id != HEART_OF_THE_MISTS
+}
+
 /// Lowest rank of each rank def id 1..=105 (`/v2/wvw/ranks` `min_rank`, strictly increasing,
 /// a lower-bound table).
 const MIN_RANK: [u16; 105] = [

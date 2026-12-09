@@ -1632,7 +1632,7 @@ impl LiveStats {
         }
         if self.state == LiveState::Fight {
             // What it is now, in case it leaves before the next tick records it.
-            self.boon_seen.insert(c, (reg.is_squad(id), a.subgroup));
+            self.boon_seen.insert(c, (reg.is_side(id), a.subgroup));
         }
         self.canon_of.insert(id, c);
         self.live_of.insert(c, id);
@@ -1692,12 +1692,12 @@ impl LiveStats {
         self.boon_tick = Some(now);
         for (&c, &id) in &self.live_of {
             if let Some(a) = reg.agent(id) {
-                self.boon_seen.insert(c, (reg.is_squad(id), a.subgroup));
+                self.boon_seen.insert(c, (reg.is_side(id), a.subgroup));
             }
         }
         let squad_now: Vec<u32> = reg
             .live_agents()
-            .filter(|a| reg.is_squad(a.id))
+            .filter(|a| reg.is_side(a.id))
             .map(|a| self.canon(a.id))
             .collect();
         self.boon_squad.extend(squad_now);
@@ -1718,8 +1718,8 @@ impl LiveStats {
                 .map_or_else(|| reg.agent(c).and_then(|a| a.subgroup), |s| s.1),
         };
         let squad = |c: u32| match here(c) {
-            Some(id) => reg.is_squad(id),
-            None => seen.get(&c).map_or_else(|| reg.is_squad(c), |s| s.0),
+            Some(id) => reg.is_side(id),
+            None => seen.get(&c).map_or_else(|| reg.is_side(c), |s| s.0),
         };
         // Group and squad targets, as axilog takes them from the log's agent table: the fight's
         // squad players with a subgroup that took part in it (the POV always counts).
@@ -1880,7 +1880,7 @@ impl LiveStats {
                 // The squad at the start is in the fight, even if it leaves before a tick.
                 let squad: Vec<u32> = reg
                     .live_agents()
-                    .filter(|a| reg.is_squad(a.id))
+                    .filter(|a| reg.is_side(a.id))
                     .map(|a| a.id)
                     .collect();
                 for id in squad {
@@ -1935,7 +1935,7 @@ impl LiveStats {
                 if self.track.len() < TRACK_MAX {
                     self.track.push(at);
                 }
-            } else if self.squad_track.len() < TRACK_MAX && reg.is_squad(id) {
+            } else if self.squad_track.len() < TRACK_MAX && reg.is_side(id) {
                 self.squad_track.push(at);
             }
         }
@@ -1945,7 +1945,7 @@ impl LiveStats {
         }
         if let Some(Event::AgentAdd { id, .. } | Event::AgentName { id, .. }) = ev {
             self.note_account(p.registry(), id);
-            if self.state == LiveState::Fight && p.registry().is_squad(id) {
+            if self.state == LiveState::Fight && p.registry().is_side(id) {
                 self.boon_squad.insert(self.canon(id));
             }
         }
@@ -2066,7 +2066,7 @@ impl LiveStats {
                     _ => return,
                 };
                 // Only enemy players' downs are counted, so only their damage is kept.
-                if !reg.agent(dst).is_some_and(|a| a.kind == AgentKind::Player) || reg.is_squad(dst)
+                if !reg.agent(dst).is_some_and(|a| a.kind == AgentKind::Player) || reg.is_side(dst)
                 {
                     return;
                 }
@@ -2231,7 +2231,7 @@ impl LiveStats {
         ids.extend(
             reg.live_agents()
                 .map(|a| a.id)
-                .filter(|&id| reg.is_squad(id))
+                .filter(|&id| reg.is_side(id))
                 .map(|id| self.key(id)),
         );
         let duration_ms = self.duration_ms();
@@ -2239,7 +2239,7 @@ impl LiveStats {
         for id in ids {
             let live = self.live_id(id);
             if let Some(a) = reg.agent(live) {
-                if reg.is_squad(live) {
+                if reg.is_side(live) {
                     self.idents.insert(
                         id,
                         Ident {
@@ -5318,6 +5318,51 @@ mod tests {
     fn run(p: &mut Processor, l: &mut LiveStats, s: Step) {
         let o = crate::replay::apply(p, &s);
         l.after_step(p, &s, o.as_ref());
+    }
+
+    /// In a PvP match the meter shows the POV's team (no squad, no accounts), not the enemy.
+    #[test]
+    fn pvp_match_shows_the_team() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        let map = Event::Map {
+            map_id: 1171,
+            map_type: 2,
+            shard: 0,
+            gw2_build: 1,
+        };
+        run(&mut p, &mut l, Step::Push(0, map));
+        let mate = |id: u32, team: u32| Event::AgentAdd {
+            id,
+            kind: AgentKind::Player,
+            prof: 2,
+            elite: 0,
+            species: 0,
+            team,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        };
+        let mut evs = vec![mate(1, 1), mate(5, 1), mate(ENEMY, 2)];
+        evs.extend(name_events(5, NameField::Character, "Mate"));
+        evs.extend(name_events(1, NameField::Character, "Me"));
+        evs.extend(name_events(ENEMY, NameField::Character, "Foe"));
+        evs.push(Event::Pov { id: 1 });
+        for e in evs {
+            run(&mut p, &mut l, Step::Push(0, e));
+        }
+        let enter = Event::Combat {
+            id: 5,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(1000, enter));
+        assert_eq!(l.state(), LiveState::Fight, "a teammate starts the match");
+        run(&mut p, &mut l, Step::Push(2000, strike(5, ENEMY, 300, 0)));
+        run(&mut p, &mut l, Step::Tick(3000));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(player(&v, "Mate").unwrap()["damage"], 300);
+        assert!(player(&v, "Me").is_some());
+        assert!(player(&v, "Foe").is_none());
     }
 
     #[test]

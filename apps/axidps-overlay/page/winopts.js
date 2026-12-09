@@ -128,7 +128,17 @@ const axidpsWinOpts = (() => {
     return null;
   }
 
-  return {inWvw, normalize, FIELDS, COMPACT_PARTS, MIN_H, MAX_H, posOk, topLeft, placeFor, reanchor,
+  // Is the game feed's map a PvP match? Its mode "pvp" (map types 2, 6 and 8), but not the Heart of
+  // the Mists lobby (map 350). null when the feed doesn't say.
+  const HEART_OF_THE_MISTS = 350;
+  function inPvp(g) {
+    if (!g || typeof g !== "object") return null;
+    if (g.mode === "pvp") return g.map !== HEART_OF_THE_MISTS;
+    if (typeof g.mode === "string") return false;
+    return null;
+  }
+
+  return {inWvw, inPvp, normalize, FIELDS, COMPACT_PARTS, MIN_H, MAX_H, posOk, topLeft, placeFor, reanchor,
     colOrder, moveCol, colTarget, MIN_COL, MAX_COL};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsWinOpts;

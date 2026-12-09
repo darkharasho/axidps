@@ -19,6 +19,21 @@ use crate::wvw::{Objectives, Teams};
 /// `GroupState::Live`; this crate deliberately does not depend on the DLL's crates).
 const CORE_LIVE: u8 = 0;
 
+/// On a PvP match map, a fight (the match) ends after this long without activity from the POV's
+/// side. Dying, respawning and running back are part of a match, so leaving combat doesn't end
+/// it; the minute covers a respawn and the walk back with room to spare.
+pub const PVP_IDLE_MS: u64 = 60_000;
+
+/// Whether `map` (a `Map` event) is a PvP match map.
+fn pvp_map(map: Option<Event>) -> bool {
+    match map {
+        Some(Event::Map {
+            map_type, map_id, ..
+        }) => crate::names::is_pvp_match(map_type, map_id),
+        _ => false,
+    }
+}
+
 /// Why a fight started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartReason {
@@ -496,8 +511,32 @@ impl Processor {
         self.wvw_teams.apply(ev);
     }
 
+    /// The POV's side (the squad, and its team in a PvP match), or anyone with the dev trigger.
     fn squad(&self, id: u32) -> bool {
-        self.rules.trigger == Trigger::Any || self.registry.is_squad(id)
+        self.rules.trigger == Trigger::Any || self.registry.is_side(id)
+    }
+
+    /// The map is a PvP match map: the fight is the match.
+    fn pvp_match(&self) -> bool {
+        self.registry.pvp_match()
+    }
+
+    /// Follow the map's kind after a `Map` (and after `forget_instances`, which keeps it).
+    fn note_map(&mut self, ev: &Event) {
+        self.registry.set_pvp_match(pvp_map(Some(*ev)));
+    }
+
+    /// The player left the map (a map change or a loading screen). In a PvP match the fight ends
+    /// at its side's last activity, so the scoreboard wait after the match isn't counted.
+    fn end_map_exit(&mut self, time_ms: u64) -> Option<FightOutcome> {
+        let a = self.active.as_mut()?;
+        a.fight.map_exit = true;
+        if self.registry.pvp_match() {
+            let at = a.last_activity_ms;
+            self.end_waiting(at, EndReason::MapExit)
+        } else {
+            self.end_now(time_ms, EndReason::MapExit)
+        }
     }
 
     pub fn push(&mut self, time_ms: u64, ev: &Event) -> Option<FightOutcome> {
@@ -531,9 +570,8 @@ impl Processor {
             }
             Event::Map { .. } => {
                 if self.map_changed(ev) {
-                    if let Some(a) = self.active.as_mut() {
-                        a.fight.map_exit = true;
-                        outcome = self.end_now(time_ms, EndReason::MapExit);
+                    if self.active.is_some() {
+                        outcome = self.end_map_exit(time_ms);
                     }
                     self.forget_instances(time_ms);
                 } else if let Some(a) = self.active.as_mut() {
@@ -541,6 +579,7 @@ impl Processor {
                     a.fight.map.get_or_insert(*ev);
                 }
                 self.map = Some(*ev);
+                self.note_map(ev);
             }
             Event::LogControl { action, .. } => match action {
                 LogAction::End => {
@@ -561,10 +600,7 @@ impl Processor {
             Event::AgentRemove { id }
                 if self.active.is_some() && self.registry.pov() == Some(id) =>
             {
-                if let Some(a) = self.active.as_mut() {
-                    a.fight.map_exit = true;
-                }
-                outcome = self.end_now(time_ms, EndReason::MapExit);
+                outcome = self.end_map_exit(time_ms);
                 self.registry.apply(time_ms, ev);
             }
             _ => {
@@ -612,6 +648,7 @@ impl Processor {
                     self.forget_instances(time_ms);
                 }
                 self.map = Some(*ev);
+                self.note_map(ev);
             }
             Event::Pov { id } => {
                 self.registry.apply(time_ms, ev);
@@ -797,7 +834,12 @@ impl Processor {
             };
         }
         let last = a.last_activity_ms;
-        if now_ms.saturating_sub(last) > self.rules.inactive_ms {
+        let idle = if self.pvp_match() {
+            PVP_IDLE_MS
+        } else {
+            self.rules.inactive_ms
+        };
+        if now_ms.saturating_sub(last) > idle {
             self.end_at(last, EndReason::Inactive)
         } else {
             None
@@ -966,6 +1008,7 @@ impl Processor {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        let pvp = self.pvp_match();
         let a = self.active.as_mut()?;
         a.counted |= counted;
         if contact {
@@ -1033,7 +1076,8 @@ impl Processor {
         if back {
             a.empty_since = None;
         }
-        if !empties {
+        // A PvP match goes on while its side is out of combat (dead, or running back).
+        if !empties || pvp {
             None
         } else if self.rules.regroup_ms == 0 {
             self.end_at(time_ms, EndReason::SquadLeftCombat)
@@ -1079,7 +1123,8 @@ impl Processor {
                 duration_ms,
             });
         }
-        if fight.squad_seen.len() < self.rules.min_squad {
+        // A PvP match is saved however few of its side were seen (solo queue: often just the POV).
+        if fight.squad_seen.len() < self.rules.min_squad && !pvp_map(fight.map.or(self.map)) {
             return Some(FightOutcome::Discarded {
                 reason: DiscardReason::SmallSquad,
                 duration_ms,
@@ -1987,6 +2032,122 @@ mod tests {
         assert!(matches!(
             p.active.as_ref().unwrap().fight.map,
             Some(Event::Map { map_id: 95, .. })
+        ));
+    }
+
+    /// A solo-queue PvP match on `map_id` (type 2), default rules (5 squad members, 5 s
+    /// regroup): the POV (1, team 1, no squad), teammates 2..=4 (team 1, no account) and enemies
+    /// 100..=104 (team 2).
+    fn pvp(map_id: u32) -> Processor {
+        let mut p = p_grace();
+        p.push(
+            0,
+            &Event::Map {
+                map_id,
+                map_type: 2,
+                shard: 0,
+                gw2_build: 1,
+            },
+        );
+        for id in 1..=4 {
+            p.push(0, &other(id, AgentKind::Player, 1));
+        }
+        p.push(0, &Event::Pov { id: 1 });
+        for id in 100..=104 {
+            p.push(0, &other(id, AgentKind::Player, 2));
+        }
+        p
+    }
+
+    #[test]
+    fn pvp_match_maps_leave_out_heart_of_the_mists() {
+        assert!(crate::names::is_pvp_match(2, 1171));
+        assert!(crate::names::is_pvp_match(6, 1171) && crate::names::is_pvp_match(8, 1171));
+        assert!(!crate::names::is_pvp_match(2, crate::names::HEART_OF_THE_MISTS));
+        assert!(!crate::names::is_pvp_match(9, 38) && !crate::names::is_pvp_match(5, 15));
+    }
+
+    #[test]
+    fn pvp_team_is_the_side_but_not_the_squad() {
+        let p = pvp(1171);
+        let r = p.registry();
+        assert!(r.is_side(1) && r.is_side(2) && r.is_side(4));
+        assert!(!r.is_side(100), "an enemy");
+        assert!(!r.is_squad(2), "plugins and squad share keep the real squad");
+        let p = pvp(crate::names::HEART_OF_THE_MISTS);
+        assert!(!p.registry().is_side(2), "the lobby is no match");
+    }
+
+    #[test]
+    fn a_teammate_starts_the_match() {
+        let mut p = pvp(1171);
+        p.push(1000, &combat(3, true));
+        assert!(p.recording());
+    }
+
+    #[test]
+    fn pvp_match_goes_on_through_leaving_combat() {
+        let mut p = pvp(1171);
+        p.push(1000, &combat(1, true));
+        p.push(2000, &strike(1, 100));
+        // The POV dies and respawns: everyone out of combat well past the regroup grace.
+        assert!(p.push(5000, &combat(1, false)).is_none());
+        assert!(p.push(30_000, &combat(2, true)).is_none());
+        p.push(31_000, &strike(2, 101));
+        assert!(p.push(32_000, &combat(2, false)).is_none());
+        assert!(p.recording(), "one match, one fight");
+    }
+
+    #[test]
+    fn pvp_match_ends_after_a_minute_idle_at_the_last_activity() {
+        let mut p = pvp(1171);
+        p.push(1000, &combat(1, true));
+        p.push(20_000, &strike(1, 100));
+        p.push(21_000, &combat(1, false));
+        assert!(p.tick(21_000 + 60_000).is_none(), "a minute is not past it");
+        let (f, _) = ended(p.tick(21_000 + 60_001));
+        assert_eq!(f.end_ms, 21_000);
+        assert_eq!(f.end_reason, Some(EndReason::Inactive));
+    }
+
+    #[test]
+    fn leaving_a_pvp_match_ends_it_at_the_last_activity_and_saves_it_solo() {
+        let mut p = pvp(1171);
+        p.push(1000, &combat(1, true));
+        p.push(20_000, &strike(1, 100));
+        p.push(21_000, &combat(1, false));
+        // The scoreboard wait, then back to the lobby.
+        p.push(40_000, &Event::Health { id: 1, pct_x100: 10_000, max: 0 });
+        let (f, reg) = ended(p.push(
+            50_000,
+            &Event::Map {
+                map_id: crate::names::HEART_OF_THE_MISTS,
+                map_type: 2,
+                shard: 0,
+                gw2_build: 1,
+            },
+        ));
+        assert_eq!(f.end_ms, 21_000);
+        assert!(f.map_exit);
+        assert!(f.events.iter().all(|&(t, _)| t <= 21_000));
+        assert!(reg.pvp_match(), "the log is assembled as the match's");
+        assert!(!p.registry().pvp_match(), "the lobby is no match");
+    }
+
+    #[test]
+    fn heart_of_the_mists_fights_are_pve_style() {
+        let mut p = pvp(crate::names::HEART_OF_THE_MISTS);
+        assert!(p.push(1000, &combat(2, true)).is_none());
+        assert!(!p.recording(), "a teammate there is no side");
+        p.push(1000, &combat(1, true));
+        p.push(15_000, &combat(1, false));
+        assert!(p.recording(), "waits the regroup grace");
+        assert!(matches!(
+            p.tick(21_000),
+            Some(FightOutcome::Discarded {
+                reason: DiscardReason::SmallSquad,
+                ..
+            })
         ));
     }
 

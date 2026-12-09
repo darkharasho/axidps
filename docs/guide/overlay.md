@@ -87,6 +87,7 @@ Lower down, the settings for all windows:
 | Gap between snapped windows | 0 to 32 px (default 6), in steps of 2. 0 puts snapped windows edge to edge. |
 | Join windows that touch | See [Moving windows](#moving-windows). Off by default. |
 | Hide with the world map | Windows go while the world map is open. The hub stays. |
+| Hide in PvP matches | Windows go during a PvP match (not in the Heart of the Mists). The hub stays. Off by default. |
 | Click through windows | **Off** by default. Pick keys to hold (**Alt**, **Ctrl**, **Shift**, or two together) and clicks, the scroll wheel and hovering go past the windows to the game, as if they weren't there. Hold the keys to use a window. Arrange, the hub and the welcome tour always take clicks. |
 | Where Details opens | Pick from the menu: **Beside** the window you clicked (on whichever side has room), always to its **Right** or **Left**, or **Where I last put it**. |
 | Drag windows by their title bar (Advanced) | Move a window any time, not just while arranging. Needs window names shown. On for a new install; an install from before keeps its setting. |

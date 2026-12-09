@@ -160,6 +160,8 @@ pub struct Registry {
     removed: BTreeMap<u32, u64>,
     /// Earlier lives per id, oldest first ([`Life`]).
     lives: BTreeMap<u32, Vec<Life>>,
+    /// On a PvP match map: the POV's team is its side ([`Registry::is_side`]).
+    pvp_match: bool,
 }
 
 impl Default for Registry {
@@ -180,7 +182,38 @@ impl Registry {
             next_addr: FIRST_ADDR,
             removed: Default::default(),
             lives: BTreeMap::new(),
+            pvp_match: false,
         }
+    }
+
+    /// The map is a PvP match map (or not): players on the POV's team count as its side.
+    pub fn set_pvp_match(&mut self, on: bool) {
+        self.pvp_match = on;
+    }
+
+    /// The map is a PvP match map.
+    pub fn pvp_match(&self) -> bool {
+        self.pvp_match
+    }
+
+    /// The POV's side, whose fights the meter and logs follow: the squad, and on a PvP match
+    /// map also every player on the POV's team (a match's team is no squad: most of it has no
+    /// account we can read). Plugins, squad share and the roster keep [`Registry::is_squad`].
+    pub fn is_side(&self, id: u32) -> bool {
+        if self.is_squad(id) {
+            return true;
+        }
+        if !self.pvp_match {
+            return false;
+        }
+        let pov_team = self
+            .pov
+            .and_then(|p| self.agents.get(&p))
+            .and_then(|a| a.team);
+        self.agent(id).is_some_and(|a| {
+            a.kind == AgentKind::Player
+                && matches!((a.team, pov_team), (Some(t), Some(p)) if t == p)
+        })
     }
 
     /// The agent under `id`, or the earlier life of a player that moved to another id.
