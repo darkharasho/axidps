@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.17 — December 9, 2026
+
+Better logging to track down missing WvW upgrades.
+
+## Fixed
+
+- **WvW upgrades missing for some objectives.** Some players see no upgrades (tactics) for an objective that has them. AxiDPS's debug log now records what it sends about WvW objectives and when an upgrade is removed, so we can find out why. Nothing changes in game.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.16 — December 9, 2026
 
 Notification and hotkey settings now stay the way you set them.
