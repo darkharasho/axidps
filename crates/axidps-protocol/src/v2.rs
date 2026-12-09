@@ -25,6 +25,17 @@ pub const RING_FILE_NAME: &str = "axidps_ring_v2";
 pub const HEARTBEAT_MS: u64 = 1000;
 /// Maximum number of capture groups reported in the header's `group_state`.
 pub const MAX_GROUPS: usize = 16;
+/// The `group_state` byte for the identity reads (POV, squad), after the 10 capture groups: 0
+/// live, 1 their game code was not found (the game updated), 0xFF unknown (older DLLs).
+pub const GROUP_IDENTITY: usize = 10;
+/// The `group_state` value of a group whose game code was not found on this game build.
+pub const GROUP_NOT_FOUND: u8 = 1;
+
+/// Whether the DLL says the game changed under it: core capture or the identity reads could not
+/// find their game code, so no fight can start until AxiDPS is updated.
+pub fn game_updated(group_state: &[u8; MAX_GROUPS]) -> bool {
+    group_state[0] == GROUP_NOT_FOUND || group_state[GROUP_IDENTITY] == GROUP_NOT_FOUND
+}
 /// `dll_version` reserved for `axidps-mock-producer`. Logs carrying it are not real captures,
 /// and parity tooling skips them.
 pub const MOCK_DLL_VERSION: u32 = u32::MAX;

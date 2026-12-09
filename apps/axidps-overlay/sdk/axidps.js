@@ -39,12 +39,17 @@
     if (feed.past != null) return {text: "past fight " + dur, live: false, past: true};
     if (feed.state === "fight") return {text: "in combat " + dur, live: true};
     if (feed.state === "last") return {text: "last fight " + dur, live: false};
+    if (feed.game_updated) return {text: "needs an update", live: false};
     return {text: "out of combat", live: false};
   }
   // What an empty window says for a feed.
   function emptyText(feed) {
     if (!feed) return "Waiting for axidps core.";
     if (feed.cleared) return "Cleared. The next fight starts fresh.";
+    // The game changed under the DLL: no fight can start until AxiDPS is updated.
+    if (feed.state === "idle" && feed.game_updated) {
+      return "Guild Wars 2 just updated. AxiDPS needs an update for fights and logs.";
+    }
     if (feed.state === "idle") return "No fight yet.";
     return "No squad data for this fight yet.";
   }

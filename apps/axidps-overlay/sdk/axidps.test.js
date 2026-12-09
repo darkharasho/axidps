@@ -11,12 +11,15 @@ test("fightStatus texts", () => {
   assert.deepStrictEqual(kit.fightStatus({ state: "last", fight: { duration_ms: 5000 } }),
     { text: "last fight 0:05", live: false });
   assert.deepStrictEqual(kit.fightStatus({ state: "idle" }), { text: "out of combat", live: false });
+  assert.deepStrictEqual(kit.fightStatus({ state: "idle", game_updated: true }), { text: "needs an update", live: false });
 });
 
 test("emptyText texts", () => {
   assert.strictEqual(kit.emptyText(null), "Waiting for axidps core.");
   assert.strictEqual(kit.emptyText({ state: "fight", cleared: true }), "Cleared. The next fight starts fresh.");
   assert.strictEqual(kit.emptyText({ state: "idle" }), "No fight yet.");
+  assert.strictEqual(kit.emptyText({ state: "idle", game_updated: true }),
+    "Guild Wars 2 just updated. AxiDPS needs an update for fights and logs.");
   assert.strictEqual(kit.emptyText({ state: "fight" }), "No squad data for this fight yet.");
 });
 
