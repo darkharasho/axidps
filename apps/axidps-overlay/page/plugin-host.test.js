@@ -3015,3 +3015,17 @@ test("cursors: a pack card's Remove and Update go the Marketplace's way, only fo
   h.cursorActsChanged();
   assert.deepStrictEqual(real.posted.filter(m => m.type === "cursors").pop().state.sets, [{ id: "a.cur", kind: "pack", actions: ["remove"] }]);
 });
+
+test("savedPluginPrefs: notices, sounds, volume, mutes and hotkeys survive a restart", () => {
+  const s = {pluginNotices: false, pluginSounds: false, pluginVolume: 35,
+    pluginMute: {"a.b": {toast: true}, "c.d": {sound: true, toast: false}},
+    hotkeys: {"axidps:hub": "Ctrl+Shift+J", "a.b/go": ""}};
+  assert.deepStrictEqual(ph.savedPluginPrefs(s), {pluginNotices: false, pluginSounds: false, pluginVolume: 35,
+    pluginMute: {"a.b": {toast: true}, "c.d": {sound: true}}, hotkeys: {"axidps:hub": "Ctrl+Shift+J", "a.b/go": ""}});
+  // Nothing saved, or junk: the defaults (on, 60 %, nothing muted, default keys).
+  const none = {pluginNotices: true, pluginSounds: true, pluginVolume: undefined, pluginMute: {}, hotkeys: {}};
+  assert.deepStrictEqual(ph.savedPluginPrefs({}), none);
+  assert.deepStrictEqual(ph.savedPluginPrefs({pluginNotices: "no", pluginVolume: "x", pluginMute: [1], hotkeys: "k"}), none);
+  assert.deepStrictEqual(ph.savedPluginPrefs({pluginMute: {"a.b": "x", "c.d": {}}, hotkeys: {"a.b/go": 5}}), none);
+  assert.strictEqual(ph.savedPluginPrefs({pluginVolume: 250}).pluginVolume, 100);
+});
