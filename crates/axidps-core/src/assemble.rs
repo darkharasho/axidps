@@ -1300,7 +1300,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     let mut max_hp: BTreeMap<u32, u32> = BTreeMap::new();
     let enemy_player = |id: u32| {
         reg.agent(id)
-            .is_some_and(|a| a.kind == AgentKind::Player && !reg.is_squad(id))
+            .is_some_and(|a| a.kind == AgentKind::Player && !reg.is_side(id))
     };
     let mut condi_written = 0u32;
     let master_of = |id: u32| reg.agent(id).and_then(|a| a.master);
@@ -2009,7 +2009,7 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
     ids.extend(f.squad_seen.iter().copied());
     ids.extend(
         reg.live_agents()
-            .filter(|a| reg.is_squad(a.id))
+            .filter(|a| reg.is_side(a.id))
             .map(|a| a.id),
     );
     ids.extend(f.pov);
