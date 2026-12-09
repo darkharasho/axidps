@@ -3,6 +3,24 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.3.15 — December 8, 2026
+
+Publish your themes to the Marketplace, make them on the website, and a clear message when a game update stops AxiDPS.
+
+## New
+
+- **Publish your themes.** The theme editor has a new **Publish…** button that puts your theme in the Marketplace from your own GitHub account. Sign in once with a code, and AxiDPS makes the theme's page, uploads it and adds it to the Marketplace. Change the theme and **Publish…** again to send an update to everyone who has it. Sign out under Accounts. See "Publish a theme" at https://dps.axi.link. (#171)
+- **Theme editor on the website.** Make a theme at https://dps.axi.link/theme-editor without starting the game, then bring it in with **Import theme…**. (#172)
+- **Roomier theme editor.** The editor now fills the page, with the settings on one side and a full-height sample on the other, so labels no longer wrap. (#173)
+
+## Fixed
+
+- **"No fight yet" after a game update, with no reason given.** When a Guild Wars 2 update stops AxiDPS from reading the game, windows now say "Guild Wars 2 just updated. AxiDPS needs an update for fights and logs." instead of waiting for a fight that never starts. AxiDPS also finds what it reads in a way that survives more game updates. (#174)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.3.14 — December 8, 2026
 
 Fights and logs work again after today's game update, and you can now make your own themes.
