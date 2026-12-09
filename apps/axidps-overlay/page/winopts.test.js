@@ -90,6 +90,23 @@ test("ui.js hides Only in WvW windows off WvW, but not while arranging", () => {
   assert.match(src, /if \(ui\.inWvw \|\| ui\.editing\) return false;/);
 });
 
+test("inPvp: PvP match maps but not Heart of the Mists; null when the feed doesn't say", () => {
+  assert.strictEqual(W.inPvp({map: 1171, type: 2, mode: "pvp"}), true);
+  assert.strictEqual(W.inPvp({map: 1171, type: 6, mode: "pvp"}), true, "tournament");
+  assert.strictEqual(W.inPvp({map: 350, type: 2, mode: "pvp"}), false, "Heart of the Mists");
+  assert.strictEqual(W.inPvp({map: 38, type: 9, mode: "wvw"}), false);
+  assert.strictEqual(W.inPvp({map: 18, type: null, mode: null}), null, "older DLL");
+  assert.strictEqual(W.inPvp(null), null);
+});
+
+test("ui.js: Hide in PvP matches hides like the world map, off by default, not while arranging", () => {
+  const src = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  assert.match(src, /const mapHides = mapHidden\(\) \|\| pvpHidden\(\);/);
+  assert.match(src, /const pvpHidden = \(\) => ui\.inPvp && saved\.pvpHide === true && !ui\.editing;/);
+  assert.match(src, /pvpHide: s\.pvpHide === true,/, "restore: off unless switched on");
+  assert.match(src, /data-pvphide/);
+});
+
 test("colOrder: default, saved order, new stats and # / Name placement", () => {
   const {colOrder} = W;
   assert.deepEqual(colOrder(["dps", "dmg"], null, true), ["rank", "name", "dps", "dmg"]);

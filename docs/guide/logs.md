@@ -71,7 +71,8 @@ It ends when:
   first.
 
 A fight is kept only if it lasted at least **10 s** and at least **5 squad members** were seen
-in it. Shorter fights, and fights with fewer squad members, are discarded.
+in it. Shorter fights, and fights with fewer squad members, are discarded. PvP matches are kept
+with any number (see [PvP matches](#pvp-matches)).
 
 On a WvW map you can also ask for a number of enemies (**Enemies for a log** on the hub's Combat &
 Logs page, 1 to 50; off by default), as arcdps's WvW option does: a fight in which your squad
@@ -88,7 +89,7 @@ hit (and was only hit by) those targets saves no log. Hitting a gate with gadget
 guards with NPCs off, leaves nothing behind; a fight with an enemy player in it is kept whole,
 gates and guards included.
 
-## WvW and PvE
+## WvW, PvE and PvP
 
 axidps is built for WvW. On a WvW map its logs are WvW logs, as arcdps writes them.
 
@@ -103,6 +104,21 @@ On any other map axidps still records, by the rules above, but it doesn't detect
 
 For raid, strike and fractal logs, keep arcdps for now. Boss encounter logs are planned for a
 later release.
+
+## PvP matches
+
+In a PvP match (not the Heart of the Mists lobby), a fight is the whole match:
+
+- Your team counts with your squad: a teammate entering combat starts the fight, and the meter
+  lists your team.
+- Leaving combat doesn't end it, since dying and running back are part of a match. It ends when
+  you leave the map, or after a minute with no activity from your team, at the last activity.
+- It is kept however few of your team were seen, so solo-queue matches are saved too.
+- The log is a map log. As in WvW logs, only your squad (or party) is named; teammates and
+  enemies are listed by their specialization.
+
+To hide every window but the hub during a match, switch on **Hide in PvP matches** in the hub's
+Windows settings.
 
 ## What the logs hold
 

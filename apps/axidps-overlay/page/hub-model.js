@@ -622,6 +622,7 @@ const axidpsHub = (() => {
     ["Join windows that touch", "windows", "join", "merge group"],
     ["Drag windows by their title bar", "windows", "drag-title", "move"],
     ["Hide with the world map", "windows", "worldmap", "map"],
+    ["Hide in PvP matches", "windows", "pvp", "spvp structured arena conquest tournament match"],
     ["Click through windows", "windows", "click-through", "clickthrough pass mouse hold alt ctrl shift modifier lock"],
     ["Where Details opens", "windows", "details-place", "player breakdown beside"],
     ["Where notices show", "windows", "notice-place", "notifications plugin toast position place corner top bottom minimap skill bar"],

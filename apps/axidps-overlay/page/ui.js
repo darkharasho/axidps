@@ -325,6 +325,7 @@ const ui = {
   popShown: {},        // plugin pop-ups their plugin showed (window.show), by window key
   mapOpen: false,      // the world map is open (the game feed): pop-ups stay hidden
   inWvw: true,         // on a WvW map or Armistice Bastion (the game feed; true until it says): Only in WvW windows show
+  inPvp: false,        // in a PvP match (the game feed): Hide in PvP matches hides the windows
   combat: false,       // the player is in combat (the game feed): the first-run intro waits
   inWorld: false,      // the player is in the world (the game feed)
   cleared: false,      // Clear fight (hub): blank until the next fight starts
@@ -363,7 +364,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", rowBars: {}, width: {}, noFight: {}, names: {},
   // dragFree: on for a new install (testers kept trying to drag by the title bar); restore keeps
   // an existing install's choice, and one saved before it was on by default stays off.
-  win: {}, dragFree: true, dragDetails: false, mapHide: true, trailClear: true, detailAt: "beside", noticeAt: "top", clickKeys: "", profiles: [], profile: "",
+  win: {}, dragFree: true, dragDetails: false, mapHide: true, pvpHide: false, trailClear: true, detailAt: "beside", noticeAt: "top", clickKeys: "", profiles: [], profile: "",
   clashOk: [], introVersion: axidpsIntro.VERSION};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
@@ -956,9 +957,9 @@ function report() {
   // A popped hub is not modal: the game isn't dimmed, and Esc and clicks outside go to it. It keeps
   // its own rounded, blurred backdrop.
   const modalNow = w => !!w.def.modal && !(w === hub && ui.popout);
-  // The world map open (Options: Hide with the world map): only the hub and Arrange stay, so the
-  // map is clear and takes the clicks.
-  const mapHides = mapHidden();
+  // The world map open (Options: Hide with the world map), or a PvP match (Hide in PvP matches):
+  // only the hub and Arrange stay, so the map is clear and takes the clicks.
+  const mapHides = mapHidden() || pvpHidden();
   let anchored = false;
   for (const w of wins) {
     if (!isOpen(w) || w.inGroup) continue;
@@ -1019,6 +1020,8 @@ function report() {
 
 // The world map is open and Options hides the windows with it (not while arranging them).
 const mapHidden = () => ui.mapOpen && saved.mapHide !== false && !ui.editing;
+// In a PvP match with Options' Hide in PvP matches on (not while arranging them).
+const pvpHidden = () => ui.inPvp && saved.pvpHide === true && !ui.editing;
 // A window set Only in WvW, off WvW maps (not while arranging, so it can still be placed). A merged
 // window hides when all its tables are set so.
 function wvwHidden(w) {
@@ -4482,6 +4485,7 @@ function layoutClick(e) {
   if (t.closest("[data-merge]")) { saved.merge = !saved.merge; save(); renderAll(); return; }
   if (t.closest("[data-dragfree]")) { saved.dragFree = !saved.dragFree; save(); renderAll(); return; }
   if (t.closest("[data-maphide]")) { saved.mapHide = saved.mapHide === false; save(); renderAll(); return; }
+  if (t.closest("[data-pvphide]")) { saved.pvpHide = saved.pvpHide !== true; save(); renderAll(); return; }
   if (t.closest("[data-dragdetails]")) { saved.dragDetails = !saved.dragDetails; save(); renderAll(); }
 }
 // The screen in miniature: the game's UI areas (faint) and every open window, each a link to its page.
@@ -5884,6 +5888,8 @@ const hub = defineWindow({
         G.row("Join windows that touch", G.tog(false), {attrs: "data-merge", anchor: "join",
           sub: "Drop one table against another to make one window."}),
         G.row("Hide with the world map", G.tog(false), {attrs: "data-maphide", anchor: "worldmap"}),
+        G.row("Hide in PvP matches", G.tog(false), {attrs: "data-pvphide", anchor: "pvp",
+          sub: "Every window but the hub. Heart of the Mists isn't a match."}),
         G.row("Click through windows", `<div class="seg pop" data-look="clickKeys"></div>`, {anchor: "click-through",
           sub: "Clicks go past the windows to the game. Hold the keys to use one."}),
         G.row("Where Details opens", `<div class="seg pop" data-look="detailAt"></div>`, {anchor: "details-place"}),
@@ -6740,6 +6746,7 @@ const hub = defineWindow({
       (plugs.length ? G.group("arcdps plugins", plugs.map(arow), afoot) : ""));
     w.body.querySelector("[data-dragdetails] .tog").classList.toggle("on", !!(saved.dragDetails || saved.dragFree));
     w.body.querySelector("[data-maphide] .tog").classList.toggle("on", saved.mapHide !== false);
+    w.body.querySelector("[data-pvphide] .tog").classList.toggle("on", saved.pvpHide === true);
     // Click through, Where Details opens, Where notices show: pop-up menus (G.pop).
     putHtml(w.body.querySelector('.seg.pop[data-look="clickKeys"]'), G.pop(w, "clickKeys", CLICK_KEYS, saved.clickKeys || ""));
     putHtml(w.body.querySelector('.seg.pop[data-look="detailAt"]'), G.pop(w, "detailAt", DETAIL_AT, saved.detailAt || "beside"));
@@ -6985,6 +6992,8 @@ window.axidps = {
     pluginHost.game(g);
     const wv = axidpsWinOpts.inWvw(g);
     if (wv !== null && wv !== ui.inWvw) { ui.inWvw = wv; renderAll(); }
+    const pv = axidpsWinOpts.inPvp(g);
+    if (pv !== null && pv !== ui.inPvp) { ui.inPvp = pv; renderAll(); }
     const m = !!(g && g.map_open);
     if (m !== ui.mapOpen) { ui.mapOpen = m; if (m && ui.intro) endIntro({seen: false}); renderAll(); }
     ui.combat = !!(g && g.combat);
@@ -7041,7 +7050,7 @@ window.axidps = {
         noFight: s.noFight && typeof s.noFight === "object" && !Array.isArray(s.noFight) ? s.noFight : {},
         names: axidpsCustom.normalizeNames(s.names, k => renamable(wins.find(x => x.key === k))),
         win: normalizeWin(s.win), dragFree: s.dragFree === true, dragDetails: s.dragDetails === true,
-        mapHide: s.mapHide !== false, trailClear: s.trailClear !== false,
+        mapHide: s.mapHide !== false, pvpHide: s.pvpHide === true, trailClear: s.trailClear !== false,
         detailAt: DETAIL_AT.some(([k]) => k === s.detailAt) ? s.detailAt : "beside",
         noticeAt: axidpsHub.NOTICE_AT.some(([k]) => k === s.noticeAt) ? s.noticeAt : "top",
         clickKeys: CLICK_KEYS.some(([k]) => k === s.clickKeys) ? s.clickKeys : "",
