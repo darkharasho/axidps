@@ -14,6 +14,17 @@ const SRC = join(HERE, "src");
 const REPO = "https://github.com/darkharasho/axidps";
 const DISCORD = "https://discord.gg/UjzMXMGXEg";
 
+// The overlay's Lucide icons (apps/axidps-overlay/page/icons-lucide.js), name → SVG element list.
+const LUCIDE_SRC = readFileSync(join(ROOT, "apps/axidps-overlay/page/icons-lucide.js"), "utf8");
+const LUCIDE = new Map([...LUCIDE_SRC.matchAll(/^\s*"([a-z0-9-]+)": (\[.*\]),/gm)].map(m => [m[1], JSON.parse(m[2])]));
+const lucideSvg = els => `<svg class="picon" viewBox="0 0 24 24" aria-hidden="true">${els.map(([tag, at]) =>
+  `<${tag}${Object.entries(at).map(([k, v]) => ` ${k}="${esc(String(v))}"`).join("")}/>`).join("")}</svg>`;
+// The plugin icons page: its table of names becomes a grid, each name with its icon in front.
+const withIcons = html => html.replace(/<div class="table"><table>[\s\S]*?<\/table><\/div>/, table => {
+  const names = [...table.matchAll(/<td><code>([a-z0-9-]+)<\/code><\/td>/g)].map(m => m[1]);
+  return `<ul class="picons">${names.map(n => `<li>${LUCIDE.has(n) ? lucideSvg(LUCIDE.get(n)) : ""}<code>${n}</code></li>`).join("")}</ul>`;
+});
+
 // The docs, in nav order. `file` is relative to docs/; `url` is where it lives on the site.
 const SECTIONS = [
   {title: "AxiDPS", pages: [
@@ -166,7 +177,8 @@ ${SECTIONS.map(s => `  <p>${s.title}</p>
 function docPage(page) {
   const src = readFileSync(join(DOCS, page.file), "utf8");
   const {md, toc} = renderer(page);
-  const html = md.render(src);
+  const rendered = md.render(src);
+  const html = page.file === "plugins/icons.md" ? withIcons(rendered) : rendered;
   const title = (src.match(/^#\s+(.+)$/m) || [, page.nav])[1].replace(/`/g, "");
   const firstPara = (src.split(/\n\n/).find(b => b && !b.startsWith("#") && !b.startsWith("|") && !b.startsWith("```")) || "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`_]/g, "").replace(/\s+/g, " ").trim().slice(0, 160);
@@ -258,16 +270,15 @@ for (const f of ["index.html", "site.css", "docs.css", "theme.js", "landing.js",
 // The hub demo's icons: the overlay's own Lucide set (apps/axidps-overlay/page/icons-lucide.js) cut to the
 // names hub.js quotes, as a module of SVG element lists. A name in an i("…") call must be in the set.
 {
-  const lucide = readFileSync(join(ROOT, "apps/axidps-overlay/page/icons-lucide.js"), "utf8");
-  const licence = lucide.match(/\/\/ ISC License[\s\S]*?\n(?!\/\/)/)[0];
-  const set = new Map([...lucide.matchAll(/^\s*"([a-z0-9-]+)": (\[.*\]),/gm)].map(m => [m[1], m[2]]));
+  const licence = LUCIDE_SRC.match(/\/\/ ISC License[\s\S]*?\n(?!\/\/)/)[0];
+  const set = LUCIDE;
   // The theme editor page draws the hub's controls with the same icons (its G's icon("…") calls).
   const hub = readFileSync(join(SRC, "hub.js"), "utf8") + readFileSync(join(SRC, "theme-editor-page.js"), "utf8").replace(/\bicon\("/g, 'i("');
   for (const [, name] of hub.matchAll(/\bi\("([a-z0-9-]+)"/g)) {
     if (!set.has(name)) throw new Error(`hub.js uses icon "${name}", which icons-lucide.js doesn't have (tools/lucide-icons adds one)`);
   }
   const out = {};
-  for (const [, name] of hub.matchAll(/"([a-z0-9-]+)"/g)) if (set.has(name)) out[name] = JSON.parse(set.get(name));
+  for (const [, name] of hub.matchAll(/"([a-z0-9-]+)"/g)) if (set.has(name)) out[name] = set.get(name);
   writeFileSync(join(OUT, "hub-icons.js"), `// Lucide icons (https://lucide.dev), from the overlay's set. Written by build.mjs.\n${licence}` +
     `export const ICONS = ${JSON.stringify(out)};\n`);
 }

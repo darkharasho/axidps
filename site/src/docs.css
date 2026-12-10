@@ -60,6 +60,13 @@
 .prose th, .prose td { padding: .55rem .8rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .prose tr:last-child td { border-bottom: 0; }
 .prose td:first-child { white-space: nowrap; }
+.prose .picons { list-style: none; padding: 0; margin: 0 0 1.4rem; display: grid; gap: .4rem;
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); }
+.prose .picons li { display: flex; align-items: center; gap: .6rem; margin: 0; padding: .45rem .7rem;
+  border: 1px solid var(--line); border-radius: 8px; }
+.prose .picons code { background: none; padding: 0; white-space: nowrap; }
+.prose svg.picon { flex: none; width: 1.25rem; height: 1.25rem; fill: none;
+  stroke: var(--accent-hi); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .prose td:first-child:has(kbd) { white-space: nowrap; }
 
 .pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 3.5rem 0 1rem; }
