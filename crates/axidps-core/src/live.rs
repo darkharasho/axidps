@@ -656,6 +656,9 @@ pub struct LiveStats {
     boss_hit: bool,
     /// The boss log's name, kept from its end until the next fight.
     boss_name: Option<String>,
+    /// The largest max health seen on one of `boss`'s targets this fight (for " CM"); kept
+    /// when the target despawns.
+    boss_max_hp: Option<u32>,
 }
 
 /// The per-fight numbers [`LiveStats`] goes back to when a fight that waited for the squad ends
@@ -797,6 +800,7 @@ impl LiveStats {
             waiting: None,
             boss: None,
             boss_name: None,
+            boss_max_hp: None,
             boss_hit: false,
         }
     }
@@ -1044,6 +1048,7 @@ impl LiveStats {
         self.boss = None;
         self.boss_hit = false;
         self.boss_name = None;
+        self.boss_max_hp = None;
         // The stacks held at the start are the fight's first rows.
         let initial = self.buff_stacks.initial(start_ms);
         self.feed_boons(start_ms, initial);
@@ -1093,7 +1098,7 @@ impl LiveStats {
             self.rewind_to(r);
         }
         self.waiting = None;
-        self.boss_name = self.boss.map(|e| self.boss_label(reg, e));
+        self.boss_name = self.boss.map(|e| e.label(self.boss_max_hp));
         self.boss = None;
         self.boss_hit = false;
         self.now_ms = end_ms.max(self.start_ms);
@@ -1933,6 +1938,12 @@ impl LiveStats {
                 }
                 self.begin(start, p.map_id().unwrap_or(0));
                 self.boss = p.encounter();
+                // Health the targets showed before the start counts too.
+                for a in reg.live_agents() {
+                    if let Some((_, max)) = a.health {
+                        self.note_boss_max_hp(reg, a.id, max);
+                    }
+                }
                 self.estimator = Some(Estimator::new(
                     p.buff_stacks(),
                     p.condi_known(),
@@ -2016,6 +2027,9 @@ impl LiveStats {
             && let Some(t) = time
         {
             self.note_boss_hit(p.registry(), &ev);
+            if let Event::Health { id, max, .. } = ev {
+                self.note_boss_max_hp(p.registry(), id, max);
+            }
             if self.skips(p.registry(), &ev) {
                 self.track_masters(&ev);
                 self.track_relay_combat(&ev);
@@ -2560,7 +2574,7 @@ impl LiveStats {
                 end_unix_ms: 0,
                 duration_ms: self.duration_ms(),
                 map: self.map,
-                name: self.live_name(reg),
+                name: self.live_name(),
                 result: None,
             },
             rows: self.last_rows.clone(),
@@ -2820,7 +2834,7 @@ impl LiveStats {
         let mut v = self.own_snapshot(reg, unix_ms);
         v["fight"]["name"] = match self.state {
             LiveState::Idle => Value::Null,
-            _ => json!(self.live_name(reg)),
+            _ => json!(self.live_name()),
         };
         v
     }
@@ -2837,9 +2851,9 @@ impl LiveStats {
 
     /// The fight's name: a boss log's encounter, else where the POV (else the squad) was
     /// during it.
-    fn live_name(&mut self, reg: &Registry) -> Option<String> {
+    fn live_name(&mut self) -> Option<String> {
         if let Some(e) = self.boss {
-            return Some(self.boss_label(reg, e));
+            return Some(e.label(self.boss_max_hp));
         }
         if let Some(n) = &self.boss_name {
             return Some(n.clone());
@@ -2856,14 +2870,13 @@ impl LiveStats {
         n
     }
 
-    /// `e`'s name, with " CM" when a target's max health says so.
-    fn boss_label(&self, reg: &Registry, e: &Encounter) -> String {
-        let max_hp = reg
-            .live_agents()
-            .filter(|a| self.is_boss_target(reg, e, a.id))
-            .filter_map(|a| a.health.map(|h| h.1))
-            .max();
-        e.label(max_hp)
+    /// `id` showed max health `max`: kept if it is one of the boss's targets and the most yet.
+    fn note_boss_max_hp(&mut self, reg: &Registry, id: u32, max: u32) {
+        if let Some(e) = self.boss
+            && self.is_boss_target(reg, e, id)
+        {
+            self.boss_max_hp = self.boss_max_hp.max(Some(max));
+        }
     }
 
     fn own_snapshot(&mut self, reg: &Registry, unix_ms: u64) -> Value {
@@ -6197,6 +6210,29 @@ mod tests {
         assert_eq!(p.encounter().map(|e| e.id), Some(17188));
         run(&mut p, &mut l, Step::Tick(2000));
         assert_eq!(fight_name_of(&p, &mut l), "Samarog CM");
+    }
+
+    /// " CM" stays when the boss despawns before the log ends, live and in the frozen view.
+    #[test]
+    fn cm_label_survives_boss_despawn() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world_with(&mut p, &mut l, 1, 17188);
+        let hp = Event::Health {
+            id: BOSS,
+            pct_x100: 10_000,
+            max: 30_000_001,
+        };
+        run(&mut p, &mut l, Step::Push(500, hp));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        run(&mut p, &mut l, Step::Push(2000, Event::AgentRemove { id: BOSS }));
+        run(&mut p, &mut l, Step::Tick(2500));
+        assert!(p.registry().live_agents().all(|a| a.id != BOSS));
+        assert_eq!(fight_name_of(&p, &mut l), "Samarog CM");
+        l.end(3000, p.registry());
+        assert_eq!(fight_name_of(&p, &mut l), "Samarog CM");
+        let frozen = l.take_frozen().unwrap();
+        assert_eq!(frozen.summary().name.as_deref(), Some("Samarog CM"));
     }
 
     fn damage_of(p: &Processor, l: &mut LiveStats, name: &str) -> Value {
