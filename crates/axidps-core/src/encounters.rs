@@ -23,6 +23,26 @@ pub enum End {
     Reward,
     /// Every target agent has despawned or turned friendly.
     TargetsGone,
+    /// A buff landing on the boss, confirmed once the boss stays quiet (EI's buff-judged successes).
+    Buff(&'static BuffRule),
+}
+
+/// EI's buff-judged success: `buff` applies on the boss mark a pending kill, which stands
+/// once the targets stay quiet for `quiet_ms`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct BuffRule {
+    pub buff: u32,
+    /// Applies with a shorter duration (ms) don't count; 0 = any.
+    pub min_duration: u32,
+    /// Applies needed on a target (1 normally).
+    pub count: u8,
+    /// Applies needed when in CM (max health >= enc.cm_max_hp) or once any `cm_species` agent appeared.
+    pub cm_count: u8,
+    pub cm_species: &'static [u32],
+    /// Every main target needs `count` (Cerus and Deimos), or any one does.
+    pub every_target: bool,
+    /// How long the targets must stay quiet before a pending kill is confirmed.
+    pub quiet_ms: u64,
 }
 
 #[derive(Debug)]
@@ -91,19 +111,15 @@ macro_rules! golem {
 //   stable between pulls (Task 1, Q4).
 // - Harvest Temple (43488, EoD strike): gadget boss: species id not shown to be stable
 //   between pulls (Task 1, Q4).
-// - Kaineng Overlook (24485 / 24266, EoD strike): EI's success is a Resurrection buff on
-//   Minister Li, not death, reward or despawn.
-// - Ai, Keeper of the Peak (23254, Sunqua Peak): success is a Determined buff on Ai.
-// - Kanaxai (25577, Silent Surf CM): success is a Determined buff; a despawn at the same
-//   time is a fail, so TargetsGone would be wrong.
-// - Cerus and Deimos (26257 / 26226, Lonely Tower): success is a Determined buff on both.
-// - Eparch (26231, Lonely Tower): success is a count of Determined buffs.
 // - Convergences (Outer Nayos, Mount Balrior, Nexus of Eternity): EI treats them only as
 //   full-instance logs; there's no per-boss header id to write.
 // - Full-instance logs (Deepstone, Captain Mai Trin fractal, raid wing instances): EI
 //   detects these by instance, not by a boss id.
 // - Soo-Won (open world) and Mordremoth (story): out of scope for the first cut.
 // Notes on End choices:
+// - Buff: EI judges these by a buff landing on the boss (Determined 762 or 895, Resurrection
+//   848). The apply only marks a pending kill, confirmed once the boss stays quiet: Ai's dark
+//   phase and Eparch's CM split come after a Determined, so the first apply isn't the end.
 // - Raid wing / strike bosses that die: EI checks the reward, then the chest, then the
 //   boss's death; the death is the rule that works every kill, so AllTargetsDead.
 // - Reward entries are those where EI turns the death fallback off (FallBackMethod.None)
@@ -111,6 +127,57 @@ macro_rules! golem {
 //   repeat kill of these ends by the general wipe/reset rules instead.
 // - Golem names other than Standard Kitty Golem are best effort; EI has no name list, only
 //   file extensions (16174 = ToughGolem, 16176 = ResGolem).
+
+// Ai: EI's Determined 895 with a huge duration (`Determined895DurationCheckForSuccess`).
+static AI_RULE: BuffRule = BuffRule {
+    buff: 895,
+    min_duration: 536_870_912,
+    count: 1,
+    cm_count: 1,
+    cm_species: &[],
+    every_target: false,
+    quiet_ms: 15_000,
+};
+// Minister Li: Resurrection.
+static LI_RULE: BuffRule = BuffRule {
+    buff: 848,
+    min_duration: 0,
+    count: 1,
+    cm_count: 1,
+    cm_species: &[],
+    every_target: false,
+    quiet_ms: 5_000,
+};
+// Kanaxai: Determined 762.
+static KANAXAI_RULE: BuffRule = BuffRule {
+    buff: 762,
+    min_duration: 0,
+    count: 1,
+    cm_count: 1,
+    cm_species: &[],
+    every_target: false,
+    quiet_ms: 5_000,
+};
+// Eparch: Determined 762; CM needs 3 once an Incarnation (26270, 26260) appeared.
+static EPARCH_RULE: BuffRule = BuffRule {
+    buff: 762,
+    min_duration: 0,
+    count: 1,
+    cm_count: 3,
+    cm_species: &[26270, 26260],
+    every_target: false,
+    quiet_ms: 5_000,
+};
+// Cerus and Deimos: Determined 762 on both.
+static CERUS_DEIMOS_RULE: BuffRule = BuffRule {
+    buff: 762,
+    min_duration: 0,
+    count: 1,
+    cm_count: 1,
+    cm_species: &[],
+    every_target: true,
+    quiet_ms: 5_000,
+};
 
 /// Sorted by id.
 pub static ENCOUNTERS: &[Encounter] = &[
@@ -224,6 +291,9 @@ pub static ENCOUNTERS: &[Encounter] = &[
     enc!(22711, "Whisper of Jormag", AllTargetsDead, None),
     // Varinia Stormsounder.
     enc!(22836, "Cold War", AllTargetsDead, None),
+    // EI: Determined 895 on Ai. Elemental and dark Ai share this id; EI's dark Ai species
+    // is internal (negative), so it's not listed.
+    enc!(23254, "Ai, Keeper of the Peak", Buff(&AI_RULE), None),
     // Ankka.
     enc!(
         23957,
@@ -241,6 +311,21 @@ pub static ENCOUNTERS: &[Encounter] = &[
         Reward,
         None
     ),
+    // Minister Li CM (24266). EI: Resurrection on Li. Main phase adds the CM bodyguards:
+    // Enforcer, Mindblade, Mech Rider, Sniper, Ritualist.
+    Encounter {
+        triggers: &[24266],
+        targets: &[24485, 24266],
+        extra_targets: &[25236, 25280, 25271, 25259, 25242],
+        ..boss(24266, "Kaineng Overlook CM", Buff(&LI_RULE), None)
+    },
+    // Minister Li (24485), with the normal-mode bodyguards.
+    Encounter {
+        triggers: &[24485],
+        targets: &[24485, 24266],
+        extra_targets: &[24261, 24254, 24660, 23612, 23618],
+        ..boss(24485, "Kaineng Overlook", Buff(&LI_RULE), None)
+    },
     // Prototypes Vermilion, Arsenite, Indigo (normal and CM species).
     enc!(
         25413,
@@ -250,6 +335,8 @@ pub static ENCOUNTERS: &[Encounter] = &[
         AllTargetsDead,
         Some(18_000_001)
     ),
+    // Kanaxai (CM species). EI: Determined 762; a despawn at the same time is a fail.
+    enc!(25577, "Kanaxai", Buff(&KANAXAI_RULE), None),
     // Dagda. EI also checks a Demonic Aura buff before calling it CM.
     enc!(
         25705,
@@ -259,6 +346,21 @@ pub static ENCOUNTERS: &[Encounter] = &[
     ),
     // Cerus. EI: legendary CM above 115e6 is labelled CM here.
     enc!(25989, "Temple of Febe", AllTargetsDead, Some(80_000_001)),
+    // Eparch. EI: Determined 762; the main phase adds the Incarnations of Cruelty (26270)
+    // and Judgement (26260), which also show it's the CM (3 Determined applies).
+    Encounter {
+        extra_targets: &[26270, 26260],
+        ..enc!(26231, "Eparch", Buff(&EPARCH_RULE), Some(16_113_741))
+    },
+    // Cerus (26257) and Deimos (26226): EI needs Determined 762 on both.
+    enc!(
+        26257,
+        "Cerus and Deimos",
+        [26257, 26226],
+        [26257, 26226],
+        Buff(&CERUS_DEIMOS_RULE),
+        None
+    ),
     // EI: legendary CM above 90e6 is labelled CM here.
     enc!(26712, "Ura", AllTargetsDead, Some(70_000_001)),
     // EI's CM (Godspoil Greer) is decided by Ereg being present, not health. Gree (26771),
@@ -342,16 +444,23 @@ static TRIGGERS: &[(u32, u16)] = &[
     (22521, 22521),
     (22711, 22711),
     (22836, 22836),
+    (23254, 23254),
     (23957, 23957),
     (24033, 24033),
+    (24266, 24266),
+    (24485, 24485),
     (25413, 25413),
     (25414, 25413),
     (25415, 25413),
     (25416, 25413),
     (25419, 25413),
     (25423, 25413),
+    (25577, 25577),
     (25705, 25705),
     (25989, 25989),
+    (26226, 26257),
+    (26231, 26231),
+    (26257, 26257),
     (26712, 26712),
     (26725, 26725),
     (26774, 26774),
@@ -465,6 +574,45 @@ mod tests {
         );
         assert!(by_trigger(16199, false, 15).is_none()); // golem species off its map
         assert!(by_trigger(1084, false, 0).is_none()); // Wild Moa
+    }
+
+    #[test]
+    fn buff_judged_encounters() {
+        for (species, id) in [
+            (25577, 25577),
+            (23254, 23254),
+            (26257, 26257),
+            (26226, 26257),
+            (26231, 26231),
+            (24485, 24485),
+            (24266, 24266),
+        ] {
+            let e = by_trigger(species, false, 0).unwrap_or_else(|| panic!("{species}"));
+            assert_eq!(e.id, id);
+            assert!(matches!(e.end, End::Buff(_)), "{}", e.name);
+        }
+        let End::Buff(ai) = by_id(23254).unwrap().end else {
+            panic!()
+        };
+        assert_eq!(
+            (ai.buff, ai.min_duration, ai.quiet_ms),
+            (895, 536_870_912, 15_000)
+        );
+        let eparch = by_id(26231).unwrap();
+        let End::Buff(r) = eparch.end else { panic!() };
+        assert_eq!((r.buff, r.count, r.cm_count), (762, 1, 3));
+        assert_eq!(r.cm_species, &[26270, 26260]);
+        assert_eq!(eparch.cm_max_hp, Some(16_113_741));
+        assert!(eparch.is_meter_target(26270) && !eparch.is_target(26270));
+        let End::Buff(cd) = by_id(26257).unwrap().end else {
+            panic!()
+        };
+        assert!(cd.every_target);
+        let End::Buff(li) = by_id(24266).unwrap().end else {
+            panic!()
+        };
+        assert_eq!(li.buff, 848);
+        assert!(by_trigger(25572, false, 0).is_none()); // Kanaxai NM stays out
     }
 
     /// Extra targets (from EI's main phase) count for the meter, not for the kill.

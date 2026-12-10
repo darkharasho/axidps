@@ -114,7 +114,10 @@ A boss log ends when:
 
 - the boss dies: 3 s later, as a kill. Encounters the game judges by a reward (Spirit Race,
   Bandit Trio, Soulless Horror, the Shattered Observatory bosses and others) are won when the
-  reward arrives, not at a death;
+  reward arrives, not at a death. A few bosses are beaten without dying (Ai, Kanaxai,
+  Cerus and Deimos, Eparch and Minister Li): the kill is the moment the game marks the boss
+  beaten, counted once the boss has stopped fighting for a few seconds. The log ends 3 s after
+  the kill, or after the boss's last attack if that came later;
 - your squad is out of combat for 10 s: a wipe, ending when the squad last left combat;
 - the boss leaves combat or despawns after your squad has left combat: also a wipe, ending when
   the squad last left;
@@ -143,17 +146,15 @@ Before the first hit on the boss, everything counts, since some encounters never
 ### What's covered
 
 - Raids, wings 1 to 8.
-- Strikes.
-- Challenge mode fractal bosses.
+- Strikes, Kaineng Overlook included.
+- Challenge mode fractal bosses, Ai and Kanaxai included, and the Lonely Tower bosses (Cerus
+  and Deimos, and Eparch).
 - The ten training golems in the Special Forces Training Area.
 
 ### What's left out
 
 - **Conjured Amalgamate and Harvest Temple.** Their boss is a gadget, and its id isn't the same
   from pull to pull.
-- **Ai, Kanaxai, Cerus and Deimos (Lonely Tower), Eparch and Kaineng Overlook.** Elite Insights
-  judges these by a buff, not by a death or reward, and AxiDPS can't tell kill from fail the
-  same way yet.
 - **Convergences, and full-instance logs** (Deepstone, Captain Mai Trin, whole raid wings).
   Elite Insights reads these by instance, with no boss id to write.
 - **Open world and story bosses.**
