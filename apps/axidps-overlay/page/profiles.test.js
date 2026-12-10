@@ -268,3 +268,45 @@ test("codes carry modes but never take one", () => {
   const free = P.importCode({profiles: [pf("p1")], custom: []}, code, 16);
   assert.deepStrictEqual(free.profile.modes, ["pvp"]);
 });
+
+// ---- Hide in PvP matches -> a PvP profile ----
+test("Hide in PvP matches becomes an empty PvP profile", () => {
+  const s = Object.assign(saved(), {pvpHide: true});
+  assert.strictEqual(P.migratePvpHide(s, ["meter", "c1"]), true);
+  assert.deepStrictEqual(s.profiles.map(p => p.name), ["Default", "PvP"]);
+  const [def, pvp] = s.profiles;
+  assert.deepStrictEqual(pvp.layout.open, {meter: false, support: false, c1: false});
+  assert.deepStrictEqual(pvp.modes, ["pvp"]);
+  assert.deepStrictEqual(pvp.layout.pos, {meter: [10, 20]}, "places kept");
+  assert.deepStrictEqual(def.layout.open, {meter: true, support: false});
+  assert.strictEqual(s.profile, def.id);
+  assert.strictEqual(s.profileHome, def.id);
+  assert.strictEqual(s.pvpHide, false);
+});
+
+test("with profiles, only PvP is added", () => {
+  const s = Object.assign(saved(), {pvpHide: true, profiles: [pf("p1")], profile: "p1"});
+  assert.strictEqual(P.migratePvpHide(s, ["meter"]), true);
+  assert.strictEqual(s.profiles.length, 2);
+  assert.strictEqual(s.profile, "p1");
+});
+
+test("at the limit Hide in PvP matches stays", () => {
+  const s = Object.assign(saved(), {pvpHide: true, profiles: Array.from({length: P.MAX}, (_, i) => pf("p" + (i + 1)))});
+  assert.strictEqual(P.migratePvpHide(s, ["meter"]), false);
+  assert.strictEqual(s.pvpHide, true);
+  assert.strictEqual(s.profiles.length, P.MAX);
+});
+
+test("a profile listing PvP already just clears it", () => {
+  const s = Object.assign(saved(), {pvpHide: true, profiles: [pf("p1", [], ["pvp"])]});
+  assert.strictEqual(P.migratePvpHide(s, ["meter"]), true);
+  assert.strictEqual(s.profiles.length, 1);
+  assert.strictEqual(s.pvpHide, false);
+});
+
+test("off: nothing changes", () => {
+  const s = saved();
+  assert.strictEqual(P.migratePvpHide(s, ["meter"]), false);
+  assert.strictEqual(s.profiles, undefined);
+});

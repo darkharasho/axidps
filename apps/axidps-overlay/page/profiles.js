@@ -168,6 +168,30 @@ const axidpsProfiles = (() => {
     }
   }
 
+  // "Hide in PvP matches" (saved.pvpHide) becomes a profile "PvP" with no windows open that
+  // switches in for PvP (in place). keys: every window key but the hub's. With no profiles yet,
+  // the current layout is first kept as "Default", the home profile, so leaving PvP brings the
+  // windows back. At the profile limit pvpHide stays on until there is room. true when it changed.
+  function migratePvpHide(saved, keys) {
+    if (saved.pvpHide !== true) return false;
+    const list = Array.isArray(saved.profiles) ? saved.profiles : [];
+    if (list.some(p => modesOf(p).includes("pvp"))) { saved.pvpHide = false; return true; }
+    if (list.length + (list.length ? 1 : 2) > MAX) return false;
+    if (!list.length) {
+      const def = create(list, saved, "Default");
+      list.push(def);
+      saved.profile = def.id;
+      saved.profileHome = def.id;
+    }
+    const pvp = create(list, saved, "PvP");
+    pvp.modes = ["pvp"];
+    for (const k of keys.concat(Object.keys(pvp.layout.open))) pvp.layout.open[k] = false;
+    list.push(pvp);
+    saved.profiles = list;
+    saved.pvpHide = false;
+    return true;
+  }
+
   // ---- a profile as a text code to send someone: "axidps-profile:1:" + base64(utf8 JSON) ----
   // The JSON is {name, layout, custom, cfg}: the custom window specs the layout uses (they are
   // shared, not part of the layout) and their views (saved.cfg by id), so the windows arrive whole.
@@ -277,6 +301,6 @@ const axidpsProfiles = (() => {
     };
   }
 
-  return {MAX, NAME_MAX, KEYS, snapshot, apply, normalize, create, match, decide, useManually, toggleMode, describe, MODES, MODE_NAME, toggleChar, cleanName, dropId, exportCode, importCode};
+  return {MAX, NAME_MAX, KEYS, snapshot, apply, normalize, create, match, decide, useManually, toggleMode, describe, MODES, MODE_NAME, toggleChar, migratePvpHide, cleanName, dropId, exportCode, importCode};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsProfiles;
