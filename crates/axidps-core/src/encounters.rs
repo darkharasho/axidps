@@ -104,7 +104,8 @@ macro_rules! golem {
 // - Reward entries are those where EI turns the death fallback off (FallBackMethod.None)
 //   or has no death check. Raid rewards only come on the first kill each week, so a
 //   repeat kill of these ends by the general wipe/reset rules instead.
-// - Golem names other than Standard Kitty Golem are best effort; EI has no name list.
+// - Golem names other than Standard Kitty Golem are best effort; EI has no name list, only
+//   file extensions (16174 = ToughGolem, 16176 = ResGolem).
 
 /// Sorted by id.
 pub static ENCOUNTERS: &[Encounter] = &[
@@ -125,8 +126,8 @@ pub static ENCOUNTERS: &[Encounter] = &[
     enc!(16115, "Matthias", AllTargetsDead, None),
     enc!(16123, "Slothasor", AllTargetsDead, None),
     golem!(16169, "Massive Kitty Golem 10M"),
-    golem!(16174, "Condition Kitty Golem"),
-    golem!(16176, "Power Kitty Golem"),
+    golem!(16174, "Tough Kitty Golem"),
+    golem!(16176, "Resistant Kitty Golem"),
     golem!(16177, "Average Kitty Golem"),
     golem!(16178, "Massive Kitty Golem 1M"),
     golem!(16198, "Vital Kitty Golem"),

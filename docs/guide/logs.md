@@ -70,9 +70,10 @@ It ends when:
 - axidps stops (for an update, or when the launcher quits): it finishes the fight in progress
   first.
 
-A fight is kept only if it lasted at least **10 s** and at least **5 squad members** were seen
-in it. Shorter fights, and fights with fewer squad members, are discarded. PvP matches are kept
-with any number (see [PvP matches](#pvp-matches)).
+A fight is kept only if it lasted at least **10 s**. Outside boss fights it also needs at least
+**5 squad members** seen in it, and fights with fewer are discarded. Boss logs (see
+[Boss logs](#boss-logs)) and PvP matches (see [PvP matches](#pvp-matches)) are kept with any
+number, so a solo run counts.
 
 On a WvW map you can also ask for a number of enemies (**Enemies for a log** on the hub's Combat &
 Logs page, 1 to 50; off by default), as arcdps's WvW option does: a fight in which your squad
@@ -91,19 +92,64 @@ gates and guards included.
 
 ## WvW, PvE and PvP
 
-axidps is built for WvW. On a WvW map its logs are WvW logs, as arcdps writes them.
+On a WvW map, logs are WvW logs, as arcdps writes them. On any other PvE map AxiDPS records
+squad combat by the rules above, and for the bosses it knows it writes one log per encounter.
 
-On any other map axidps still records, by the rules above, but it doesn't detect bosses yet:
+### Boss logs
 
-- A log covers a stretch of squad combat, not one boss encounter, and isn't named or filed by
-  boss.
-- Its header marks it as a map log, not a boss, so Elite Insights reads it as a general log:
-  no encounter mechanics, phases or success.
-- The 5-squad-member rule still applies, so solo golem runs and most fractal groups are
-  discarded.
+When a listed boss enters combat, or your squad hits it, AxiDPS starts a boss log. A map log
+that was recording is closed first, so the boss gets a log of its own. A boss log:
 
-For raid, strike and fractal logs, keep arcdps for now. Boss encounter logs are planned for a
-later release.
+- carries the encounter's id in its header, so Elite Insights and dps.report name it, work out
+  its phases and mechanics, and judge success;
+- is named after the encounter in the fight list, with " CM" added when the boss's health says
+  it was a challenge mode;
+- is kept at any squad size, even solo (the 10 s minimum still applies);
+- shows " · Kill" or " · Fail" after its name in the fight list. For encounters the game judges
+  by a weekly or daily reward, a pull that isn't a kill shows no label. Plugins can read the
+  same outcome as `result` (see [Fight feeds](../plugins/api/fight-feeds.md)).
+
+A boss log ends when:
+
+- the boss dies: 3 s later, as a kill;
+- your squad is out of combat for 10 s, or the boss leaves combat or despawns after the squad
+  has left: a wipe, ending when the squad last left combat;
+- the boss leaves combat or despawns for 5 s while your squad is still fighting: a reset;
+- 180 s pass with nothing happening;
+- you change maps, or AxiDPS stops, as for any fight.
+
+Non-boss PvE fights stay map logs and still need 5 squad members. Folder and file names are the
+same as before.
+
+### The meter on a boss
+
+While a boss log records, once your squad has hit the boss, the meter shows the boss view:
+damage to other targets (adds, golems, anything else) isn't counted, and neither are the
+columns built from strikes, like crowd control, downs and kills. Damage you take still counts.
+Before the first hit on the boss, everything counts, since some encounters never get hit.
+
+### What's covered
+
+- Raids, wings 1 to 8.
+- Strikes.
+- Challenge mode fractal bosses.
+- The ten training golems in the Special Forces Training Area.
+
+### What's left out
+
+- **Conjured Amalgamate and Harvest Temple.** Their boss is a gadget, and its id isn't the same
+  from pull to pull.
+- **Ai, Kanaxai, Cerus and Deimos (Lonely Tower), Eparch and Kaineng Overlook.** Elite Insights
+  judges these by a buff, not by a death or reward, and AxiDPS can't tell kill from fail the
+  same way yet.
+- **Convergences, and full-instance logs** (Deepstone, Captain Mai Trin, whole raid wings).
+  Elite Insights reads these by instance, with no boss id to write.
+- **Open world and story bosses.**
+
+These are recorded as map logs, as before.
+
+Boss ids and encounter rules come from Elite Insights
+([baaron4/GW2-Elite-Insights-Parser](https://github.com/baaron4/GW2-Elite-Insights-Parser), MIT).
 
 ## PvP matches
 
