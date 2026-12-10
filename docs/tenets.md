@@ -63,9 +63,11 @@ doesn't belong in AxiDPS.
 
 ## How AxiDPS holds to them
 
-- **Permissions.** A plugin gets nothing by default. Fight data, positions and enemy data are
+- **Permissions.** A plugin gets nothing by default. Combat events, positions and enemy data are
   deeper permissions that only load once the plugin is verified. See
   [Permissions and trust](plugins/permissions.md).
+- **A delay for unreviewed plugins.** A plugin no review has cleared gets the fight numbers
+  3 seconds late, like arcdps's delayed API, so it can't turn them into a prompt to act.
 - **Review.** Every plugin that asks for a deeper permission is reviewed against these questions
   before it's approved, and again whenever it asks for more.
 - **Developer passes.** Even a developer can't use deeper permissions in their own plugin

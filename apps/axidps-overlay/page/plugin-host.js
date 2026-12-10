@@ -12,6 +12,9 @@
   const MAX_TEXT = 80;
   const MAX_SETTINGS = 16384;
   const PING_MS = 2000, STALL_MS = 5000;
+  // How late a plugin no review has cleared gets the fight feed, and the trust levels that get it
+  // live (see host.liveFight).
+  const FIGHT_LAG_MS = 3000, LIVE_TRUST = ["verified", "approved", "dev"];
   const DEFAULT_SIZE = [240, 120];
   // Fight, Timeline and Healing were bundled plugins for a while; they are built in again.
   const MIGRATE = {"axidps.fight/fight": "fight", "axidps.timeline/timeline": "timeline",
@@ -1952,6 +1955,40 @@
     // Whether a plugin may read WvW objective owners and flips (the feed's `wvw`).
     hasWvw(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("wvw"); },
     hasFight(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("fight"); },
+    // Whether a plugin gets the fight feed as it happens. Built-in plugins and ones a review
+    // cleared (verified, a standing approval, a developer pass) do; any other gets it FIGHT_LAG_MS
+    // late, like arcdps's delayed API, so it can't be turned into a prompt to act mid-fight (the
+    // AxiDPS tenets). Fails closed: no trust level means late.
+    liveFight(ent) {
+      const p = ent.plugin || {};
+      return p.bundled === true || LIVE_TRUST.includes(p.trust);
+    },
+    // The fight feed to give `ent` now: the live one, or the one from FIGHT_LAG_MS ago
+    // (undefined until there is one that old).
+    fightFor(ent, sp) { return this.liveFight(ent) ? sp.fight : this.lagged; },
+    // Holds each fight feed for FIGHT_LAG_MS, then hands it to the late plugins.
+    lagFight(fight, now) {
+      (this.lagQ || (this.lagQ = [])).push({at: now, fight});
+      this.flushLag(now);
+    },
+    flushLag(now) {
+      const q = this.lagQ || [];
+      let moved = false;
+      while (q.length && now - q[0].at >= FIGHT_LAG_MS) { this.lagged = q.shift().fight; moved = true; }
+      if (moved) {
+        for (const ent of this.entries) {
+          if (!ent.hello || !this.hasFight(ent) || this.liveFight(ent)) continue;
+          if (this.fed(ent)) this.post(ent, "fight", {feed: this.lagged}); else ent.feedStale = true;
+        }
+      }
+      if (this.lagTimer) { clearTimeout(this.lagTimer); this.lagTimer = 0; }
+      if (q.length) {
+        // Feeds stop coming once a fight ends: the timer delivers the last ones anyway.
+        this.lagTimer = setTimeout(() => { this.lagTimer = 0; this.flushLag(Date.now()); },
+          Math.max(0, q[0].at + FIGHT_LAG_MS - now));
+        if (this.lagTimer && this.lagTimer.unref) this.lagTimer.unref();
+      }
+    },
     // A window in trouble (not responding, or developer mode's error count) shows its title bar
     // even when the player hid it, so the warning isn't lost.
     showTrouble(ent) {
@@ -2036,7 +2073,7 @@
           // A pop-up's document starts hidden: a reload never leaves an old card up.
           if (ent.win && ent.win.popup === true) { ent.popPos = null; this.popupShown(ent, false); }
           const sp = this.split(env.feed());
-          if (this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
+          if (this.hasFight(ent) && this.fightFor(ent, sp) !== undefined) this.post(ent, "fight", {feed: this.fightFor(ent, sp)});
           if (this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
           if (this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
           if (this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
@@ -2425,7 +2462,7 @@
       if ((ent.feedStale && this.hasFight(ent)) || (ent.playersStale && this.hasPlayers(ent))
           || (ent.squadStale && this.hasSquad(ent))) {
         const sp = this.split(this.env.feed());
-        if (ent.feedStale && this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
+        if (ent.feedStale && this.hasFight(ent) && this.fightFor(ent, sp) !== undefined) this.post(ent, "fight", {feed: this.fightFor(ent, sp)});
         if (ent.playersStale && this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
         if (ent.squadStale && this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
       }
@@ -2460,9 +2497,10 @@
       // `wvw` only when it changed: the feed is rewritten for fight numbers many times a second.
       const wvwKey = JSON.stringify(sp.wvw), wvwNew = wvwKey !== this.lastWvwKey;
       this.lastWvwKey = wvwKey;
+      if (this.entries.some(e => this.hasFight(e) && !this.liveFight(e))) this.lagFight(sp.fight, Date.now());
       for (const ent of this.entries) {
         if (!ent.hello) continue;
-        if (this.hasFight(ent)) {
+        if (this.hasFight(ent) && this.liveFight(ent)) {
           if (this.fed(ent)) this.post(ent, "fight", {feed: sp.fight}); else ent.feedStale = true;
         }
         if (this.hasPlayers(ent)) {

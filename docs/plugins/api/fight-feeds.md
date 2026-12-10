@@ -5,7 +5,8 @@ What happens in your fights: the live feed, combat events as they happen, the pl
 ## The live feed
 
 The `fight` event's value. axidps core writes it at most twice a second while something
-changes, and the page passes it on.
+changes, and the page passes it on. An Unverified plugin gets each one 3 seconds late; reviewed
+and built-in plugins get it as it happens (see [Trust](../permissions.md#trust)).
 
 | Field | Meaning |
 | --- | --- |

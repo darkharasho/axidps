@@ -351,9 +351,10 @@ function feedHost() {
   const state = { feed: { n: 1 }, look: { theme: "a" }, closed: new Set() };
   Object.assign(h.env, { ui: { editing: false }, feed: () => state.feed, look: () => state.look,
     isOpen: w => !state.closed.has(w) });
-  const ent = (id, perms) => {
+  // Verified unless said otherwise: an unreviewed plugin gets the fight feed late (see below).
+  const ent = (id, perms, trust = "verified") => {
     const posted = [];
-    const e = { plugin: { id, permissions: perms }, win: { id: "w" }, fullId: id + "/w", w: { id },
+    const e = { plugin: { id, permissions: perms, trust }, win: { id: "w" }, fullId: id + "/w", w: { id },
       cw: { postMessage: m => posted.push(m) }, hello: true, helloAt: 0, seen: 0, stalled: false,
       status: { text: "", live: false }, badge: { count: 0, last: [] }, gate: ph.logGate(), posted };
     h.entries.push(e);
@@ -373,6 +374,47 @@ test("fight and look go to answering, open frames only", () => {
   assert.deepStrictEqual(live.posted[0].feed, { n: 2 });
   assert.deepStrictEqual(kinds(plain), ["look"], "no fight permission, no feed");
   assert.deepStrictEqual(kinds(early), [], "before hello, nothing (hello gets the current state)");
+});
+
+test("fight feed: unreviewed plugins get it 3 s late, reviewed and built-in ones live", () => {
+  const { h, ent } = feedHost();
+  const realNow = Date.now;
+  let t = 1000000;
+  Date.now = () => t;
+  try {
+    const ok = ent("a.ok", ["fight"]), dev = ent("d.dev", ["fight"], "dev"), std = ent("s.std", ["fight"], "approved");
+    const built = ent("b.built", ["fight"], null);
+    built.plugin.bundled = true;
+    const late = ent("c.late", ["fight"], "unverified"), none = ent("e.none", ["fight"], null);
+    h.fight({ n: 1 });
+    for (const e of [ok, dev, std, built]) assert.deepStrictEqual(e.posted.map(m => m.feed), [{ n: 1 }], e.plugin.id + " live");
+    assert.deepStrictEqual(kinds(late), [], "nothing yet");
+    assert.deepStrictEqual(kinds(none), [], "no trust level: late too");
+    t += 1500; h.fight({ n: 2 });
+    assert.deepStrictEqual(kinds(late), [], "1.5 s: still nothing");
+    t += 1500; h.fight({ n: 3 });
+    assert.deepStrictEqual(late.posted.map(m => m.feed), [{ n: 1 }], "3 s later: the feed from 3 s ago");
+    assert.deepStrictEqual(none.posted.map(m => m.feed), [{ n: 1 }]);
+    t += 1600; h.flushLag(t);
+    assert.deepStrictEqual(late.posted.map(m => m.feed), [{ n: 1 }, { n: 2 }],
+      "with no new feed (the fight ended), the held ones still arrive");
+    // A late plugin's (re)load gets the late feed, not the live one.
+    late.posted.length = 0;
+    h.env.feed = () => ({ n: 9 });
+    h.handle(late, { axidps: 1, type: "hello" });
+    assert.deepStrictEqual(late.posted.filter(m => m.type === "fight").map(m => m.feed), [{ n: 2 }]);
+  } finally {
+    Date.now = realNow;
+    if (h.lagTimer) clearTimeout(h.lagTimer);
+  }
+});
+
+test("fight feed: nothing is held when every fight plugin is live", () => {
+  const { h, ent } = feedHost();
+  ent("a.ok", ["fight"]);
+  ent("b.other", ["squad"], "unverified");
+  h.fight({ n: 1 });
+  assert.strictEqual((h.lagQ || []).length, 0);
 });
 
 test("a stalled frame gets nothing until it answers, then only the latest feed and look", () => {

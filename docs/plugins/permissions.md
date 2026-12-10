@@ -23,7 +23,7 @@ flowchart LR
 
 | Permission | Level | What it gives | The player sees |
 | --- | --- | --- | --- |
-| `fight` | basic | The [live feed](api/fight-feeds.md#the-live-feed): your squad's damage, support, defense, healing and boons, the timeline and Details. | "Reads your fight data" |
+| `fight` | basic | The [live feed](api/fight-feeds.md#the-live-feed): your squad's damage, support, defense, healing and boons, the timeline and Details. Unverified plugins get it 3 seconds late (see [Trust](#trust)). | "Reads your fight data" |
 | `squad` | basic | The [squad feed](api/game-feeds.md#the-squad-feed): who is in your squad or party, between fights too, with groups, commander tag and up/down/dead. No positions. | "Reads your squad and party" |
 | `game` | basic | The [game feed](api/game-feeds.md#the-game-feed): your map and game mode, whether you're in the world or on a loading screen, whether the map or the chat box is open, whether you're in combat, your mount, and your character's name and instance. No positions. | "Knows your map, game mode, character name and instance" |
 | `gw2api` | basic | A [GW2 API token](api/hotkeys-channels-gw2api.md#the-gw2-api): a subtoken of one of the player's API keys (the key for the account being played, else the first key in the list), limited to the GW2 API permissions the manifest's `gw2api` lists, good for an hour. Never the key itself. Also list `api.guildwars2.com` in `network`. | "Uses your GW2 API key, through a limited key that lasts an hour", plus "GW2 API: …" |
@@ -105,8 +105,14 @@ Each plugin gets one trust level, shown beside its name in the hub's Marketplace
 | Verified | verified | Those approved for this exact version and its exact files. Someone read this version's code. |
 | Permissions approved | Permissions approved | Those in the plugin's standing approval, for versions the store lists with those exact files. darkharasho approved what the plugin can do; this version's code wasn't read. |
 | Dev | dev | Those in the author's developer pass, in developer mode only. See [Developer passes](#developer-passes). |
-| Unverified | unverified | None. Basic permissions still work. |
+| Unverified | unverified | None. Basic permissions still work, but the `fight` feed comes 3 seconds late. |
 | Revoked | revoked | None, and the plugin doesn't load. The card says why. |
+
+A plugin that no review has cleared (Unverified) gets the [live feed](api/fight-feeds.md#the-live-feed)
+3 seconds after it happens, like arcdps's own delayed API. It can still show a meter, a recap or
+a log, but it can't turn fight numbers into a prompt to act mid-fight (see the
+[AxiDPS tenets](../tenets.md)). Bundled, Verified, Permissions approved and Dev plugins get it as it
+happens. To get it live, ask for verification (see [Getting verified](#getting-verified)).
 
 axidps decides in this order and takes the first that applies:
 
