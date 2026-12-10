@@ -32,6 +32,10 @@ pub const BOSS_TAIL_MS: u64 = 3_000;
 pub const WIPE_GRACE_MS: u64 = 10_000;
 /// A boss log ends as a reset after its targets stay out of combat, or despawned, this long.
 pub const RESET_GRACE_MS: u64 = 5_000;
+/// EI's server delay: events this close count as the same moment.
+const SERVER_DELAY_MS: u64 = 10;
+/// Weapon draw and stow: casts that aren't fighting.
+const WEAPON_SWAP_SKILLS: [u32; 2] = [23284, 23285];
 /// A boss log's backstop, in place of `inactive_ms`: phases can leave the squad idle for long.
 pub const BOSS_IDLE_MS: u64 = 180_000;
 
@@ -223,6 +227,8 @@ struct TargetState {
     extra: bool,
     /// Applies on it that count for a buff-judged end.
     buff_hits: u8,
+    /// The instance the last of those applies added: its removal drops a pending kill.
+    buff_inst: Option<u32>,
 }
 
 impl TargetState {
@@ -244,8 +250,14 @@ struct Boss {
     gone_since: Option<u64>,
     /// Since when every target has been out of combat (or despawned) with none dead.
     exit_since: Option<u64>,
-    /// A buff-judged end: when the rule was met, while waiting for the targets to stay quiet.
+    /// A buff-judged end: when the rule was met (the last apply that met it), while waiting
+    /// for the targets to stop fighting.
     pending: Option<u64>,
+    /// A target's last strike or cast (not a weapon draw or stow): a pending kill waits for
+    /// `quiet_ms` after it, and a confirmed one ends `BOSS_TAIL_MS` after it.
+    last_act: Option<u64>,
+    /// When a confirmed buff-judged kill's tail starts: the later of the kill and `last_act`.
+    tail_from: Option<u64>,
     /// In CM: a target's max health reached `cm_max_hp`, or a `cm_species` agent appeared.
     cm: bool,
 }
@@ -335,47 +347,75 @@ impl Boss {
     }
 
     /// Follow a buff-judged end through `ev`, at `t` (before the targets' state takes it in).
-    /// The boss acting again, a target spawning, or the boss despawning with the buff clears a
-    /// pending kill; an apply that meets the rule marks one.
+    /// An apply that meets the rule marks a pending kill (a later one moves it). The boss
+    /// striking or casting holds it off; removing the buff, a target spawning, or the boss
+    /// despawning with the buff drops it.
     fn apply_buff(&mut self, rule: &BuffRule, t: u64, ev: &Event) {
-        let main = |id: u32| self.targets.get(&id).filter(|s| !s.extra);
-        // The boss acting: it hasn't reset either, so a reset wait started during the pending
-        // kill is over too.
+        // The boss fighting (a condition tick or a weapon draw or stow isn't).
         let acting = match *ev {
-            Event::Strike { src, .. } | Event::BuffDamage { src, .. } => main(src).is_some(),
-            Event::CastStart { agent, .. } => main(agent).is_some(),
+            Event::Strike { src, .. } => self.is_main(src),
+            Event::CastStart { agent, skill, .. } => {
+                self.is_main(agent) && !WEAPON_SWAP_SKILLS.contains(&skill)
+            }
             _ => false,
         };
-        let activity = acting
-            || match *ev {
-                Event::AgentAdd { kind, species, .. } => is_meter_target(self.enc, species, kind),
-                Event::AgentRemove { id } => self.pending == Some(t) && main(id).is_some(),
-                _ => false,
-            };
-        if acting && self.pending.is_some() {
-            self.exit_since = None;
+        if acting {
+            self.last_act = Some(t);
+            // It hasn't reset either: a reset wait started during the pending kill is over.
+            if self.pending.is_some() {
+                self.exit_since = None;
+            }
         }
-        if activity {
+        let drop = match *ev {
+            Event::AgentAdd { kind, species, .. } => {
+                let spawn = is_meter_target(self.enc, species, kind);
+                if spawn && self.pending.is_some() {
+                    self.exit_since = None;
+                }
+                spawn
+            }
+            // Despawning at the moment of the buff (EI's server delay): not a kill.
+            Event::AgentRemove { id } => {
+                self.is_main(id) && self.pending.is_some_and(|at| t < at + SERVER_DELAY_MS)
+            }
+            Event::BuffRemove { dst, inst, .. } => self
+                .targets
+                .get_mut(&dst)
+                .is_some_and(|s| s.buff_inst.take_if(|&mut i| i == inst).is_some()),
+            Event::BuffRemoveAll { dst, buff, .. } if buff == rule.buff => self
+                .targets
+                .get_mut(&dst)
+                .is_some_and(|s| s.buff_inst.take().is_some()),
+            _ => false,
+        };
+        if drop {
             self.pending = None;
         }
         match *ev {
             Event::AgentAdd { species, .. } if rule.cm_species.contains(&species) => {
                 self.cm = true;
             }
-            Event::Health { id, max, .. } if max > 0 && main(id).is_some() => {
+            Event::Health { id, max, .. } if max > 0 && self.is_main(id) => {
                 self.cm |= self.enc.cm_max_hp.is_some_and(|cm| max >= cm);
             }
             Event::BuffApply {
                 dst,
                 buff,
+                inst,
                 duration,
                 ..
             } if buff == rule.buff && duration >= rule.min_duration => {
-                // A target already despawned doesn't take it.
-                let Some(s) = self.targets.get_mut(&dst).filter(|s| !s.extra && !s.gone) else {
+                // A target already despawned doesn't take it, nor one not fighting yet (Kanaxai
+                // spawns with it).
+                let Some(s) = self
+                    .targets
+                    .get_mut(&dst)
+                    .filter(|s| !s.extra && !s.gone && s.engaged)
+                else {
                     return;
                 };
                 s.buff_hits = s.buff_hits.saturating_add(1);
+                s.buff_inst = Some(inst);
                 let needed = if self.cm { rule.cm_count } else { rule.count };
                 let met = if rule.every_target {
                     self.all_fought(|s| s.buff_hits >= needed)
@@ -385,22 +425,37 @@ impl Boss {
                         .any(|s| !s.extra && s.buff_hits >= needed)
                 };
                 if met {
-                    self.pending.get_or_insert(t);
+                    self.pending = Some(t);
                 }
             }
             _ => {}
         }
     }
 
-    /// A pending kill the targets stayed quiet after, by `now`: the win, at the apply.
+    /// `id` is one of the encounter's targets (not an extra one).
+    fn is_main(&self, id: u32) -> bool {
+        self.targets.get(&id).is_some_and(|s| !s.extra)
+    }
+
+    /// A pending kill the boss stopped fighting after, by `now`: the win, at the apply.
     fn confirm(&mut self, now: u64) {
         let End::Buff(rule) = self.enc.end else {
             return;
         };
-        if let Some(at) = self.pending.filter(|&at| now > at + rule.quiet_ms) {
+        let Some(at) = self.pending else {
+            return;
+        };
+        let from = self.quiet_from(at);
+        if now > from + rule.quiet_ms {
             self.success_at.get_or_insert(at);
+            self.tail_from = Some(from);
             self.pending = None;
         }
+    }
+
+    /// The later of a pending kill at `at` and the boss's last strike or cast.
+    fn quiet_from(&self, at: u64) -> u64 {
+        self.last_act.map_or(at, |l| l.max(at))
     }
 
     /// `f` holds for every target (not extra) that counts, and there is one. A target counts
@@ -423,8 +478,10 @@ impl Boss {
     }
 
     /// When the log ends after a win: `BOSS_TAIL_MS` after it.
+    /// A buff-judged kill's tail starts at the boss's last action, if that came later.
     fn success_end(&self) -> Option<u64> {
-        self.success_at.map(|s| s + BOSS_TAIL_MS)
+        self.success_at
+            .map(|s| self.tail_from.map_or(s, |f| f.max(s)) + BOSS_TAIL_MS)
     }
 
     /// Once the reset wait is over by `now`: `(the reset moment, the log's end)`. Despawned
@@ -1310,6 +1367,8 @@ impl Processor {
             gone_since: None,
             exit_since: None,
             pending: None,
+            last_act: None,
+            tail_from: None,
             cm: start_snapshot.iter().any(|a| {
                 let species = matches!(enc.end, End::Buff(r) if r.cm_species.contains(&a.species));
                 let health = enc.is_target(a.species)
@@ -1511,17 +1570,19 @@ impl Processor {
         }
     }
 
-    /// End the recording fight now (map change, core off, `LogControl::End`), or at the last
-    /// exit if it is waiting for the squad to come back.
     /// A boss log that has to end at `end` (a map exit, a shutdown) while a buff-judged kill is
-    /// pending: it's the kill, ending `BOSS_TAIL_MS` after it, but not past `end` (and never
-    /// before the kill). `None` with no kill pending.
+    /// pending: it's the kill, ending `BOSS_TAIL_MS` after the later of it and the boss's last
+    /// strike or cast, but not past `end` (and never before the kill). `None` with no kill
+    /// pending.
     fn end_pending_kill(&mut self, end: u64) -> Option<Option<FightOutcome>> {
-        let at = self.active.as_ref()?.boss.as_ref()?.pending?;
-        let end = (at + BOSS_TAIL_MS).min(end).max(at);
+        let b = self.active.as_ref()?.boss.as_ref()?;
+        let at = b.pending?;
+        let end = (b.quiet_from(at) + BOSS_TAIL_MS).min(end).max(at);
         Some(self.end_waiting(end, EndReason::Success))
     }
 
+    /// End the recording fight now (map change, core off, `LogControl::End`), or at the last
+    /// exit if it is waiting for the squad to come back.
     fn end_now(&mut self, time_ms: u64, reason: EndReason) -> Option<FightOutcome> {
         match self.active.as_ref()?.empty_since {
             Some(at) => self.end_waiting(at, reason),
@@ -3815,29 +3876,61 @@ mod tests {
 
     /// A `BuffApply` of `id` from `src` on `dst`, lasting `dur` ms.
     fn buff(src: u32, dst: u32, id: u32, dur: u32) -> Event {
+        buff_inst(src, dst, id, dur, 1)
+    }
+
+    /// The same, adding instance `inst`.
+    fn buff_inst(src: u32, dst: u32, id: u32, dur: u32, inst: u32) -> Event {
         Event::BuffApply {
             dst,
             src,
             buff: id,
-            inst: 1,
+            inst,
             duration: dur,
             level: 0,
             active: true,
         }
     }
 
+    fn unbuff(dst: u32, inst: u32) -> Event {
+        Event::BuffRemove {
+            dst,
+            remover: 0,
+            inst,
+        }
+    }
+
     fn cast(agent: u32) -> Event {
+        cast_skill(agent, 1)
+    }
+
+    fn cast_skill(agent: u32, skill: u32) -> Event {
         Event::CastStart {
             agent,
             target: 0,
-            skill: 1,
+            skill,
             kind: 0,
             x: 0,
         }
     }
 
+    /// An NPC of `species` (hostile, team 3) spawning as `id`, mid-fight.
+    fn npc_add(id: u32, species: u32) -> Event {
+        Event::AgentAdd {
+            id,
+            kind: AgentKind::Npc,
+            prof: 0,
+            elite: 0,
+            species,
+            team: 3,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        }
+    }
+
     /// A pull of a buff-judged encounter: one squad member, the bosses `species` as 500, 501, …,
-    /// with 500 and the squad in combat at 1000.
+    /// with the bosses and the squad in combat at 1000.
     fn buff_pull(species: &[u32]) -> Processor {
         let mut p = p();
         p.push(0, &pve_map());
@@ -3845,7 +3938,9 @@ mod tests {
         for (i, &s) in species.iter().enumerate() {
             boss(&mut p, 500 + i as u32, s);
         }
-        p.push(1000, &combat(500, true));
+        for i in 0..species.len() as u32 {
+            p.push(1000, &combat(500 + i, true));
+        }
         p.push(1000, &combat(1, true));
         assert!(p.encounter().is_some());
         p
@@ -3873,19 +3968,102 @@ mod tests {
         assert_eq!(f.end_ms, 63_000);
     }
 
-    /// The boss acting again after the buff: not the kill; a later apply can still be.
+    /// The boss casting after the buff: the kill waits for quiet after the cast, and its tail
+    /// starts there.
     #[test]
-    fn boss_activity_clears_the_pending_kill() {
+    fn boss_cast_restarts_the_quiet_wait() {
         let mut p = buff_pull(&[25577]);
         p.push(60_000, &buff(500, 500, 762, 10_000));
         p.push(62_000, &cast(500));
+        assert!(p.tick(67_000).is_none());
+        let (f, _) = ended(p.tick(67_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 65_000);
+    }
+
+    #[test]
+    fn boss_strike_after_the_buff_delays_the_kill() {
+        let mut p = buff_pull(&[25577]);
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        p.push(62_000, &strike(500, 1));
+        assert!(p.tick(65_001).is_none());
+        assert!(p.tick(67_000).is_none());
+        let (f, _) = ended(p.tick(67_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 65_000);
+    }
+
+    /// The boss's conditions keep ticking after the kill: not fighting.
+    #[test]
+    fn boss_condition_tick_after_the_buff_is_still_a_kill() {
+        let mut p = buff_pull(&[25577]);
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        p.push(
+            62_000,
+            &Event::BuffDamage {
+                src: 500,
+                dst: 1,
+                buff: 737,
+                value: 100,
+                barrier: 0,
+                stacks: 1,
+            },
+        );
+        assert!(p.tick(65_000).is_none());
+        let (f, _) = ended(p.tick(65_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 63_000);
+    }
+
+    /// Stowing a weapon after the kill isn't fighting.
+    #[test]
+    fn boss_weapon_stow_after_the_buff_is_still_a_kill() {
+        let mut p = buff_pull(&[25577]);
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        p.push(62_000, &cast_skill(500, 23285));
+        assert!(p.tick(65_000).is_none());
+        let (f, _) = ended(p.tick(65_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 63_000);
+    }
+
+    /// The buff removed: no kill, and the reset rules apply again.
+    #[test]
+    fn removing_the_buff_drops_the_kill() {
+        let mut p = buff_pull(&[25577]);
+        p.push(60_000, &buff_inst(500, 500, 762, 10_000, 7));
+        p.push(61_000, &unbuff(500, 7));
         assert!(p.tick(70_000).is_none());
         assert!(p.recording());
-        p.push(80_000, &buff(500, 500, 762, 10_000));
-        assert!(p.tick(85_000).is_none());
-        let (f, _) = ended(p.tick(85_001));
+        p.push(71_000, &combat(500, false));
+        assert!(p.tick(76_000).is_none());
+        let (f, _) = ended(p.tick(76_001));
+        assert_eq!(f.end_reason, Some(EndReason::Reset));
+    }
+
+    #[test]
+    fn removing_another_instance_keeps_the_kill() {
+        let mut p = buff_pull(&[25577]);
+        p.push(60_000, &buff_inst(500, 500, 762, 10_000, 7));
+        p.push(61_000, &unbuff(500, 8));
+        let (f, _) = ended(p.tick(65_001));
         assert_eq!(f.end_reason, Some(EndReason::Success));
-        assert_eq!(f.end_ms, 83_000);
+    }
+
+    #[test]
+    fn removing_every_stack_of_the_buff_drops_the_kill() {
+        let mut p = buff_pull(&[25577]);
+        p.push(60_000, &buff_inst(500, 500, 762, 10_000, 7));
+        p.push(
+            61_000,
+            &Event::BuffRemoveAll {
+                dst: 500,
+                remover: 0,
+                buff: 762,
+            },
+        );
+        assert!(p.tick(70_000).is_none());
+        assert!(p.recording());
     }
 
     /// A lingering extra target acting doesn't hold the kill back.
@@ -3948,14 +4126,35 @@ mod tests {
         assert!(p.recording());
     }
 
-    /// Ai gets Determined before her dark phase too; only the last one, with quiet after, ends it.
+    /// Ai gets Determined before her dark phase too; her dark casts hold the kill, and the last
+    /// Determined moves it.
     #[test]
     fn ai_dark_phase_waits_for_the_last_determined() {
         let mut p = buff_pull(&[23254]);
         p.push(60_000, &buff(500, 500, 895, 600_000_000));
-        p.push(70_000, &cast(500));
-        assert!(p.tick(80_000).is_none());
+        for t in (65_000..=115_000).step_by(5000) {
+            assert!(p.push(t, &cast(500)).is_none());
+        }
+        assert!(p.tick(116_000).is_none());
         p.push(120_000, &buff(500, 500, 895, 600_000_000));
+        assert!(p.tick(135_000).is_none());
+        let (f, _) = ended(p.tick(135_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 123_000);
+    }
+
+    /// The elemental phase's Determined removed, then the dark phase: the kill is the second.
+    #[test]
+    fn ai_removed_determined_then_the_dark_phase() {
+        let mut p = buff_pull(&[23254]);
+        p.push(60_000, &buff_inst(500, 500, 895, 600_000_000, 1));
+        p.push(61_000, &unbuff(500, 1));
+        for t in (70_000..=110_000).step_by(10_000) {
+            assert!(p.push(t, &cast(500)).is_none());
+        }
+        assert!(p.tick(110_000).is_none());
+        assert!(p.recording());
+        p.push(120_000, &buff_inst(500, 500, 895, 600_000_000, 2));
         assert!(p.tick(135_000).is_none());
         let (f, _) = ended(p.tick(135_001));
         assert_eq!(f.end_reason, Some(EndReason::Success));
@@ -4058,18 +4257,76 @@ mod tests {
         assert!(p.recording());
     }
 
-    /// The boss left combat during the pending kill, then acted again: no stale reset.
+    /// The boss left combat during the pending kill, then acted again and the kill was dropped:
+    /// no stale reset.
     #[test]
     fn boss_acting_after_the_buff_is_not_a_reset() {
         let mut p = buff_pull(&[25577]);
         p.push(60_000, &buff(500, 500, 762, 10_000));
         p.push(60_100, &combat(500, false));
         p.push(62_000, &cast(500));
+        p.push(62_500, &unbuff(500, 1));
         for t in (63_000..=70_000).step_by(1000) {
             assert!(p.push(t, &strike(1, 500)).is_none());
         }
         assert!(p.tick(70_000).is_none());
         assert!(p.recording());
+    }
+
+    /// A target spawning drops the kill; a reset wait from before it is over too.
+    #[test]
+    fn spawn_dropping_the_kill_is_not_a_stale_reset() {
+        let mut p = buff_pull(&[26231]);
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        p.push(60_500, &combat(500, false));
+        p.push(61_000, &npc_add(510, 26270));
+        for t in (62_000..=70_000).step_by(1000) {
+            assert!(p.push(t, &strike(1, 500)).is_none());
+        }
+        assert!(p.tick(70_000).is_none());
+        assert!(p.recording());
+    }
+
+    /// Kanaxai despawning within EI's 10 ms of the buff: the same moment, not a kill.
+    #[test]
+    fn kanaxai_despawn_just_after_the_buff_is_not_a_kill() {
+        let mut p = buff_pull(&[25577]);
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        p.push(60_005, &Event::AgentRemove { id: 500 });
+        let (f, _) = ended(p.tick(70_000));
+        assert_eq!(f.end_reason, Some(EndReason::Reset));
+    }
+
+    /// Kanaxai spawns with Determined: an apply before she fights doesn't count.
+    #[test]
+    fn buff_on_a_boss_not_fighting_yet_does_not_count() {
+        let mut p = buff_pull(&[25577]);
+        p.push(30_000, &npc_add(510, 25577));
+        p.push(30_000, &buff(510, 510, 762, 10_000));
+        assert!(p.tick(40_000).is_none());
+        assert!(p.recording());
+    }
+
+    #[test]
+    fn buff_encounter_without_the_buff_still_wipes() {
+        let mut p = buff_pull(&[25577]);
+        p.push(60_000, &combat(1, false));
+        assert!(p.tick(70_000).is_none());
+        let (f, _) = ended(p.tick(70_001));
+        assert_eq!(f.end_reason, Some(EndReason::Wipe));
+        assert_eq!(f.end_ms, 60_000);
+    }
+
+    #[test]
+    fn cerus_and_deimos_deimos_first() {
+        let mut p = buff_pull(&[26257, 26226]);
+        p.push(60_000, &buff(501, 501, 762, 10_000));
+        assert!(p.tick(70_000).is_none());
+        p.push(75_000, &buff(500, 500, 762, 10_000));
+        assert!(p.tick(80_000).is_none());
+        let (f, _) = ended(p.tick(80_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 78_000);
     }
 
     #[test]
@@ -4087,6 +4344,25 @@ mod tests {
         ));
         assert_eq!(f.end_reason, Some(EndReason::Success));
         assert_eq!(f.end_ms, 61_000);
+    }
+
+    /// A map exit while the kill waits after the boss's last strike: the tail starts there.
+    #[test]
+    fn map_exit_after_a_late_boss_strike_is_a_kill() {
+        let mut p = buff_pull(&[24485]);
+        p.push(60_000, &buff(0, 500, 848, 1_000));
+        p.push(61_000, &strike(500, 1));
+        let (f, _) = ended(p.push(
+            65_000,
+            &Event::Map {
+                map_id: 95,
+                map_type: 4,
+                shard: 0,
+                gw2_build: 1,
+            },
+        ));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 64_000);
     }
 
     #[test]

@@ -116,7 +116,8 @@ A boss log ends when:
   Bandit Trio, Soulless Horror, the Shattered Observatory bosses and others) are won when the
   reward arrives, not at a death. A few bosses are beaten without dying (Ai, Kanaxai,
   Cerus and Deimos, Eparch and Minister Li): the kill is the moment the game marks the boss
-  beaten, counted once the boss has stayed still for a few seconds after;
+  beaten, counted once the boss has stopped fighting for a few seconds. The log ends 3 s after
+  the kill, or after the boss's last attack if that came later;
 - your squad is out of combat for 10 s: a wipe, ending when the squad last left combat;
 - the boss leaves combat or despawns after your squad has left combat: also a wipe, ending when
   the squad last left;
