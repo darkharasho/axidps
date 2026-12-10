@@ -2189,10 +2189,10 @@ pub fn build_log_report(f: &Fight, reg: &Registry) -> (Log, CondiReport) {
         written: condi_written,
     };
     let log = Log {
-        header: if wvw {
-            Header::wvw()
-        } else {
-            Header::instance()
+        header: match (wvw, f.encounter) {
+            (true, _) => Header::wvw(),
+            (false, Some(id)) => Header::with_boss_id(id),
+            (false, None) => Header::instance(),
         },
         agents: table.into_values().collect(),
         skills: skills
@@ -5393,6 +5393,89 @@ pub(crate) mod tests {
         assert!(l.events[i..].iter().skip(1).all(|e| e.is_statechange != 0));
         let l = build_log(&fight(vec![]), &r);
         assert!(sc_rows(&l, 74).is_empty());
+    }
+
+    /// A boss log's header carries the encounter's species id, as EVTC logs do, and the log holds
+    /// the boss agent, the death and the reward.
+    #[test]
+    fn boss_log_header_carries_the_encounter() {
+        use crate::processor::{FightOutcome, Processor};
+        use crate::rules::WvwRules;
+        let mut p = Processor::new(WvwRules {
+            regroup_ms: 0,
+            ..WvwRules::default()
+        });
+        let ev = |p: &mut Processor, t: u64, e: Event| p.push(t, &e);
+        ev(
+            &mut p,
+            0,
+            Event::Map {
+                map_id: 1154,
+                map_type: 4,
+                shard: 0,
+                gw2_build: 1,
+            },
+        );
+        ev(&mut p, 0, add(1, 1));
+        ev(
+            &mut p,
+            0,
+            Event::AgentAdd {
+                id: 500,
+                kind: AgentKind::Npc,
+                prof: 0,
+                elite: 0,
+                species: 16199,
+                team: 3,
+                subgroup: 0,
+                wvw_rank: 0,
+                wvw_rank_def: 0,
+            },
+        );
+        ev(&mut p, 0, Event::Pov { id: 1 });
+        ev(&mut p, 1000, Event::Combat { id: 500, in_combat: true });
+        ev(&mut p, 1000, Event::Combat { id: 1, in_combat: true });
+        ev(&mut p, 30_000, strike(1, 500, 10));
+        ev(
+            &mut p,
+            60_000,
+            Event::State {
+                id: 500,
+                state: AgentState::Dead,
+            },
+        );
+        ev(&mut p, 61_000, Event::Reward { id: 1, kind: 1 });
+        assert!(p.tick(62_999).is_none());
+        let (f, reg) = match p.tick(63_001) {
+            Some(FightOutcome::Ended { fight, registry }) => (fight, registry),
+            other => panic!("expected Ended, got {other:?}"),
+        };
+        assert_eq!(f.encounter, Some(16199));
+        let l = build_log(&f, &reg);
+        assert_eq!(l.header.boss_id, 16199);
+        let start = sc_rows(&l, LOG_START);
+        assert_eq!(start.len(), 1);
+        assert_eq!(start[0].time, f.start_ms);
+        assert!(l.agents.iter().any(|a| a.prof == 16199));
+        assert_eq!(sc_rows(&l, 17).len(), 1);
+        let dead: Vec<_> = sc_rows(&l, 4).iter().map(|e| e.time).collect();
+        assert_eq!(dead, vec![60_000]);
+    }
+
+    /// The header says what kind of log it is: WvW, or a map log outside it.
+    #[test]
+    fn header_ids_by_kind() {
+        let r = world();
+        let f = fight(vec![(2000, strike(1, 3, 10))]);
+        assert_eq!(build_log(&f, &r).header.boss_id, axidps_evtc::BOSS_ID_WVW);
+        let mut f = fight(vec![(2000, strike(1, 3, 10))]);
+        f.map = Some(Event::Map {
+            map_id: 1154,
+            map_type: 4,
+            shard: 0,
+            gw2_build: 1,
+        });
+        assert_eq!(build_log(&f, &r).header.boss_id, axidps_evtc::BOSS_ID_INSTANCE);
     }
 
     /// Reward (17): dst = id, value = kind, everything else 0.
