@@ -54,9 +54,8 @@ test("a character belongs to one profile and switches to it", () => {
   let list = [{id: "p1", name: "A", chars: []}, {id: "p2", name: "B", chars: ["Ann"]}];
   list = P.toggleChar(list, "p1", "Ann");
   assert.deepStrictEqual(list.map(p => p.chars), [["Ann"], []]);
-  assert.strictEqual(P.forCharacter(list, "Ann", "p2").id, "p1");
-  assert.strictEqual(P.forCharacter(list, "Ann", "p1"), null, "already active");
-  assert.strictEqual(P.forCharacter(list, "Bo", "p2"), null);
+  assert.strictEqual(P.match(list, "Ann", "pve", "p2").id, "p1");
+  assert.strictEqual(P.match(list, "Bo", "pve", "p2"), null);
   list = P.toggleChar(list, "p1", "Ann");
   assert.deepStrictEqual(list.map(p => p.chars), [[], []]);
 });
@@ -185,4 +184,148 @@ test("import never throws on a crafted code", () => {
   }
   // Names on disk that aren't text don't throw either.
   assert.strictEqual(P.normalize([{id: "p1", name: {toString: 1}}])[0].name, "Profile");
+});
+
+// ---- game modes ----
+const pf = (id, chars, modes) => ({id, name: id, chars: chars || [], modes: modes || [], layout: {}});
+
+test("normalize keeps known modes, once across profiles", () => {
+  const list = P.normalize([{id: "p1", modes: ["pvp", "x", "pvp"]}, {id: "p2", modes: ["pvp", "wvw"]}]);
+  assert.deepStrictEqual(list.map(p => p.modes), [["pvp"], ["wvw"]]);
+  assert.deepStrictEqual(P.create([], saved(), "x").modes, []);
+});
+
+test("a mode belongs to one profile", () => {
+  let list = [pf("p1"), pf("p2")];
+  list = P.toggleMode(list, "p1", "wvw");
+  list = P.toggleMode(list, "p2", "wvw");
+  assert.deepStrictEqual(list.map(p => p.modes), [[], ["wvw"]]);
+  list = P.toggleMode(list, "p2", "wvw");
+  assert.deepStrictEqual(list.map(p => p.modes), [[], []]);
+});
+
+test("match prefers character and mode, then mode, then character", () => {
+  const list = [pf("A", ["Ann"]), pf("M", [], ["wvw"]), pf("B", ["Ann"], ["wvw"])];
+  assert.strictEqual(P.match(list, "Ann", "wvw", "").id, "B");
+  assert.strictEqual(P.match(list, "Bo", "wvw", "").id, "M");
+  assert.strictEqual(P.match(list, "Ann", "pve", "").id, "A");
+  assert.strictEqual(P.match(list, "Bo", "pve", ""), null);
+});
+
+test("a tie keeps the active profile", () => {
+  const list = [pf("p1", ["Ann"]), pf("p2", ["Ann"])];
+  assert.strictEqual(P.match(list, "Ann", "pve", "p2").id, "p2");
+  assert.strictEqual(P.match(list, "Ann", "pve", "").id, "p1");
+});
+
+test("decide switches in and goes back home", () => {
+  const list = [pf("Main"), pf("PvP", [], ["pvp"])];
+  assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "pvp", active: "Main", home: "", auto: false}),
+    {id: "PvP", home: "Main", auto: true});
+  assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "pve", active: "PvP", home: "Main", auto: true}),
+    {id: "Main", home: "Main", auto: false});
+  assert.strictEqual(P.decide(list, {char: "Ann", mode: "pve", active: "Main", home: "Main", auto: false}), null);
+});
+
+test("decide waits for the character and mode", () => {
+  const list = [pf("Main"), pf("PvP", [], ["pvp"])];
+  assert.strictEqual(P.decide(list, {char: "", mode: "pvp", active: "Main", home: "", auto: false}), null);
+  assert.strictEqual(P.decide(list, {char: "Ann", mode: null, active: "Main", home: "", auto: false}), null);
+  const chars = [pf("Main"), pf("Alt", ["Ann"])];
+  assert.deepStrictEqual(P.decide(chars, {char: "Ann", mode: null, active: "Main", home: "", auto: false}),
+    {id: "Alt", home: "Main", auto: true});
+});
+
+test("a mode profile never becomes home", () => {
+  const list = [pf("Main"), pf("PvP", [], ["pvp"]), pf("WvW", [], ["wvw"])];
+  assert.deepStrictEqual(P.useManually(list, "PvP", "Main"), {home: "Main", auto: true});
+  assert.deepStrictEqual(P.useManually(list, "Main", "x"), {home: "Main", auto: false});
+  assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "wvw", active: "PvP", home: "Main", auto: true}),
+    {id: "WvW", home: "Main", auto: true});
+});
+
+test("home gone: back to a profile with no modes", () => {
+  const list = [pf("PvP", [], ["pvp"]), pf("Main"), pf("Other")];
+  assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "pve", active: "PvP", home: "p9", auto: true}),
+    {id: "Main", home: "Main", auto: false});
+  const only = [pf("PvP", [], ["pvp"]), pf("WvW", [], ["wvw"])];
+  assert.deepStrictEqual(P.decide(only, {char: "Ann", mode: "pve", active: "PvP", home: "p9", auto: true}),
+    {id: "WvW", home: "WvW", auto: false}, "never stays in the empty profile");
+  assert.strictEqual(P.decide([pf("PvP", [], ["pvp"])], {char: "Ann", mode: "pve", active: "PvP", home: "", auto: true}), null);
+});
+
+test("describe says when a profile switches in", () => {
+  assert.strictEqual(P.describe(pf("a")), "Any character");
+  assert.strictEqual(P.describe(pf("a", ["Ann", "Bo"])), "Switches in for Ann, Bo");
+  assert.strictEqual(P.describe(pf("a", [], ["pve", "wvw"])), "Switches in for WvW and PvE");
+  assert.strictEqual(P.describe(pf("a", ["Ann"], ["pvp"])), "Switches in for Ann in PvP");
+});
+
+test("codes carry modes but never take one", () => {
+  const src = withProfile();
+  src.profiles[0].modes = ["pvp"];
+  const code = P.exportCode(src, "p1");
+  const taken = P.importCode({profiles: [pf("p1", [], ["pvp"])], custom: []}, code, 16);
+  assert.deepStrictEqual(taken.profile.modes, []);
+  const free = P.importCode({profiles: [pf("p1")], custom: []}, code, 16);
+  assert.deepStrictEqual(free.profile.modes, ["pvp"]);
+});
+
+// ---- Hide in PvP matches -> a PvP profile ----
+test("Hide in PvP matches becomes an empty PvP profile", () => {
+  const s = Object.assign(saved(), {pvpHide: true});
+  assert.strictEqual(P.migratePvpHide(s, ["meter", "c1"]), true);
+  assert.deepStrictEqual(s.profiles.map(p => p.name), ["Default", "PvP"]);
+  const [def, pvp] = s.profiles;
+  assert.deepStrictEqual(pvp.layout.open, {meter: false, support: false, c1: false});
+  assert.deepStrictEqual(pvp.modes, ["pvp"]);
+  assert.deepStrictEqual(pvp.layout.pos, {meter: [10, 20]}, "places kept");
+  assert.deepStrictEqual(def.layout.open, {meter: true, support: false});
+  assert.strictEqual(s.profile, def.id);
+  assert.strictEqual(s.profileHome, def.id);
+  assert.strictEqual(s.pvpHide, false);
+});
+
+test("with profiles, only PvP is added", () => {
+  const s = Object.assign(saved(), {pvpHide: true, profiles: [pf("p1")], profile: "p1"});
+  assert.strictEqual(P.migratePvpHide(s, ["meter"]), true);
+  assert.strictEqual(s.profiles.length, 2);
+  assert.strictEqual(s.profile, "p1");
+});
+
+test("at the limit Hide in PvP matches stays", () => {
+  const s = Object.assign(saved(), {pvpHide: true, profiles: Array.from({length: P.MAX}, (_, i) => pf("p" + (i + 1)))});
+  assert.strictEqual(P.migratePvpHide(s, ["meter"]), false);
+  assert.strictEqual(s.pvpHide, true);
+  assert.strictEqual(s.profiles.length, P.MAX);
+});
+
+test("a profile listing PvP already just clears it", () => {
+  const s = Object.assign(saved(), {pvpHide: true, profiles: [pf("p1", [], ["pvp"])]});
+  assert.strictEqual(P.migratePvpHide(s, ["meter"]), true);
+  assert.strictEqual(s.profiles.length, 1);
+  assert.strictEqual(s.pvpHide, false);
+});
+
+test("off: nothing changes", () => {
+  const s = saved();
+  assert.strictEqual(P.migratePvpHide(s, ["meter"]), false);
+  assert.strictEqual(s.profiles, undefined);
+});
+
+// ---- final review fixes ----
+test("the switch key waits out a missing character and ignores past fights", () => {
+  assert.strictEqual(P.autoKey("Ann", "wvw"), "Ann|wvw");
+  assert.strictEqual(P.autoKey("", "wvw"), "", "a map load drops the own row for a moment");
+  assert.strictEqual(P.liveChar({players: [{name: "Ann", me: true}]}), "Ann");
+  assert.strictEqual(P.liveChar({past: 3, players: [{name: "Alt", me: true}]}), "", "a past fight's recorder isn't you");
+  assert.strictEqual(P.liveChar(null), "");
+});
+
+test("leaving a mode with every profile listing one still leaves the empty profile", () => {
+  const list = [pf("Main", [], ["pve"]), pf("PvP", [], ["pvp"])];
+  assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "wvw", active: "PvP", home: "Main", auto: true}),
+    {id: "Main", home: "Main", auto: false});
+  assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "wvw", active: "PvP", home: "", auto: true}),
+    {id: "Main", home: "Main", auto: false}, "home gone: any other profile");
 });

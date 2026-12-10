@@ -138,7 +138,16 @@ const axidpsWinOpts = (() => {
     return null;
   }
 
-  return {inWvw, inPvp, normalize, FIELDS, COMPACT_PARTS, MIN_H, MAX_H, posOk, topLeft, placeFor, reanchor,
+  // The game mode a profile can switch in for: "wvw" (as inWvw), "pvp" (a match, as inPvp) or
+  // "pve" (everything else, the Heart of the Mists included). null when the feed doesn't say.
+  function gameMode(g) {
+    const w = inWvw(g), p = inPvp(g);
+    if (w === true) return "wvw";
+    if (p === true) return "pvp";
+    return w !== null || p !== null ? "pve" : null;
+  }
+
+  return {inWvw, inPvp, gameMode, normalize, FIELDS, COMPACT_PARTS, MIN_H, MAX_H, posOk, topLeft, placeFor, reanchor,
     colOrder, moveCol, colTarget, MIN_COL, MAX_COL};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsWinOpts;

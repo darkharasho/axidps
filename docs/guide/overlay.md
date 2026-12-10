@@ -87,7 +87,6 @@ Lower down, the settings for all windows:
 | Gap between snapped windows | 0 to 32 px (default 6), in steps of 2. 0 puts snapped windows edge to edge. |
 | Join windows that touch | See [Moving windows](#moving-windows). Off by default. |
 | Hide with the world map | Windows go while the world map is open. The hub stays. |
-| Hide in PvP matches | Windows go during a PvP match (not in the Heart of the Mists). The hub stays. Off by default. |
 | Click through windows | **Off** by default. Pick keys to hold (**Alt**, **Ctrl**, **Shift**, or two together) and clicks, the scroll wheel and hovering go past the windows to the game, as if they weren't there. Hold the keys to use a window. Arrange, the hub and the welcome tour always take clicks. |
 | Where Details opens | Pick from the menu: **Beside** the window you clicked (on whichever side has room), always to its **Right** or **Left**, or **Where I last put it**. |
 | Drag windows by their title bar (Advanced) | Move a window any time, not just while arranging. Needs window names shown. On for a new install; an install from before keeps its setting. |
@@ -297,7 +296,7 @@ These apply to every axidps window. Plugin windows follow them unless they're se
 
 A profile is a set of windows to switch between, say one for healing and one for DPS: which
 windows are open, where, and how each is set. The profile in use keeps every change. Tie a
-character to one and it switches when you log in. Your own windows and every other setting are
+character or a game mode (WvW, PvP, PvE) to one and it switches in by itself. Your own windows and every other setting are
 shared by all profiles. The **Profiles** page lists them.
 
 - **New profile from these windows** saves the windows as they are now. Click a profile's name
@@ -305,6 +304,12 @@ shared by all profiles. The **Profiles** page lists them.
 - **Use** switches to a profile; the one in use says **In use**. **Undo** in the note that follows switches back.
 - The person button ties the character you're playing to the profile: it switches in when you log
   in on it.
+- The WvW, PvP and PvE buttons switch the profile in when you enter that game mode. A mode can be
+  on one profile. When you leave it, your last chosen profile comes back. The Heart of the Mists
+  counts as PvE. A profile tied to both a character and a mode switches in only for that
+  character in that mode.
+- To hide every window but the hub in PvP matches, make a profile with no windows and turn on its
+  PvP button. If you had **Hide in PvP matches** on, AxiDPS made that profile for you.
 - The copy button copies a code for the profile to the clipboard. Send it to someone; it carries
   the profile's windows, including the custom windows it shows.
 - **Import** adds a profile from a code you copied. It gets a free name, and its custom windows
