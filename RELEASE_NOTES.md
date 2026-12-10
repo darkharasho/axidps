@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.5.1 — December 9, 2026
+
+A plugin pulled from the store now stops within the hour.
+
+## Fixed
+
+- **Revoked plugins stop sooner.** AxiDPS now checks the plugin store every hour instead of every six. If a plugin is revoked for breaking the rules, it turns off within the hour even if it's already running, and its card says why. (#178)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.5.0 — December 9, 2026
 
 Plugins play fair: AxiDPS now has tenets that every plugin is held to.
