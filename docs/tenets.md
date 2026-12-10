@@ -68,6 +68,8 @@ doesn't belong in AxiDPS.
   [Permissions and trust](plugins/permissions.md).
 - **A delay for unreviewed plugins.** A plugin no review has cleared gets the fight numbers
   3 seconds late, like arcdps's delayed API, so it can't turn them into a prompt to act.
+- **No notices or sounds in a fight.** While you're in a fight, AxiDPS drops every plugin's
+  notices and sounds, whoever reviewed it.
 - **Review.** Every plugin that asks for a deeper permission is reviewed against these questions
   before it's approved, and again whenever it asks for more.
 - **Developer passes.** Even a developer can't use deeper permissions in their own plugin

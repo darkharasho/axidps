@@ -208,7 +208,8 @@ look like it came from the game or from axidps.
 
 Use notices and sounds for the plugin's own events (an upload finished, a recap is ready), never
 for something that happened in the fight, such as a boon dropping or an enemy casting. That
-would tell the player to act, which the [AxiDPS tenets](../../tenets.md) rule out.
+would tell the player to act, which the [AxiDPS tenets](../../tenets.md) rule out. axidps holds
+to this itself: while you're in a fight, notices and sounds from plugins are dropped.
 
 - **`axidps.toast(text, kind)`** shows a short notice (at most 140 characters) at the top of
   the screen, under the target bar, with your plugin's name above it. `kind` is `"info"`

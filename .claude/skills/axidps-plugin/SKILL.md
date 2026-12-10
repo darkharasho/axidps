@@ -107,7 +107,8 @@ the manifest invalid.
   `await axidps.copy(text)` (only from a click handler). axidps rate-limits them, and the
   player can turn notices and sounds off. Use them for the plugin's own events (an upload
   finished, a setting couldn't be saved, a recap is ready), never for something that happened
-  in the fight: that is a prompt to act (tenet 1).
+  in the fight: that is a prompt to act (tenet 1). axidps drops them while the player is in a
+  fight, so send them after it ends.
 - **Player options** the hub's cog should show: `toggle`, `choice` or `number` only (there is no
   text input: the overlay gets clicks but no keys).
 

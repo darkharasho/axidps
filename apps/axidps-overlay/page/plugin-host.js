@@ -2115,12 +2115,15 @@
           break;
         }
         case "toast": {
+          // Not during a fight: a notice or sound then would be a prompt to act (docs/tenets.md).
+          if (this.inCombat) break;
           const saved = env.saved();
           if (!notifyAllowed(saved, ent.plugin.id, "toast") || !notifyGate(this.notifyAt, ent.plugin.id, "toast", Date.now())) break;
           if (env.toast) env.toast({plugin: String(ent.plugin.name || ent.plugin.id).slice(0, MAX_TEXT), text: m.text.trim(), kind: m.kind || "info"});
           break;
         }
         case "sound": {
+          if (this.inCombat) break;
           const saved = env.saved();
           if (!notifyAllowed(saved, ent.plugin.id, "sound") || !notifyGate(this.notifyAt, ent.plugin.id, "sound", Date.now())) break;
           const volume = typeof saved.pluginVolume === "number" ? Math.max(0, Math.min(100, Math.round(saved.pluginVolume))) : 60;
@@ -2495,6 +2498,8 @@
         if (this.world && Object.keys(this.world).length) this.syncWorld();
       }
       // `wvw` only when it changed: the feed is rewritten for fight numbers many times a second.
+      // Whether the player is in a fight now. A look back at an ended fight (`past`) says nothing about now.
+      if (sp.fight && !sp.fight.past) this.inCombat = sp.fight.state === "fight";
       const wvwKey = JSON.stringify(sp.wvw), wvwNew = wvwKey !== this.lastWvwKey;
       this.lastWvwKey = wvwKey;
       if (this.entries.some(e => this.hasFight(e) && !this.liveFight(e))) this.lagFight(sp.fight, Date.now());

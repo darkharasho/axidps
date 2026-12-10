@@ -2229,6 +2229,28 @@ test("toast, sound and copy: checked, rate-limited per plugin, and switched off 
   assert.deepStrictEqual(a.posted.filter(m => m.type === "copied").map(m => [m.n, m.ok]), [[7, true], [8, false]]);
 });
 
+test("toast and sound: dropped while the player is in a fight", () => {
+  const { h, ent } = feedHost();
+  const toasts = [], sent = [];
+  h.env.toast = t => toasts.push(t);
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  h.notifyAt = new Map();
+  const a = ent("a.a", []);
+  const msg = (type, o) => Object.assign({ axidps: 1, type }, o);
+  h.fight({ state: "fight", past: null });
+  h.handle(a, msg("toast", { text: "Stability down" }));
+  h.handle(a, msg("sound", { name: "alert" }));
+  assert.strictEqual(toasts.length + sent.length, 0);
+  h.fight({ state: "last", past: 12 });
+  h.handle(a, msg("toast", { text: "still fighting" }));
+  assert.strictEqual(toasts.length, 0, "looking back at an old fight doesn't end this one");
+  h.fight({ state: "last", past: null });
+  h.handle(a, msg("toast", { text: "Upload finished" }));
+  h.handle(a, msg("sound", { name: "done" }));
+  assert.deepStrictEqual(toasts.map(t => t.text), ["Upload finished"]);
+  assert.strictEqual(sent.length, 1);
+});
+
 test("channels: only between plugins that both name the channel, rate-limited, shown on the card", () => {
   const { h, ent } = feedHost();
   h.channelAt = new Map();
