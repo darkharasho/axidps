@@ -3,6 +3,20 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.6.0 — December 10, 2026
+
+Boss logs in PvE: one log per encounter, ready for Elite Insights and dps.report.
+
+## New
+
+- **Boss logs.** In raids, strikes, challenge mode fractals and the training area, pulling a boss starts a log of its own and ends it on the kill, wipe or reset. The log carries the boss, so Elite Insights and dps.report read the encounter and whether you won. Boss logs save at any squad size, even solo. A few bosses aren't covered yet (Conjured Amalgamate, Harvest Temple, Ai, Kanaxai, Cerus, Deimos, Eparch, Kaineng Overlook); they still get ordinary map logs. See the logs guide on dps.axi.link. (#182)
+- **Boss damage on the meter.** While a boss log records, the meter counts your damage to the boss only, as arcdps does, once your squad has hit it. Damage you take is counted as before. (#182)
+- **Boss names, kills and fails.** Boss logs show the encounter's name in the fight list, with " · Kill" or " · Fail" at the end of the line. For plugin authors: past fights carry a new `result` field. (#182)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.5.3 — December 10, 2026
 
 Profiles that switch by game mode, and two look fixes.
