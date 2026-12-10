@@ -1787,8 +1787,8 @@ function colsOf(w) {
   return w.def.cols.concat((w.def.extra || []).filter(k => on.includes(k) && STATS[k]));
 }
 
-// A row's bar, `frac` percent long in its profession colour (theme rows style). A bars window's row
-// is one block, so Full and Whole row draw alike there. The theme's bar colour, finish, strength and
+// A row's bar, `frac` percent long in its profession colour (theme rows style). In a bars window
+// Whole row paints the strip and Full and Line the name, as in tables. The theme's bar colour, finish, strength and
 // your-row look draw Full and Whole row (themes.js rowBar); Line stays the plain line.
 // th, style: another theme and its row bars (a Marketplace sample, in that theme's look); me: your own row.
 function rowBar(col, frac, th = theme, style = rowStyle(), me = false) {
@@ -3075,10 +3075,12 @@ function renderCustom(w) {
     let blanks = "";
     if (fullOn(w)) for (let i = shown.length; i < page; i++) blanks += `<div class="bl blank">${i === 0 ? esc(emptyText()) : "&nbsp;"}</div>`;
     w.body.querySelector(".cbars").innerHTML = shown.map((r, i) => {
+      // Whole row paints the strip; Full (Behind name) and Line paint the name, as in tables.
       const p = r.p, col = profCol(p.prof);
-      return `<div class="bl${p.me ? " me" : ""}" data-acct="${esc(p.account)}" data-tip="${esc(p.account)}" style="border-left-color:${col};--pc:${col};` +
-        `background:${rowBar(col, frac(r), theme, rowStyle(), p.me)}"><span class="n">` +
+      const bar = rowBar(col, frac(r), theme, rowStyle(), p.me), whole = rowStyle() === "row";
+      return `<div class="bl${p.me ? " me" : ""}" data-acct="${esc(p.account)}" data-tip="${esc(p.account)}" style="border-left-color:${col};--pc:${col};${whole ? `background:${bar}` : ""}">` +
         `${rk ? `<span class="rk">${p.subgroup && spec.rows === "both" ? "" : r.rank || w.offset + i + 1}</span>` : ""}` +
+        `<span class="n"${whole ? "" : ` style="background:${bar}"`}>` +
         `${p.spec ? `<img class="spec" src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}` +
         `${esc(p.subgroup ? groupName(p, spec.nameMax) : axidpsCustom.shortName(p.name, spec.nameMax))}</span>` +
         `<span class="v${part(s, p) ? " part" : ""}">${esc(barText(spec.stats, r, p, view))}</span></div>`;

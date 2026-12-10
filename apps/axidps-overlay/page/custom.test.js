@@ -1137,6 +1137,22 @@ test("row bars follow the Row bars setting, in the windows and the sample alike"
   assert.match(ui, /rowBars: \{\}, width: \{\}/);
 });
 
+// A bars window's row is a strip, not a table row: Whole row paints the strip, Full (Behind name)
+// and Line paint the name only, as in tables. They used to paint the strip for every choice (BreakN).
+test("bars windows: Behind name and Line draw on the name, Whole row on the strip", () => {
+  const fs = require("fs"), path = require("path");
+  const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const at = ui.indexOf('if (spec.look === "bars") {\n    const s = spec.stats[0];');
+  const src = ui.slice(at, ui.indexOf("}).join(\"\") + blanks;", at));
+  assert.ok(at > 0 && src.length > 0, "found the bars rows");
+  assert.match(src, /const bar = rowBar\(col, frac\(r\), theme, rowStyle\(\), p\.me\), whole = rowStyle\(\) === "row";/);
+  assert.match(src, /--pc:\$\{col\};\$\{whole \? `background:\$\{bar\}` : ""\}">/);
+  assert.match(src, /<span class="n"\$\{whole \? "" : ` style="background:\$\{bar\}"`\}>/);
+  // The rank sits before the name, outside its bar, like a table's rank column.
+  assert.ok(src.indexOf('class="rk"') < src.indexOf('<span class="n"'), "rank before the name span");
+  assert.doesNotMatch(src, /border-left-color:\$\{col\};--pc:\$\{col\};`\s*\+\s*`background:\$\{rowBar\(/);
+});
+
 // A bars window shows every stat on the bar, arcdps style: "278.9k (9,891/s, 20%)".
 test("barText: the first stat, the rest in brackets, per second marked", () => {
   const fs = require("fs"), path = require("path");

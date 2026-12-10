@@ -237,7 +237,8 @@
   /* Keep every row (Windows tab): blank rows up to the row count; the first says why it's empty. */
   tr.blank td { color: var(--dim); text-align: center; }
   .bl.blank { color: var(--dim); justify-content: center; border-left-color: transparent; }
-  .bl .rk { color: var(--faint); font-size: calc(11px * var(--ts, 1)); margin-right: 6px; font-variant-numeric: tabular-nums; }
+  /* The rank sits beside the name, outside its bar: the row's 8 px gap less 6, plus the name's 4 px inset, keeps the text where it was. */
+  .bl .rk { color: var(--faint); font-size: calc(11px * var(--ts, 1)); margin-right: -6px; font-variant-numeric: tabular-nums; flex: none; }
   .win.nofoot > .body > .foot { display: none; }
   /* Room under a table's last row, footer or not. */
   .win:not(.bare) > .body > table { margin-bottom: calc(6px * var(--ts, 1)); }
@@ -1012,7 +1013,7 @@
   .cbars { padding: 3px 0; }
   .bl { height: var(--rh); display: flex; align-items: center; gap: 8px; padding: 0 8px; border-left: 3px solid #888;
     font-variant-numeric: tabular-nums; }
-  .bl .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bl .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
   .bl .n img { width: calc(14px * var(--ts, 1)); height: calc(14px * var(--ts, 1)); vertical-align: -3px; margin-right: 5px; }
   .bl .v { white-space: nowrap; }
   .bl .v.part { color: var(--faint); }
