@@ -36,6 +36,12 @@ pub const RESET_GRACE_MS: u64 = 5_000;
 const SERVER_DELAY_MS: u64 = 10;
 /// Weapon draw and stow: casts that aren't fighting.
 const WEAPON_SWAP_SKILLS: [u32; 2] = [23284, 23285];
+
+/// A buff removed at `t` that would have run out at `until` was cut short (more than
+/// `buffs::EXPIRY_SLACK_MS` left), not running out.
+fn cut_short(t: u64, until: u64) -> bool {
+    t + u64::from(crate::buffs::EXPIRY_SLACK_MS) < until
+}
 /// A boss log's backstop, in place of `inactive_ms`: phases can leave the squad idle for long.
 pub const BOSS_IDLE_MS: u64 = 180_000;
 
@@ -227,8 +233,9 @@ struct TargetState {
     extra: bool,
     /// Applies on it that count for a buff-judged end.
     buff_hits: u8,
-    /// The instance the last of those applies added: its removal drops a pending kill.
-    buff_inst: Option<u32>,
+    /// The instance the last of those applies added, and when it runs out: removing it before
+    /// then drops a pending kill (running out doesn't).
+    buff_inst: Option<(u32, u64)>,
 }
 
 impl TargetState {
@@ -378,14 +385,19 @@ impl Boss {
             Event::AgentRemove { id } => {
                 self.is_main(id) && self.pending.is_some_and(|at| t < at + SERVER_DELAY_MS)
             }
-            Event::BuffRemove { dst, inst, .. } => self
-                .targets
-                .get_mut(&dst)
-                .is_some_and(|s| s.buff_inst.take_if(|&mut i| i == inst).is_some()),
-            Event::BuffRemoveAll { dst, buff, .. } if buff == rule.buff => self
-                .targets
-                .get_mut(&dst)
-                .is_some_and(|s| s.buff_inst.take().is_some()),
+            // A removal with time left (not the buff running out, as `buffs` tells them apart).
+            Event::BuffRemove { dst, inst, .. } => self.targets.get_mut(&dst).is_some_and(|s| {
+                s.buff_inst
+                    .take_if(|&mut (i, _)| i == inst)
+                    .is_some_and(|(_, until)| cut_short(t, until))
+            }),
+            Event::BuffRemoveAll { dst, buff, .. } if buff == rule.buff => {
+                self.targets.get_mut(&dst).is_some_and(|s| {
+                    s.buff_inst
+                        .take()
+                        .is_some_and(|(_, until)| cut_short(t, until))
+                })
+            }
             _ => false,
         };
         if drop {
@@ -405,17 +417,16 @@ impl Boss {
                 duration,
                 ..
             } if buff == rule.buff && duration >= rule.min_duration => {
-                // A target already despawned doesn't take it, nor one not fighting yet (Kanaxai
-                // spawns with it).
-                let Some(s) = self
-                    .targets
-                    .get_mut(&dst)
-                    .filter(|s| !s.extra && !s.gone && s.engaged)
-                else {
+                // A target already despawned doesn't take it, nor an idle copy of a boss that
+                // is being fought (a Kanaxai spawning with it).
+                if !self.counts(dst) {
+                    return;
+                }
+                let Some(s) = self.targets.get_mut(&dst).filter(|s| !s.gone) else {
                     return;
                 };
                 s.buff_hits = s.buff_hits.saturating_add(1);
-                s.buff_inst = Some(inst);
+                s.buff_inst = Some((inst, t + u64::from(duration)));
                 let needed = if self.cm { rule.cm_count } else { rule.count };
                 let met = if rule.every_target {
                     self.all_fought(|s| s.buff_hits >= needed)
@@ -430,6 +441,20 @@ impl Boss {
             }
             _ => {}
         }
+    }
+
+    /// `id` is a target (not extra) that counts for `all_fought`: fought, or no other agent of
+    /// its species was.
+    fn counts(&self, id: u32) -> bool {
+        let fought = |s: &TargetState| s.engaged || s.dead;
+        let Some(s) = self.targets.get(&id).filter(|s| !s.extra) else {
+            return false;
+        };
+        fought(s)
+            || !self
+                .targets
+                .values()
+                .any(|o| !o.extra && o.species == s.species && fought(o))
     }
 
     /// `id` is one of the encounter's targets (not an extra one).
@@ -4323,6 +4348,73 @@ mod tests {
         p.push(60_000, &buff(501, 501, 762, 10_000));
         assert!(p.tick(70_000).is_none());
         p.push(75_000, &buff(500, 500, 762, 10_000));
+        assert!(p.tick(80_000).is_none());
+        let (f, _) = ended(p.tick(80_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 78_000);
+    }
+
+    /// Resurrection running out after the kill: not a removal.
+    #[test]
+    fn buff_running_out_keeps_the_kill() {
+        let mut p = buff_pull(&[24485]);
+        p.push(60_000, &buff(0, 500, 848, 1_000));
+        p.push(61_000, &unbuff(500, 1));
+        assert!(p.tick(65_000).is_none());
+        let (f, _) = ended(p.tick(65_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 63_000);
+    }
+
+    #[test]
+    fn every_stack_running_out_keeps_the_kill() {
+        let mut p = buff_pull(&[24485]);
+        p.push(60_000, &buff(0, 500, 848, 1_000));
+        p.push(
+            60_970,
+            &Event::BuffRemoveAll {
+                dst: 500,
+                remover: 0,
+                buff: 848,
+            },
+        );
+        let (f, _) = ended(p.tick(65_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 63_000);
+    }
+
+    /// A pull of Cerus (500, in combat) and Deimos (501, never in combat).
+    fn cerus_deimos_idle_deimos() -> Processor {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        boss(&mut p, 500, 26257);
+        boss(&mut p, 501, 26226);
+        p.push(1000, &combat(500, true));
+        p.push(1000, &combat(1, true));
+        assert!(p.encounter().is_some());
+        p
+    }
+
+    /// Deimos only struck by the squad, never in combat: his Determined still counts.
+    #[test]
+    fn deimos_struck_but_never_in_combat_counts() {
+        let mut p = cerus_deimos_idle_deimos();
+        p.push(30_000, &strike(1, 501));
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        p.push(75_000, &buff(501, 501, 762, 10_000));
+        assert!(p.tick(80_000).is_none());
+        let (f, _) = ended(p.tick(80_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 78_000);
+    }
+
+    /// Deimos never seen fighting at all: he still counts for the kill, so his Determined does.
+    #[test]
+    fn deimos_never_fought_still_counts() {
+        let mut p = cerus_deimos_idle_deimos();
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        p.push(75_000, &buff(501, 501, 762, 10_000));
         assert!(p.tick(80_000).is_none());
         let (f, _) = ended(p.tick(80_001));
         assert_eq!(f.end_reason, Some(EndReason::Success));
