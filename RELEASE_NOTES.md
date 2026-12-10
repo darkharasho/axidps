@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.6.1 — December 10, 2026
+
+Boss logs for six more PvE encounters.
+
+## New
+
+- **More boss logs.** Ai (Sunqua Peak), Kanaxai (Silent Surf challenge mode), Cerus and Deimos, Eparch (Lonely Tower) and Kaineng Overlook now get boss logs of their own, with Kill or Fail in the fight list. These fights are won when the boss gives up rather than dies, so the log waits a few seconds after that moment to make sure the fight is over before it ends. Conjured Amalgamate and Harvest Temple still get ordinary map logs. (#184)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.6.0 — December 10, 2026
 
 Boss logs in PvE: one log per encounter, ready for Elite Insights and dps.report.
