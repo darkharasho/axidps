@@ -144,3 +144,13 @@ test("order and widths are kept on restore, cleaned", () => {
   assert.deepEqual(n.meter.order, ["name", "rank"]);
   assert.deepEqual(n.meter.widths, {name: 400, dps: 16});
 });
+
+test("gameMode sorts the feed into WvW, PvP and PvE", () => {
+  assert.equal(W.gameMode({mode: "wvw", type: 9}), "wvw");
+  assert.equal(W.gameMode({map: 1315, type: 18, mode: "pve"}), "wvw");
+  assert.equal(W.gameMode({mode: "pvp", map: 900}), "pvp");
+  assert.equal(W.gameMode({mode: "pvp", map: 350}), "pve");
+  assert.equal(W.gameMode({mode: "pve", type: 5}), "pve");
+  assert.equal(W.gameMode(null), null);
+  assert.equal(W.gameMode({}), null);
+});
