@@ -338,6 +338,26 @@ test("sdk marks the body for a see-through window or a hub page", () => {
   assert.deepStrictEqual([...cls].sort(), ["axidps-page"]);
 });
 
+// The page answers hello at once, so "frame" can come while the document is still loading (say,
+// held up by a <script src> in its head) and has no body yet. The body still gets marked once it
+// exists, or a hub page stays as wide as its content and nothing in it wraps.
+test("a frame message that comes before the body is applied once the body exists", () => {
+  const w = fakeWin();
+  const cls = new Set(), docListeners = {};
+  const el = () => ({ style: {}, appendChild() {} });
+  const doc = { readyState: "loading", body: null, head: el(), documentElement: { style: { setProperty() {} }, appendChild() {} },
+    createElement: el, addEventListener: (t, f) => (docListeners[t] = docListeners[t] || []).push(f) };
+  w.document = doc;
+  w.ResizeObserver = function () { this.observe = () => {}; };
+  makeSdk(w);
+  w.fromPage({ axidps: 1, type: "frame", clear: false, page: true });
+  doc.body = { appendChild() {}, getBoundingClientRect: () => ({ width: 300, height: 40 }),
+    classList: { toggle: (c, on) => { if (on) cls.add(c); else cls.delete(c); } } };
+  doc.readyState = "interactive";
+  (docListeners.DOMContentLoaded || []).forEach(f => f());
+  assert.deepStrictEqual([...cls].sort(), ["axidps-page"]);
+});
+
 // ---- text size (Settings) ----
 
 test("text size steps: labels and values, Normal the default", () => {
