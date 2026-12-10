@@ -306,6 +306,7 @@ impl Boss {
             End::AnyTargetDead => main().any(|s| s.dead),
             End::Reward => false,
             End::TargetsGone => all(|s| s.gone || s.dead),
+            End::Buff(_) => false,
         };
         if won {
             self.success_at.get_or_insert(t);
