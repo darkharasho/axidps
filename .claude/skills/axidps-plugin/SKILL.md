@@ -74,7 +74,8 @@ From the request, decide before writing files:
 
 | Permission | Level | Use it for |
 | --- | --- | --- |
-| `fight` | basic | The live meter feed: squad damage, DPS, support, healing, boons, timeline, Details. Most plugins need only this. |
+| `fight` | basic | The meter feed, 3 seconds late: squad damage, DPS, support, healing, boons, timeline, Details. Most plugins need only this. |
+| `fight-live` | deeper | The same feed as it happens, instead of `fight`. Only for a plugin that really needs it now (a live meter); recaps, logs and stats pages don't. Needs review against the tenets. |
 | `squad` | basic | Who is in the squad or party, groups, commander, up/down/dead, between fights too. No positions. |
 | `game` | basic | What the game is doing: map and mode (WvW, PvP, PvE), loading screen, map open, typing in chat, in combat, mount, UI size and scale, screen size, your character's name and instance (shard). No positions. |
 | `gw2api` | basic | The player's account from the GW2 API through a limited one-hour subtoken (`axidps.gw2api.token()`); list the API permissions in `gw2api` and `api.guildwars2.com` in `network`. |

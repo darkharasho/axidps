@@ -66,8 +66,9 @@ doesn't belong in AxiDPS.
 - **Permissions.** A plugin gets nothing by default. Combat events, positions and enemy data are
   deeper permissions that only load once the plugin is verified. See
   [Permissions and trust](plugins/permissions.md).
-- **A delay for unreviewed plugins.** A plugin no review has cleared gets the fight numbers
-  3 seconds late, like arcdps's delayed API, so it can't turn them into a prompt to act.
+- **Fight numbers come 3 seconds late.** Plugins get the fight numbers 3 seconds late, like
+  arcdps's delayed API, so they can't be turned into a prompt to act. Getting them as they
+  happen is a permission of its own, `fight-live`, given only after review.
 - **No notices or sounds in a fight.** While you're in a fight, AxiDPS drops every plugin's
   notices and sounds, whoever reviewed it.
 - **Review.** Every plugin that asks for a deeper permission is reviewed against these questions

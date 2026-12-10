@@ -14,14 +14,14 @@
   const PING_MS = 2000, STALL_MS = 5000;
   // How late a plugin no review has cleared gets the fight feed, and the trust levels that get it
   // live (see host.liveFight).
-  const FIGHT_LAG_MS = 3000, LIVE_TRUST = ["verified", "approved", "dev"];
+  const FIGHT_LAG_MS = 3000;
   const DEFAULT_SIZE = [240, 120];
   // Fight, Timeline and Healing were bundled plugins for a while; they are built in again.
   const MIGRATE = {"axidps.fight/fight": "fight", "axidps.timeline/timeline": "timeline",
     "axidps.healing/healing": "healing"};
   const ICONS = ["chart", "users", "shield", "swords", "activity", "x", "grid", "layers", "sliders", "plug",
     "download", "columns", "plus"];
-  const PERMISSION_TEXT = {fight: "Reads your fight data", world: "Draws over the game world",
+  const PERMISSION_TEXT = {fight: "Reads your fight data, 3 seconds late", "fight-live": "Reads your fight data as it happens", world: "Draws over the game world",
     position: "Reads your position and camera", squad: "Reads your squad and party",
     game: "Knows your map, game mode, character name and instance",
     wvw: "Knows who owns each WvW objective on your map and when it flipped, your team's tactics and your supply",
@@ -253,11 +253,13 @@
     return (Array.isArray(p && p.gw2api) ? p.gw2api : []).filter(g => GW2_SCOPES.includes(g));
   }
 
+  // The permissions a card names a line for: `fight` goes unsaid beside `fight-live`, which covers it.
+  const shownPerms = perms => perms.filter(k => own(PERMISSION_TEXT, k) && !(k === "fight" && perms.includes("fight-live")));
   // What a plugin asks for, in the player's words.
   function permissionLines(p) {
     const perms = Array.isArray(p && p.permissions) ? p.permissions : [];
     const net = Array.isArray(p && p.network) ? p.network : [];
-    return perms.filter(x => own(PERMISSION_TEXT, x)).map(x => PERMISSION_TEXT[x])
+    return shownPerms(perms).map(x => PERMISSION_TEXT[x])
       .concat(combosOf(perms).map(c => c.text))
       .concat(net.filter(x => typeof x === "string").map(h => "Talks to " + h))
       .concat(channelsOf(p).length ? ["Shares messages with other plugins on " + andList(channelsOf(p))] : [])
@@ -460,7 +462,7 @@
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
   // Permissions that need verification (`fight`, `squad` and `game` are basic): marked in the Store.
-  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build", "files"];
+  const DEEPER = ["fight-live", "world", "position", "enemies", "textures", "combat", "logs", "build", "files"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
   // The same, while a search is on: the filter isn't empty, the search just has no hits in it.
@@ -477,7 +479,7 @@
     const perms = Array.isArray(x && x.permissions) ? x.permissions : [];
     const net = Array.isArray(x && x.network) ? x.network.filter(h => typeof h === "string") : [];
     // perm: what the line is about (a permission, or combo, net, gw2api, channels), for its icon.
-    const out = perms.filter(k => own(PERMISSION_TEXT, k))
+    const out = shownPerms(perms)
       .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k), perm: k}));
     for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k)), perm: "combo"});
     if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false, perm: "net"});
@@ -1954,14 +1956,17 @@
     },
     // Whether a plugin may read WvW objective owners and flips (the feed's `wvw`).
     hasWvw(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("wvw"); },
-    hasFight(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("fight"); },
-    // Whether a plugin gets the fight feed as it happens. Built-in plugins and ones a review
-    // cleared (verified, a standing approval, a developer pass) do; any other gets it FIGHT_LAG_MS
-    // late, like arcdps's delayed API, so it can't be turned into a prompt to act mid-fight (the
-    // AxiDPS tenets). Fails closed: no trust level means late.
+    hasFight(ent) {
+      const p = ent.plugin.permissions;
+      return Array.isArray(p) && (p.includes("fight") || p.includes("fight-live"));
+    },
+    // Whether a plugin gets the fight feed as it happens: built-in plugins, and ones with the
+    // deeper `fight-live` (a plugin only loads once its trust grants its deeper permissions). With
+    // only `fight` it comes FIGHT_LAG_MS late, like arcdps's delayed API, so it can't be turned into
+    // a prompt to act mid-fight (the AxiDPS tenets).
     liveFight(ent) {
       const p = ent.plugin || {};
-      return p.bundled === true || LIVE_TRUST.includes(p.trust);
+      return p.bundled === true || (Array.isArray(p.permissions) && p.permissions.includes("fight-live"));
     },
     // The fight feed to give `ent` now: the live one, or the one from FIGHT_LAG_MS ago
     // (undefined until there is one that old).
