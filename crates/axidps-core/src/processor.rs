@@ -339,13 +339,22 @@ impl Boss {
     /// pending kill; an apply that meets the rule marks one.
     fn apply_buff(&mut self, rule: &BuffRule, t: u64, ev: &Event) {
         let main = |id: u32| self.targets.get(&id).filter(|s| !s.extra);
-        let activity = match *ev {
+        // The boss acting: it hasn't reset either, so a reset wait started during the pending
+        // kill is over too.
+        let acting = match *ev {
             Event::Strike { src, .. } | Event::BuffDamage { src, .. } => main(src).is_some(),
             Event::CastStart { agent, .. } => main(agent).is_some(),
-            Event::AgentAdd { kind, species, .. } => is_meter_target(self.enc, species, kind),
-            Event::AgentRemove { id } => self.pending == Some(t) && main(id).is_some(),
             _ => false,
         };
+        let activity = acting
+            || match *ev {
+                Event::AgentAdd { kind, species, .. } => is_meter_target(self.enc, species, kind),
+                Event::AgentRemove { id } => self.pending == Some(t) && main(id).is_some(),
+                _ => false,
+            };
+        if acting && self.pending.is_some() {
+            self.exit_since = None;
+        }
         if activity {
             self.pending = None;
         }
@@ -783,8 +792,12 @@ impl Processor {
     fn end_map_exit(&mut self, time_ms: u64) -> Option<FightOutcome> {
         let a = self.active.as_mut()?;
         a.fight.map_exit = true;
+        let end = a.empty_since.unwrap_or(time_ms);
+        if let Some(o) = self.end_pending_kill(end) {
+            return o;
+        }
         if self.registry.pvp_match() {
-            let at = a.last_activity_ms;
+            let at = self.active.as_ref()?.last_activity_ms;
             self.end_waiting(at, EndReason::MapExit)
         } else {
             self.end_now(time_ms, EndReason::MapExit)
@@ -1092,6 +1105,11 @@ impl Processor {
     /// End a recording fight at its last activity (shutdown), or at the last exit if it is
     /// waiting for the squad to come back.
     pub fn flush(&mut self) -> Option<FightOutcome> {
+        let a = self.active.as_ref()?;
+        let end = a.empty_since.unwrap_or(a.last_activity_ms);
+        if let Some(o) = self.end_pending_kill(end) {
+            return o;
+        }
         let a = self.active.as_ref()?;
         match a.empty_since {
             Some(at) => self.end_waiting(at, EndReason::Shutdown),
@@ -1495,6 +1513,15 @@ impl Processor {
 
     /// End the recording fight now (map change, core off, `LogControl::End`), or at the last
     /// exit if it is waiting for the squad to come back.
+    /// A boss log that has to end at `end` (a map exit, a shutdown) while a buff-judged kill is
+    /// pending: it's the kill, ending `BOSS_TAIL_MS` after it, but not past `end` (and never
+    /// before the kill). `None` with no kill pending.
+    fn end_pending_kill(&mut self, end: u64) -> Option<Option<FightOutcome>> {
+        let at = self.active.as_ref()?.boss.as_ref()?.pending?;
+        let end = (at + BOSS_TAIL_MS).min(end).max(at);
+        Some(self.end_waiting(end, EndReason::Success))
+    }
+
     fn end_now(&mut self, time_ms: u64, reason: EndReason) -> Option<FightOutcome> {
         match self.active.as_ref()?.empty_since {
             Some(at) => self.end_waiting(at, reason),
@@ -3989,6 +4016,88 @@ mod tests {
         let (f, _) = ended(p.tick(65_001));
         assert_eq!(f.end_reason, Some(EndReason::Success));
         assert_eq!(f.end_ms, 63_000);
+    }
+
+    /// Eparch at CM health: one Determined, then quiet, isn't the kill (it takes three).
+    #[test]
+    fn eparch_cm_health_one_determined_is_not_a_kill() {
+        let mut p = buff_pull(&[26231]);
+        p.push(
+            2000,
+            &Event::Health {
+                id: 500,
+                pct_x100: 10_000,
+                max: 16_113_741,
+            },
+        );
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        assert!(p.tick(70_000).is_none());
+        assert!(p.recording());
+    }
+
+    /// The same, with the CM health known before the pull.
+    #[test]
+    fn eparch_cm_health_before_the_pull() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        boss(&mut p, 500, 26231);
+        p.push(
+            0,
+            &Event::Health {
+                id: 500,
+                pct_x100: 10_000,
+                max: 16_113_741,
+            },
+        );
+        p.push(1000, &combat(500, true));
+        p.push(1000, &combat(1, true));
+        assert_eq!(p.encounter().map(|e| e.id), Some(26231));
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        assert!(p.tick(70_000).is_none());
+        assert!(p.recording());
+    }
+
+    /// The boss left combat during the pending kill, then acted again: no stale reset.
+    #[test]
+    fn boss_acting_after_the_buff_is_not_a_reset() {
+        let mut p = buff_pull(&[25577]);
+        p.push(60_000, &buff(500, 500, 762, 10_000));
+        p.push(60_100, &combat(500, false));
+        p.push(62_000, &cast(500));
+        for t in (63_000..=70_000).step_by(1000) {
+            assert!(p.push(t, &strike(1, 500)).is_none());
+        }
+        assert!(p.tick(70_000).is_none());
+        assert!(p.recording());
+    }
+
+    #[test]
+    fn map_exit_during_the_pending_kill_is_a_kill() {
+        let mut p = buff_pull(&[24485]);
+        p.push(60_000, &buff(0, 500, 848, 1_000));
+        let (f, _) = ended(p.push(
+            61_000,
+            &Event::Map {
+                map_id: 95,
+                map_type: 4,
+                shard: 0,
+                gw2_build: 1,
+            },
+        ));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 61_000);
+    }
+
+    #[test]
+    fn shutdown_during_the_pending_kill_is_a_kill() {
+        let mut p = buff_pull(&[24485]);
+        p.push(59_000, &strike(1, 500));
+        p.push(60_000, &buff(0, 500, 848, 1_000));
+        p.push(61_000, &strike(1, 500));
+        let (f, _) = ended(p.flush());
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 61_000);
     }
 
     #[test]
