@@ -3,6 +3,23 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.5.3 — December 10, 2026
+
+Profiles that switch by game mode, and two look fixes.
+
+## New
+
+- **Profiles by game mode.** Each profile on the Profiles page has WvW, PvP and PvE buttons. Tie a profile to a mode and it switches in when you enter that mode; leaving brings back the profile you had. A profile tied to a character and a mode switches in only for that character in that mode. **Hide in PvP matches** is now a "PvP" profile with every window closed, made for you if it was on. Search settings for "Switch profile by game mode". (#180)
+
+## Fixed
+
+- **Behind name row bars in bars windows.** In windows with the bars look (like a PvP team window), the bar filled the whole row whatever Row bars said, so a theme set to **Behind name** looked like **Whole row**. Behind name and Line now draw on the name only, as in tables. Thanks BreakN. (#183)
+- **Dots around your character.** In fights, some skill effects linked to your character got the character outline, leaving rings of dots around you. Effects no longer get outlined; capes still do.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.5.2 — December 9, 2026
 
 Your team's WvW upgrades now reach plugins.
