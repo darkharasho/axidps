@@ -298,16 +298,16 @@ impl Boss {
         self.success_at.map(|s| s + BOSS_TAIL_MS)
     }
 
-    /// When the log ends as a reset, once the wait is over by `now`. Despawned targets of a
-    /// Reward encounter keep `BOSS_TAIL_MS`, so a late reward still lands in the log.
-    fn reset_end(&self, now: u64) -> Option<u64> {
-        let over = |at: u64| now.saturating_sub(at) > RESET_GRACE_MS;
-        match (self.gone_since, self.exit_since) {
-            (Some(g), _) if self.enc.end == End::Reward => over(g).then_some(g + BOSS_TAIL_MS),
-            (Some(g), _) => over(g).then_some(g),
-            (None, Some(x)) => over(x).then_some(x),
-            (None, None) => None,
-        }
+    /// Once the reset wait is over by `now`: `(the reset moment, the log's end)`. Despawned
+    /// targets of a Reward encounter keep `BOSS_TAIL_MS`, so a late reward still lands in it.
+    fn reset_end(&self, now: u64) -> Option<(u64, u64)> {
+        let at = self.gone_since.or(self.exit_since)?;
+        let tail = if self.gone_since.is_some() && self.enc.end == End::Reward {
+            BOSS_TAIL_MS
+        } else {
+            0
+        };
+        (now.saturating_sub(at) > RESET_GRACE_MS).then_some((at, at + tail))
     }
 }
 
@@ -1012,7 +1012,8 @@ impl Processor {
     }
 
     /// A boss log's end rules, in order: the win (after its tail), a wipe (the squad out of
-    /// combat for `WIPE_GRACE_MS`), a reset (the targets out of combat or despawned), and
+    /// combat for `WIPE_GRACE_MS`, or when the boss resets after it), a reset (the targets out
+    /// of combat or despawned while the squad still fights), and
     /// `BOSS_IDLE_MS` without squad activity. Each ends at its moment and drops what came after.
     fn check_boss(&mut self, now_ms: u64) -> Option<FightOutcome> {
         let a = self.active.as_ref()?;
@@ -1028,8 +1029,12 @@ impl Processor {
         {
             return self.end_waiting(at, EndReason::Wipe);
         }
-        if let Some(at) = b.reset_end(now_ms) {
-            return self.end_waiting(at, EndReason::Reset);
+        if let Some((at, end)) = b.reset_end(now_ms) {
+            // The squad already out of combat when the boss reset: that's a wipe, at its last exit.
+            return match a.empty_since.filter(|&e| e <= at) {
+                Some(e) => self.end_waiting(e, EndReason::Wipe),
+                None => self.end_waiting(end, EndReason::Reset),
+            };
         }
         let last = a.last_activity_ms;
         if now_ms.saturating_sub(last) > BOSS_IDLE_MS {
@@ -3362,6 +3367,34 @@ mod tests {
         boss(&mut p, 500, 16199);
         assert!(p.tick(36_000).is_none());
         assert!(p.recording());
+    }
+
+    /// The squad wiping, then the boss leaving combat, is a wipe at the squad's last exit, as
+    /// soon as the reset is due.
+    #[test]
+    fn squad_out_then_boss_resets_is_a_wipe() {
+        let mut p = golem_pull();
+        p.push(20_000, &strike(1, 500));
+        p.push(40_000, &combat(1, false));
+        p.push(42_000, &combat(500, false));
+        assert!(p.tick(47_000).is_none());
+        let (f, _) = ended(p.tick(47_001));
+        assert_eq!(f.end_reason, Some(EndReason::Wipe));
+        assert_eq!(f.end_ms, 40_000);
+    }
+
+    /// The kill landing inside the wipe grace is still a win.
+    #[test]
+    fn squad_out_then_kill_in_grace_is_a_success() {
+        let mut p = golem_pull();
+        p.push(20_000, &strike(1, 500));
+        p.push(40_000, &combat(1, false));
+        p.push(45_000, &dead(500));
+        assert!(p.tick(48_000).is_none());
+        let (f, _) = ended(p.tick(48_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 48_000);
+        assert!(f.events.contains(&(45_000, dead(500))));
     }
 
     #[test]
