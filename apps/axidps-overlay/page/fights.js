@@ -27,9 +27,11 @@ const axidpsFights = (() => {
   // "14:05" (local time of the fight's end).
   const at = end => { const d = new Date(Number(end) || 0); return two(d.getHours()) + ":" + two(d.getMinutes()); };
 
-  // A fight's title and its line under it: "EBG: Stonemist Castle", "14:05 · 4:32".
+  // A fight's title and its line under it: "EBG: Stonemist Castle", "14:05 · 4:32". A boss
+  // log's line ends with its result: "14:05 · 4:32 · Kill".
+  const RESULTS = {kill: "Kill", fail: "Fail"};
   const title = f => (f && f.name) || "Fight";
-  const sub = f => f ? at(f.end) + " · " + clock(f.duration_ms) : "";
+  const sub = f => f ? at(f.end) + " · " + clock(f.duration_ms) + (RESULTS[f.result] ? " · " + RESULTS[f.result] : "") : "";
   const find = (feed, id) => list(feed).find(f => f.id === id) || null;
 
   // The page's ask is stale: core no longer lists the fight, or went back to the live numbers by

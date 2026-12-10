@@ -7834,9 +7834,12 @@ if (DEMO.includes("demo")) {
       // Three squadmates sharing over the relay, one of them quiet now and then.
       relay});
   };
+  // Two boss logs at the end: one won, one lost (their lines end "· Kill" and "· Fail").
   const DEMO_FIGHTS = [["Blue BL: Garrison", 6, 272000, 96], ["Blue BL: Bauer's Estate", 14, 95000, 96],
-    ["EBG: Stonemist Castle", 31, 418000, 38], [null, 52, 41000, 1206]]
-    .map(([name, ago, duration_ms, map], i) => ({id: 20261129120000 - i * 100, name, end: Date.now() - ago * 60000, duration_ms, map}));
+    ["EBG: Stonemist Castle", 31, 418000, 38], [null, 52, 41000, 1206],
+    ["Standard Kitty Golem", 70, 184000, 1154, "kill"], ["Vale Guardian", 95, 236000, 1062, "fail"]]
+    .map(([name, ago, duration_ms, map, result], i) =>
+      ({id: 20261129120000 - i * 100, name, end: Date.now() - ago * 60000, duration_ms, map, result: result || null}));
   // ?demo&details: the Details window open on the fourth player.
   if (DEMO.includes("details")) { saved.detail = ps[3].account; ui.session.details = true; }
   // ?demo&intro: the first-run intro, from the start; intro=ms: held on that moment.

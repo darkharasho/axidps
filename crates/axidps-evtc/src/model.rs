@@ -25,7 +25,7 @@ impl Header {
         Header::with_boss_id(BOSS_ID_INSTANCE)
     }
 
-    fn with_boss_id(boss_id: u16) -> Header {
+    pub fn with_boss_id(boss_id: u16) -> Header {
         let mut build = [0u8; 8];
         build.copy_from_slice(FORMAT_BUILD.as_bytes());
         Header {
