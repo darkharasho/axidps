@@ -3,6 +3,20 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.5.0 — December 9, 2026
+
+Plugins play fair: AxiDPS now has tenets that every plugin is held to.
+
+## New
+
+- **AxiDPS tenets.** A new page at https://dps.axi.link/docs/tenets/ sets out what an overlay may and may not do in a fight: it doesn't tell you to act right now, doesn't show what the game wouldn't, and doesn't show the enemy's make-up mid-fight. Every plugin in the store is reviewed against it. (#177)
+- **No plugin pop-ups or sounds in a fight.** While you're fighting, plugin notices and sounds are held back, so nothing interrupts you. (#177)
+- **For plugin authors.** The `fight` permission now gets the fight feed 3 seconds late. The live feed needs the new deeper permission `fight-live`, given only after review (plugins that name it need AxiDPS 1.5.0 or later). Toasts and sounds are dropped while the player is in a fight. See Permissions and trust in the docs. (#177)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.4.0 — December 9, 2026
 
 AxiDPS now works in PvP matches.
