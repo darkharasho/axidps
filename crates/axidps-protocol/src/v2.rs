@@ -1863,7 +1863,7 @@ impl Event {
             68 => Event::WvwSupply { supply: t.u8()? },
             69 => Event::WvwSlot {
                 op: match t.u8()? {
-                    o @ 0..=4 => o,
+                    o @ 0..=5 => o,
                     _ => return None,
                 },
                 guid: t.arr()?,
@@ -2723,7 +2723,12 @@ mod tests {
         assert_eq!(&p[26..30], &600u32.to_le_bytes());
         assert!(p[34..].iter().all(|&b| b == 0));
         p[0] = 5;
-        assert_eq!(Event::decode(69, &p), None, "op 5 is not defined");
+        assert!(
+            matches!(Event::decode(69, &p), Some(Event::WvwSlot { op: 5, .. })),
+            "op 5 (slotted, by GW2 API id) decodes"
+        );
+        p[0] = 6;
+        assert_eq!(Event::decode(69, &p), None, "op 6 is not defined");
         let (kind, p) = Event::WvwSupply { supply: 7 }.encode();
         assert_eq!((kind, p[0]), (68, 7));
     }
