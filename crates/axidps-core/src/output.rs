@@ -464,6 +464,7 @@ mod tests {
                 duration_ms: 1000,
                 map: 38,
                 name: Some("EBG".into()),
+                result: None,
             },
             rows: vec![],
             timeline: serde_json::Value::Null,

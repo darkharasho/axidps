@@ -654,6 +654,8 @@ pub struct LiveStats {
     /// targets counts from then on. Some encounters' targets are never damaged by the squad
     /// (River of Souls, Escort, ...), so until then everything counts.
     boss_hit: bool,
+    /// The boss log's name, kept from its end until the next fight.
+    boss_name: Option<String>,
 }
 
 /// The per-fight numbers [`LiveStats`] goes back to when a fight that waited for the squad ends
@@ -794,6 +796,7 @@ impl LiveStats {
             rewind: None,
             waiting: None,
             boss: None,
+            boss_name: None,
             boss_hit: false,
         }
     }
@@ -1040,6 +1043,7 @@ impl LiveStats {
         self.waiting = None;
         self.boss = None;
         self.boss_hit = false;
+        self.boss_name = None;
         // The stacks held at the start are the fight's first rows.
         let initial = self.buff_stacks.initial(start_ms);
         self.feed_boons(start_ms, initial);
@@ -1089,6 +1093,7 @@ impl LiveStats {
             self.rewind_to(r);
         }
         self.waiting = None;
+        self.boss_name = self.boss.map(|e| self.boss_label(reg, e));
         self.boss = None;
         self.boss_hit = false;
         self.now_ms = end_ms.max(self.start_ms);
@@ -2555,7 +2560,8 @@ impl LiveStats {
                 end_unix_ms: 0,
                 duration_ms: self.duration_ms(),
                 map: self.map,
-                name: self.live_name(),
+                name: self.live_name(reg),
+                result: None,
             },
             rows: self.last_rows.clone(),
             timeline: self.last_timeline.clone(),
@@ -2814,7 +2820,7 @@ impl LiveStats {
         let mut v = self.own_snapshot(reg, unix_ms);
         v["fight"]["name"] = match self.state {
             LiveState::Idle => Value::Null,
-            _ => json!(self.live_name()),
+            _ => json!(self.live_name(reg)),
         };
         v
     }
@@ -2829,8 +2835,15 @@ impl LiveStats {
         self.start_ms
     }
 
-    /// The fight's name from where the POV (else the squad) was during it.
-    fn live_name(&mut self) -> Option<String> {
+    /// The fight's name: a boss log's encounter, else where the POV (else the squad) was
+    /// during it.
+    fn live_name(&mut self, reg: &Registry) -> Option<String> {
+        if let Some(e) = self.boss {
+            return Some(self.boss_label(reg, e));
+        }
+        if let Some(n) = &self.boss_name {
+            return Some(n.clone());
+        }
         let key = (self.track.len(), self.squad_track.len());
         if let Some((k, n)) = &self.name_cache
             && *k == key
@@ -2841,6 +2854,16 @@ impl LiveStats {
         let n = crate::fight_name::name(self.map, crate::fight_name::median(&mut pts));
         self.name_cache = Some((key, n.clone()));
         n
+    }
+
+    /// `e`'s name, with " CM" when a target's max health says so.
+    fn boss_label(&self, reg: &Registry, e: &Encounter) -> String {
+        let max_hp = reg
+            .live_agents()
+            .filter(|a| self.is_boss_target(reg, e, a.id))
+            .filter_map(|a| a.health.map(|h| h.1))
+            .max();
+        e.label(max_hp)
     }
 
     fn own_snapshot(&mut self, reg: &Registry, unix_ms: u64) -> Value {
@@ -6099,6 +6122,11 @@ mod tests {
 
     /// A PvE instance with squad players 1..=`n` (1 the POV), the golem boss and an add.
     fn pve_world(p: &mut Processor, l: &mut LiveStats, n: u32) {
+        pve_world_with(p, l, n, 16199);
+    }
+
+    /// [`pve_world`] with a boss of species `boss`.
+    fn pve_world_with(p: &mut Processor, l: &mut LiveStats, n: u32, boss: u32) {
         let map = Event::Map {
             map_id: 1154,
             map_type: 4,
@@ -6111,7 +6139,7 @@ mod tests {
             evs.extend(squad_events(id, 1));
         }
         evs.push(Event::Pov { id: 1 });
-        for (id, species) in [(BOSS, 16199), (ADD, 1)] {
+        for (id, species) in [(BOSS, boss), (ADD, 1)] {
             evs.push(Event::AgentAdd {
                 id,
                 kind: AgentKind::Npc,
@@ -6127,6 +6155,48 @@ mod tests {
         for e in evs {
             run(p, l, Step::Push(0, e));
         }
+    }
+
+    fn fight_name_of(p: &Processor, l: &mut LiveStats) -> Value {
+        l.snapshot(p.registry(), 0)["fight"]["name"].clone()
+    }
+
+    /// A boss log is named after its encounter, during the fight and once it is over.
+    #[test]
+    fn boss_log_is_named_after_its_encounter() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(fight_name_of(&p, &mut l), "Standard Kitty Golem");
+        let dead = Event::State {
+            id: BOSS,
+            state: AgentState::Dead,
+        };
+        run(&mut p, &mut l, Step::Push(3000, dead));
+        run(&mut p, &mut l, Step::Tick(10_000));
+        assert!(!p.recording());
+        assert_eq!(fight_name_of(&p, &mut l), "Standard Kitty Golem");
+    }
+
+    /// A boss with its challenge mote's max health gets " CM".
+    #[test]
+    fn cm_boss_log_gets_cm() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world_with(&mut p, &mut l, 1, 17188); // Samarog, CM at 30 000 001
+        let hp = Event::Health {
+            id: BOSS,
+            pct_x100: 10_000,
+            max: 30_000_001,
+        };
+        run(&mut p, &mut l, Step::Push(500, hp));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert_eq!(p.encounter().map(|e| e.id), Some(17188));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(fight_name_of(&p, &mut l), "Samarog CM");
     }
 
     fn damage_of(p: &Processor, l: &mut LiveStats, name: &str) -> Value {

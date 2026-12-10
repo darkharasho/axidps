@@ -27,6 +27,14 @@ test("titles and lines", () => {
   assert.match(F.sub(fights[0]), /^\d\d:\d\d · 4:32$/);
 });
 
+test("a boss log's line ends with its result", () => {
+  const f = r => F.sub({id: 1, name: "Standard Kitty Golem", end: 0, duration_ms: 272000, result: r});
+  assert.match(f("kill"), /^\d\d:\d\d · 4:32 · Kill$/);
+  assert.match(f("fail"), /^\d\d:\d\d · 4:32 · Fail$/);
+  assert.match(f(null), /^\d\d:\d\d · 4:32$/);
+  assert.match(f("other"), /^\d\d:\d\d · 4:32$/);
+});
+
 test("an ask goes stale when core shows live by itself", () => {
   assert.strictEqual(F.stale({fights, past: 20}, 20, true), false);
   assert.strictEqual(F.stale({fights, past: null, live: "fight"}, 20, true), true, "a new fight");

@@ -41,6 +41,23 @@ pub struct Summary {
     pub duration_ms: u64,
     pub map: u32,
     pub name: Option<String>,
+    /// A boss log's result: "kill" or "fail" (`None` when it isn't a boss log, or its end
+    /// says neither).
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de_result")]
+    pub result: FightResult,
+}
+
+/// [`Summary::result`]'s type. An alias, so serde doesn't take the `'static` for a borrow.
+pub type FightResult = Option<&'static str>;
+
+/// One of the `result` strings back as itself; anything else as `None`.
+pub(crate) fn result_str(s: &str) -> Option<&'static str> {
+    ["kill", "fail"].into_iter().find(|r| *r == s)
+}
+
+fn de_result<'de, D: serde::Deserializer<'de>>(d: D) -> Result<FightResult, D::Error> {
+    let s: Option<String> = serde::Deserialize::deserialize(d)?;
+    Ok(s.as_deref().and_then(result_str))
 }
 
 /// One log, analyzed: the feed pieces, ready to send.
@@ -230,7 +247,7 @@ fn build(raw: &RawLog) -> LogView {
     let enc = resolve(raw);
     let m = analyze(&enc, raw);
     let summary = {
-        let mut s = Scan::new(&raw.agents);
+        let mut s = Scan::new(&raw.agents, raw.header.boss_id);
         for e in &raw.events {
             s.event(e);
         }
@@ -833,10 +850,12 @@ struct Scan {
     commander: Option<u64>,
     /// Positions of the squad and the POV.
     pos: HashMap<u64, Vec<[f32; 2]>>,
+    /// The header boss id.
+    boss_id: u16,
 }
 
 impl Scan {
-    fn new(agents: &[RawAgent]) -> Scan {
+    fn new(agents: &[RawAgent], boss_id: u16) -> Scan {
         let squad = agents
             .iter()
             .filter(|a| a.is_player())
@@ -855,6 +874,7 @@ impl Scan {
             end_unix: None,
             commander: None,
             pos: HashMap::new(),
+            boss_id,
         }
     }
 
@@ -912,7 +932,11 @@ impl Scan {
         if pts.is_empty() {
             pts = gather(&|a| self.pov == Some(a));
         }
-        let name = crate::fight_name::name(map, crate::fight_name::median(&mut pts));
+        // A boss log is named after its encounter; a WvW or map log after where it was.
+        let name = match crate::encounters::by_id(self.boss_id) {
+            Some(e) => Some(e.name.to_string()),
+            None => crate::fight_name::name(map, crate::fight_name::median(&mut pts)),
+        };
         let end_unix_ms = match (self.end_unix, self.start_unix) {
             (Some(s), _) if s > 0 => s * 1000,
             (_, Some(s)) if s > 0 => s * 1000 + duration_ms,
@@ -923,6 +947,7 @@ impl Scan {
             duration_ms,
             map,
             name,
+            result: None,
         }
     }
 }
@@ -982,20 +1007,51 @@ pub fn read_axilog(path: &Path) -> io::Result<LogView> {
 }
 
 /// The list's summary from an `.axlog`'s `META`; `None` unless it has both wall times.
-fn meta_summary(m: &axlog_format::Meta) -> Option<Summary> {
+/// `boss_id` is the log's header boss id, when known.
+fn meta_summary(m: &axlog_format::Meta, boss_id: Option<u16>) -> Option<Summary> {
     let (start, end) = (m.start_unix_ms?, m.end_unix_ms?);
     Some(Summary {
         end_unix_ms: end,
         duration_ms: end.saturating_sub(start),
         map: m.map_id.unwrap_or(0),
         name: m.fight_name.clone(),
+        result: fight_result(m.end_reason.as_deref(), boss_id),
     })
 }
 
-/// The summary in an `.axlog`'s `META`.
+/// A boss log's result from its end reason (a processor `EndReason` string) and header boss
+/// id: "kill" for a success, "fail" for a wipe or reset. A WvW or map log has none, nor does
+/// a reward-ended encounter that wasn't won (its reward only comes once a week or day, so a
+/// repeat kill can end as a reset).
+fn fight_result(end_reason: Option<&str>, boss_id: Option<u16>) -> FightResult {
+    if boss_id.is_some_and(is_map_log) {
+        return None;
+    }
+    let reward = boss_id
+        .and_then(crate::encounters::by_id)
+        .is_some_and(|e| e.end == crate::encounters::End::Reward);
+    match end_reason? {
+        "success" => Some("kill"),
+        "wipe" | "reset" if !reward => Some("fail"),
+        _ => None,
+    }
+}
+
+/// A WvW or map log's header boss id (not an encounter's).
+fn is_map_log(boss_id: u16) -> bool {
+    boss_id == axidps_evtc::BOSS_ID_WVW || boss_id == axidps_evtc::BOSS_ID_INSTANCE
+}
+
+/// The header boss id in an `.axlog`'s `HEAD`.
+fn axlog_boss_id(r: &mut io::BufReader<std::fs::File>) -> Option<u16> {
+    let head = axlog_format::read_section_from(r, axlog_format::file::HEAD_ID).ok()??;
+    axlog_format::tables::decode_head(&head).ok().map(|(h, _)| h.boss_id)
+}
+
+/// The summary in an `.axlog`'s `META` (and its result from `HEAD`'s boss id).
 fn axlog_summary(r: &mut io::BufReader<std::fs::File>) -> io::Result<Summary> {
     let meta = axlog_format::read_meta_from(r).map_err(invalid)?;
-    meta_summary(&meta).ok_or_else(|| invalid("no wall times in META"))
+    meta_summary(&meta, axlog_boss_id(r)).ok_or_else(|| invalid("no wall times in META"))
 }
 
 /// The view saved in the `.axlog` at `path` (its `VIEW`), with the summary from its `META` when
@@ -1083,7 +1139,7 @@ fn scan_evtc(mut r: impl Read) -> io::Result<Scan> {
     r.read_exact(&mut count)?;
     let skills = u64::from(u32::from_le_bytes(count)) * SKILL_SIZE as u64;
     io::copy(&mut (&mut r).take(skills), &mut io::sink())?;
-    let mut scan = Scan::new(&agents);
+    let mut scan = Scan::new(&agents, h.boss_id);
     drop(agents);
     const BATCH: usize = 4096;
     buf.resize(BATCH * EVENT_SIZE_REV1, 0);
@@ -1426,6 +1482,85 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A log with an encounter's id in its header and no META is named after the encounter.
+    #[test]
+    fn header_boss_id_names_a_nameless_log() {
+        let (_, mut raw) = fight();
+        raw[13..15].copy_from_slice(&16199u16.to_le_bytes());
+        assert_eq!(decode_header(&raw).unwrap().boss_id, 16199);
+        let dir = scratch("boss-name");
+        let path = dir.join("20261118-200601_axidps.zevtc");
+        std::fs::write(&path, axidps_evtc::zevtc("x", &raw)).unwrap();
+        let s = summary_of(&path).unwrap();
+        assert_eq!(s.name.as_deref(), Some("Standard Kitty Golem"));
+        assert_eq!(LogView::open(&path).unwrap().summary(), s);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn ended(reason: &str) -> axlog_format::Meta {
+        axlog_format::Meta {
+            end_reason: Some(reason.into()),
+            ..meta_at(Some(1_000), Some(2_000))
+        }
+    }
+
+    #[test]
+    fn meta_end_reason_gives_the_result() {
+        let result = |r: &str| meta_summary(&ended(r), None).unwrap().result;
+        assert_eq!(result("success"), Some("kill"));
+        assert_eq!(result("wipe"), Some("fail"));
+        assert_eq!(result("reset"), Some("fail"));
+        assert_eq!(result("inactive"), None);
+        assert_eq!(meta_summary(&meta_at(Some(1), Some(2)), None).unwrap().result, None);
+        // A boss log's header id is its encounter's; a WvW or map log has no result.
+        let with = |r: &str, id| meta_summary(&ended(r), Some(id)).unwrap().result;
+        assert_eq!(with("success", 16199), Some("kill"));
+        assert_eq!(with("wipe", 16199), Some("fail"));
+        assert_eq!(with("wipe", 1), None);
+        assert_eq!(with("success", 2), None);
+    }
+
+    /// An encounter that ends by its reward only has one for the week's (or day's) first
+    /// kill: a repeat that ends otherwise isn't called a fail.
+    #[test]
+    fn reward_encounter_without_success_has_no_result() {
+        for id in [17154, 21333] {
+            assert_eq!(
+                crate::encounters::by_id(id).map(|e| e.end),
+                Some(crate::encounters::End::Reward)
+            );
+            let with = |r: &str| meta_summary(&ended(r), Some(id)).unwrap().result;
+            assert_eq!(with("reset"), None);
+            assert_eq!(with("wipe"), None);
+            assert_eq!(with("success"), Some("kill"));
+        }
+    }
+
+    /// The `.axlog`'s HEAD gives META's end reason its encounter.
+    #[test]
+    fn axlog_head_boss_id_reaches_the_result() {
+        let (_, mut raw, _) = fight_with(None);
+        raw[13..15].copy_from_slice(&17154u16.to_le_bytes());
+        let dir = scratch("head-result");
+        let zevtc = dir.join("20261118-200601_axidps.zevtc");
+        let write = |reason: &str| {
+            crate::axlog_out::write_axlog_file(
+                &crate::axlog_out::axlog_path(&zevtc),
+                &raw,
+                ended(reason),
+                None,
+                None,
+                &Default::default(),
+            )
+            .unwrap();
+        };
+        write("reset");
+        assert_eq!(summary_of(&zevtc).unwrap().result, None);
+        write("success");
+        assert_eq!(summary_of(&zevtc).unwrap().result, Some("kill"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A scratch folder for one test.
     fn scratch(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("axidps-axlog-read-{}-{tag}", std::process::id()));
@@ -1467,6 +1602,7 @@ mod tests {
                 duration_ms: 61_500,
                 map: 38,
                 name: Some("From META".into()),
+                result: None,
             }
         );
         // Without both times META can't answer; the next source (none here) does.

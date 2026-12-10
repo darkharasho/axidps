@@ -42,6 +42,8 @@ pub struct Entry {
     pub duration_ms: u64,
     pub map: u32,
     pub name: Option<String>,
+    /// A boss log's "kill" or "fail" ([`Summary::result`]).
+    pub result: log_view::FightResult,
     /// For a log written this session: when its fight started (game ms), so the live numbers
     /// of that ended fight can be matched to it.
     pub start_ms: Option<u64>,
@@ -57,13 +59,14 @@ impl Entry {
             duration_ms: s.duration_ms,
             map: s.map,
             name: s.name,
+            result: s.result,
             start_ms: None,
         })
     }
 
     fn value(&self) -> Value {
         json!({"id": self.id, "name": self.name, "end": self.end_unix_ms,
-            "duration_ms": self.duration_ms, "map": self.map})
+            "duration_ms": self.duration_ms, "map": self.map, "result": self.result})
     }
 }
 
@@ -233,6 +236,7 @@ impl Index {
                     duration_ms: e.get("duration_ms")?.as_u64()?,
                     map: u32::try_from(e.get("map")?.as_u64()?).ok()?,
                     name: e.get("name").and_then(Value::as_str).map(str::to_owned),
+                    result: e.get("result").and_then(Value::as_str).and_then(log_view::result_str),
                     start_ms: None,
                 })
             })
@@ -247,7 +251,8 @@ impl Index {
             .filter_map(|e| {
                 Some(
                     json!({"file": e.path.file_name()?.to_str()?, "end": e.end_unix_ms,
-                    "duration_ms": e.duration_ms, "map": e.map, "name": e.name}),
+                    "duration_ms": e.duration_ms, "map": e.map, "name": e.name,
+                    "result": e.result}),
                 )
             })
             .collect();
@@ -440,6 +445,7 @@ mod tests {
             duration_ms: 1000,
             map: 38,
             name: Some("EBG".into()),
+            result: None,
             start_ms: None,
         }
     }
@@ -516,6 +522,29 @@ mod tests {
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].id, 20261128194623);
         assert_eq!(back[0].name.as_deref(), Some("EBG"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A boss log's result is listed in the feed and kept in the cache file.
+    #[test]
+    fn a_fights_result_is_listed_and_cached() {
+        let dir = std::env::temp_dir().join(format!("axidps-past-result-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let cache = dir.join("fights.json");
+        let ix = Index::new(Some(cache.clone()));
+        ix.insert(Entry {
+            path: dir.join("20261128-194623_axidps.zevtc"),
+            result: Some("kill"),
+            ..entry(20261128194623)
+        });
+        let back = Index::new(Some(cache)).load_cache();
+        assert_eq!(back[0].result, Some("kill"));
+        ix.insert(entry(3));
+        let mut p = PastFights::new(ix);
+        let mut v = json!({});
+        p.apply(&mut v, 0, None, None);
+        assert_eq!(v["fights"][0]["result"], "kill");
+        assert_eq!(v["fights"][1]["result"], Value::Null);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
