@@ -2,11 +2,17 @@
 // a DPS's. A profile keeps which windows are open, where, their widths, their own display settings
 // (saved.win), fight state and merged windows. Custom windows themselves, names and every other
 // setting are shared by all profiles. The active profile (saved.profile) follows the player's
-// changes as they make them; it can also switch by itself when they log in a character it lists.
+// changes as they make them; it can also switch by itself when they log in a character or enter a
+// game mode (WvW, PvP, PvE) it lists, and back to the home profile (saved.profileHome) after.
 const axidpsProfiles = (() => {
   const MAX = 12, NAME_MAX = 32, CHARS_MAX = 20;
   // What a profile holds, from saved.
   const KEYS = ["open", "pos", "width", "win", "noFight", "groups"];
+  // The game modes a profile can switch in for (axidpsWinOpts.gameMode).
+  const MODES = ["wvw", "pvp", "pve"], MODE_NAME = {wvw: "WvW", pvp: "PvP", pve: "PvE"};
+  const modesOf = p => p && Array.isArray(p.modes) ? p.modes : [];
+  const charsOf = p => p && Array.isArray(p.chars) ? p.chars : [];
+  const cleanModes = v => Array.isArray(v) ? MODES.filter(m => v.includes(m)) : [];
   const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
   const clone = v => JSON.parse(JSON.stringify(v === undefined ? null : v));
 
@@ -31,10 +37,11 @@ const axidpsProfiles = (() => {
   // Text (or a number) only: a crafted name like {toString: 1} would throw in String().
   const cleanName = n => (typeof n === "string" || typeof n === "number" ? String(n) : "").trim().slice(0, NAME_MAX);
 
-  // saved.profiles from disk: [{id, name, chars, layout}], unknown or broken entries dropped.
+  // saved.profiles from disk: [{id, name, chars, modes, layout}], unknown or broken entries
+  // dropped. A mode is on one profile only: the first that lists it keeps it.
   function normalize(list) {
     if (!Array.isArray(list)) return [];
-    const seen = new Set(), out = [];
+    const seen = new Set(), taken = new Set(), out = [];
     for (const p of list) {
       if (!isObj(p) || typeof p.id !== "string" || !p.id || seen.has(p.id)) continue;
       seen.add(p.id);
@@ -45,7 +52,9 @@ const axidpsProfiles = (() => {
         const v = isObj(p.layout) ? p.layout[k] : undefined;
         layout[k] = k === "groups" ? (Array.isArray(v) ? v : []) : isObj(v) ? v : {};
       }
-      out.push({id: p.id, name: cleanName(p.name) || "Profile", chars, layout});
+      const modes = cleanModes(p.modes).filter(m => !taken.has(m));
+      modes.forEach(m => taken.add(m));
+      out.push({id: p.id, name: cleanName(p.name) || "Profile", chars, modes, layout});
       if (out.length >= MAX) break;
     }
     return out;
@@ -62,14 +71,71 @@ const axidpsProfiles = (() => {
   // A new profile from the current layout (null when there are MAX already).
   function create(list, saved, name) {
     if (list.length >= MAX) return null;
-    return {id: nextId(list), name: freeName(list, cleanName(name) || "Profile"), chars: [], layout: snapshot(saved)};
+    return {id: nextId(list), name: freeName(list, cleanName(name) || "Profile"), chars: [], modes: [], layout: snapshot(saved)};
   }
 
-  // The profile to switch to for character `name`: the one listing it, if it isn't active already.
-  function forCharacter(list, name, active) {
-    if (!name) return null;
-    const p = list.find(x => x.chars.includes(name));
-    return p && p.id !== active ? p : null;
+  // The profile for character `char` in game mode `mode`: the one with the most conditions met.
+  // 3: lists both and both match; 2: lists only modes, this one among them; 1: lists only
+  // characters, this one among them. A profile listing neither never matches. A tie keeps the
+  // active profile, else the first in the list. null when none matches.
+  function score(p, char, mode) {
+    const c = charsOf(p), m = modesOf(p);
+    const hasC = !!char && c.includes(char), hasM = !!mode && m.includes(mode);
+    if (c.length && m.length) return hasC && hasM ? 3 : 0;
+    if (m.length) return hasM ? 2 : 0;
+    if (c.length) return hasC ? 1 : 0;
+    return 0;
+  }
+  function match(list, char, mode, active) {
+    let best = null, top = 0;
+    for (const p of list) {
+      const n = score(p, char, mode);
+      if (n > top || (n === top && n > 0 && p.id === active)) { best = p; top = n; }
+    }
+    return best;
+  }
+
+  // What to switch to on a character or mode change: null (stay), or {id, home, auto} to switch to
+  // profile id and store home (saved.profileHome) and auto (saved.profileAuto: the active profile
+  // came in by itself). Waits until the character is known, and the mode too when a profile lists
+  // one. Nothing matching after an automatic switch goes back home: the home profile if it lists no
+  // modes, else the first profile that lists none (never strands the player in an empty profile).
+  function decide(list, {char, mode, active, home, auto}) {
+    if (!char) return null;
+    if (mode == null && list.some(p => modesOf(p).length)) return null;
+    const best = match(list, char, mode, active);
+    if (best) return best.id === active ? null : {id: best.id, home: auto ? home : (active || home), auto: true};
+    if (!auto) return null;
+    const plain = p => p && !modesOf(p).length;
+    const back = list.find(p => p.id === home && plain(p)) || list.find(plain);
+    return back && back.id !== active ? {id: back.id, home: back.id, auto: false} : null;
+  }
+
+  // The player chose profile `id` by hand: {home, auto} to store. A profile listing a mode never
+  // becomes home (leaving the mode would otherwise keep, say, the empty PvP profile).
+  function useManually(list, id, home) {
+    const p = list.find(x => x.id === id);
+    return p && !modesOf(p).length ? {home: id, auto: false} : {home, auto: true};
+  }
+
+  // `mode` listed on profile `id` (and taken off every other one: a mode has one profile), or taken
+  // off it when it was there. Returns the new list.
+  function toggleMode(list, id, mode) {
+    const on = list.some(p => p.id === id && modesOf(p).includes(mode));
+    return list.map(p => {
+      const rest = modesOf(p).filter(m => m !== mode);
+      return Object.assign({}, p, {modes: p.id === id && !on ? cleanModes(rest.concat(mode)) : rest});
+    });
+  }
+
+  // A profile row's sub line: when it switches in.
+  function describe(p) {
+    const c = charsOf(p), m = cleanModes(modesOf(p)).map(x => MODE_NAME[x]);
+    const modes = m.length > 1 ? m.slice(0, -1).join(", ") + " and " + m[m.length - 1] : m.join("");
+    if (c.length && m.length) return `Switches in for ${c.join(", ")} in ${modes}`;
+    if (c.length) return `Switches in for ${c.join(", ")}`;
+    if (m.length) return `Switches in for ${modes}`;
+    return "Any character";
   }
 
   // `name` listed on profile `id` (and taken off every other one: a character has one profile),
@@ -145,7 +211,7 @@ const axidpsProfiles = (() => {
     const custom = (Array.isArray(saved.custom) ? saved.custom : []).filter(c => isObj(c) && ids.has(c.id));
     const cfg = {};
     for (const c of custom) if (isObj(saved.cfg) && isObj(saved.cfg[c.id])) cfg[c.id] = saved.cfg[c.id];
-    return CODE_PREFIX + CODE_VERSION + ":" + toB64(JSON.stringify({name: p.name, layout, custom: clone(custom), cfg: clone(cfg)}));
+    return CODE_PREFIX + CODE_VERSION + ":" + toB64(JSON.stringify({name: p.name, modes: cleanModes(p.modes), layout, custom: clone(custom), cfg: clone(cfg)}));
   }
 
   // A code read against saved (which it never changes): {profile, custom, cfg, idMap} to add, or
@@ -203,12 +269,14 @@ const axidpsProfiles = (() => {
     const cfgIn = isObj(data.cfg) ? data.cfg : {}, cfg = {};
     for (const c of incoming) if (isObj(cfgIn[c.id])) cfg[idMap[c.id]] = clone(cfgIn[c.id]);
     return {
-      profile: {id: nextId(list), name: freeName(list, cleanName(data.name) || "Profile"), chars: [], layout: clone(layout)},
+      // Its modes, but never one another profile already lists (a mode has one profile).
+      profile: {id: nextId(list), name: freeName(list, cleanName(data.name) || "Profile"), chars: [],
+        modes: cleanModes(data.modes).filter(m => !list.some(p => modesOf(p).includes(m))), layout: clone(layout)},
       custom: incoming.map(c => Object.assign(clone(c), {id: idMap[c.id]})),
       cfg, idMap,
     };
   }
 
-  return {MAX, NAME_MAX, KEYS, snapshot, apply, normalize, create, forCharacter, toggleChar, cleanName, dropId, exportCode, importCode};
+  return {MAX, NAME_MAX, KEYS, snapshot, apply, normalize, create, match, decide, useManually, toggleMode, describe, MODES, MODE_NAME, toggleChar, cleanName, dropId, exportCode, importCode};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsProfiles;
