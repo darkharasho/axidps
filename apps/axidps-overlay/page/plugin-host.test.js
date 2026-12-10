@@ -51,9 +51,9 @@ test("grantsOf and permissionLines", () => {
   const p = plugin("x.y", { network: ["api.example.com", "*.cdn.example.com"] });
   assert.deepStrictEqual(ph.grantsOf(p), ["fight", "net:api.example.com", "net:*.cdn.example.com"]);
   assert.deepStrictEqual(ph.permissionLines(p),
-    ["Reads your fight data", "Talks to api.example.com", "Talks to *.cdn.example.com"]);
+    ["Reads your fight data, 3 seconds late", "Talks to api.example.com", "Talks to *.cdn.example.com"]);
   assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["fight", "world", "position", "squad", "enemies"] })),
-    ["Reads your fight data", "Draws over the game world", "Reads your position and camera",
+    ["Reads your fight data, 3 seconds late", "Draws over the game world", "Reads your position and camera",
       "Reads your squad and party", "Reads players around you, enemies included, and other teams' WvW upgrades", "Sees where your squad mates are"]);
 });
 
@@ -228,7 +228,7 @@ test("deeper_card", () => {
   const p = plugin("x.y", { permissions: ["fight", "world"], error: "needs verification" });
   const c = ph.cardModel(p, { plugins: { "x.y": { enabled: true, granted: ["fight", "world"] } } });
   assert.strictEqual(c.reason, "Needs verification");
-  assert.ok(c.lines.includes("Reads your fight data"));
+  assert.ok(c.lines.includes("Reads your fight data, 3 seconds late"));
   assert.ok(c.lines.includes("Draws over the game world"));
   assert.strictEqual(c.action, null);
   assert.strictEqual(ph.cardModel(plugin("x.y", { api: 2, error: "needs a newer axidps" }), {}).reason,
@@ -250,7 +250,7 @@ test("card actions: enable, disable, and the title falls back to the id", () => 
   assert.strictEqual(ph.cardModel(p, {}).action, "enable");
   assert.strictEqual(ph.cardModel(p, { plugins: { "x.y": { enabled: true, granted: ["fight"] } } }).action, "disable");
   assert.strictEqual(ph.cardModel(p, {}).reason, "");
-  assert.deepStrictEqual(ph.cardModel(p, {}).lines, ["Reads your fight data"]);
+  assert.deepStrictEqual(ph.cardModel(p, {}).lines, ["Reads your fight data, 3 seconds late"]);
 });
 
 test("reload_only_in_dev", () => {
@@ -351,9 +351,10 @@ function feedHost() {
   const state = { feed: { n: 1 }, look: { theme: "a" }, closed: new Set() };
   Object.assign(h.env, { ui: { editing: false }, feed: () => state.feed, look: () => state.look,
     isOpen: w => !state.closed.has(w) });
-  const ent = (id, perms) => {
+  // Verified unless said otherwise: an unreviewed plugin gets the fight feed late (see below).
+  const ent = (id, perms, trust = "verified") => {
     const posted = [];
-    const e = { plugin: { id, permissions: perms }, win: { id: "w" }, fullId: id + "/w", w: { id },
+    const e = { plugin: { id, permissions: perms, trust }, win: { id: "w" }, fullId: id + "/w", w: { id },
       cw: { postMessage: m => posted.push(m) }, hello: true, helloAt: 0, seen: 0, stalled: false,
       status: { text: "", live: false }, badge: { count: 0, last: [] }, gate: ph.logGate(), posted };
     h.entries.push(e);
@@ -365,7 +366,7 @@ const kinds = e => e.posted.map(m => m.type);
 
 test("fight and look go to answering, open frames only", () => {
   const { h, ent } = feedHost();
-  const live = ent("a.live", ["fight"]), plain = ent("b.plain", []), early = ent("c.early", ["fight"]);
+  const live = ent("a.live", ["fight-live"]), plain = ent("b.plain", []), early = ent("c.early", ["fight-live"]);
   early.hello = false;
   h.fight({ n: 2 });
   h.look({ theme: "b" });
@@ -375,9 +376,55 @@ test("fight and look go to answering, open frames only", () => {
   assert.deepStrictEqual(kinds(early), [], "before hello, nothing (hello gets the current state)");
 });
 
+test("fight feed: plain fight plugins get it 3 s late, fight-live and built-in ones live", () => {
+  const { h, ent } = feedHost();
+  const realNow = Date.now;
+  let t = 1000000;
+  Date.now = () => t;
+  try {
+    const live = ent("a.live", ["fight-live"]), both = ent("d.both", ["fight", "fight-live"]);
+    const built = ent("b.built", ["fight"], null);
+    built.plugin.bundled = true;
+    const late = ent("c.late", ["fight"]), unv = ent("e.unv", ["fight"], "unverified");
+    h.fight({ n: 1 });
+    for (const e of [live, both, built]) assert.deepStrictEqual(e.posted.map(m => m.feed), [{ n: 1 }], e.plugin.id + " live");
+    assert.deepStrictEqual(kinds(late), [], "verified, but only fight: nothing yet");
+    assert.deepStrictEqual(kinds(unv), []);
+    t += 1500; h.fight({ n: 2 });
+    assert.deepStrictEqual(kinds(late), [], "1.5 s: still nothing");
+    t += 1500; h.fight({ n: 3 });
+    assert.deepStrictEqual(late.posted.map(m => m.feed), [{ n: 1 }], "3 s later: the feed from 3 s ago");
+    assert.deepStrictEqual(unv.posted.map(m => m.feed), [{ n: 1 }]);
+    t += 1600; h.flushLag(t);
+    assert.deepStrictEqual(late.posted.map(m => m.feed), [{ n: 1 }, { n: 2 }],
+      "with no new feed (the fight ended), the held ones still arrive");
+    // A late plugin's (re)load gets the late feed, not the live one.
+    late.posted.length = 0;
+    h.env.feed = () => ({ n: 9 });
+    h.handle(late, { axidps: 1, type: "hello" });
+    assert.deepStrictEqual(late.posted.filter(m => m.type === "fight").map(m => m.feed), [{ n: 2 }]);
+  } finally {
+    Date.now = realNow;
+    if (h.lagTimer) clearTimeout(h.lagTimer);
+  }
+});
+
+test("fight feed: nothing is held when every fight plugin is live", () => {
+  const { h, ent } = feedHost();
+  ent("a.ok", ["fight-live"]);
+  ent("b.other", ["squad"], "unverified");
+  h.fight({ n: 1 });
+  assert.strictEqual((h.lagQ || []).length, 0);
+});
+
+test("fight-live: a deeper permission, and the card says it once", () => {
+  assert.deepStrictEqual(ph.permissionLines({ permissions: ["fight", "fight-live"] }), ["Reads your fight data as it happens"]);
+  assert.deepStrictEqual(ph.permissionLines({ permissions: ["fight"] }), ["Reads your fight data, 3 seconds late"]);
+});
+
 test("a stalled frame gets nothing until it answers, then only the latest feed and look", () => {
   const { h, state, ent } = feedHost();
-  const hung = ent("a.hung", ["fight"]);
+  const hung = ent("a.hung", ["fight-live"]);
   hung.stalled = true;
   for (let i = 0; i < 50; i++) { state.feed = { n: i }; h.fight(state.feed); h.look({ theme: "t" + i }); }
   assert.deepStrictEqual(kinds(hung), [], "nothing piles up in a hung frame");
@@ -396,7 +443,7 @@ test("a stalled frame gets nothing until it answers, then only the latest feed a
 
 test("a closed window's frame catches up when it opens", () => {
   const { h, state, ent } = feedHost();
-  const e = ent("a.closed", ["fight"]);
+  const e = ent("a.closed", ["fight-live"]);
   state.closed.add(e.w);
   h.fight({ n: 5 });
   h.look({ theme: "x" });
@@ -413,7 +460,7 @@ test("a closed window's frame catches up when it opens", () => {
 
 test("a frame that stalls while closed and never changed gets nothing extra", () => {
   const { h, ent } = feedHost();
-  const e = ent("a.quiet", ["fight"]);
+  const e = ent("a.quiet", ["fight-live"]);
   e.stalled = true;
   h.handle(e, { axidps: 1, type: "pong", n: 1 });
   assert.deepStrictEqual(kinds(e), [], "nothing missed, nothing resent");
@@ -431,7 +478,7 @@ test("players_go_to_enemies_plugins", () => {
 test("fight_only_never_sees_around", () => {
   const { h, state, ent } = feedHost();
   state.feed = { n: 1, around: { players: [1] } };
-  const e = ent("a.fightonly", ["fight"]);
+  const e = ent("a.fightonly", ["fight-live"]);
   h.fight(state.feed);
   h.handle(e, { axidps: 1, type: "hello" });
   e.stalled = true;
@@ -467,7 +514,7 @@ test("squad goes to squad plugins only, and never in the fight feed", () => {
   const { h, state, ent } = feedHost();
   state.feed = { n: 1, around: { players: [1] }, squad: { members: [{ account: ":A.1" }] } };
   const sq = ent("a.squad", ["squad"]);
-  const f = ent("a.fight", ["fight"]);
+  const f = ent("a.fight", ["fight-live"]);
   const en = ent("a.enemies", ["enemies"]);
   h.fight(state.feed);
   assert.deepStrictEqual(kinds(sq), ["squad"]);
@@ -495,7 +542,7 @@ test("a hidden squad frame catches up on the latest squad", () => {
 
 test("combat events go to combat frames once each, by seq, open or not", () => {
   const { h, state, ent } = feedHost();
-  const c = ent("a.combat", ["combat"]), f = ent("a.fight", ["fight"]);
+  const c = ent("a.combat", ["combat"]), f = ent("a.fight", ["fight-live"]);
   state.closed.add(c.w);
   const ev = seq => ({ seq, t: seq, type: "strike", src: 1, dst: 2 });
   h.combat({ run: 7, first: 1, last: 2, events: [ev(1), ev(2)], agents: { 1: { kind: "squad" } }, skills: {} });
@@ -540,7 +587,7 @@ test("logs go to logs plugins without their paths, when the list changes", () =>
   const { h, state, ent } = feedHost();
   const log = { name: "a.zevtc", path: "/home/x/a.zevtc", size: 5, end: 9, duration_ms: 1, map: 38 };
   state.feed = { n: 1, logs: [log], log_dir: "/home/x/logs" };
-  const l = ent("a.logs", ["logs"]), f = ent("a.fight", ["fight"]);
+  const l = ent("a.logs", ["logs"]), f = ent("a.fight", ["fight-live"]);
   state.closed.add(l.w);
   h.fight(state.feed);
   assert.deepStrictEqual(kinds(l), ["logs"], "closed windows hear of new logs too");
@@ -580,7 +627,7 @@ test("position: the pose to position frames, squad mates only with squad too", (
 
 test("game: the game state to game frames only, once per change, and on hello", () => {
   const { h, state, ent } = feedHost();
-  const g = ent("a.g", ["game"]), other = ent("a.o", ["fight"]);
+  const g = ent("a.g", ["game"]), other = ent("a.o", ["fight-live"]);
   const st = { map: 1099, type: 11, mode: "wvw", in_world: true, map_open: false, typing: false, combat: true, mount: 0 };
   h.game(st);
   h.game(Object.assign({}, st));
@@ -603,7 +650,7 @@ test("game: the game state to game frames only, once per change, and on hello", 
 
 test("wvw: objective owners to wvw frames only, once per change, never in the fight feed", () => {
   const { h, state, ent } = feedHost();
-  const w = ent("a.w", ["wvw"]), f = ent("a.f", ["fight"]);
+  const w = ent("a.w", ["wvw"]), f = ent("a.f", ["fight-live"]);
   const wvw = { map: 38, objectives: [{ id: "38-6", owner: "red", team: 708, progress: 3, flipped_at: 1700000000000 }] };
   state.feed = { n: 1, wvw };
   h.fight(state.feed);
@@ -677,7 +724,7 @@ test("usesOf: files says it keeps files on the PC, marked deep", () => {
 
 test("build: only to build frames, on change only, null without a character", () => {
   const { h, ent } = feedHost();
-  const b = ent("a.build", ["build"]), other = ent("a.pos", ["position", "fight"]);
+  const b = ent("a.build", ["build"]), other = ent("a.pos", ["position", "fight-live"]);
   const gear = { profession: "Guardian", specializations: [], skills: { heal: 9083 }, weaponSet: "A",
     underwater: false, equipment: [{ slot: "Helm", id: 48079, stats: 1130, upgrades: [], infusions: [] }] };
   h.build(gear);
@@ -710,7 +757,7 @@ test("build: a frame that loads gets the current build, or null before any", () 
   assert.strictEqual(late.posted.length, 0, "before hello, nothing");
   h.handle(late, { axidps: 1, type: "hello" });
   assert.deepStrictEqual(late.posted.filter(m => m.type === "build").map(m => m.build), [{ profession: "Mesmer", equipment: [] }]);
-  const plain = ent("a.plain", ["fight"]);
+  const plain = ent("a.plain", ["fight-live"]);
   plain.hello = false;
   h.handle(plain, { axidps: 1, type: "hello" });
   assert.ok(!kinds(plain).includes("build"));
@@ -732,7 +779,7 @@ test("build: a closed frame catches up on the latest build when it opens", () =>
 
 test("build is a deeper permission with its own card line", () => {
   assert.deepStrictEqual(ph.permissionLines(plugin("x.y", { permissions: ["fight", "build"] })),
-    ["Reads your fight data", "Sees your gear and build"]);
+    ["Reads your fight data, 3 seconds late", "Sees your gear and build"]);
   const s = storePayload([listing("s.gear", { permissions: ["build"] })]);
   assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses, [{ text: "Sees your gear and build.", deep: true, perm: "build" }]);
 });
@@ -810,7 +857,7 @@ test("textures: only plugins with the permission reach the host, and their rules
   const { h, ent } = feedHost();
   const sent = [];
   h.env.toHost = t => sent.push(t);
-  const styler = ent("a.tags", ["textures"]), other = ent("b.meter", ["fight"]);
+  const styler = ent("a.tags", ["textures"]), other = ent("b.meter", ["fight-live"]);
   h.handle(other, { axidps: 1, type: "textures", rules: [{ target: "target" }] });
   assert.strictEqual(sent.length, 1);
   assert.match(sent[0], /without the textures permission/);
@@ -879,12 +926,12 @@ test("storeModel rows: trust, uses sentence, action and note", () => {
   ]);
   const c = Object.fromEntries(ph.storeModel(s, "").cards.map(x => [x.id, x]));
   assert.strictEqual(c["v.ok"].trust, "verified");
-  assert.deepStrictEqual(c["v.ok"].uses, [{ text: "Reads your fight data.", deep: false, perm: "fight" },
+  assert.deepStrictEqual(c["v.ok"].uses, [{ text: "Reads your fight data, 3 seconds late.", deep: false, perm: "fight" },
     { text: "Talks to api.example.com.", deep: false, perm: "net" }]);
   assert.strictEqual(c["v.ok"].action, "install");
   assert.strictEqual(c["v.ok"].note, "");
   assert.strictEqual(c["u.new"].trust, "unverified");
-  assert.deepStrictEqual(c["u.new"].uses.map(u => u.text), ["Reads your fight data.", "A newer version is waiting for review."]);
+  assert.deepStrictEqual(c["u.new"].uses.map(u => u.text), ["Reads your fight data, 3 seconds late.", "A newer version is waiting for review."]);
   assert.strictEqual(c["u.new"].note, "");
   assert.strictEqual(c["i.have"].action, "installed");
   assert.strictEqual(c["i.old"].action, "update");
@@ -915,7 +962,7 @@ test("storeModel rows: trust, uses sentence, action and note", () => {
 test("storeModel uses sentence: deeper permissions are marked, network hosts named", () => {
   const s = storePayload([listing("d.eep", { permissions: ["fight", "textures", "squad"], network: ["a.example.com", "b.example.com"] })]);
   assert.deepStrictEqual(ph.storeModel(s, "").cards[0].uses, [
-    { text: "Reads your fight data.", deep: false, perm: "fight" },
+    { text: "Reads your fight data, 3 seconds late.", deep: false, perm: "fight" },
     { text: "Changes how the game's icons look (commander tags, markers, targets).", deep: true, perm: "textures" },
     { text: "Reads your squad and party.", deep: false, perm: "squad" },
     { text: "Talks to a.example.com and b.example.com.", deep: false, perm: "net" },
@@ -1452,7 +1499,7 @@ test("outline: only a bundled plugin naming the permission reaches the host; dro
   const sent = [];
   h.env.toHost = t => sent.push(t);
   const player = ent("x.outline", ["outline"]);
-  const named = ent("axidps.other", ["fight"]); named.plugin.bundled = true;
+  const named = ent("axidps.other", ["fight-live"]); named.plugin.bundled = true;
   const real = ent("axidps.outline", ["outline"]); real.plugin.bundled = true;
   h.handle(player, { axidps: 1, type: "outline", settings: { on: true } });
   h.handle(named, { axidps: 1, type: "outline", settings: { on: true } });
@@ -1967,7 +2014,7 @@ test("cursors: only a bundled plugin naming the permission reaches the host", ()
 test("cursorsState reaches only frames with the permission, and frames that load later", () => {
   const { h, ent } = feedHost();
   const real = ent("axidps.cursors", ["cursors"]); real.plugin.bundled = true;
-  const other = ent("axidps.perf", ["fight"]); other.plugin.bundled = true;
+  const other = ent("axidps.perf", ["fight-live"]); other.plugin.bundled = true;
   const player = ent("x.cursors", ["cursors"]);
   h.cursorsState({ files: [], game: [] });
   assert.deepStrictEqual(real.posted.filter(m => m.type === "cursors").map(m => m.state), [{ files: [], game: [] }]);
@@ -1998,7 +2045,7 @@ test("cursors: dropping the plugin's last frame turns the replacements off", () 
   h.drop(real);
   assert.deepStrictEqual(JSON.parse(sent[sent.length - 1]), { cursors: { pick: { set: "game", colour: null, size: 48 } } });
   // A plugin that never set any sends nothing.
-  const other = ent("axidps.perf", ["fight"]); other.plugin.bundled = true;
+  const other = ent("axidps.perf", ["fight-live"]); other.plugin.bundled = true;
   const n = sent.length;
   h.drop(other);
   assert.strictEqual(sent.length, n);
@@ -2187,6 +2234,28 @@ test("toast, sound and copy: checked, rate-limited per plugin, and switched off 
   assert.deepStrictEqual(a.posted.filter(m => m.type === "copied").map(m => [m.n, m.ok]), [[7, true], [8, false]]);
 });
 
+test("toast and sound: dropped while the player is in a fight", () => {
+  const { h, ent } = feedHost();
+  const toasts = [], sent = [];
+  h.env.toast = t => toasts.push(t);
+  h.env.toHost = t => sent.push(JSON.parse(t));
+  h.notifyAt = new Map();
+  const a = ent("a.a", []);
+  const msg = (type, o) => Object.assign({ axidps: 1, type }, o);
+  h.fight({ state: "fight", past: null });
+  h.handle(a, msg("toast", { text: "Stability down" }));
+  h.handle(a, msg("sound", { name: "alert" }));
+  assert.strictEqual(toasts.length + sent.length, 0);
+  h.fight({ state: "last", past: 12 });
+  h.handle(a, msg("toast", { text: "still fighting" }));
+  assert.strictEqual(toasts.length, 0, "looking back at an old fight doesn't end this one");
+  h.fight({ state: "last", past: null });
+  h.handle(a, msg("toast", { text: "Upload finished" }));
+  h.handle(a, msg("sound", { name: "done" }));
+  assert.deepStrictEqual(toasts.map(t => t.text), ["Upload finished"]);
+  assert.strictEqual(sent.length, 1);
+});
+
 test("channels: only between plugins that both name the channel, rate-limited, shown on the card", () => {
   const { h, ent } = feedHost();
   h.channelAt = new Map();
@@ -2217,7 +2286,7 @@ test("gw2api: a token ask goes to the host only with the permission, and the ans
   const sent = [];
   h.env.toHost = t => sent.push(JSON.parse(t));
   h.tokens = new Map();
-  const a = ent("a.a", ["gw2api"]), b = ent("b.b", ["fight"]);
+  const a = ent("a.a", ["gw2api"]), b = ent("b.b", ["fight-live"]);
   const msg = { axidps: 1, type: "gw2token", n: 5 };
   assert.ok(ph.accept(msg));
   h.handle(b, msg);
@@ -2412,7 +2481,7 @@ test("files: asks go to the host only with the permission, with the plugin and n
   const { h, ent } = feedHost();
   const sent = [];
   h.env.toHost = t => sent.push(JSON.parse(t));
-  const a = ent("a.a", ["files"]), b = ent("b.b", ["files"]), c = ent("c.c", ["fight"]);
+  const a = ent("a.a", ["files"]), b = ent("b.b", ["files"]), c = ent("c.c", ["fight-live"]);
   a.plugin.network = ["github.com"];
   const msg = o => Object.assign({ axidps: 1, type: "files", n: 3, op: "list", path: "" }, o);
   assert.ok(ph.accept(msg()));
@@ -2508,7 +2577,7 @@ test("layer: without world the frame gets the error and nothing reaches the host
   const { h, ent } = feedHost();
   const sent = [];
   h.env.toHost = t => sent.push(JSON.parse(t));
-  const c = ent("c.c", ["fight"]);
+  const c = ent("c.c", ["fight-live"]);
   h.handle(c, layerMsg({ n: 4 }));
   h.handle(c, layerMsg({ n: 5, op: "hide", ids: [1] }));
   assert.deepStrictEqual(c.posted.filter(m => m.type === "layer").map(m => [m.n, m.error]), [[4, "no world permission"], [5, "no world permission"]]);

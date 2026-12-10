@@ -2,7 +2,8 @@
 
 This guide is for people who want to add their own windows to the axidps overlay. It covers
 how to build and test a plugin, the manifest and the limits. The [API reference](api.md) and
-[Permissions and trust](permissions.md) have the rest.
+[Permissions and trust](permissions.md) have the rest. Before you start, read the
+[AxiDPS tenets](../tenets.md): what a plugin may and may not do in a fight.
 The example plugin in [`example/`](example/) is walked through below. The bundled Performance
 window in `apps/axidps-overlay/plugins/` is a plugin too, built on the same public API.
 

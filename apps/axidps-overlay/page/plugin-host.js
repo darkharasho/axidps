@@ -12,13 +12,16 @@
   const MAX_TEXT = 80;
   const MAX_SETTINGS = 16384;
   const PING_MS = 2000, STALL_MS = 5000;
+  // How late a plugin no review has cleared gets the fight feed, and the trust levels that get it
+  // live (see host.liveFight).
+  const FIGHT_LAG_MS = 3000;
   const DEFAULT_SIZE = [240, 120];
   // Fight, Timeline and Healing were bundled plugins for a while; they are built in again.
   const MIGRATE = {"axidps.fight/fight": "fight", "axidps.timeline/timeline": "timeline",
     "axidps.healing/healing": "healing"};
   const ICONS = ["chart", "users", "shield", "swords", "activity", "x", "grid", "layers", "sliders", "plug",
     "download", "columns", "plus"];
-  const PERMISSION_TEXT = {fight: "Reads your fight data", world: "Draws over the game world",
+  const PERMISSION_TEXT = {fight: "Reads your fight data, 3 seconds late", "fight-live": "Reads your fight data as it happens", world: "Draws over the game world",
     position: "Reads your position and camera", squad: "Reads your squad and party",
     game: "Knows your map, game mode, character name and instance",
     wvw: "Knows who owns each WvW objective on your map and when it flipped, your team's tactics and your supply",
@@ -250,11 +253,13 @@
     return (Array.isArray(p && p.gw2api) ? p.gw2api : []).filter(g => GW2_SCOPES.includes(g));
   }
 
+  // The permissions a card names a line for: `fight` goes unsaid beside `fight-live`, which covers it.
+  const shownPerms = perms => perms.filter(k => own(PERMISSION_TEXT, k) && !(k === "fight" && perms.includes("fight-live")));
   // What a plugin asks for, in the player's words.
   function permissionLines(p) {
     const perms = Array.isArray(p && p.permissions) ? p.permissions : [];
     const net = Array.isArray(p && p.network) ? p.network : [];
-    return perms.filter(x => own(PERMISSION_TEXT, x)).map(x => PERMISSION_TEXT[x])
+    return shownPerms(perms).map(x => PERMISSION_TEXT[x])
       .concat(combosOf(perms).map(c => c.text))
       .concat(net.filter(x => typeof x === "string").map(h => "Talks to " + h))
       .concat(channelsOf(p).length ? ["Shares messages with other plugins on " + andList(channelsOf(p))] : [])
@@ -457,7 +462,7 @@
     error: "The plugin store sent a list that didn't check out. This is the last good one.",
   };
   // Permissions that need verification (`fight`, `squad` and `game` are basic): marked in the Store.
-  const DEEPER = ["world", "position", "enemies", "textures", "combat", "logs", "build", "files"];
+  const DEEPER = ["fight-live", "world", "position", "enemies", "textures", "combat", "logs", "build", "files"];
   const STORE_FILTERS = ["all", "installed", "updates"];
   const EMPTY_FILTER = {installed: "Nothing installed from the store yet.", updates: "Everything is up to date."};
   // The same, while a search is on: the filter isn't empty, the search just has no hits in it.
@@ -474,7 +479,7 @@
     const perms = Array.isArray(x && x.permissions) ? x.permissions : [];
     const net = Array.isArray(x && x.network) ? x.network.filter(h => typeof h === "string") : [];
     // perm: what the line is about (a permission, or combo, net, gw2api, channels), for its icon.
-    const out = perms.filter(k => own(PERMISSION_TEXT, k))
+    const out = shownPerms(perms)
       .map(k => ({text: PERMISSION_TEXT[k] + ".", deep: DEEPER.includes(k), perm: k}));
     for (const c of combosOf(perms)) out.push({text: c.text + ".", deep: c.all.some(k => DEEPER.includes(k)), perm: "combo"});
     if (net.length) out.push({text: `Talks to ${andList(net.map(h => h.slice(0, MAX_TEXT)))}.`, deep: false, perm: "net"});
@@ -1951,7 +1956,44 @@
     },
     // Whether a plugin may read WvW objective owners and flips (the feed's `wvw`).
     hasWvw(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("wvw"); },
-    hasFight(ent) { return Array.isArray(ent.plugin.permissions) && ent.plugin.permissions.includes("fight"); },
+    hasFight(ent) {
+      const p = ent.plugin.permissions;
+      return Array.isArray(p) && (p.includes("fight") || p.includes("fight-live"));
+    },
+    // Whether a plugin gets the fight feed as it happens: built-in plugins, and ones with the
+    // deeper `fight-live` (a plugin only loads once its trust grants its deeper permissions). With
+    // only `fight` it comes FIGHT_LAG_MS late, like arcdps's delayed API, so it can't be turned into
+    // a prompt to act mid-fight (the AxiDPS tenets).
+    liveFight(ent) {
+      const p = ent.plugin || {};
+      return p.bundled === true || (Array.isArray(p.permissions) && p.permissions.includes("fight-live"));
+    },
+    // The fight feed to give `ent` now: the live one, or the one from FIGHT_LAG_MS ago
+    // (undefined until there is one that old).
+    fightFor(ent, sp) { return this.liveFight(ent) ? sp.fight : this.lagged; },
+    // Holds each fight feed for FIGHT_LAG_MS, then hands it to the late plugins.
+    lagFight(fight, now) {
+      (this.lagQ || (this.lagQ = [])).push({at: now, fight});
+      this.flushLag(now);
+    },
+    flushLag(now) {
+      const q = this.lagQ || [];
+      let moved = false;
+      while (q.length && now - q[0].at >= FIGHT_LAG_MS) { this.lagged = q.shift().fight; moved = true; }
+      if (moved) {
+        for (const ent of this.entries) {
+          if (!ent.hello || !this.hasFight(ent) || this.liveFight(ent)) continue;
+          if (this.fed(ent)) this.post(ent, "fight", {feed: this.lagged}); else ent.feedStale = true;
+        }
+      }
+      if (this.lagTimer) { clearTimeout(this.lagTimer); this.lagTimer = 0; }
+      if (q.length) {
+        // Feeds stop coming once a fight ends: the timer delivers the last ones anyway.
+        this.lagTimer = setTimeout(() => { this.lagTimer = 0; this.flushLag(Date.now()); },
+          Math.max(0, q[0].at + FIGHT_LAG_MS - now));
+        if (this.lagTimer && this.lagTimer.unref) this.lagTimer.unref();
+      }
+    },
     // A window in trouble (not responding, or developer mode's error count) shows its title bar
     // even when the player hid it, so the warning isn't lost.
     showTrouble(ent) {
@@ -2036,7 +2078,7 @@
           // A pop-up's document starts hidden: a reload never leaves an old card up.
           if (ent.win && ent.win.popup === true) { ent.popPos = null; this.popupShown(ent, false); }
           const sp = this.split(env.feed());
-          if (this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
+          if (this.hasFight(ent) && this.fightFor(ent, sp) !== undefined) this.post(ent, "fight", {feed: this.fightFor(ent, sp)});
           if (this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
           if (this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
           if (this.hasPosition(ent) && this.lastPose) this.post(ent, "position", {position: this.positionFor(ent)});
@@ -2078,12 +2120,15 @@
           break;
         }
         case "toast": {
+          // Not during a fight: a notice or sound then would be a prompt to act (docs/tenets.md).
+          if (this.inCombat) break;
           const saved = env.saved();
           if (!notifyAllowed(saved, ent.plugin.id, "toast") || !notifyGate(this.notifyAt, ent.plugin.id, "toast", Date.now())) break;
           if (env.toast) env.toast({plugin: String(ent.plugin.name || ent.plugin.id).slice(0, MAX_TEXT), text: m.text.trim(), kind: m.kind || "info"});
           break;
         }
         case "sound": {
+          if (this.inCombat) break;
           const saved = env.saved();
           if (!notifyAllowed(saved, ent.plugin.id, "sound") || !notifyGate(this.notifyAt, ent.plugin.id, "sound", Date.now())) break;
           const volume = typeof saved.pluginVolume === "number" ? Math.max(0, Math.min(100, Math.round(saved.pluginVolume))) : 60;
@@ -2425,7 +2470,7 @@
       if ((ent.feedStale && this.hasFight(ent)) || (ent.playersStale && this.hasPlayers(ent))
           || (ent.squadStale && this.hasSquad(ent))) {
         const sp = this.split(this.env.feed());
-        if (ent.feedStale && this.hasFight(ent)) this.post(ent, "fight", {feed: sp.fight});
+        if (ent.feedStale && this.hasFight(ent) && this.fightFor(ent, sp) !== undefined) this.post(ent, "fight", {feed: this.fightFor(ent, sp)});
         if (ent.playersStale && this.hasPlayers(ent)) this.post(ent, "players", {players: sp.players});
         if (ent.squadStale && this.hasSquad(ent)) this.post(ent, "squad", {squad: sp.squad});
       }
@@ -2458,11 +2503,14 @@
         if (this.world && Object.keys(this.world).length) this.syncWorld();
       }
       // `wvw` only when it changed: the feed is rewritten for fight numbers many times a second.
+      // Whether the player is in a fight now. A look back at an ended fight (`past`) says nothing about now.
+      if (sp.fight && !sp.fight.past) this.inCombat = sp.fight.state === "fight";
       const wvwKey = JSON.stringify(sp.wvw), wvwNew = wvwKey !== this.lastWvwKey;
       this.lastWvwKey = wvwKey;
+      if (this.entries.some(e => this.hasFight(e) && !this.liveFight(e))) this.lagFight(sp.fight, Date.now());
       for (const ent of this.entries) {
         if (!ent.hello) continue;
-        if (this.hasFight(ent)) {
+        if (this.hasFight(ent) && this.liveFight(ent)) {
           if (this.fed(ent)) this.post(ent, "fight", {feed: sp.fight}); else ent.feedStale = true;
         }
         if (this.hasPlayers(ent)) {

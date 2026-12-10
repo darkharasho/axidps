@@ -4896,7 +4896,7 @@ const packFamiliesOf = id => axidpsThemes.packFamilies(id, packFontList);
 // the on/off switch), its windows and its windows' settings. bot: its hotkeys, its notices and
 // sounds, what it can see, the store link and details, and Remove.
 // The icon beside each line of What it can see (plugin-host usesOf's perm).
-const PERM_ICON = {fight: "swords", combat: "swords", squad: "users", combo: "users", position: "crosshair", world: "globe",
+const PERM_ICON = {fight: "swords", "fight-live": "swords", combat: "swords", squad: "users", combo: "users", position: "crosshair", world: "globe",
   game: "map", wvw: "castle", gw2api: "key-round", logs: "list", files: "download", build: "hammer", enemies: "eye",
   textures: "palette", outline: "scan-face", cursors: "mouse-pointer-2", net: "globe", channels: "radio"};
 // A plugin's trust as the mockup shows it after its version: Comes with AxiDPS, Reviewed, or Not reviewed yet.

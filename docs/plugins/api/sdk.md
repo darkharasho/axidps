@@ -206,6 +206,11 @@ Text fields need axidps 1.1.0 or later; an older one sends no keys.
 None of these needs a permission. axidps draws and plays them itself, so a plugin can't make one
 look like it came from the game or from axidps.
 
+Use notices and sounds for the plugin's own events (an upload finished, a recap is ready), never
+for something that happened in the fight, such as a boon dropping or an enemy casting. That
+would tell the player to act, which the [AxiDPS tenets](../../tenets.md) rule out. axidps holds
+to this itself: while you're in a fight, notices and sounds from plugins are dropped.
+
 - **`axidps.toast(text, kind)`** shows a short notice (at most 140 characters) at the top of
   the screen, under the target bar, with your plugin's name above it. `kind` is `"info"`
   (default), `"good"` or `"bad"`, which colours its edge. It stays about 5 seconds (8 for

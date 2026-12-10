@@ -141,13 +141,14 @@ pub enum Level {
     Privileged,
 }
 
-/// The permission table: `fight`, `squad`, `game` and `gw2api` are basic; most of the rest need verification;
+/// The permission table: `fight`, `squad`, `game` and `gw2api` are basic; most of the rest need verification
+/// (`fight-live`: the fight feed as it happens; with only `fight` it comes 3 s late);
 /// `outline` and `cursors` are privileged (built-in plugins only).
 pub fn level(name: &str) -> Option<Level> {
     match name {
         // gw2api: a one-hour, read-only subtoken limited to the scopes on the plugin's card.
         "fight" | "squad" | "game" | "gw2api" | "wvw" => Some(Level::Basic),
-        "world" | "position" | "enemies" | "textures" | "combat" | "logs" | "build" | "files" => Some(Level::Deeper),
+        "fight-live" | "world" | "position" | "enemies" | "textures" | "combat" | "logs" | "build" | "files" => Some(Level::Deeper),
         "outline" | "cursors" => Some(Level::Privileged),
         _ => None,
     }
@@ -1049,6 +1050,7 @@ mod tests {
     fn game_is_basic() {
         assert_eq!(level("game"), Some(Level::Basic));
         assert_eq!(level("wvw"), Some(Level::Basic));
+        assert_eq!(level("fight-live"), Some(Level::Deeper));
         let m = problems(
             br#"{"id":"a.b","name":"n","version":"1.0.0","api":1,"permissions":["game"],"windows":[{"id":"w","title":"t","entry":"a.html"}]}"#,
             Path::new("/nonexistent"),
