@@ -117,8 +117,9 @@ In a PvP match (not the Heart of the Mists lobby), a fight is the whole match:
 - The log is a map log. As in WvW logs, only your squad (or party) is named; teammates and
   enemies are listed by their specialization.
 
-To hide every window but the hub during a match, switch on **Hide in PvP matches** in the hub's
-Windows settings.
+To hide every window but the hub during a match, make a profile with no windows and turn on its
+PvP button (see [Profiles](overlay.md#profiles)). If you had **Hide in PvP matches** on, AxiDPS
+made that profile for you.
 
 ## What the logs hold
 
