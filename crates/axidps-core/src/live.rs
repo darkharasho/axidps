@@ -17,6 +17,7 @@ use crate::buffs::{
     STACK_RESET,
 };
 use crate::condi::GameMode;
+use crate::encounters::Encounter;
 use crate::live_condi::Estimator;
 use crate::processor::{FightOutcome, Processor};
 use crate::registry::Registry;
@@ -647,6 +648,12 @@ pub struct LiveStats {
     rewind: Option<Rewind>,
     /// The last exit while the fight waits for the squad to come back: its clock stays there.
     waiting: Option<u64>,
+    /// The encounter of the boss log recording (`None` for a map log, and out of fights).
+    boss: Option<&'static Encounter>,
+    /// The squad (or a pet) has damaged one of `boss`'s targets this fight: only damage to the
+    /// targets counts from then on. Some encounters' targets are never damaged by the squad
+    /// (River of Souls, Escort, ...), so until then everything counts.
+    boss_hit: bool,
 }
 
 /// The per-fight numbers [`LiveStats`] goes back to when a fight that waited for the squad ends
@@ -786,6 +793,8 @@ impl LiveStats {
             held_cache: None,
             rewind: None,
             waiting: None,
+            boss: None,
+            boss_hit: false,
         }
     }
 
@@ -807,6 +816,11 @@ impl LiveStats {
 
     /// Damage to `dst` is left out by the counting settings (see [`LiveStats::skips`]).
     fn skips_target(&self, reg: &Registry, dst: u32) -> bool {
+        if let Some(e) = self.boss {
+            // A boss log counts damage to the boss only, once the squad has hit it. Damage
+            // counted before that first hit stays counted.
+            return self.boss_hit && !self.is_boss_target(reg, e, dst);
+        }
         let c = self.counting;
         if !self.wvw || (c.wvw_gadgets && c.wvw_npcs) {
             return false;
@@ -818,6 +832,38 @@ impl LiveStats {
             Some(AgentKind::Gadget) => !c.wvw_gadgets,
             Some(AgentKind::Npc) => !c.wvw_npcs,
             _ => false,
+        }
+    }
+
+    /// `id` (or its owner) is one of `e`'s targets.
+    fn is_boss_target(&self, reg: &Registry, e: &Encounter, id: u32) -> bool {
+        let kind = if e.gadget {
+            AgentKind::Gadget
+        } else {
+            AgentKind::Npc
+        };
+        reg.agent(self.owner(id))
+            .is_some_and(|a| a.kind == kind && e.is_target(a.species))
+    }
+
+    /// Note the squad's (or its pets') first damage to a boss target this fight.
+    fn note_boss_hit(&mut self, reg: &Registry, ev: &Event) {
+        let Some(e) = self.boss else { return };
+        if self.boss_hit || self.state != LiveState::Fight {
+            return;
+        }
+        let (src, dst) = match *ev {
+            Event::Strike { src, dst, value, .. }
+            | Event::BuffDamage { src, dst, value, .. }
+            | Event::RelayBuffDamage { src, dst, value, .. }
+                if value > 0 =>
+            {
+                (src, dst)
+            }
+            _ => return,
+        };
+        if src != 0 && reg.is_side(self.owner(src)) && self.is_boss_target(reg, e, dst) {
+            self.boss_hit = true;
         }
     }
 
@@ -985,6 +1031,8 @@ impl LiveStats {
         self.name_cache = None;
         self.rewind = None;
         self.waiting = None;
+        self.boss = None;
+        self.boss_hit = false;
         // The stacks held at the start are the fight's first rows.
         let initial = self.buff_stacks.initial(start_ms);
         self.feed_boons(start_ms, initial);
@@ -1034,6 +1082,8 @@ impl LiveStats {
             self.rewind_to(r);
         }
         self.waiting = None;
+        self.boss = None;
+        self.boss_hit = false;
         self.now_ms = end_ms.max(self.start_ms);
         self.tick_boons(reg);
         // Nothing more can cover a quiet sharer's last estimates.
@@ -1870,6 +1920,7 @@ impl LiveStats {
                     self.roster_pov = Some(id);
                 }
                 self.begin(start, p.map_id().unwrap_or(0));
+                self.boss = p.encounter();
                 self.estimator = Some(Estimator::new(
                     p.buff_stacks(),
                     p.condi_known(),
@@ -1952,6 +2003,7 @@ impl LiveStats {
         if let Some(ev) = ev
             && let Some(t) = time
         {
+            self.note_boss_hit(p.registry(), &ev);
             if self.skips(p.registry(), &ev) {
                 self.track_masters(&ev);
                 self.track_relay_combat(&ev);
@@ -6032,5 +6084,121 @@ mod tests {
         assert!(!write_feed(&mut w, &mut l, &extras(&a), None, &p, soon, 0, false).unwrap());
         assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, soon, 0, true).unwrap());
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// The golem boss (an encounter on map 1154) and an add next to it.
+    const BOSS: u32 = 500;
+    const ADD: u32 = 600;
+
+    /// A PvE instance with squad players 1..=`n` (1 the POV), the golem boss and an add.
+    fn pve_world(p: &mut Processor, l: &mut LiveStats, n: u32) {
+        let map = Event::Map {
+            map_id: 1154,
+            map_type: 4,
+            shard: 0,
+            gw2_build: 1,
+        };
+        run(p, l, Step::Push(0, map));
+        let mut evs = Vec::new();
+        for id in 1..=n {
+            evs.extend(squad_events(id, 1));
+        }
+        evs.push(Event::Pov { id: 1 });
+        for (id, species) in [(BOSS, 16199), (ADD, 1)] {
+            evs.push(Event::AgentAdd {
+                id,
+                kind: AgentKind::Npc,
+                prof: 0,
+                elite: 0,
+                species,
+                team: 3,
+                subgroup: 0,
+                wvw_rank: 0,
+                wvw_rank_def: 0,
+            });
+        }
+        for e in evs {
+            run(p, l, Step::Push(0, e));
+        }
+    }
+
+    fn damage_of(p: &Processor, l: &mut LiveStats, name: &str) -> Value {
+        let v = l.snapshot(p.registry(), 0);
+        player(&v, name).unwrap()["damage"].clone()
+    }
+
+    /// In a boss log a pet's hits on the boss count for its owner; hits on adds don't.
+    #[test]
+    fn boss_damage_counts_pets_not_adds() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        let pet = Event::AgentMaster { id: PET, master: 1 };
+        run(&mut p, &mut l, Step::Push(0, pet));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+        run(&mut p, &mut l, Step::Push(1100, strike(PET, BOSS, 40, 0)));
+        run(&mut p, &mut l, Step::Push(1200, strike(1, ADD, 1000, 0)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 140);
+    }
+
+    /// Trash before the boss is its own map log; the boss pull starts the meter over.
+    #[test]
+    fn trash_then_boss_restarts_the_meter() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 6);
+        let enter = Event::Combat {
+            id: 1,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(0, enter));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, ADD, 1000, 0)));
+        assert!(p.recording() && p.encounter().is_none());
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 1000);
+        run(&mut p, &mut l, Step::Push(5000, strike(1, BOSS, 100, 0)));
+        assert!(p.encounter().is_some());
+        run(&mut p, &mut l, Step::Tick(6000));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 100);
+    }
+
+    /// A PvE map log (no boss) counts damage to anything, as before.
+    #[test]
+    fn map_logs_count_everything() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        let enter = Event::Combat {
+            id: 1,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(1000, enter));
+        run(&mut p, &mut l, Step::Push(1500, strike(1, ADD, 1000, 0)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert!(p.recording() && p.encounter().is_none());
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 1000);
+    }
+
+    /// Until the squad first hits a boss target (some encounters' targets are never hit),
+    /// everything counts; from then on only the targets do, and what was counted stays.
+    #[test]
+    fn boss_meter_counts_all_until_the_first_boss_hit() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        let enter = Event::Combat {
+            id: BOSS,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(1000, enter));
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+        run(&mut p, &mut l, Step::Push(1100, strike(1, ADD, 1000, 0)));
+        run(&mut p, &mut l, Step::Tick(1200));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 1000);
+        run(&mut p, &mut l, Step::Push(1300, strike(1, BOSS, 100, 0)));
+        run(&mut p, &mut l, Step::Push(1400, strike(1, ADD, 500, 0)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 1100);
     }
 }
