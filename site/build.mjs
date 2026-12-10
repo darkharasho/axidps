@@ -38,6 +38,7 @@ const SECTIONS = [
     {file: "plugins/api/game-feeds.md", url: "/docs/plugins/api/game-feeds/", nav: "Game feeds", sub: true},
     {file: "plugins/api/hotkeys-channels-gw2api.md", url: "/docs/plugins/api/hotkeys-channels-gw2api/", nav: "Hotkeys, channels, GW2 API", sub: true},
     {file: "plugins/api/world-and-files.md", url: "/docs/plugins/api/world-and-files/", nav: "Icons, world and files", sub: true},
+    {file: "plugins/icons.md", url: "/docs/plugins/icons/", nav: "Plugin icons", sub: true},
     {file: "plugins/api/theming.md", url: "/docs/plugins/api/theming/", nav: "Theming", sub: true},
     {file: "plugins/api/protocol.md", url: "/docs/plugins/api/protocol/", nav: "Wire protocol", sub: true},
     {file: "plugins/permissions.md", url: "/docs/plugins/permissions/", nav: "Permissions and trust"},
