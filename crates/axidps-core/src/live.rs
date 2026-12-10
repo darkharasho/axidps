@@ -818,8 +818,15 @@ impl LiveStats {
     fn skips_target(&self, reg: &Registry, dst: u32) -> bool {
         if let Some(e) = self.boss {
             // A boss log counts damage to the boss only, once the squad has hit it. Damage
-            // counted before that first hit stays counted.
-            return self.boss_hit && !self.is_boss_target(reg, e, dst);
+            // counted before that first hit stays counted. Only NPCs and gadgets that aren't
+            // targets are left out: hits on players (and what they own) still count as taken.
+            // The meter is the boss view (arcdps's target view), so the strike-derived columns
+            // (downs, kills, CC, breakbar) on adds are left out with their damage.
+            if !self.boss_hit || self.is_boss_target(reg, e, dst) {
+                return false;
+            }
+            let kind = reg.agent(self.owner(dst)).map(|a| a.kind);
+            return matches!(kind, Some(AgentKind::Npc | AgentKind::Gadget));
         }
         let c = self.counting;
         if !self.wvw || (c.wvw_gadgets && c.wvw_npcs) {
@@ -6200,5 +6207,44 @@ mod tests {
         run(&mut p, &mut l, Step::Push(1400, strike(1, ADD, 500, 0)));
         run(&mut p, &mut l, Step::Tick(2000));
         assert_eq!(damage_of(&p, &mut l, "Char 1"), 1100);
+    }
+
+    /// In a boss log the boss's hits and condition ticks on the squad still count as taken.
+    #[test]
+    fn boss_damage_on_the_squad_still_counts_as_taken() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert!(p.encounter().is_some());
+        run(&mut p, &mut l, Step::Push(1100, strike(BOSS, 1, 300, 0)));
+        let tick = Event::BuffDamage {
+            src: BOSS,
+            dst: 1,
+            buff: 736,
+            value: 50,
+            barrier: 0,
+            stacks: 1,
+        };
+        run(&mut p, &mut l, Step::Push(1200, tick));
+        run(&mut p, &mut l, Step::Tick(2000));
+        let v = l.snapshot(p.registry(), 0);
+        let c1 = player(&v, "Char 1").unwrap();
+        assert_eq!(c1["taken"], 350);
+        assert_eq!(c1["damage"], 100);
+    }
+
+    /// A boss log's meter is the boss view: CC on adds isn't counted once the boss was hit.
+    #[test]
+    fn boss_log_ignores_cc_on_adds() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        run(&mut p, &mut l, Step::Push(1100, strike(1, ADD, 0, STRIKE_CC)));
+        run(&mut p, &mut l, Step::Push(1200, strike(1, BOSS, 0, STRIKE_CC)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(player(&v, "Char 1").unwrap()["cc"], 1);
     }
 }
