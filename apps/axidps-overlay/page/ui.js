@@ -554,13 +554,14 @@ function migratePvp() {
   return true;
 }
 // The character being played (the feed's own row), for profiles that switch by character.
-const myChar = () => { const me = ui.live && (ui.live.players || []).find(p => p.me); return me && typeof me.name === "string" ? me.name : ""; };
+// "" while a past fight is shown (PF.liveChar).
+const myChar = () => PF.liveChar(ui.live);
 // Switch by character and game mode (PF.decide), once per change of either. Not while arranging:
 // the change applies when arranging ends (edit(false) calls this again).
 function profileAuto() {
   if (ui.editing) return;
-  const char = myChar(), key = char + "|" + ui.mode;
-  if (key === ui.pfKey) return;
+  const char = myChar(), key = PF.autoKey(char, ui.mode);
+  if (!key || key === ui.pfKey) return;
   ui.pfKey = key;
   const r = PF.decide(saved.profiles || [], {char, mode: ui.mode, active: saved.profile,
     home: saved.profileHome, auto: saved.profileAuto === true});

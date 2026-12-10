@@ -249,7 +249,9 @@ test("home gone: back to a profile with no modes", () => {
   assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "pve", active: "PvP", home: "p9", auto: true}),
     {id: "Main", home: "Main", auto: false});
   const only = [pf("PvP", [], ["pvp"]), pf("WvW", [], ["wvw"])];
-  assert.strictEqual(P.decide(only, {char: "Ann", mode: "pve", active: "PvP", home: "p9", auto: true}), null);
+  assert.deepStrictEqual(P.decide(only, {char: "Ann", mode: "pve", active: "PvP", home: "p9", auto: true}),
+    {id: "WvW", home: "WvW", auto: false}, "never stays in the empty profile");
+  assert.strictEqual(P.decide([pf("PvP", [], ["pvp"])], {char: "Ann", mode: "pve", active: "PvP", home: "", auto: true}), null);
 });
 
 test("describe says when a profile switches in", () => {
@@ -309,4 +311,21 @@ test("off: nothing changes", () => {
   const s = saved();
   assert.strictEqual(P.migratePvpHide(s, ["meter"]), false);
   assert.strictEqual(s.profiles, undefined);
+});
+
+// ---- final review fixes ----
+test("the switch key waits out a missing character and ignores past fights", () => {
+  assert.strictEqual(P.autoKey("Ann", "wvw"), "Ann|wvw");
+  assert.strictEqual(P.autoKey("", "wvw"), "", "a map load drops the own row for a moment");
+  assert.strictEqual(P.liveChar({players: [{name: "Ann", me: true}]}), "Ann");
+  assert.strictEqual(P.liveChar({past: 3, players: [{name: "Alt", me: true}]}), "", "a past fight's recorder isn't you");
+  assert.strictEqual(P.liveChar(null), "");
+});
+
+test("leaving a mode with every profile listing one still leaves the empty profile", () => {
+  const list = [pf("Main", [], ["pve"]), pf("PvP", [], ["pvp"])];
+  assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "wvw", active: "PvP", home: "Main", auto: true}),
+    {id: "Main", home: "Main", auto: false});
+  assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "wvw", active: "PvP", home: "", auto: true}),
+    {id: "Main", home: "Main", auto: false}, "home gone: any other profile");
 });

@@ -99,7 +99,8 @@ const axidpsProfiles = (() => {
   // profile id and store home (saved.profileHome) and auto (saved.profileAuto: the active profile
   // came in by itself). Waits until the character is known, and the mode too when a profile lists
   // one. Nothing matching after an automatic switch goes back home: the home profile if it lists no
-  // modes, else the first profile that lists none (never strands the player in an empty profile).
+  // modes, else the first profile that lists none, else home anyway, else any other profile (never
+  // strands the player in an empty profile).
   function decide(list, {char, mode, active, home, auto}) {
     if (!char) return null;
     if (mode == null && list.some(p => modesOf(p).length)) return null;
@@ -107,8 +108,20 @@ const axidpsProfiles = (() => {
     if (best) return best.id === active ? null : {id: best.id, home: auto ? home : (active || home), auto: true};
     if (!auto) return null;
     const plain = p => p && !modesOf(p).length;
-    const back = list.find(p => p.id === home && plain(p)) || list.find(plain);
+    const back = list.find(p => p.id === home && plain(p)) || list.find(plain) ||
+      list.find(p => p.id === home) || list.find(p => p.id !== active);
     return back && back.id !== active ? {id: back.id, home: back.id, auto: false} : null;
+  }
+
+  // The key profiles switch on: one switch per change of character or mode. "" (wait) while the
+  // character isn't known, as during a map load, so it doesn't count as a change.
+  const autoKey = (char, mode) => char ? char + "|" + mode : "";
+  // The character being played from core's live feed (its own row). "" while a past fight from the
+  // fight picker is shown: that fight's own row is whoever recorded it.
+  function liveChar(live) {
+    if (!isObj(live) || live.past != null) return "";
+    const me = (Array.isArray(live.players) ? live.players : []).find(p => p && p.me);
+    return me && typeof me.name === "string" ? me.name : "";
   }
 
   // The player chose profile `id` by hand: {home, auto} to store. A profile listing a mode never
@@ -301,6 +314,6 @@ const axidpsProfiles = (() => {
     };
   }
 
-  return {MAX, NAME_MAX, KEYS, snapshot, apply, normalize, create, match, decide, useManually, toggleMode, describe, MODES, MODE_NAME, toggleChar, migratePvpHide, cleanName, dropId, exportCode, importCode};
+  return {MAX, NAME_MAX, KEYS, snapshot, apply, normalize, create, match, decide, autoKey, liveChar, useManually, toggleMode, describe, MODES, MODE_NAME, toggleChar, migratePvpHide, cleanName, dropId, exportCode, importCode};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsProfiles;
