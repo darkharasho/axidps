@@ -8,6 +8,7 @@ use crate::buffs::Stacks;
 use crate::casts::Casts;
 use crate::condi::Known;
 use crate::effects::Effects;
+use crate::encounters::{Encounter, by_trigger};
 use crate::live::{Counting, counts_as_wvw};
 use crate::registry::{AgentInfo, Registry, squad_fields};
 use crate::rules::{Trigger, WvwRules};
@@ -70,6 +71,8 @@ pub enum EndReason {
     NoEnemies,
     /// The recording was flushed (shutdown).
     Shutdown,
+    /// A map log closed because a boss log started.
+    Encounter,
 }
 
 impl EndReason {
@@ -84,6 +87,7 @@ impl EndReason {
             EndReason::Inactive => "inactive",
             EndReason::NoEnemies => "no_enemies",
             EndReason::Shutdown => "shutdown",
+            EndReason::Encounter => "encounter",
         }
     }
 }
@@ -155,6 +159,8 @@ pub struct Fight {
     /// The fight ended because the player left the map (EVTC logs set LOG_END's dst_agent to 1).
     pub map_exit: bool,
     pub start_reason: StartReason,
+    /// The header boss id of the encounter this log records; `None` = a map log.
+    pub encounter: Option<u16>,
     /// `None` while recording; always `Some` on `FightOutcome::Ended`.
     pub end_reason: Option<EndReason>,
 }
@@ -181,8 +187,32 @@ pub enum FightOutcome {
     },
 }
 
+/// A boss target agent's state, for the encounter's end rule.
+#[derive(Debug, Default)]
+struct TargetState {
+    // Task 5's end rules set and read these.
+    #[allow(dead_code)]
+    dead: bool,
+    #[allow(dead_code)]
+    gone: bool,
+}
+
+/// The encounter a boss log records.
+struct Boss {
+    enc: &'static Encounter,
+    /// Agent id -> state, for every agent of a target species seen while recording.
+    targets: BTreeMap<u32, TargetState>,
+    // Task 5's end rules set and read these.
+    #[allow(dead_code)]
+    success_at: Option<u64>,
+    #[allow(dead_code)]
+    gone_since: Option<u64>,
+}
+
 struct Active {
     fight: Fight,
+    /// `Some` for a boss log, `None` for a map log.
+    boss: Option<Boss>,
     last_activity_ms: u64,
     /// Squad members currently in combat.
     in_combat: BTreeSet<u32>,
@@ -589,7 +619,7 @@ impl Processor {
                 }
                 LogAction::Start => {
                     if self.active.is_none() && !self.blocked {
-                        self.start(time_ms, None);
+                        self.start(time_ms, None, None);
                     }
                 }
             },
@@ -604,11 +634,24 @@ impl Processor {
                 self.registry.apply(time_ms, ev);
             }
             _ => {
-                if self.active.is_none() {
+                let boss = if self.blocked {
+                    None
+                } else {
+                    self.boss_trigger(ev)
+                };
+                let map_log = self.active.as_ref().is_some_and(|a| a.boss.is_none());
+                if let Some(enc) = boss.filter(|_| self.active.is_none() || map_log) {
+                    // A boss pull ends the map log (trash before the boss) where it starts.
+                    if map_log {
+                        outcome = self.end_now(time_ms, EndReason::Encounter);
+                    }
+                    self.start(time_ms, Some(ev), Some(enc));
+                    // Task 5: a succeeded boss log ends as Success when another encounter starts.
+                } else if self.active.is_none() {
                     let triggers = self.triggers(ev);
                     if triggers && !self.blocked {
                         // The snapshot is taken before the trigger is applied (one ENTER row).
-                        self.start(time_ms, Some(ev));
+                        self.start(time_ms, Some(ev), None);
                     } else {
                         self.registry.apply(time_ms, ev);
                         if let Event::Pov { id } = *ev {
@@ -728,6 +771,11 @@ impl Processor {
     /// A fight is recording.
     pub fn recording(&self) -> bool {
         self.active.is_some()
+    }
+
+    /// The encounter of the boss log recording, if one is (`None` for a map log).
+    pub fn encounter(&self) -> Option<&'static Encounter> {
+        self.active.as_ref()?.boss.as_ref().map(|b| b.enc)
     }
 
     /// Start time (game ms) of the fight recording, if any.
@@ -870,8 +918,37 @@ impl Processor {
         }
     }
 
-    /// Start a fight. `trigger` is the event that starts it, applied after the snapshot.
-    fn start(&mut self, time_ms: u64, trigger: Option<&Event>) {
+    /// The encounter `ev` starts, outside WvW and PvP matches: a trigger agent entering combat,
+    /// or a strike or condition tick between a trigger agent and a squad member (pets and
+    /// gadgets count as their owner).
+    fn boss_trigger(&self, ev: &Event) -> Option<&'static Encounter> {
+        if self.map_type().is_some_and(counts_as_wvw) || self.pvp_match() {
+            return None;
+        }
+        let map_id = self.map_id().unwrap_or(0);
+        let encounter = |id: u32| {
+            let a = self.registry.agent(id)?;
+            by_trigger(a.species, a.kind == AgentKind::Gadget, map_id)
+        };
+        match *ev {
+            Event::Combat { id, in_combat: true } => encounter(id),
+            Event::Strike { src, dst, .. } | Event::BuffDamage { src, dst, .. } => {
+                let (s, d) = (self.owner_of(src), self.owner_of(dst));
+                if self.squad(s) && !self.squad(d) {
+                    encounter(d)
+                } else if self.squad(d) && !self.squad(s) {
+                    encounter(s)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Start a fight. `trigger` is the event that starts it, applied after the snapshot; `enc`
+    /// makes it a boss log.
+    fn start(&mut self, time_ms: u64, trigger: Option<&Event>, enc: Option<&'static Encounter>) {
         // Earlier lives of reused ids that ended before now: this fight's rows cannot name them.
         self.registry.prune_lives(time_ms);
         let start_snapshot: Vec<AgentInfo> = self.registry.live_agents().cloned().collect();
@@ -901,6 +978,16 @@ impl Processor {
                 }
             }
         }
+        let boss = enc.map(|enc| Boss {
+            enc,
+            targets: start_snapshot
+                .iter()
+                .filter(|a| is_boss_target(enc, a.species, a.kind))
+                .map(|a| (a.id, TargetState::default()))
+                .collect(),
+            success_at: None,
+            gone_since: None,
+        });
         self.active = Some(Active {
             fight: Fight {
                 fight_id: new_fight_id(time_ms),
@@ -931,8 +1018,10 @@ impl Processor {
                 } else {
                     StartReason::LogControl
                 },
+                encounter: enc.map(|e| e.id),
                 end_reason: None,
             },
+            boss,
             last_activity_ms: time_ms,
             in_combat,
             counted: false,
@@ -1010,6 +1099,11 @@ impl Processor {
         };
         let pvp = self.pvp_match();
         let a = self.active.as_mut()?;
+        if let (Some(b), Event::AgentAdd { id, kind, species, .. }) = (a.boss.as_mut(), *ev)
+            && is_boss_target(b.enc, species, kind)
+        {
+            b.targets.entry(id).or_default();
+        }
         a.counted |= counted;
         if contact {
             a.last_contact_ms = time_ms;
@@ -1151,6 +1245,11 @@ impl Processor {
             registry: self.registry.clone(),
         })
     }
+}
+
+/// An agent of `species` and `kind` is one of `enc`'s targets.
+fn is_boss_target(enc: &Encounter, species: u32, kind: AgentKind) -> bool {
+    enc.is_target(species) && (kind == AgentKind::Gadget) == enc.gadget
 }
 
 /// How many enemy players were fought by `end_ms`: one per account GUID, and one per instance
@@ -2853,5 +2952,147 @@ mod tests {
             p.registry().agent(1).map(|a| a.tags.clone()),
             Some(vec![(3277, true)])
         );
+    }
+
+    /// Special Forces Training Area, an instance (MumbleLink map type 4).
+    fn pve_map() -> Event {
+        Event::Map {
+            map_id: 1154,
+            map_type: 4,
+            shard: 0,
+            gw2_build: 1,
+        }
+    }
+
+    /// An NPC of `species` (hostile, team 3) spawns as `id`.
+    fn boss(p: &mut Processor, id: u32, species: u32) {
+        p.push(
+            0,
+            &Event::AgentAdd {
+                id,
+                kind: AgentKind::Npc,
+                prof: 0,
+                elite: 0,
+                species,
+                team: 3,
+                subgroup: 0,
+                wvw_rank: 0,
+                wvw_rank_def: 0,
+            },
+        );
+    }
+
+    /// The boss entering combat starts its own log, even before the squad does.
+    #[test]
+    fn boss_combat_starts_a_boss_log() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        boss(&mut p, 500, 16199);
+        p.push(1000, &combat(500, true));
+        assert!(p.recording());
+        assert_eq!(p.encounter().unwrap().id, 16199);
+        let f = &p.active.as_ref().unwrap().fight;
+        assert_eq!(f.start_ms, 1000);
+        assert_eq!(f.start_reason, StartReason::Combat);
+        assert_eq!(f.encounter, Some(16199));
+        assert_eq!(f.events, vec![(1000, combat(500, true))]);
+    }
+
+    /// A squad hit on the boss starts its log when no boss combat event came first; its
+    /// targets are the boss agents alive then and those that spawn later.
+    #[test]
+    fn squad_hit_on_boss_starts_a_boss_log() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        boss(&mut p, 500, 16199);
+        boss(&mut p, 600, 1); // not a target
+        p.push(1000, &strike(1, 500));
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+        assert_eq!(p.active.as_ref().unwrap().fight.encounter, Some(16199));
+        let targets = |p: &Processor| -> Vec<u32> {
+            let boss = p.active.as_ref().unwrap().boss.as_ref().unwrap();
+            boss.targets.keys().copied().collect()
+        };
+        assert_eq!(targets(&p), vec![500]);
+        boss(&mut p, 501, 16199);
+        assert_eq!(targets(&p), vec![500, 501]);
+    }
+
+    /// Trash fought before the boss is its own map log; the boss pull ends it and starts the
+    /// boss log at the same moment.
+    #[test]
+    fn trash_before_boss_ends_as_encounter() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 6);
+        boss(&mut p, 500, 16199);
+        p.push(0, &combat(1, true));
+        assert!(p.recording() && p.encounter().is_none());
+        assert_eq!(p.active.as_ref().unwrap().fight.encounter, None);
+        let (f, _) = ended(p.push(20_000, &strike(1, 500)));
+        assert_eq!(f.end_reason, Some(EndReason::Encounter));
+        assert_eq!(f.end_ms, 20_000);
+        assert_eq!(f.encounter, None);
+        let a = p.active.as_ref().unwrap();
+        assert_eq!(a.fight.encounter, Some(16199));
+        assert_eq!(a.fight.start_ms, 20_000);
+        assert_eq!(a.fight.events, vec![(20_000, strike(1, 500))]);
+    }
+
+    #[test]
+    fn short_trash_before_boss_is_discarded() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 6);
+        boss(&mut p, 500, 16199);
+        p.push(0, &combat(1, true));
+        assert!(matches!(
+            p.push(3000, &strike(1, 500)),
+            Some(FightOutcome::Discarded {
+                reason: DiscardReason::TooShort,
+                duration_ms: 3000,
+            })
+        ));
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+        assert_eq!(p.fight_start_ms(), Some(3000));
+    }
+
+    /// In WvW and in a PvP match, a boss species is just another NPC: today's rules apply.
+    #[test]
+    fn boss_species_on_wvw_is_a_plain_fight() {
+        for map_type in [9, 2] {
+            let mut p = p();
+            p.push(
+                0,
+                &Event::Map {
+                    map_id: 1154,
+                    map_type,
+                    shard: 0,
+                    gw2_build: 1,
+                },
+            );
+            squad(&mut p, 6);
+            boss(&mut p, 500, 16199);
+            p.push(1000, &combat(500, true));
+            p.push(1500, &strike(1, 500));
+            assert!(
+                !p.recording(),
+                "map type {map_type}: the boss alone starts nothing"
+            );
+            p.push(2000, &combat(1, true));
+            assert!(p.recording());
+            p.push(3000, &strike(1, 500));
+            assert!(p.encounter().is_none(), "map type {map_type}");
+            let a = p.active.as_ref().unwrap();
+            assert_eq!(a.fight.start_ms, 2000);
+            assert_eq!(a.fight.encounter, None);
+        }
+    }
+
+    #[test]
+    fn encounter_reason_string() {
+        assert_eq!(EndReason::Encounter.as_str(), "encounter");
     }
 }

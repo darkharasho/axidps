@@ -2435,6 +2435,7 @@ pub(crate) mod tests {
             condi_write: false,
             map_exit: false,
             start_reason: crate::processor::StartReason::Combat,
+            encounter: None,
             end_reason: Some(crate::processor::EndReason::SquadLeftCombat),
         }
     }
