@@ -325,7 +325,8 @@ const ui = {
   popShown: {},        // plugin pop-ups their plugin showed (window.show), by window key
   mapOpen: false,      // the world map is open (the game feed): pop-ups stay hidden
   inWvw: true,         // on a WvW map or Armistice Bastion (the game feed; true until it says): Only in WvW windows show
-  inPvp: false,        // in a PvP match (the game feed): Hide in PvP matches hides the windows
+  inPvp: false,        // in a PvP match (the game feed): Hide in PvP matches (at the profile limit) hides the windows
+  mode: null,          // the game mode, "wvw" | "pvp" | "pve" (the game feed; null until it says): profiles switch by it
   combat: false,       // the player is in combat (the game feed): the first-run intro waits
   inWorld: false,      // the player is in the world (the game feed)
   cleared: false,      // Clear fight (hub): blank until the next fight starts
@@ -364,7 +365,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
   merge: false, groups: [], snapGap: 6, fightAt: "foot", titles: true, titleSize: 100, titleAlign: "left", headAlign: "right", corners: "theme", rowBars: {}, width: {}, noFight: {}, names: {},
   // dragFree: on for a new install (testers kept trying to drag by the title bar); restore keeps
   // an existing install's choice, and one saved before it was on by default stays off.
-  win: {}, dragFree: true, dragDetails: false, mapHide: true, pvpHide: false, trailClear: true, detailAt: "beside", noticeAt: "top", clickKeys: "", profiles: [], profile: "",
+  win: {}, dragFree: true, dragDetails: false, mapHide: true, pvpHide: false, trailClear: true, detailAt: "beside", noticeAt: "top", clickKeys: "", profiles: [], profile: "", profileHome: "", profileAuto: false,
   clashOk: [], introVersion: axidpsIntro.VERSION};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
@@ -494,7 +495,19 @@ function newProfile() {
   if (!p) return;
   saved.profiles = list.concat(p);
   saved.profile = p.id;
+  saved.profileHome = p.id;
+  saved.profileAuto = false;
   save(); renderAll();
+}
+// Use (the Profiles page, or the toast's Undo): profile `id` by hand. It becomes the home profile
+// to come back to, unless it lists a game mode (PF.useManually).
+function useProfile(id) {
+  switchProfile(id);
+  if (saved.profile !== id) return;
+  const r = PF.useManually(saved.profiles || [], id, saved.profileHome);
+  saved.profileHome = r.home;
+  saved.profileAuto = r.auto;
+  save();
 }
 // Export: the profile as a code on the clipboard (the host answers profileCopied).
 const MAX_CODE = 65536;
@@ -526,16 +539,36 @@ function importProfile(text) {
 function removeProfile(id) {
   saved.profiles = (saved.profiles || []).filter(p => p.id !== id);
   if (saved.profile === id) saved.profile = "";
+  if (saved.profileHome === id) saved.profileHome = "";
+  migratePvp(); // the room it frees may let Hide in PvP matches become a profile
   save(); renderAll();
+}
+// Hide in PvP matches (saved.pvpHide) becomes a PvP profile with no windows (PF.migratePvpHide).
+// Waits for the plugin list, so plugin windows are closed in it too.
+function migratePvp() {
+  const keys = wins.filter(w => w !== hub && !w.def.session && !w.def.editOnly).map(w => w.key);
+  if (!PF.migratePvpHide(saved, keys)) return false;
+  ui.pfKey = ""; // the new profile may apply right away
+  save(); renderAll();
+  profileAuto();
+  return true;
 }
 // The character being played (the feed's own row), for profiles that switch by character.
 const myChar = () => { const me = ui.live && (ui.live.players || []).find(p => p.me); return me && typeof me.name === "string" ? me.name : ""; };
-function profileForChar() {
-  const name = myChar();
-  if (!name || name === ui.lastChar) return;
-  ui.lastChar = name;
-  const p = PF.forCharacter(saved.profiles || [], name, saved.profile);
-  if (p) switchProfile(p.id);
+// Switch by character and game mode (PF.decide), once per change of either. Not while arranging:
+// the change applies when arranging ends (edit(false) calls this again).
+function profileAuto() {
+  if (ui.editing) return;
+  const char = myChar(), key = char + "|" + ui.mode;
+  if (key === ui.pfKey) return;
+  ui.pfKey = key;
+  const r = PF.decide(saved.profiles || [], {char, mode: ui.mode, active: saved.profile,
+    home: saved.profileHome, auto: saved.profileAuto === true});
+  if (!r) return;
+  saved.profileHome = r.home;
+  saved.profileAuto = r.auto;
+  switchProfile(r.id);
+  save();
 }
 
 // ---- window manager ------------------------------------------------------------------------
@@ -1020,7 +1053,8 @@ function report() {
 
 // The world map is open and Options hides the windows with it (not while arranging them).
 const mapHidden = () => ui.mapOpen && saved.mapHide !== false && !ui.editing;
-// In a PvP match with Options' Hide in PvP matches on (not while arranging them).
+// In a PvP match with the old Hide in PvP matches on (not while arranging them). It became a PvP
+// profile (migratePvp); this only still hides while the profile limit leaves no room for it.
 const pvpHidden = () => ui.inPvp && saved.pvpHide === true && !ui.editing;
 // A window set Only in WvW, off WvW maps (not while arranging, so it can still be placed). A merged
 // window hides when all its tables are set so.
@@ -4286,7 +4320,8 @@ function heightHtml(x) {
   return G.row("Height", seg + step, {sub: v ? "The list of fights stays open and fills it." : "Auto opens the list of fights when you ask.", anchor: "height"});
 }
 const PF_TEXT = "pf:";
-// The Profiles page: one row per profile (name, Use, this character, Remove) and New profile.
+// The Profiles page: one row per profile (name, Use, WvW/PvP/PvE, this character, Remove) and New profile.
+const PF_MODE_ICON = {wvw: "castle", pvp: "swords", pve: "trees"};
 function profilesHtml() {
   const list = saved.profiles || [], me = myChar();
   const field = p => {
@@ -4297,13 +4332,18 @@ function profilesHtml() {
   const nb = (attrs, name, tip, ink = "dim") => `<button class="nb" ${attrs} data-tip="${esc(tip)}">${icon("lucide:" + name, 15, ink)}</button>`;
   const rows = list.map(p => {
     const on = p.id === saved.profile, mine = !!me && p.chars.includes(me);
+    const modes = PF.MODES.map(m => {
+      const has = (p.modes || []).includes(m), n = PF.MODE_NAME[m];
+      return nb(`data-pfmode="${esc(p.id)}:${m}"`, PF_MODE_ICON[m],
+        has ? `switches in for ${n}; click to stop` : `switch to this profile in ${n}`, has ? "accent" : "dim");
+    }).join("");
     return G.row(field(p),
-      (me ? nb(`data-pfchar="${esc(p.id)}"`, "user-round", mine ? `switches in for ${me}; click to stop` : `switch to this profile when you play ${me}`,
+      modes + (me ? nb(`data-pfchar="${esc(p.id)}"`, "user-round", mine ? `switches in for ${me}; click to stop` : `switch to this profile when you play ${me}`,
         mine ? "accent" : "dim") : "") +
       nb(`data-pfexp="${esc(p.id)}"`, "copy", "copy a code for this profile to send someone") +
       nb(`data-pfdel="${esc(p.id)}"`, "trash-2", "remove") +
       (on ? G.ok("In use") : `<button data-pfuse="${esc(p.id)}">Use</button>`),
-      {labelHtml: true, sub: p.chars.length ? "Switches in for " + p.chars.join(", ") : "Any character"});
+      {labelHtml: true, sub: PF.describe(p)});
   });
   return `<div class="gl">${rows.length ? rows.join("") : G.row("No profiles yet", "", {sub: "Save these windows as a profile to switch between layouts."})}</div>` +
     `<div class="pfacts"><button data-pfnew${list.length >= PF.MAX ? ` disabled data-tip="You can have ${PF.MAX} profiles."` : ""}>` +
@@ -4485,7 +4525,6 @@ function layoutClick(e) {
   if (t.closest("[data-merge]")) { saved.merge = !saved.merge; save(); renderAll(); return; }
   if (t.closest("[data-dragfree]")) { saved.dragFree = !saved.dragFree; save(); renderAll(); return; }
   if (t.closest("[data-maphide]")) { saved.mapHide = saved.mapHide === false; save(); renderAll(); return; }
-  if (t.closest("[data-pvphide]")) { saved.pvpHide = saved.pvpHide !== true; save(); renderAll(); return; }
   if (t.closest("[data-dragdetails]")) { saved.dragDetails = !saved.dragDetails; save(); renderAll(); }
 }
 // The screen in miniature: the game's UI areas (faint) and every open window, each a link to its page.
@@ -5888,8 +5927,6 @@ const hub = defineWindow({
         G.row("Join windows that touch", G.tog(false), {attrs: "data-merge", anchor: "join",
           sub: "Drop one table against another to make one window."}),
         G.row("Hide with the world map", G.tog(false), {attrs: "data-maphide", anchor: "worldmap"}),
-        G.row("Hide in PvP matches", G.tog(false), {attrs: "data-pvphide", anchor: "pvp",
-          sub: "Every window but the hub. Heart of the Mists isn't a match."}),
         G.row("Click through windows", `<div class="seg pop" data-look="clickKeys"></div>`, {anchor: "click-through",
           sub: "Clicks go past the windows to the game. Hold the keys to use one."}),
         G.row("Where Details opens", `<div class="seg pop" data-look="detailAt"></div>`, {anchor: "details-place"}),
@@ -5963,7 +6000,7 @@ const hub = defineWindow({
       `<div class="opage" data-op="theme"><div class="tedhost"></div></div>` +
       // Profiles
       `<div class="opage" data-op="profiles"><div class="gsp"></div><div class="profs" data-anchor="profiles"></div>` +
-      `<p class="gfoot">A profile keeps which windows show, where, and how they look. Tie one to a character to switch in when you play it.</p></div>` +
+      `<p class="gfoot">A profile keeps which windows show, where, and how they look. Tie one to a character or a game mode to switch in when you play it.</p></div>` +
       // Combat & logs
       `<div class="opage" data-op="counted">` +
       G.group("What gets counted", CORE_OPTS.map(([k, label, detail]) => G.row(label, G.tog(false), {attrs: `data-opt="${k}"`, anchor: k, sub: detail}))) +
@@ -6553,19 +6590,27 @@ const hub = defineWindow({
         save(); renderAll(); return;
       }
       if (e.target.closest("[data-titles]")) { saved.titles = saved.titles === false; save(); renderAll(); return; }
-      const pf = e.target.closest("[data-pfname],[data-pfuse],[data-pfdel],[data-pfchar],[data-pfnew],[data-pfexp],[data-pfimp]");
+      const pf = e.target.closest("[data-pfname],[data-pfuse],[data-pfdel],[data-pfchar],[data-pfmode],[data-pfnew],[data-pfexp],[data-pfimp]");
       if (pf) {
         const d = pf.dataset;
         if (d.pfname) return startText(PF_TEXT + d.pfname);
         if (d.pfuse) {
           const before = saved.profile;
-          switchProfile(d.pfuse);
+          useProfile(d.pfuse);
           const pf = (saved.profiles || []).find(x => x.id === d.pfuse);
           const back = (saved.profiles || []).find(x => x.id === before);
-          if (pf && saved.profile === pf.id) hubToast("Switched to " + pf.name, back ? () => switchProfile(back.id) : null);
+          if (pf && saved.profile === pf.id) hubToast("Switched to " + pf.name, back ? () => useProfile(back.id) : null);
           return;
         }
         if (d.pfexp) return exportProfile(d.pfexp);
+        if (d.pfmode) {
+          const [id, m] = d.pfmode.split(":");
+          saved.profiles = PF.toggleMode(saved.profiles || [], id, m);
+          save(); renderAll();
+          ui.pfKey = ""; // a mode just listed applies at once
+          profileAuto();
+          return;
+        }
         if (pf.hasAttribute("data-pfimp")) { ui.pfMsg = ""; send({profilePaste: true}); return; }
         if (d.pfchar && myChar()) { saved.profiles = PF.toggleChar(saved.profiles || [], d.pfchar, myChar()); save(); renderAll(); return; }
         if (d.pfdel) {
@@ -6746,7 +6791,6 @@ const hub = defineWindow({
       (plugs.length ? G.group("arcdps plugins", plugs.map(arow), afoot) : ""));
     w.body.querySelector("[data-dragdetails] .tog").classList.toggle("on", !!(saved.dragDetails || saved.dragFree));
     w.body.querySelector("[data-maphide] .tog").classList.toggle("on", saved.mapHide !== false);
-    w.body.querySelector("[data-pvphide] .tog").classList.toggle("on", saved.pvpHide === true);
     // Click through, Where Details opens, Where notices show: pop-up menus (G.pop).
     putHtml(w.body.querySelector('.seg.pop[data-look="clickKeys"]'), G.pop(w, "clickKeys", CLICK_KEYS, saved.clickKeys || ""));
     putHtml(w.body.querySelector('.seg.pop[data-look="detailAt"]'), G.pop(w, "detailAt", DETAIL_AT, saved.detailAt || "beside"));
@@ -6994,6 +7038,9 @@ window.axidps = {
     if (wv !== null && wv !== ui.inWvw) { ui.inWvw = wv; renderAll(); }
     const pv = axidpsWinOpts.inPvp(g);
     if (pv !== null && pv !== ui.inPvp) { ui.inPvp = pv; renderAll(); }
+    const gm = axidpsWinOpts.gameMode(g);
+    if (gm !== null) ui.mode = gm;
+    profileAuto();
     const m = !!(g && g.map_open);
     if (m !== ui.mapOpen) { ui.mapOpen = m; if (m && ui.intro) endIntro({seen: false}); renderAll(); }
     ui.combat = !!(g && g.combat);
@@ -7018,7 +7065,7 @@ window.axidps = {
     if (axidpsFights.stale(d, saved.past == null ? null : saved.past, ui.pastSeen)) {
       saved.past = null; ui.pastSeen = false; saveNow();
     }
-    profileForChar();
+    profileAuto();
     renderLive();
   },
   restore(s) {
@@ -7056,6 +7103,7 @@ window.axidps = {
         clickKeys: CLICK_KEYS.some(([k]) => k === s.clickKeys) ? s.clickKeys : "",
         detailPos: Array.isArray(s.detailPos) && s.detailPos.length === 2 && s.detailPos.every(Number.isFinite) ? s.detailPos : undefined,
         profiles: normalizeProfiles(s.profiles), profile: typeof s.profile === "string" ? s.profile : "",
+        profileHome: typeof s.profileHome === "string" ? s.profileHome : "", profileAuto: s.profileAuto === true,
         clashOk: Array.isArray(s.clashOk) ? s.clashOk.filter(k => typeof k === "string") : [],
         hubPage: axidpsHub.homePage(s.hubPage),
         // The store's section last open: Plugins, Cursors or Themes (Get more themes / cursors).
@@ -7093,6 +7141,8 @@ window.axidps = {
   plugins(list) {
     refit();
     pluginHost.setList(list);
+    // Once per run, with the plugin windows known: Hide in PvP matches becomes a profile.
+    if (!ui.pvpMigrated) { ui.pvpMigrated = true; migratePvp(); }
     // A pack theme in use: its pack turned off, removed or back.
     const now = axidpsThemes.resolveTheme(saved.theme, pluginHost.list, packFontList, myThemeList);
     if (JSON.stringify(now) !== JSON.stringify(theme)) { applyTheme(); renderAll(); }
@@ -7179,6 +7229,8 @@ window.axidps = {
     if (!on || !ui.editing) ui.fromHub = false;
     if ((ui.editSeq & 1) !== (on ? 1 : 0)) ui.editSeq++; // follow the DLL (Esc, hotkey)
     renderAll();
+    // A character or mode change while arranging applies now.
+    if (!on) profileAuto();
     // Arrange over: a tour waiting for it may start now.
     if (!on) introWhenReady();
   },

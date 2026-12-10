@@ -99,12 +99,12 @@ test("inPvp: PvP match maps but not Heart of the Mists; null when the feed doesn
   assert.strictEqual(W.inPvp(null), null);
 });
 
-test("ui.js: Hide in PvP matches hides like the world map, off by default, not while arranging", () => {
+test("ui.js: the old Hide in PvP matches still hides at the profile limit, not while arranging; no row", () => {
   const src = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
   assert.match(src, /const mapHides = mapHidden\(\) \|\| pvpHidden\(\);/);
   assert.match(src, /const pvpHidden = \(\) => ui\.inPvp && saved\.pvpHide === true && !ui\.editing;/);
   assert.match(src, /pvpHide: s\.pvpHide === true,/, "restore: off unless switched on");
-  assert.match(src, /data-pvphide/);
+  assert.doesNotMatch(src, /data-pvphide/, "it became a PvP profile");
 });
 
 test("colOrder: default, saved order, new stats and # / Name placement", () => {
