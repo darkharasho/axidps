@@ -21,9 +21,9 @@ doesn't belong in AxiDPS.
 2. **Does it show you something you couldn't otherwise see?** Information the game's own
    interface (and arcdps) doesn't give you: another subgroup's boons, the exact time left on a
    buff, someone else's cooldowns, hidden buffs, enemies you can't see.
-3. **Does it show you the enemy's make-up during the fight?** Live counts of enemy classes or
-   specs, who is in the enemy squad, where they are or what they have ready. After the fight is
-   fine.
+3. **Does it show you the enemy's make-up during the fight?** Which classes or specs the enemy
+   brought, who is in their squad, where they are or what they have ready. How many enemies
+   there are is fine live; what they are waits until the fight ends.
 4. **Does it play for you?** Pressing keys, moving the mouse, aiming or casting on your behalf,
    or reading anything from the game that AxiDPS doesn't give a plugin.
 5. **Would a player without it be worse off in that fight?** If the honest answer is yes, think
@@ -43,6 +43,8 @@ doesn't belong in AxiDPS.
   your team's WvW upgrades.
 - **Markers you chose.** World markers, trails and cursor packs the player set up or turned on,
   each of which can be turned off.
+- **Practice tools.** A rotation trainer or a skill-order guide used out of combat, on a training
+  golem or against a recorded log.
 - **Looks.** Themes, icons, cursors and layout.
 
 ## What isn't
@@ -54,8 +56,8 @@ doesn't belong in AxiDPS.
 | Stability or other boons for subgroups other than your own | More than the game shows you |
 | Squad mates' skill cooldowns ("Veil ready in 12 s") | More than the game shows you |
 | "Press special action key now", "dodge", "move out of the red circle" | Tells you to act right now |
-| A rotation helper that shows the next skill to press in a real fight | Plays the game for you |
-| Live enemy composition ("6 Firebrand, 4 Scourge") or positions | The enemy's make-up during the fight |
+| A rotation helper that shows the next skill to press during a real fight | Plays the game for you |
+| Live enemy make-up ("6 Firebrand, 4 Scourge") or positions | The enemy's make-up during the fight |
 | Timers on enemy casts or cooldowns | The enemy's make-up during the fight, and tells you to act |
 | Pressing keys or casting for you | Plays the game for you |
 

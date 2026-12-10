@@ -45,10 +45,11 @@ a fight (`docs/tenets.md` has the full text and examples):
    dodge, move, cleanse or press a skill.
 2. **Does it show something you couldn't otherwise see?** Other subgroups' boons, the exact
    time left on a buff, other players' cooldowns, hidden buffs.
-3. **Does it show the enemy's make-up during the fight?** Live enemy classes, specs, counts,
-   positions or cooldowns.
-4. **Does it play for you?** A rotation helper for real fights, timers on enemy casts, input on
-   the player's behalf.
+3. **Does it show the enemy's make-up during the fight?** Live enemy classes, specs, positions or
+   cooldowns. A live count of how many is fine.
+4. **Does it play for you?** A rotation helper during real fights, timers on enemy casts, input
+   on the player's behalf. A practice tool used out of combat (training golem, a recorded log)
+   is fine.
 5. **Would a player without it be worse off in that fight?**
 
 If any answer is yes, don't build that part. Say which question it fails and offer the nearest
