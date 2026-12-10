@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.5.2 — December 9, 2026
+
+Your team's WvW upgrades now reach plugins.
+
+## Fixed
+
+- **WvW upgrades on your own objectives.** Plugins on the WvW feed saw no upgrades (tactics) on your own team's objectives, even when some were slotted. AxiDPS was dropping that part of the game data. Each objective now lists its slotted upgrades. (#179)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.5.1 — December 9, 2026
 
 A plugin pulled from the store now stops within the hour.
