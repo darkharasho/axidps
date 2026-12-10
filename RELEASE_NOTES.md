@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.6.2 — December 10, 2026
+
+A fix for WvW plugins that show your supply.
+
+## Fixed
+
+- **Your supply in WvW plugins.** Plugins that read your carried supply saw nothing until you picked up or spent some, because entering a WvW map mixed your supply up with everyone else's nearby. Your supply now shows as soon as the map loads. (#188)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.6.1 — December 10, 2026
 
 Boss logs for six more PvE encounters.
