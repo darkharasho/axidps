@@ -201,6 +201,14 @@ b, strong { font-weight: 600; }
       if (fontStyle.textContent !== css) fontStyle.textContent = css;
     }
     let inPage = false; // a page in the hub's Options (the `frame` event): the hub's own text size
+    // The latest `frame` flags, as body classes. The page can send them before the body exists
+    // (the document still loading a <script src>), so start() applies them again.
+    let frameFlags = null;
+    function markBody() {
+      if (!frameFlags || !doc || !doc.body) return;
+      doc.body.classList.toggle("axidps-clear", frameFlags.clear);
+      doc.body.classList.toggle("axidps-page", frameFlags.page);
+    }
     function applyLook(l) {
       if (!doc || !doc.documentElement) return;
       const root = doc.documentElement.style;
@@ -273,10 +281,8 @@ b, strong { font-weight: 600; }
         case "edit": emit("edit", !!m.on); break;
         case "frame": {
           const f = {clear: m.clear === true, page: m.page === true};
-          if (doc && doc.body) {
-            doc.body.classList.toggle("axidps-clear", f.clear);
-            doc.body.classList.toggle("axidps-page", f.page);
-          }
+          frameFlags = f;
+          markBody();
           if (inPage !== f.page) { inPage = f.page; if (last.look) applyLook(last.look.v); }
           emit("frame", f);
           if (f.page) { lastSize = ""; measure(); }
@@ -430,6 +436,7 @@ b, strong { font-weight: 600; }
         win.addEventListener("wheel", () => { tip.style.display = "none"; }, {passive: true});
         if (typeof win.ResizeObserver === "function") new win.ResizeObserver(measure).observe(doc.body);
         else win.setInterval(measure, 250);
+        markBody();
         measure();
         if (last.look) applyLook(last.look.v);
       };
