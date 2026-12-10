@@ -105,18 +105,29 @@ that was recording is closed first, so the boss gets a log of its own. A boss lo
 - is named after the encounter in the fight list, with " CM" added when the boss's health says
   it was a challenge mode;
 - is kept at any squad size, even solo (the 10 s minimum still applies);
-- shows " · Kill" or " · Fail" after its name in the fight list. For encounters the game judges
-  by a weekly or daily reward, a pull that isn't a kill shows no label. Plugins can read the
-  same outcome as `result` (see [Fight feeds](../plugins/api/fight-feeds.md)).
+- shows " · Kill" or " · Fail" at the end of its line in the fight list, after the time and
+  duration. For encounters the game judges by a weekly or daily reward, a pull that isn't a
+  kill shows no label. Plugins can read the same outcome as `result` (see
+  [Fight feeds](../plugins/api/fight-feeds.md)).
 
 A boss log ends when:
 
-- the boss dies: 3 s later, as a kill;
-- your squad is out of combat for 10 s, or the boss leaves combat or despawns after the squad
-  has left: a wipe, ending when the squad last left combat;
-- the boss leaves combat or despawns for 5 s while your squad is still fighting: a reset;
+- the boss dies: 3 s later, as a kill. Encounters the game judges by a reward (Spirit Race,
+  Bandit Trio, Soulless Horror, the Shattered Observatory bosses and others) are won when the
+  reward arrives, not at a death;
+- your squad is out of combat for 10 s: a wipe, ending when the squad last left combat;
+- the boss leaves combat or despawns after your squad has left combat: also a wipe, ending when
+  the squad last left;
+- the boss leaves combat or despawns for 5 s while your squad is still fighting: a reset. Some
+  bosses fight alongside others (Gree, Reeg and Ereg with Greer, the Icebrood Construct with
+  Fraenir); while one of those is still in combat the boss hasn't reset;
+- you pull another boss once this one is dead or gone (a won fight, or a repeat kill that gets
+  no reward): the log ends there and the next boss gets its own;
 - 180 s pass with nothing happening;
 - you change maps, or AxiDPS stops, as for any fight.
+
+A log you started yourself (the log hotkey, or a plugin's log control) on a boss map is cut when
+a boss is pulled, with end reason "encounter", and the boss gets its own log from there.
 
 Non-boss PvE fights stay map logs and still need 5 squad members. Folder and file names are the
 same as before.
@@ -124,7 +135,8 @@ same as before.
 ### The meter on a boss
 
 While a boss log records, once your squad has hit the boss, the meter shows the boss view:
-damage to other targets (adds, golems, anything else) isn't counted, and neither are the
+damage to other targets (adds, golems, anything else) isn't counted, except the bosses that
+fight alongside it (as above, from Elite Insights' main phase), and neither are the
 columns built from strikes, like crowd control, downs and kills. Damage you take still counts.
 Before the first hit on the boss, everything counts, since some encounters never get hit.
 

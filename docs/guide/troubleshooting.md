@@ -86,8 +86,9 @@ enemies stop**. See [Logs](logs.md#when-a-fight-starts-and-ends).
 
 ## No logs at all
 
-- A fight is kept only if it lasted 10 s and at least 5 squad members were in it. Shorter or
-  smaller fights are discarded on purpose. In WvW, with **Enemies for a log** set on the hub's
+- A fight is kept only if it lasted 10 s and, for a map log, at least 5 squad members were in it.
+  Shorter or smaller fights are discarded on purpose. Boss logs are kept at any squad size, solo
+  too, and PvP matches likewise. In WvW, with **Enemies for a log** set on the hub's
   Combat & logs page, a fight against fewer enemy players is discarded too. See
   [Logs](logs.md#when-a-fight-starts-and-ends).
 - **Linux:** check the Steam launch option `WINEDLLOVERRIDES="d3d11=n,b" %command%`. Without it

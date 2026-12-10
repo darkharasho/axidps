@@ -25,10 +25,10 @@ Windows and Linux (Proton, Steam Deck included).
 
 ## Why axidps
 
-axidps is built for WvW squads. It runs and records on every map, but it doesn't detect PvE
-bosses yet: raids, strikes and fractals get one log per stretch of squad combat, not one per
-boss encounter (see [WvW and PvE](docs/guide/logs.md#wvw-and-pve)). Keep arcdps for boss logs
-for now.
+axidps is built for WvW squads, and it runs and records on every map. Raid, strike, fractal
+CM and training golem bosses get a log per encounter, saved at any squad size and marked Kill or
+Fail in the fight list; other PvE fights get map logs, which still need 5 squad members (see
+[WvW, PvE and PvP](docs/guide/logs.md#wvw-pve-and-pvp)).
 
 - **A live meter in game.** Damage, support, defense, healing and barrier, a fight summary, a
   damage timeline and per-player details (boons included), drawn over the game in windows you
