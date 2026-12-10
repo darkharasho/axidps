@@ -2,7 +2,8 @@
 // MIT licence), commit 5664797c64297f2f50759c23c09ae52b8ab2c672, checked 2026-12-09.
 // Ids are EI's `SpeciesIDs.TargetID` values; which ids make up an encounter, its success
 // rule and its CM rule come from that encounter's class under `GW2EIEvtcParser/LogLogic`
-// and from `LogData.DetectLogic` (which header ids EI accepts). No arcdps code or tables.
+// and from `LogData.DetectLogic` (which header ids EI accepts); extra targets are the other
+// species EI adds to the encounter's main phase in `GetPhases`. No arcdps code or tables.
 // Edit by hand; keep ENCOUNTERS sorted by id and TRIGGERS sorted by species.
 //! PvE boss encounters: which species start a boss log, which count as the boss,
 //! how the encounter ends on success, and when it's a challenge mode.
@@ -34,6 +35,9 @@ pub struct Encounter {
     pub triggers: &'static [u32],
     /// Species that count as the boss, for damage and for the end rule.
     pub targets: &'static [u32],
+    /// More species in EI's main phase that count as the boss for damage, and hold off a
+    /// reset while in combat, but aren't needed for a kill.
+    pub extra_targets: &'static [u32],
     /// Triggers/targets are gadgets, not NPCs.
     pub gadget: bool,
     pub end: End,
@@ -52,6 +56,7 @@ const fn boss(id: u16, name: &'static str, end: End, cm_max_hp: Option<u32>) -> 
         name,
         triggers: &[],
         targets: &[],
+        extra_targets: &[],
         gadget: false,
         end,
         maps: &[],
@@ -210,7 +215,11 @@ pub static ENCOUNTERS: &[Encounter] = &[
         AllTargetsDead,
         None
     ),
-    enc!(22492, "Fraenir of Jormag", AllTargetsDead, None),
+    // Icebrood Construct (22436) is in EI's main phase but only Fraenir must die.
+    Encounter {
+        extra_targets: &[22436],
+        ..enc!(22492, "Fraenir of Jormag", AllTargetsDead, None)
+    },
     enc!(22521, "Boneskinner", AllTargetsDead, None),
     enc!(22711, "Whisper of Jormag", AllTargetsDead, None),
     // Varinia Stormsounder.
@@ -252,8 +261,12 @@ pub static ENCOUNTERS: &[Encounter] = &[
     enc!(25989, "Temple of Febe", AllTargetsDead, Some(80_000_001)),
     // EI: legendary CM above 90e6 is labelled CM here.
     enc!(26712, "Ura", AllTargetsDead, Some(70_000_001)),
-    // EI's CM (Godspoil Greer) is decided by Ereg being present, not health.
-    enc!(26725, "Greer", AllTargetsDead, None),
+    // EI's CM (Godspoil Greer) is decided by Ereg being present, not health. Gree (26771),
+    // Reeg (26742) and Ereg (26859, CM) are in EI's main phase but only Greer must die.
+    Encounter {
+        extra_targets: &[26742, 26771, 26859],
+        ..enc!(26725, "Greer", AllTargetsDead, None)
+    },
     enc!(26774, "Decima", AllTargetsDead, None),
     // CM Decima has its own species; EI decides CM by this trigger id.
     enc!(26867, "Decima CM", AllTargetsDead, None),
@@ -369,6 +382,16 @@ impl Encounter {
         self.targets.contains(&species)
     }
 
+    /// One of the extra targets: counted for damage, not needed for a kill.
+    pub fn is_extra_target(&self, species: u32) -> bool {
+        self.extra_targets.contains(&species)
+    }
+
+    /// A target or an extra target: what the boss meter counts damage to.
+    pub fn is_meter_target(&self, species: u32) -> bool {
+        self.is_target(species) || self.is_extra_target(species)
+    }
+
     /// "Name", or "Name CM" when `max_hp` (a target's max health) reaches `cm_max_hp`.
     pub fn label(&self, max_hp: Option<u32>) -> String {
         match (self.cm_max_hp, max_hp) {
@@ -442,6 +465,25 @@ mod tests {
         );
         assert!(by_trigger(16199, false, 15).is_none()); // golem species off its map
         assert!(by_trigger(1084, false, 0).is_none()); // Wild Moa
+    }
+
+    /// Extra targets (from EI's main phase) count for the meter, not for the kill.
+    #[test]
+    fn extra_targets() {
+        let greer = by_id(26725).unwrap();
+        for gree_reeg_ereg in [26771, 26742, 26859] {
+            assert!(greer.is_meter_target(gree_reeg_ereg));
+            assert!(!greer.is_target(gree_reeg_ereg));
+        }
+        assert!(greer.is_meter_target(26725) && greer.is_target(26725));
+        let fraenir = by_id(22492).unwrap();
+        assert!(fraenir.is_meter_target(22436) && !fraenir.is_target(22436));
+        assert!(!fraenir.is_meter_target(22154)); // Grothmar's Icebrood Construct
+        for enc in ENCOUNTERS {
+            for s in enc.extra_targets {
+                assert!(!enc.targets.contains(s), "{} lists {s} twice", enc.name);
+            }
+        }
     }
 
     #[test]

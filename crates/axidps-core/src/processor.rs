@@ -1,4 +1,5 @@
-//! Turns the event stream into WvW fights: decides when a log starts and ends, and whether to keep it.
+//! Turns the event stream into fights: WvW and PvP fights, PvE map logs and PvE boss logs.
+//! Decides when a log starts and ends, and whether to keep it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -212,12 +213,28 @@ struct TargetState {
     /// Despawned while alive (a dead target that despawns stays `dead`, not `gone`).
     gone: bool,
     in_combat: bool,
+    species: u32,
+    /// Entered combat, or hit or was hit by the squad. Once one agent of a species is, idle
+    /// agents of that species don't count for an all-dead win (an idle copy of the boss
+    /// elsewhere on the map must not hold the kill back).
+    engaged: bool,
+    /// One of the encounter's extra targets: holds off a reset while in combat, isn't needed
+    /// for a kill.
+    extra: bool,
+}
+
+impl TargetState {
+    /// An extra target still fighting.
+    fn extra_fighting(&self) -> bool {
+        self.extra && self.in_combat && !self.dead && !self.gone
+    }
 }
 
 /// The encounter a boss log records.
 struct Boss {
     enc: &'static Encounter,
-    /// Agent id -> state, for every agent of a target species seen while recording.
+    /// Agent id -> state, for every agent of a target (or extra target) species seen while
+    /// recording.
     targets: BTreeMap<u32, TargetState>,
     /// When the encounter's end rule was met.
     success_at: Option<u64>,
@@ -228,21 +245,33 @@ struct Boss {
 }
 
 impl Boss {
-    /// Follow the targets through `ev`, at `t`.
-    fn apply(&mut self, t: u64, ev: &Event) {
+    /// Follow the targets through `ev`, at `t`. `foe` is the agent (owner) on the other side
+    /// of a strike or tick with the squad, if `ev` is one.
+    fn apply(&mut self, t: u64, ev: &Event, foe: Option<u32>) {
+        if let Some(s) = foe.and_then(|id| self.targets.get_mut(&id)) {
+            s.engaged = true;
+        }
         // A target leaving combat or despawning: the moment a reset wait can start.
         let mut exit = false;
         match *ev {
             Event::AgentAdd {
                 id, kind, species, ..
-            } if is_boss_target(self.enc, species, kind) => {
-                // Spawning, respawning or coming back into view clears a reset wait.
-                self.targets.entry(id).or_default().gone = false;
-                self.exit_since = None;
+            } if is_meter_target(self.enc, species, kind) => {
+                let extra = !self.enc.is_target(species);
+                let s = self.targets.entry(id).or_default();
+                s.species = species;
+                s.extra = extra;
+                s.gone = false;
+                // Spawning, respawning or coming back into view clears a reset wait (an extra
+                // target holds one off only once it fights).
+                if !extra {
+                    self.exit_since = None;
+                }
             }
             Event::Combat { id, in_combat } => {
                 if let Some(s) = self.targets.get_mut(&id) {
                     s.in_combat = in_combat;
+                    s.engaged |= in_combat;
                     exit = !in_combat;
                     if in_combat {
                         self.exit_since = None;
@@ -270,27 +299,48 @@ impl Boss {
             }
             _ => {}
         }
-        let all =
-            |f: fn(&TargetState) -> bool| !self.targets.is_empty() && self.targets.values().all(f);
+        let main = || self.targets.values().filter(|s| !s.extra);
+        let all = |f: fn(&TargetState) -> bool| main().next().is_some() && main().all(f);
         let won = match self.enc.end {
-            End::AllTargetsDead => all(|s| s.dead),
-            End::AnyTargetDead => self.targets.values().any(|s| s.dead),
+            End::AllTargetsDead => self.all_fought(|s| s.dead),
+            End::AnyTargetDead => main().any(|s| s.dead),
             End::Reward => false,
             End::TargetsGone => all(|s| s.gone || s.dead),
         };
         if won {
             self.success_at.get_or_insert(t);
         }
-        if all(|s| s.gone) {
+        // An extra target still fighting holds off a reset.
+        let extra_fighting = self.targets.values().any(TargetState::extra_fighting);
+        if all(|s| s.gone) && !extra_fighting {
             self.gone_since.get_or_insert(t);
         } else {
             self.gone_since = None;
         }
-        if !all(|s| !s.in_combat && !s.dead) {
+        if !all(|s| !s.in_combat && !s.dead) || extra_fighting {
             self.exit_since = None;
         } else if exit {
             self.exit_since.get_or_insert(t);
         }
+    }
+
+    /// `f` holds for every target (not extra) that counts, and there is one. A target counts
+    /// unless it was never fought while another agent of its species was: an idle copy.
+    fn all_fought(&self, f: fn(&TargetState) -> bool) -> bool {
+        let fought = |s: &TargetState| s.engaged || s.dead;
+        let main = || self.targets.values().filter(|s| !s.extra);
+        let fought_species: BTreeSet<u32> =
+            main().filter(|s| fought(s)).map(|s| s.species).collect();
+        let mut counted = main()
+            .filter(|s| fought(s) || !fought_species.contains(&s.species))
+            .peekable();
+        counted.peek().is_some() && counted.all(f)
+    }
+
+    /// Every target fought is dead or gone: the encounter is over even with no win seen (a
+    /// repeat kill of a Reward-judged boss gets no reward).
+    fn finished(&self) -> bool {
+        self.all_fought(|s| s.dead || s.gone)
     }
 
     /// When the log ends after a win: `BOSS_TAIL_MS` after it.
@@ -742,20 +792,25 @@ impl Processor {
                     self.boss_trigger(ev)
                 };
                 // A boss pull starts its log, ending the one recording where it starts: a map log
-                // (trash before the boss), or a boss log already won (the next boss, back to back).
+                // (trash before the boss), or a boss log already won (the next boss, back to back)
+                // or whose targets are all dead or gone with no win seen (a repeat kill of a
+                // Reward-judged boss, which gets no reward).
                 let pull = boss.and_then(|enc| match self.active.as_ref().map(|a| &a.boss) {
                     None => Some((enc, None)),
                     Some(None) => Some((enc, Some(EndReason::Encounter))),
                     Some(Some(b)) if b.success_at.is_some() && b.enc.id != enc.id => {
                         Some((enc, Some(EndReason::Success)))
                     }
+                    Some(Some(b)) if b.finished() && b.enc.id != enc.id => {
+                        Some((enc, Some(EndReason::Reset)))
+                    }
                     Some(Some(_)) => None,
                 });
                 if let Some((enc, end)) = pull {
                     match end {
-                        // The win keeps everything up to the pull.
-                        Some(EndReason::Success) => {
-                            outcome = self.end_at(time_ms, EndReason::Success);
+                        // The win (or the finished encounter) keeps everything up to the pull.
+                        Some(reason @ (EndReason::Success | EndReason::Reset)) => {
+                            outcome = self.end_at(time_ms, reason);
                         }
                         Some(reason) => outcome = self.end_now(time_ms, reason),
                         None => {}
@@ -1083,12 +1138,20 @@ impl Processor {
         };
         match *ev {
             Event::Combat { id, in_combat: true } => encounter(id),
+            _ => self.squad_foe(ev).and_then(encounter),
+        }
+    }
+
+    /// For a strike or condition tick between the squad and something else, that something
+    /// (its owner, for pets and gadgets).
+    fn squad_foe(&self, ev: &Event) -> Option<u32> {
+        match *ev {
             Event::Strike { src, dst, .. } | Event::BuffDamage { src, dst, .. } => {
                 let (s, d) = (self.owner_of(src), self.owner_of(dst));
                 if self.squad(s) && !self.squad(d) {
-                    encounter(d)
+                    Some(d)
                 } else if self.squad(d) && !self.squad(s) {
-                    encounter(s)
+                    Some(s)
                 } else {
                     None
                 }
@@ -1133,10 +1196,13 @@ impl Processor {
             enc,
             targets: start_snapshot
                 .iter()
-                .filter(|a| is_boss_target(enc, a.species, a.kind))
+                .filter(|a| is_meter_target(enc, a.species, a.kind))
                 .map(|a| {
                     let state = TargetState {
+                        species: a.species,
                         in_combat: a.in_combat,
+                        engaged: a.in_combat,
+                        extra: !enc.is_target(a.species),
                         ..TargetState::default()
                     };
                     (a.id, state)
@@ -1256,9 +1322,10 @@ impl Processor {
             _ => Vec::new(),
         };
         let pvp = self.pvp_match();
+        let foe = self.squad_foe(ev);
         let a = self.active.as_mut()?;
         if let Some(b) = a.boss.as_mut() {
-            b.apply(time_ms, ev);
+            b.apply(time_ms, ev, foe);
         }
         a.counted |= counted;
         if contact {
@@ -1407,9 +1474,9 @@ impl Processor {
     }
 }
 
-/// An agent of `species` and `kind` is one of `enc`'s targets.
-fn is_boss_target(enc: &Encounter, species: u32, kind: AgentKind) -> bool {
-    enc.is_target(species) && (kind == AgentKind::Gadget) == enc.gadget
+/// An agent of `species` and `kind` is one of `enc`'s targets or extra targets.
+fn is_meter_target(enc: &Encounter, species: u32, kind: AgentKind) -> bool {
+    enc.is_meter_target(species) && (kind == AgentKind::Gadget) == enc.gadget
 }
 
 /// How many enemy players were fought by `end_ms`: one per account GUID, and one per instance
@@ -3541,6 +3608,93 @@ mod tests {
         assert_eq!(f.end_ms, 61_000);
         assert_eq!(p.encounter().map(|e| e.id), Some(16202));
         assert_eq!(p.fight_start_ms(), Some(61_000));
+    }
+
+    /// A Reward-judged boss killed again (no reward: weekly), the squad still fighting, then a
+    /// different boss pulled: the first log ends there as a reset, the second boss gets its own.
+    #[test]
+    fn reward_repeat_kill_then_next_boss_two_logs() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        boss(&mut p, 500, 19767); // Soulless Horror (Reward)
+        boss(&mut p, 600, 19844); // Eye of Fate (Statue of Darkness)
+        p.push(1000, &combat(500, true));
+        p.push(1000, &combat(1, true));
+        p.push(20_000, &strike(1, 500));
+        p.push(60_000, &dead(500));
+        assert!(p.tick(80_000).is_none());
+        assert_eq!(p.encounter().map(|e| e.id), Some(19767));
+        let (f, _) = ended(p.push(90_000, &combat(600, true)));
+        assert_eq!(f.encounter, Some(19767));
+        assert_eq!(f.end_reason, Some(EndReason::Reset));
+        assert_eq!(f.end_ms, 90_000);
+        assert_eq!(p.encounter().map(|e| e.id), Some(19844));
+        assert_eq!(p.fight_start_ms(), Some(90_000));
+    }
+
+    /// An unbeaten boss log still running isn't cut by another boss's pull.
+    #[test]
+    fn live_boss_not_cut_by_another_pull() {
+        let mut p = golem_pull();
+        boss(&mut p, 600, 16202);
+        p.push(20_000, &strike(1, 500));
+        assert!(p.push(30_000, &combat(600, true)).is_none());
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+    }
+
+    /// Fraenir of Jormag (500) with its extra target, Icebrood Construct (501).
+    fn fraenir_pull() -> Processor {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        boss(&mut p, 500, 22492);
+        boss(&mut p, 501, 22436);
+        p.push(1000, &combat(500, true));
+        p.push(1000, &combat(1, true));
+        assert_eq!(p.encounter().map(|e| e.id), Some(22492));
+        p
+    }
+
+    /// An extra target in combat holds off a reset; its own exit starts the wait.
+    #[test]
+    fn extra_target_in_combat_stops_a_reset() {
+        let mut p = fraenir_pull();
+        p.push(20_000, &combat(501, true));
+        p.push(30_000, &combat(500, false));
+        assert!(p.tick(40_000).is_none());
+        assert!(p.recording());
+        p.push(41_000, &combat(501, false));
+        assert!(p.tick(46_000).is_none());
+        let (f, _) = ended(p.tick(46_001));
+        assert_eq!(f.end_reason, Some(EndReason::Reset));
+        assert_eq!(f.end_ms, 41_000);
+    }
+
+    /// A kill doesn't wait for the extra targets.
+    #[test]
+    fn kill_does_not_wait_on_extra_targets() {
+        let mut p = fraenir_pull();
+        p.push(20_000, &combat(501, true));
+        p.push(25_000, &strike(1, 501));
+        p.push(60_000, &dead(500));
+        assert!(p.tick(63_000).is_none());
+        let (f, _) = ended(p.tick(63_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 63_000);
+    }
+
+    /// A second golem of the same species, idle on another platform, doesn't hold back the kill.
+    #[test]
+    fn idle_copy_of_the_boss_does_not_block_the_kill() {
+        let mut p = golem_pull();
+        boss(&mut p, 501, 16199);
+        p.push(20_000, &strike(1, 500));
+        p.push(60_000, &dead(500));
+        assert!(p.tick(63_000).is_none());
+        let (f, _) = ended(p.tick(63_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 63_000);
     }
 
     #[test]

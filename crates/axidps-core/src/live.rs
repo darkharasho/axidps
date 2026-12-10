@@ -829,7 +829,7 @@ impl LiveStats {
             // targets are left out: hits on players (and what they own) still count as taken.
             // The meter is the boss view (arcdps's target view), so the strike-derived columns
             // (downs, kills, CC, breakbar) on adds are left out with their damage.
-            if !self.boss_hit || self.is_boss_target(reg, e, dst) {
+            if !self.boss_hit || self.is_boss_target(reg, e, dst, true) {
                 return false;
             }
             let kind = reg.agent(self.owner(dst)).map(|a| a.kind);
@@ -849,15 +849,22 @@ impl LiveStats {
         }
     }
 
-    /// `id` (or its owner) is one of `e`'s targets.
-    fn is_boss_target(&self, reg: &Registry, e: &Encounter, id: u32) -> bool {
+    /// `id` (or its owner) is one of `e`'s targets, or, with `extra`, one of its extra
+    /// targets (the meter counts damage to those too).
+    fn is_boss_target(&self, reg: &Registry, e: &Encounter, id: u32, extra: bool) -> bool {
         let kind = if e.gadget {
             AgentKind::Gadget
         } else {
             AgentKind::Npc
         };
-        reg.agent(self.owner(id))
-            .is_some_and(|a| a.kind == kind && e.is_target(a.species))
+        reg.agent(self.owner(id)).is_some_and(|a| {
+            a.kind == kind
+                && if extra {
+                    e.is_meter_target(a.species)
+                } else {
+                    e.is_target(a.species)
+                }
+        })
     }
 
     /// Note the squad's (or its pets') first damage to a boss target this fight.
@@ -876,7 +883,7 @@ impl LiveStats {
             }
             _ => return,
         };
-        if src != 0 && reg.is_side(self.owner(src)) && self.is_boss_target(reg, e, dst) {
+        if src != 0 && reg.is_side(self.owner(src)) && self.is_boss_target(reg, e, dst, true) {
             self.boss_hit = true;
         }
     }
@@ -2873,7 +2880,7 @@ impl LiveStats {
     /// `id` showed max health `max`: kept if it is one of the boss's targets and the most yet.
     fn note_boss_max_hp(&mut self, reg: &Registry, id: u32, max: u32) {
         if let Some(e) = self.boss
-            && self.is_boss_target(reg, e, id)
+            && self.is_boss_target(reg, e, id, false)
         {
             self.boss_max_hp = self.boss_max_hp.max(Some(max));
         }
@@ -6313,6 +6320,32 @@ mod tests {
         run(&mut p, &mut l, Step::Push(1400, strike(1, ADD, 500, 0)));
         run(&mut p, &mut l, Step::Tick(2000));
         assert_eq!(damage_of(&p, &mut l, "Char 1"), 1100);
+    }
+
+    /// Damage to an extra target (Fraenir's Icebrood Construct) counts in the boss view.
+    #[test]
+    fn boss_meter_counts_extra_targets() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world_with(&mut p, &mut l, 1, 22492);
+        let construct = Event::AgentAdd {
+            id: 700,
+            kind: AgentKind::Npc,
+            prof: 0,
+            elite: 0,
+            species: 22436,
+            team: 3,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        };
+        run(&mut p, &mut l, Step::Push(0, construct));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert_eq!(p.encounter().map(|e| e.id), Some(22492));
+        run(&mut p, &mut l, Step::Push(1100, strike(1, 700, 200, 0)));
+        run(&mut p, &mut l, Step::Push(1200, strike(1, ADD, 1000, 0)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 300);
     }
 
     /// In a boss log the boss's hits and condition ticks on the squad still count as taken.
