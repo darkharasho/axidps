@@ -16,6 +16,9 @@ const DISCORD = "https://discord.gg/UjzMXMGXEg";
 
 // The docs, in nav order. `file` is relative to docs/; `url` is where it lives on the site.
 const SECTIONS = [
+  {title: "AxiDPS", pages: [
+    {file: "tenets.md", url: "/docs/tenets/", nav: "Tenets"},
+  ]},
   {title: "User guide", pages: [
     {file: "guide/README.md", url: "/docs/guide/", nav: "Overview"},
     {file: "guide/install.md", url: "/docs/guide/install/", nav: "Installing and updating"},

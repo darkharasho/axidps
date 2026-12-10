@@ -155,8 +155,8 @@ Basic-only plugins are listed as Unverified, automatically once their checks pas
 Verified or for deeper permissions, set `"verify": true` in your registry entry and list them in
 `elevated`; the owner reviews the package against the
 [verification checklist](https://github.com/darkharasho/axidps-plugins/blob/main/docs/verification.md):
-readable source, every network host and deeper permission explained in your README, and nothing
-against ArenaNet's third-party tool policy.
+readable source, every network host and deeper permission explained in your README, nothing
+against the [AxiDPS tenets](../tenets.md) and nothing against ArenaNet's third-party tool policy.
 
 ### Developer passes
 

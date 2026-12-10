@@ -26,6 +26,7 @@ them from GitHub:
 | API: hotkeys, channels, GW2 API tokens | `docs/plugins/api/hotkeys-channels-gw2api.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api/hotkeys-channels-gw2api.md |
 | API: `textures`, `world` (and layers), `files` | `docs/plugins/api/world-and-files.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api/world-and-files.md |
 | API: theming (CSS variables, body classes) | `docs/plugins/api/theming.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/api/theming.md |
+| The AxiDPS tenets: what a plugin may and may not do in a fight | `docs/tenets.md` | https://github.com/darkharasho/axidps/blob/main/docs/tenets.md |
 | Permissions, sandbox, trust, dev passes | `docs/plugins/permissions.md` | https://github.com/darkharasho/axidps/blob/main/docs/plugins/permissions.md |
 | Boon ids and how boons are measured | `docs/custom-windows-stats.md#boons` | https://github.com/darkharasho/axidps/blob/main/docs/custom-windows-stats.md#boons |
 | A small complete example | `docs/plugins/example/` | https://github.com/darkharasho/axidps/tree/main/docs/plugins/example |
@@ -33,6 +34,33 @@ them from GitHub:
 Read the API section for each feed the plugin uses before writing code that reads its fields;
 the feeds are detailed and field names matter (`dps`, not `DPS`; `prof` is a number 1–9 in
 `fight` and `squad` but a name in `players`).
+
+## 0. Check the idea against the AxiDPS tenets
+
+Before anything else, ask these about what the plugin would show or do while the player is in
+a fight (`docs/tenets.md` has the full text and examples):
+
+1. **Does it tell you to act right now?** An alert, sound, voice, flash, toast, colour change or
+   countdown that fires on something in the fight and nudges the player to re-apply a boon,
+   dodge, move, cleanse or press a skill.
+2. **Does it show something you couldn't otherwise see?** Other subgroups' boons, the exact
+   time left on a buff, other players' cooldowns, hidden buffs.
+3. **Does it show the enemy's make-up during the fight?** Live enemy classes, specs, counts,
+   positions or cooldowns.
+4. **Does it play for you?** A rotation helper for real fights, timers on enemy casts, input on
+   the player's behalf.
+5. **Would a player without it be worse off in that fight?**
+
+If any answer is yes, don't build that part. Say which question it fails and offer the nearest
+version that passes, then build that if the person agrees. Usually that means:
+- an alert becomes a plain display the player reads when they choose (no toast, sound or colour
+  flip when something drops);
+- a countdown becomes on/off, the way the game's own UI shows it;
+- squad-wide or enemy data becomes a recap shown after the fight (`fight.active === false`);
+- data about other subgroups narrows to the player's own subgroup.
+
+A plugin that breaks a tenet won't pass review and would be revoked later, so this is not a
+matter of taste. Don't add a setting that turns the forbidden behaviour back on.
 
 ## 1. Work out what the plugin needs
 
@@ -76,7 +104,9 @@ the manifest invalid.
 - **Notices, sounds, clipboard** need no permission: `axidps.toast(text, "info"|"good"|"bad")`,
   `axidps.sound("ping"|"alert"|"done"|"error"|"sounds/x.wav")` (16-bit PCM WAV) and
   `await axidps.copy(text)` (only from a click handler). axidps rate-limits them, and the
-  player can turn notices and sounds off.
+  player can turn notices and sounds off. Use them for the plugin's own events (an upload
+  finished, a setting couldn't be saved, a recap is ready), never for something that happened
+  in the fight: that is a prompt to act (tenet 1).
 - **Player options** the hub's cog should show: `toggle`, `choice` or `number` only (there is no
   text input: the overlay gets clicks but no keys).
 
@@ -291,4 +321,5 @@ show where they go but don't open.
 
 Tell the user what you made: the folder, each window and what it shows, the permissions and
 hosts it asks for (and whether any need verification or a dev pass), the result of
-`axidps plugin check`, and how to try it (`plugin preview`, or the link + Enable steps).
+`axidps plugin check`, how to try it (`plugin preview`, or the link + Enable steps), and anything
+you left out or changed because of the tenets.
