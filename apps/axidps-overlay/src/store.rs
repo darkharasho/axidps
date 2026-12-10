@@ -1,4 +1,4 @@
-//! The plugin store, host side: fetches the signed index (at start, every 6 hours, and when the
+//! The plugin store, host side: fetches the signed index (at start, every hour, and when the
 //! Store tab opens on a cache older than 10 minutes), keeps the last accepted copy in
 //! `<config>/store/`, installs, updates and uninstalls store plugins, and gives the page its
 //! Store tab as `axidps.store(json)`. Network and file work run on one worker thread; the main
@@ -34,7 +34,8 @@ const INDEX_CAP: usize = 8 * 1024 * 1024;
 const SIG_CAP: usize = 4 * 1024;
 /// A package unpacks to at most `MAX_UNPACKED`; the zip may carry a little overhead on top.
 const ZIP_CAP: usize = install::MAX_UNPACKED as usize + 1024 * 1024;
-const FETCH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// Hourly, so a revoked plugin stops within the hour on every running AxiDPS (~130 KB a fetch).
+const FETCH_EVERY: Duration = Duration::from_secs(60 * 60);
 const STALE_MS: u64 = 10 * 60 * 1000;
 
 /// Downloads `url`, at most `cap` bytes. Shared by the store's two workers.
@@ -305,7 +306,7 @@ impl Store {
         }
     }
 
-    /// Fetches at the first call and every 6 hours after.
+    /// Fetches at the first call and every hour after.
     pub fn tick(&mut self, now: Instant) {
         if self.last_fetch.get().is_none_or(|t| now.duration_since(t) >= FETCH_EVERY) {
             self.queue_fetch(now);
@@ -1257,7 +1258,7 @@ mod tests {
         assert_eq!(p["fetched"], Value::Null);
         assert_eq!(p["plugins"], json!([]));
         assert_eq!(rescans(&ev), 0);
-        // The 6-hour clock: no second fetch straight away.
+        // The hourly clock: no second fetch straight away.
         s.tick(Instant::now());
         assert!(s.poll().is_empty());
         s.tick(Instant::now() + FETCH_EVERY);

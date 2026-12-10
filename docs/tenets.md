@@ -76,7 +76,7 @@ doesn't belong in AxiDPS.
 - **Developer passes.** Even a developer can't use deeper permissions in their own plugin
   without a signed pass, and each pass runs out after 90 days.
 - **Revocation.** A plugin, or one version of it, can be revoked. AxiDPS then stops loading it on
-  every player's machine and its card says why.
+  every player's machine, within the hour even if it's running, and its card says why.
 
 ## Reporting a plugin
 

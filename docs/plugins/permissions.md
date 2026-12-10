@@ -122,7 +122,8 @@ checks the plugin against the tenets. Plugins built into axidps get the feed as 
 axidps decides in this order and takes the first that applies:
 
 1. **Revoked?** If the registry pulled the plugin (every version) or this version with these
-   files, it doesn't load.
+   files, it doesn't load. AxiDPS checks the store every hour, so a running plugin that gets
+   revoked is turned off within the hour.
 2. **Hashed?** axidps hashes the plugin's files (the tree hash). If they can't be hashed, the
    plugin is Unverified.
 3. **Approved version?** An approval for this id, version and tree hash makes it Verified,
