@@ -2,13 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axidps_protocol::v2::{AgentKind, Event, LogAction};
+use axidps_protocol::v2::{AgentKind, AgentState, Event, LogAction};
 
 use crate::buffs::Stacks;
 use crate::casts::Casts;
 use crate::condi::Known;
 use crate::effects::Effects;
-use crate::encounters::{Encounter, by_trigger};
+use crate::encounters::{Encounter, End, by_trigger};
 use crate::live::{Counting, counts_as_wvw};
 use crate::registry::{AgentInfo, Registry, squad_fields};
 use crate::rules::{Trigger, WvwRules};
@@ -24,6 +24,15 @@ const CORE_LIVE: u8 = 0;
 /// side. Dying, respawning and running back are part of a match, so leaving combat doesn't end
 /// it; the minute covers a respawn and the walk back with room to spare.
 pub const PVP_IDLE_MS: u64 = 60_000;
+
+/// A won boss log goes on this long after the kill, so the reward and the last ticks land in it.
+pub const BOSS_TAIL_MS: u64 = 3_000;
+/// A boss log ends as a wipe after the squad stays out of combat this long.
+pub const WIPE_GRACE_MS: u64 = 10_000;
+/// A boss log ends as a reset after its targets stay out of combat, or despawned, this long.
+pub const RESET_GRACE_MS: u64 = 5_000;
+/// A boss log's backstop, in place of `inactive_ms`: phases can leave the squad idle for long.
+pub const BOSS_IDLE_MS: u64 = 180_000;
 
 /// Whether `map` (a `Map` event) is a PvP match map.
 fn pvp_map(map: Option<Event>) -> bool {
@@ -65,7 +74,7 @@ pub enum EndReason {
     SquadLeftCombat,
     /// The squad stayed out of combat past the regroup grace.
     RegroupTimeout,
-    /// No squad activity for `inactive_ms`.
+    /// No squad activity for `inactive_ms` (`BOSS_IDLE_MS` in a boss log).
     Inactive,
     /// WvW: no counted hit (an enemy player; guards and siege when counted) for `enemy_gap_ms`.
     NoEnemies,
@@ -73,6 +82,12 @@ pub enum EndReason {
     Shutdown,
     /// A map log closed because a boss log started.
     Encounter,
+    /// A boss log's encounter was won (it ends `BOSS_TAIL_MS` after, or at the next boss pull).
+    Success,
+    /// A boss log's squad stayed out of combat for `WIPE_GRACE_MS`.
+    Wipe,
+    /// A boss log's targets left combat or despawned, unbeaten, for `RESET_GRACE_MS`.
+    Reset,
 }
 
 impl EndReason {
@@ -88,6 +103,9 @@ impl EndReason {
             EndReason::NoEnemies => "no_enemies",
             EndReason::Shutdown => "shutdown",
             EndReason::Encounter => "encounter",
+            EndReason::Success => "success",
+            EndReason::Wipe => "wipe",
+            EndReason::Reset => "reset",
         }
     }
 }
@@ -190,11 +208,10 @@ pub enum FightOutcome {
 /// A boss target agent's state, for the encounter's end rule.
 #[derive(Debug, Default)]
 struct TargetState {
-    // Task 5's end rules set and read these.
-    #[allow(dead_code)]
     dead: bool,
-    #[allow(dead_code)]
+    /// Despawned while alive (a dead target that despawns stays `dead`, not `gone`).
     gone: bool,
+    in_combat: bool,
 }
 
 /// The encounter a boss log records.
@@ -202,11 +219,96 @@ struct Boss {
     enc: &'static Encounter,
     /// Agent id -> state, for every agent of a target species seen while recording.
     targets: BTreeMap<u32, TargetState>,
-    // Task 5's end rules set and read these.
-    #[allow(dead_code)]
+    /// When the encounter's end rule was met.
     success_at: Option<u64>,
-    #[allow(dead_code)]
+    /// Since when every target has despawned alive.
     gone_since: Option<u64>,
+    /// Since when every target has been out of combat (or despawned) with none dead.
+    exit_since: Option<u64>,
+}
+
+impl Boss {
+    /// Follow the targets through `ev`, at `t`.
+    fn apply(&mut self, t: u64, ev: &Event) {
+        // A target leaving combat or despawning: the moment a reset wait can start.
+        let mut exit = false;
+        match *ev {
+            Event::AgentAdd {
+                id, kind, species, ..
+            } if is_boss_target(self.enc, species, kind) => {
+                // Spawning, respawning or coming back into view clears a reset wait.
+                self.targets.entry(id).or_default().gone = false;
+                self.exit_since = None;
+            }
+            Event::Combat { id, in_combat } => {
+                if let Some(s) = self.targets.get_mut(&id) {
+                    s.in_combat = in_combat;
+                    exit = !in_combat;
+                    if in_combat {
+                        self.exit_since = None;
+                    }
+                }
+            }
+            Event::State {
+                id,
+                state: AgentState::Dead,
+            } => {
+                if let Some(s) = self.targets.get_mut(&id) {
+                    s.dead = true;
+                }
+            }
+            Event::AgentRemove { id } => {
+                if let Some(s) = self.targets.get_mut(&id) {
+                    s.gone = !s.dead;
+                    // Despawning in combat counts as leaving it.
+                    exit = s.in_combat;
+                    s.in_combat = false;
+                }
+            }
+            Event::Reward { .. } if self.enc.end == End::Reward => {
+                self.success_at.get_or_insert(t);
+            }
+            _ => {}
+        }
+        let all =
+            |f: fn(&TargetState) -> bool| !self.targets.is_empty() && self.targets.values().all(f);
+        let won = match self.enc.end {
+            End::AllTargetsDead => all(|s| s.dead),
+            End::AnyTargetDead => self.targets.values().any(|s| s.dead),
+            End::Reward => false,
+            End::TargetsGone => all(|s| s.gone || s.dead),
+        };
+        if won {
+            self.success_at.get_or_insert(t);
+        }
+        if all(|s| s.gone) {
+            self.gone_since.get_or_insert(t);
+        } else {
+            self.gone_since = None;
+        }
+        if !all(|s| !s.in_combat && !s.dead) {
+            self.exit_since = None;
+        } else if exit {
+            self.exit_since.get_or_insert(t);
+        }
+    }
+
+    /// When the log ends after a win: `BOSS_TAIL_MS` after it.
+    fn success_end(&self) -> Option<u64> {
+        self.success_at.map(|s| s + BOSS_TAIL_MS)
+    }
+
+    /// When the log ends as a reset, once the wait is over by `now`. Despawned targets of a
+    /// Reward encounter keep `BOSS_TAIL_MS`, so a late reward still lands in the log.
+    fn reset_end(&self, now: u64) -> Option<u64> {
+        let over = |at: u64| now.saturating_sub(at) > RESET_GRACE_MS;
+        match (self.gone_since, self.exit_since) {
+            (Some(g), _) if self.enc.end == End::Reward => over(g).then_some(g + BOSS_TAIL_MS),
+            (Some(g), _) => over(g).then_some(g),
+            (None, Some(x)) => over(x).then_some(x),
+            (None, None) => None,
+        }
+    }
 }
 
 struct Active {
@@ -639,14 +741,26 @@ impl Processor {
                 } else {
                     self.boss_trigger(ev)
                 };
-                let map_log = self.active.as_ref().is_some_and(|a| a.boss.is_none());
-                if let Some(enc) = boss.filter(|_| self.active.is_none() || map_log) {
-                    // A boss pull ends the map log (trash before the boss) where it starts.
-                    if map_log {
-                        outcome = self.end_now(time_ms, EndReason::Encounter);
+                // A boss pull starts its log, ending the one recording where it starts: a map log
+                // (trash before the boss), or a boss log already won (the next boss, back to back).
+                let pull = boss.and_then(|enc| match self.active.as_ref().map(|a| &a.boss) {
+                    None => Some((enc, None)),
+                    Some(None) => Some((enc, Some(EndReason::Encounter))),
+                    Some(Some(b)) if b.success_at.is_some() && b.enc.id != enc.id => {
+                        Some((enc, Some(EndReason::Success)))
+                    }
+                    Some(Some(_)) => None,
+                });
+                if let Some((enc, end)) = pull {
+                    match end {
+                        // The win keeps everything up to the pull.
+                        Some(EndReason::Success) => {
+                            outcome = self.end_at(time_ms, EndReason::Success);
+                        }
+                        Some(reason) => outcome = self.end_now(time_ms, reason),
+                        None => {}
                     }
                     self.start(time_ms, Some(ev), Some(enc));
-                    // Task 5: a succeeded boss log ends as Success when another encounter starts.
                 } else if self.active.is_none() {
                     let triggers = self.triggers(ev);
                     if triggers && !self.blocked {
@@ -865,6 +979,9 @@ impl Processor {
 
     fn check_inactive(&mut self, now_ms: u64) -> Option<FightOutcome> {
         let a = self.active.as_ref()?;
+        if a.boss.is_some() {
+            return self.check_boss(now_ms);
+        }
         // WvW: the enemies stopped. Squad members still in combat, or fighting guards or siege
         // the counting settings leave out, don't hold the fight open; it ends at the last
         // counted hit and drops what came after, like a wait in vain.
@@ -888,6 +1005,34 @@ impl Processor {
             self.rules.inactive_ms
         };
         if now_ms.saturating_sub(last) > idle {
+            self.end_at(last, EndReason::Inactive)
+        } else {
+            None
+        }
+    }
+
+    /// A boss log's end rules, in order: the win (after its tail), a wipe (the squad out of
+    /// combat for `WIPE_GRACE_MS`), a reset (the targets out of combat or despawned), and
+    /// `BOSS_IDLE_MS` without squad activity. Each ends at its moment and drops what came after.
+    fn check_boss(&mut self, now_ms: u64) -> Option<FightOutcome> {
+        let a = self.active.as_ref()?;
+        let b = a.boss.as_ref()?;
+        if let Some(at) = b.success_end() {
+            return (now_ms > at)
+                .then(|| self.end_waiting(at, EndReason::Success))
+                .flatten();
+        }
+        if let Some(at) = a
+            .empty_since
+            .filter(|&at| now_ms.saturating_sub(at) > WIPE_GRACE_MS)
+        {
+            return self.end_waiting(at, EndReason::Wipe);
+        }
+        if let Some(at) = b.reset_end(now_ms) {
+            return self.end_waiting(at, EndReason::Reset);
+        }
+        let last = a.last_activity_ms;
+        if now_ms.saturating_sub(last) > BOSS_IDLE_MS {
             self.end_at(last, EndReason::Inactive)
         } else {
             None
@@ -925,7 +1070,8 @@ impl Processor {
         if self.map_type().is_some_and(counts_as_wvw) || self.pvp_match() {
             return None;
         }
-        let map_id = self.map_id().unwrap_or(0);
+        // Before the first `Map`, the map's kind is unknown: it may be WvW.
+        let map_id = self.map_id()?;
         let encounter = |id: u32| {
             let a = self.registry.agent(id)?;
             by_trigger(a.species, a.kind == AgentKind::Gadget, map_id)
@@ -983,10 +1129,17 @@ impl Processor {
             targets: start_snapshot
                 .iter()
                 .filter(|a| is_boss_target(enc, a.species, a.kind))
-                .map(|a| (a.id, TargetState::default()))
+                .map(|a| {
+                    let state = TargetState {
+                        in_combat: a.in_combat,
+                        ..TargetState::default()
+                    };
+                    (a.id, state)
+                })
                 .collect(),
             success_at: None,
             gone_since: None,
+            exit_since: None,
         });
         self.active = Some(Active {
             fight: Fight {
@@ -1099,10 +1252,8 @@ impl Processor {
         };
         let pvp = self.pvp_match();
         let a = self.active.as_mut()?;
-        if let (Some(b), Event::AgentAdd { id, kind, species, .. }) = (a.boss.as_mut(), *ev)
-            && is_boss_target(b.enc, species, kind)
-        {
-            b.targets.entry(id).or_default();
+        if let Some(b) = a.boss.as_mut() {
+            b.apply(time_ms, ev);
         }
         a.counted |= counted;
         if contact {
@@ -1173,7 +1324,7 @@ impl Processor {
         // A PvP match goes on while its side is out of combat (dead, or running back).
         if !empties || pvp {
             None
-        } else if self.rules.regroup_ms == 0 {
+        } else if self.rules.regroup_ms == 0 && a.boss.is_none() {
             self.end_at(time_ms, EndReason::SquadLeftCombat)
         } else {
             a.empty_since = Some(time_ms);
@@ -1218,7 +1369,11 @@ impl Processor {
             });
         }
         // A PvP match is saved however few of its side were seen (solo queue: often just the POV).
-        if fight.squad_seen.len() < self.rules.min_squad && !pvp_map(fight.map.or(self.map)) {
+        // So is a boss log: a solo kill is worth keeping.
+        if fight.squad_seen.len() < self.rules.min_squad
+            && !pvp_map(fight.map.or(self.map))
+            && fight.encounter.is_none()
+        {
             return Some(FightOutcome::Discarded {
                 reason: DiscardReason::SmallSquad,
                 duration_ms,
@@ -3094,5 +3249,281 @@ mod tests {
     #[test]
     fn encounter_reason_string() {
         assert_eq!(EndReason::Encounter.as_str(), "encounter");
+    }
+
+    fn dead(id: u32) -> Event {
+        Event::State {
+            id,
+            state: AgentState::Dead,
+        }
+    }
+
+    fn reward() -> Event {
+        Event::Reward { id: 1, kind: 1 }
+    }
+
+    /// Solo on the training area, the Standard Kitty Golem (500) pulled at 1000.
+    fn golem_pull() -> Processor {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        boss(&mut p, 500, 16199);
+        p.push(1000, &combat(500, true));
+        p.push(1000, &combat(1, true));
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+        p
+    }
+
+    /// A kill ends the log `BOSS_TAIL_MS` after the death, keeping what came in the tail.
+    #[test]
+    fn kill_ends_after_the_tail() {
+        let mut p = golem_pull();
+        p.push(30_000, &strike(1, 500));
+        p.push(60_000, &dead(500));
+        p.push(61_000, &reward());
+        assert!(p.tick(62_999).is_none());
+        assert!(p.recording());
+        let (f, _) = ended(p.tick(63_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 63_000);
+        assert!(f.events.contains(&(60_000, dead(500))));
+        assert!(f.events.contains(&(61_000, reward())));
+    }
+
+    /// An encounter with several targets succeeds only when every one has died.
+    #[test]
+    fn multi_boss_needs_every_target_dead() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        // Old Lion's Court (AllTargetsDead): three of its targets.
+        boss(&mut p, 500, 25413);
+        boss(&mut p, 501, 25414);
+        boss(&mut p, 502, 25415);
+        p.push(1000, &combat(500, true));
+        p.push(1000, &combat(1, true));
+        assert_eq!(p.encounter().map(|e| e.id), Some(25413));
+        p.push(20_000, &dead(500));
+        p.push(30_000, &dead(501));
+        assert!(p.tick(40_000).is_none());
+        assert!(p.recording());
+        p.push(50_000, &dead(502));
+        assert!(p.tick(53_000).is_none());
+        let (f, _) = ended(p.tick(53_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 53_000);
+    }
+
+    /// The squad out of combat for `WIPE_GRACE_MS` is a wipe, ended at the last exit.
+    #[test]
+    fn wipe_ends_at_the_last_exit() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 2);
+        boss(&mut p, 500, 16199);
+        p.push(1000, &combat(500, true));
+        p.push(1000, &combat(1, true));
+        p.push(1000, &combat(2, true));
+        p.push(40_000, &combat(1, false));
+        p.push(41_000, &combat(2, false));
+        assert!(p.tick(51_000).is_none());
+        let (f, _) = ended(p.tick(51_001));
+        assert_eq!(f.end_reason, Some(EndReason::Wipe));
+        assert_eq!(f.end_ms, 41_000);
+    }
+
+    #[test]
+    fn short_squad_out_of_combat_is_not_a_wipe() {
+        let mut p = golem_pull();
+        p.push(40_000, &combat(1, false));
+        assert!(p.recording());
+        p.push(45_000, &combat(1, true));
+        assert!(p.tick(60_000).is_none());
+        assert!(p.recording());
+        assert_eq!(p.waiting_since(), None);
+    }
+
+    #[test]
+    fn boss_despawn_without_kill_is_a_reset() {
+        let mut p = golem_pull();
+        p.push(20_000, &strike(1, 500));
+        p.push(30_000, &Event::AgentRemove { id: 500 });
+        assert!(p.tick(35_000).is_none());
+        let (f, _) = ended(p.tick(35_001));
+        assert_eq!(f.end_reason, Some(EndReason::Reset));
+        assert_eq!(f.end_ms, 30_000);
+    }
+
+    /// The boss respawning during the wait cancels the reset.
+    #[test]
+    fn boss_respawn_clears_the_reset_wait() {
+        let mut p = golem_pull();
+        p.push(30_000, &Event::AgentRemove { id: 500 });
+        boss(&mut p, 500, 16199);
+        assert!(p.tick(36_000).is_none());
+        assert!(p.recording());
+    }
+
+    #[test]
+    fn boss_leaving_combat_is_a_reset() {
+        let mut p = golem_pull();
+        p.push(20_000, &strike(1, 500));
+        p.push(30_000, &combat(500, false));
+        assert!(p.tick(35_000).is_none());
+        let (f, _) = ended(p.tick(35_001));
+        assert_eq!(f.end_reason, Some(EndReason::Reset));
+        assert_eq!(f.end_ms, 30_000);
+    }
+
+    /// The boss coming back into combat in time cancels the reset.
+    #[test]
+    fn boss_back_in_combat_is_not_a_reset() {
+        let mut p = golem_pull();
+        p.push(30_000, &combat(500, false));
+        p.push(33_000, &combat(500, true));
+        assert!(p.tick(40_000).is_none());
+        assert!(p.recording());
+    }
+
+    /// A dead target that later despawns stays dead: no reset.
+    #[test]
+    fn dead_then_removed_is_not_a_reset() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        boss(&mut p, 500, 25413);
+        boss(&mut p, 501, 25414);
+        p.push(1000, &combat(500, true));
+        p.push(1000, &combat(1, true));
+        p.push(20_000, &dead(500));
+        p.push(30_000, &Event::AgentRemove { id: 500 });
+        assert!(p.tick(40_000).is_none());
+        assert!(p.recording());
+    }
+
+    /// A Reward-end encounter whose boss despawns waits for a late reward: a reset keeps
+    /// `BOSS_TAIL_MS` after the despawn, and a reward in the wait is a success.
+    #[test]
+    fn reward_encounter_despawn_keeps_the_tail() {
+        let pull = || {
+            let mut p = p();
+            p.push(0, &pve_map());
+            squad(&mut p, 1);
+            boss(&mut p, 500, 17632); // Skorvald (Reward)
+            p.push(1000, &combat(500, true));
+            p.push(1000, &combat(1, true));
+            p.push(20_000, &strike(1, 500));
+            p.push(30_000, &Event::AgentRemove { id: 500 });
+            p
+        };
+        let mut p = pull();
+        p.push(34_000, &strike(1, 1));
+        assert!(p.tick(35_000).is_none());
+        let (f, _) = ended(p.tick(35_001));
+        assert_eq!(f.end_reason, Some(EndReason::Reset));
+        assert_eq!(f.end_ms, 33_000);
+        assert!(f.events.iter().all(|&(t, _)| t <= 33_000));
+
+        let mut p = pull();
+        p.push(31_000, &reward());
+        assert!(p.tick(34_000).is_none());
+        let (f, _) = ended(p.tick(34_001));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 34_000);
+        assert!(f.events.contains(&(31_000, reward())));
+    }
+
+    /// A boss log rides out a long idle phase; only `BOSS_IDLE_MS` without activity ends it.
+    #[test]
+    fn idle_phase_does_not_end_a_boss_log() {
+        let mut p = golem_pull();
+        p.push(30_000, &strike(1, 500));
+        assert!(p.tick(150_000).is_none());
+        assert!(p.recording());
+        assert!(p.tick(30_000 + BOSS_IDLE_MS).is_none());
+        let (f, _) = ended(p.tick(30_000 + BOSS_IDLE_MS + 1));
+        assert_eq!(f.end_reason, Some(EndReason::Inactive));
+        assert_eq!(f.end_ms, 30_000);
+    }
+
+    #[test]
+    fn boss_log_saved_solo() {
+        let mut p = golem_pull();
+        p.push(60_000, &dead(500));
+        let (f, _) = ended(p.tick(70_000));
+        assert_eq!(f.squad_seen.len(), 1);
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+    }
+
+    #[test]
+    fn pve_trash_still_needs_five() {
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        p.push(1000, &combat(1, true));
+        assert!(matches!(
+            p.push(20_000, &combat(1, false)),
+            Some(FightOutcome::Discarded {
+                reason: DiscardReason::SmallSquad,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn map_exit_mid_boss_saves_solo() {
+        let mut m = golem_pull();
+        let (f, _) = ended(m.push(
+            30_000,
+            &Event::Map {
+                map_id: 1155,
+                map_type: 4,
+                shard: 0,
+                gw2_build: 1,
+            },
+        ));
+        assert_eq!(f.end_reason, Some(EndReason::MapExit));
+        assert_eq!(f.encounter, Some(16199));
+
+        let mut p = p();
+        p.push(0, &pve_map());
+        squad(&mut p, 1);
+        p.push(0, &Event::Pov { id: 1 });
+        boss(&mut p, 500, 16199);
+        p.push(1000, &combat(500, true));
+        let (f, _) = ended(p.push(30_000, &Event::AgentRemove { id: 1 }));
+        assert_eq!(f.end_reason, Some(EndReason::MapExit));
+        assert_eq!(f.encounter, Some(16199));
+    }
+
+    /// Pulling the next boss inside the tail ends the won log there and starts the next one.
+    #[test]
+    fn back_to_back_bosses_two_logs() {
+        let mut p = golem_pull();
+        boss(&mut p, 600, 16202);
+        p.push(60_000, &dead(500));
+        let (f, _) = ended(p.push(61_000, &combat(600, true)));
+        assert_eq!(f.encounter, Some(16199));
+        assert_eq!(f.end_reason, Some(EndReason::Success));
+        assert_eq!(f.end_ms, 61_000);
+        assert_eq!(p.encounter().map(|e| e.id), Some(16202));
+        assert_eq!(p.fight_start_ms(), Some(61_000));
+    }
+
+    #[test]
+    fn no_boss_log_before_the_map_is_known() {
+        let mut p = p();
+        squad(&mut p, 1);
+        boss(&mut p, 500, 17632);
+        p.push(1000, &combat(500, true));
+        p.push(1000, &strike(1, 500));
+        assert!(!p.recording());
+    }
+
+    #[test]
+    fn new_reason_strings() {
+        assert_eq!(EndReason::Success.as_str(), "success");
+        assert_eq!(EndReason::Wipe.as_str(), "wipe");
+        assert_eq!(EndReason::Reset.as_str(), "reset");
     }
 }
