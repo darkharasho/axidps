@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.6.3 — December 10, 2026
+
+A fix for stray outline dots in fights.
+
+## Fixed
+
+- **Teal dots around your character.** In fights, some skill effects drew small sparkles around you and the outline ringed each one in teal. Only your body, gear and cape are outlined now. (#189)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.6.2 — December 10, 2026
 
 A fix for WvW plugins that show your supply.
