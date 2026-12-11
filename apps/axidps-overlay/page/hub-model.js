@@ -769,7 +769,7 @@ const axidpsHub = (() => {
   const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c =>
     ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
   const themesLib = () => typeof axidpsThemes !== "undefined" ? axidpsThemes : require("./themes.js");
-  const SAMPLE_ROWS = [["Kappa", 1.24, 1], ["Break", 1.02, .82], ["Axi", .95, .76], ["Shadoww", .81, .65], ["Larvy", .64, .52]];
+  const SAMPLE_ROWS = [["Morph", 1.24, 1], ["Break", 1.02, .82], ["Axi", .95, .76], ["Shadoww", .81, .65], ["Larvy", .64, .52]];
   const SAMPLE_COLOURS = ["#72c1d9", "#ffd166", "#b679d5", "#f68a87", "#52a76f"];
   // o: names (default on), title (the fight state in the title bar), align ("left" | "center" |
   // "right"), rows (Row bars: "fill" | "line" | "row"; default the theme's), compact, label (the

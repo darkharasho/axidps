@@ -2819,8 +2819,8 @@ test("window.toggle with a hub page's id opens the hub on the plugin's page", ()
 // R4: the browser preview (`axidps plugin preview`) lists plugins from /plugins.json and the pack
 // fonts from /_fonts.json; the page gets those as the host would send them (axidps.packFonts).
 test("fetchList: the preview's plugin list keeps themes, and its fonts go to packFonts", async () => {
-  const list = [plugin("kappa.forge", { windows: [], themes: [{ format: 1, id: "forge" }] })];
-  const fonts = [{ plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" }];
+  const list = [plugin("morph.forge", { windows: [], themes: [{ format: 1, id: "forge" }] })];
+  const fonts = [{ plugin: "morph.forge", family: "axp-morph.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" }];
   const got = [];
   const was = global.fetch;
   global.fetch = url => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/plugins.json" ? list : url === "/_fonts.json" ? fonts : null) });

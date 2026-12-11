@@ -227,7 +227,7 @@ const axidpsThemeEditor = (() => {
   const TAB_HTML = {colours, bars, names, title, shape, effects};
 
   // ---- the sample -----------------------------------------------------------------------------
-  const ROWS = [["Kappa", "Firebrand", 1, 1.24], ["Break", "Deadeye", 5, 1.12], ["Axi", "Chronomancer", 7, 1.02, true],
+  const ROWS = [["Morph", "Firebrand", 1, 1.24], ["Break", "Deadeye", 5, 1.12], ["Axi", "Chronomancer", 7, 1.02, true],
     ["Shadoww", "Berserker", 2, 0.95], ["Larvy", "Reaper", 8, 0.86], ["Erik", "Soulbeast", 4, 0.78],
     ["Trail", "Scrapper", 3, 0.7], ["Pix", "Tempest", 6, 0.62], ["Vee", "Herald", 9, 0.55]];
   // The theme's variables for the sample, plus a reset of every effect variable the theme doesn't set
