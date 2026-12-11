@@ -760,13 +760,13 @@ test("a pack theme's fonts reach the frame from look, as @font-face rules (safe 
   w.document.head = { appendChild: el => styles.push(el) };
   let got = null;
   sdk.on("look", l => { got = l; });
-  const fonts = [{ family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" },
+  const fonts = [{ family: "axp-morph.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" },
     { family: 'x"}body{', data: "data:font/ttf;base64,QQ==" }, { family: "bad", data: "https://evil/f.ttf" }];
-  w.fromPage(Object.assign({}, LOOK, { style: { fs: 12, font: '"axp-kappa.forge-Grenze-Bold", system-ui' }, fonts }));
+  w.fromPage(Object.assign({}, LOOK, { style: { fs: 12, font: '"axp-morph.forge-Grenze-Bold", system-ui' }, fonts }));
   assert.deepStrictEqual(got.fonts, fonts.slice(0, 2));
-  assert.strictEqual(vars["--font"], '"axp-kappa.forge-Grenze-Bold", system-ui');
+  assert.strictEqual(vars["--font"], '"axp-morph.forge-Grenze-Bold", system-ui');
   const css = styles.map(s => s.textContent).join("\n");
-  assert.match(css, /@font-face \{ font-family: "axp-kappa\.forge-Grenze-Bold"; src: url\(data:font\/woff2;base64,AAAA\) format\("woff2"\); \}/);
+  assert.match(css, /@font-face \{ font-family: "axp-morph\.forge-Grenze-Bold"; src: url\(data:font\/woff2;base64,AAAA\) format\("woff2"\); \}/);
   assert.match(css, /@font-face \{ font-family: "xbody"; src: url\(data:font\/ttf;base64,QQ==\) format\("truetype"\); \}/);
   assert.doesNotMatch(css, /evil/);
   // The next look replaces them (one style element).
