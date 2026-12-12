@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.6.6 — December 12, 2026
+
+A fix for players who start the game from Gw2Launcher.
+
+## Fixed
+
+- **Gw2Launcher.** When the game was started from Gw2Launcher (or another multi-account launcher), AxiDPS didn't start with it and showed "AxiDPS isn't loaded in Guild Wars 2". AxiDPS now finds its settings folder however the game is started. If you copied the axidps folder into Gw2Launcher's account folder to work around this, you can delete that copy. (#192)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.6.5 — December 11, 2026
 
 A fix for healing that went missing in other players' logs.
