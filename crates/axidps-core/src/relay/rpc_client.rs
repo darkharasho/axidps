@@ -34,6 +34,8 @@ const BACKOFF_MAX: Duration = Duration::from_secs(30);
 /// HTTP/2 ping this often; a ping unanswered for [`PING_DEAD`] ends the connection.
 const PING_EVERY: Duration = Duration::from_secs(30);
 const PING_DEAD: Duration = Duration::from_secs(15);
+/// Budget for small-DATA-frame overhead; see [`session`].
+const DATA_FRAME_BUDGET: usize = 1 << 20;
 /// How long to stay away after the server says our account is connected elsewhere.
 pub const CLASH_WAIT: Duration = Duration::from_secs(30 * 60);
 /// Events waiting to be sent; more are dropped (only while the stream is stuck or down).
@@ -317,7 +319,15 @@ async fn session(url: &str, ends: &mut Ends) -> Result<End, Fail> {
     let io = tokio::time::timeout(CONNECT_TIMEOUT, connect(&uri))
         .await
         .map_err(|_| Fail::Other("connect timed out".into()))??;
-    let (client, mut conn) = tokio::time::timeout(CONNECT_TIMEOUT, h2::client::handshake(io))
+    // Each forwarded event is its own small DATA frame. h2's default budget for those
+    // (about 32 KB of framing overhead) is spent by a few hundred heals in a busy fight,
+    // and h2 then closes the connection itself with `too_many_data_frames`. Flow control
+    // already caps what can be buffered (a 64 KB window of ~80-byte frames costs well under
+    // 1 MB), so this budget never trips for real traffic.
+    let handshake = h2::client::Builder::new()
+        .data_frame_budget(DATA_FRAME_BUDGET)
+        .handshake(io);
+    let (client, mut conn) = tokio::time::timeout(CONNECT_TIMEOUT, handshake)
         .await
         .map_err(|_| Fail::Other("handshake timed out".into()))??;
     let mut pinger = conn.ping_pong();
@@ -492,6 +502,8 @@ mod tests {
         Forward,
         /// End the stream with this grpc-message.
         Refuse(&'static str),
+        /// Forward this many heal events at once, one small DATA frame each.
+        Burst(usize),
     }
 
     fn forwarded_blob() -> Vec<u8> {
@@ -556,6 +568,19 @@ mod tests {
                                                     &forwarded_blob(),
                                                 ));
                                                 s.send_data(Bytes::from(f), false).unwrap();
+                                                keep = Some(s);
+                                            }
+                                            Script::Burst(n) => {
+                                                let mut s = respond
+                                                    .send_response(resp.body(()).unwrap(), false)
+                                                    .unwrap();
+                                                let f = evtc_rpc::frame(&evtc_rpc::message(
+                                                    &forwarded_blob(),
+                                                ));
+                                                for _ in 0..*n {
+                                                    s.send_data(Bytes::from(f.clone()), false)
+                                                        .unwrap();
+                                                }
                                                 keep = Some(s);
                                             }
                                             Script::Refuse(msg) => {
@@ -652,6 +677,24 @@ mod tests {
         assert_eq!(next(), evtc_rpc::remove_peer(2));
         assert_eq!(next(), evtc_rpc::add_peer(7, ":C.3").unwrap());
         assert!(s.got.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn a_burst_of_small_frames_keeps_the_connection() {
+        // A busy squad fight: thousands of heals, each its own small DATA frame.
+        const N: usize = 5000;
+        let s = fake(Script::Burst(N));
+        let c = HealingStats::start(format!("http://127.0.0.1:{}", s.port));
+        c.set(me(42));
+        let mut got = 0;
+        let until = Instant::now() + Duration::from_secs(10);
+        while got < N && Instant::now() < until {
+            got += c.try_recv().len();
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(got, N);
+        assert_eq!(c.sessions(), 1);
+        assert_eq!(c.link(), Link::Connected);
     }
 
     #[test]
