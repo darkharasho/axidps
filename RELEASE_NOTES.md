@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.6.5 — December 11, 2026
+
+A fix for healing that went missing in other players' logs.
+
+## Fixed
+
+- **Healing in other players' logs.** In busy fights AxiDPS kept losing its connection to the healing stats server, so players who log with arcdps and the healing addon saw only about half of your healing. The connection now holds, and your healing reaches their logs in full. (#191)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.6.4 — December 11, 2026
 
 A small touch-up to the sample rows.
