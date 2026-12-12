@@ -115,9 +115,14 @@ pub fn legacy_log_dir_in(documents: &std::path::Path) -> PathBuf {
 
 /// axidps's config folder: `%APPDATA%\axidps` on Windows, else `$XDG_CONFIG_HOME/axidps` or
 /// `$HOME/.config/axidps`.
+///
+/// On Windows the user's real Roaming folder comes from the shell ([`known_folder`]), not the
+/// `APPDATA` variable: multi-account launchers such as Gw2Launcher point that variable at a
+/// per-account copy, so the DLL in their game would miss the launcher path file and the
+/// settings. The variable is the fallback.
 pub fn config_dir() -> Option<PathBuf> {
     config_dir_from(
-        std::env::var_os("APPDATA"),
+        windows_folder(known_folder::Folder::Roaming, "APPDATA"),
         std::env::var_os("XDG_CONFIG_HOME"),
         std::env::var_os("HOME"),
         cfg!(windows),
@@ -147,10 +152,84 @@ pub fn config_dir_from(
 pub fn data_dir() -> Option<PathBuf> {
     data_dir_from(
         cfg!(windows),
-        std::env::var_os("LOCALAPPDATA"),
+        windows_folder(known_folder::Folder::Local, "LOCALAPPDATA"),
         std::env::var_os("XDG_DATA_HOME"),
         std::env::var_os("HOME").map(PathBuf::from),
     )
+}
+
+/// The real `folder` on Windows, else (or when the shell gives none) the variable `var`.
+fn windows_folder(folder: known_folder::Folder, var: &str) -> Option<OsString> {
+    known_folder::path(folder)
+        .map(OsString::from)
+        .or_else(|| std::env::var_os(var))
+}
+
+/// The user's own AppData folders as the shell knows them.
+mod known_folder {
+    use std::path::PathBuf;
+
+    #[derive(Clone, Copy)]
+    pub enum Folder {
+        Roaming,
+        Local,
+    }
+
+    /// `folder` for the user this process runs as. Asked with the process token first: the
+    /// shell then expands the folder's `%USERPROFILE%` from the user's profile, where without
+    /// a token it would use this process's (possibly redirected) variables. Wine has no
+    /// token form, so it falls back to the plain call. `None` when both fail.
+    #[cfg(windows)]
+    pub fn path(folder: Folder) -> Option<PathBuf> {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::Security::{TOKEN_IMPERSONATE, TOKEN_QUERY};
+        use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        use windows::Win32::UI::Shell::{
+            FOLDERID_LocalAppData, FOLDERID_RoamingAppData, KF_FLAG_DONT_VERIFY,
+            SHGetKnownFolderPath,
+        };
+
+        let id = match folder {
+            Folder::Roaming => FOLDERID_RoamingAppData,
+            Folder::Local => FOLDERID_LocalAppData,
+        };
+        let ask = |token: HANDLE| -> Option<PathBuf> {
+            // SAFETY: the returned string is read once and then freed with CoTaskMemFree, as
+            // the API requires (it is set even when the call fails).
+            unsafe {
+                let p = SHGetKnownFolderPath(&id, KF_FLAG_DONT_VERIFY, token).ok()?;
+                let path = p
+                    .to_string()
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from);
+                CoTaskMemFree(Some(p.0 as *const _));
+                path
+            }
+        };
+        let mut token = HANDLE::default();
+        // SAFETY: plain Win32 calls; the token handle is closed once.
+        let with_token = unsafe {
+            OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_QUERY | TOKEN_IMPERSONATE,
+                &mut token,
+            )
+            .ok()
+            .and_then(|()| {
+                let path = ask(token);
+                let _ = CloseHandle(token);
+                path
+            })
+        };
+        with_token.or_else(|| ask(HANDLE::default()))
+    }
+
+    #[cfg(not(windows))]
+    pub fn path(_: Folder) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// [`data_dir`] with its inputs passed in.
@@ -165,7 +244,9 @@ pub fn data_dir_from(
     } else {
         match xdg_data.filter(|v| !v.is_empty()) {
             Some(x) => PathBuf::from(x),
-            None => home.filter(|v| !v.as_os_str().is_empty())?.join(".local/share"),
+            None => home
+                .filter(|v| !v.as_os_str().is_empty())?
+                .join(".local/share"),
         }
     };
     Some(base.join("axidps"))
