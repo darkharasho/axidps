@@ -73,3 +73,17 @@ test("details of the held fight come from core's copy, for any player", () => {
   const other = feed("fight", zero, {detail: {account: "a.1", v: "new"}, held_detail: {account: "a.1", v: "x"}, held_ms: 900});
   assert.deepStrictEqual(h.view(other).detail, {account: "a.1", v: "old"});
 });
+
+test("pinned details of the held fight come from core's copy, else the kept fight's", () => {
+  const h = H.create();
+  const last = feed("last", hit, {pins: [{account: "a.1", v: "old"}, {account: "c.3", v: "oldc"}]});
+  last.fight = {duration_ms: 42000};
+  h.view(last);
+  const now = feed("fight", zero, {pins: [{account: "b.2", v: "new"}, {account: "c.3", v: "newc"}],
+    held_pins: [{account: "b.2", v: "held"}, null], held_ms: 42000});
+  // b.2 from core's copy; c.3 has none there, so the kept fight's own.
+  assert.deepStrictEqual(h.view(now).pins, [{account: "b.2", v: "held"}, {account: "c.3", v: "oldc"}]);
+  const other = feed("fight", zero, {pins: [{account: "a.1", v: "new"}, {account: "z.9", v: "z"}],
+    held_pins: [{account: "a.1", v: "x"}, null], held_ms: 900});
+  assert.deepStrictEqual(h.view(other).pins, [{account: "a.1", v: "old"}, null]);
+});

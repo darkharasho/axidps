@@ -205,6 +205,11 @@ a table. Healing and Heal in switch between **By skill** and **By player**. Clic
 its casts on the chart. Boons shows each boon's uptime, and what the player generated for
 themself, their subgroup and the squad.
 
+To compare players side by side, click the pin on the Details title bar. That player's Details
+stays open in a window of its own, which you can drag anywhere by its title bar. The next row you
+click opens a new Details as usual. You can pin up to 4 players at once. Close a pinned window
+with its ✕. Pinned windows close when AxiDPS restarts.
+
 The game logs a few skills under more than one ID with the same name (Guardian spear's
 Daybreaking Slash is one). Details shows them as one row, with every hit and cast counted.
 

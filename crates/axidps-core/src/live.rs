@@ -392,6 +392,8 @@ type HealSkills = BTreeMap<u32, (u64, u64, u32)>;
 const DETAIL_SKILLS: usize = 60;
 /// Casts kept per agent per fight for the details chart's cast marks.
 const MAX_CASTS: usize = 4000;
+/// Pinned Details windows the feed carries at most (each is a whole breakdown).
+pub const MAX_PINS: usize = 4;
 
 fn add_skill(m: &mut BTreeMap<u32, BySkill>, id: u32, skill: u32, dmg: u64) {
     m.entry(id).or_default().entry(skill).or_default().hit(dmg);
@@ -567,6 +569,8 @@ pub struct LiveStats {
     casts: BTreeMap<u32, Vec<(u64, u32)>>,
     /// The account whose breakdown the feed carries (`detail`): the overlay's details window.
     detail: Option<String>,
+    /// Pinned Details windows: each one's account and picked skill, carried as the feed's `pins`.
+    pins: Vec<(String, Option<u32>)>,
     /// The ended fight's rows and timeline, kept until the next fight starts.
     last_rows: Vec<Value>,
     last_timeline: Value,
@@ -649,8 +653,8 @@ pub struct LiveStats {
     /// The last ended fight's Details for every account, and its length: while a new fight has
     /// no numbers yet the overlay still shows that one, so the feed carries its Details too.
     held: Option<(u64, Arc<HashMap<String, crate::log_view::Detail>>)>,
-    /// The last `held_detail` made, by (account, skill).
-    held_cache: Option<((String, Option<u32>), Value)>,
+    /// The last `held_detail` and `held_pins` made, by (account, skill).
+    held_cache: Vec<((String, Option<u32>), Value)>,
     /// While the fight waits for the squad to come back and something came after the last exit:
     /// the fight's numbers as of that exit, to go back to if nobody comes back.
     rewind: Option<Rewind>,
@@ -764,6 +768,7 @@ impl LiveStats {
             est_skill_series: BTreeMap::new(),
             detail_skill: None,
             detail: None,
+            pins: Vec::new(),
             last_rows: Vec::new(),
             last_character: String::new(),
             last_timeline: Value::Null,
@@ -803,7 +808,7 @@ impl LiveStats {
             name_cache: None,
             frozen: None,
             held: None,
-            held_cache: None,
+            held_cache: Vec::new(),
             rewind: None,
             waiting: None,
             boss: None,
@@ -1086,7 +1091,7 @@ impl LiveStats {
         self.last_healing = Value::Null;
         self.last_character.clear();
         self.held = None;
-        self.held_cache = None;
+        self.held_cache.clear();
         self.generation += 1;
     }
 
@@ -1094,11 +1099,13 @@ impl LiveStats {
     pub fn clear(&mut self) {
         let (generation, counting) = (self.generation + 1, self.counting);
         let detail = self.detail.take();
+        let pins = std::mem::take(&mut self.pins);
         let relay = std::mem::take(&mut self.relay);
         *self = Self::new();
         self.generation = generation;
         self.counting = counting;
         self.detail = detail;
+        self.pins = pins;
         self.relay = relay;
     }
 
@@ -1131,7 +1138,7 @@ impl LiveStats {
         self.last_healing = self.healing(reg);
         let view = self.freeze(reg);
         self.held = Some((view.summary.duration_ms, Arc::new(view.details.clone())));
-        self.held_cache = None;
+        self.held_cache.clear();
         self.frozen = Some(view);
         self.heal_out.clear();
         self.heal_in.clear();
@@ -2439,7 +2446,16 @@ impl LiveStats {
         }
     }
 
-    /// Carry `skill`'s damage and healing per bucket in the breakdown (`None`: none selected).
+    /// Carry these pinned Details in the feed's `pins`: each one's account and picked skill
+    /// (at most [`MAX_PINS`]).
+    pub fn set_pins(&mut self, mut pins: Vec<(String, Option<u32>)>) {
+        pins.truncate(MAX_PINS);
+        if self.pins != pins {
+            self.pins = pins;
+            self.generation += 1;
+        }
+    }
+
     /// The relay's sharing state for the feed's `relay`.
     pub fn set_relay(&mut self, v: Value) {
         if self.relay != v {
@@ -2448,6 +2464,7 @@ impl LiveStats {
         }
     }
 
+    /// Carry `skill`'s damage and healing per bucket in the breakdown (`None`: none selected).
     pub fn set_detail_skill(&mut self, skill: Option<u32>) {
         if self.detail_skill != skill {
             self.detail_skill = skill;
@@ -2455,26 +2472,35 @@ impl LiveStats {
         }
     }
 
-    /// While a fight records: the selected account's Details in the last ended fight, and that
-    /// fight's length (the overlay shows that fight until the new one has numbers); else nulls.
-    fn held_value(&mut self) -> (Value, Value) {
-        let (Some((ms, details)), Some(account), LiveState::Fight) =
-            (&self.held, self.detail.as_deref(), self.state)
-        else {
-            return (Value::Null, Value::Null);
+    /// While a fight records: the selected account's Details in the last ended fight, the pinned
+    /// ones' (`held_pins`, in order), and that fight's length (the overlay shows that fight until
+    /// the new one has numbers); else nulls.
+    fn held_value(&mut self) -> (Value, Value, Value) {
+        let (Some((ms, details)), LiveState::Fight) = (self.held.clone(), self.state) else {
+            self.held_cache.clear();
+            return (Value::Null, Value::Null, Value::Null);
         };
-        let Some(d) = details.get(account) else {
-            return (Value::Null, json!(ms));
-        };
-        let key = (account.to_owned(), self.detail_skill);
-        if let Some((k, v)) = &self.held_cache
-            && *k == key
-        {
-            return (v.clone(), json!(ms));
+        let mut want: Vec<(String, Option<u32>)> = self.pins.clone();
+        if let Some(a) = &self.detail {
+            want.insert(0, (a.clone(), self.detail_skill));
         }
-        let v = d.value(self.detail_skill);
-        self.held_cache = Some((key, v.clone()));
-        (v, json!(ms))
+        let mut made = Vec::with_capacity(want.len());
+        for key in want {
+            let v = match self.held_cache.iter().find(|(k, _)| *k == key) {
+                Some((_, v)) => v.clone(),
+                None => details.get(&key.0).map_or(Value::Null, |d| d.value(key.1)),
+            };
+            made.push((key, v));
+        }
+        let mut values = made.iter().map(|(_, v)| v.clone());
+        let detail = if self.detail.is_some() {
+            values.next().unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
+        let pins = Value::Array(values.collect());
+        self.held_cache = made;
+        (detail, pins, json!(ms))
     }
 
     /// The selected account's breakdown this fight (or the last): damage dealt and taken per
@@ -2488,6 +2514,20 @@ impl LiveStats {
             return Value::Null;
         }
         self.detail_for(reg, account, self.detail_skill)
+    }
+
+    /// The pinned accounts' breakdowns this fight (or the last), in order; null for one with
+    /// no numbers.
+    fn pins_value(&self, reg: &Registry) -> Value {
+        if self.state == LiveState::Idle {
+            return Value::Array(vec![Value::Null; self.pins.len()]);
+        }
+        Value::Array(
+            self.pins
+                .iter()
+                .map(|(a, skill)| self.detail_for(reg, a, *skill))
+                .collect(),
+        )
     }
 
     /// The fight that just ended, as our own record of it; taken once.
@@ -2859,6 +2899,11 @@ impl LiveStats {
         (self.detail.as_deref(), self.detail_skill)
     }
 
+    /// The pinned Details: each one's account and picked skill.
+    pub fn pins(&self) -> &[(String, Option<u32>)] {
+        &self.pins
+    }
+
     /// When the fight shown started (game ms; the ended one's while it shows).
     pub fn start_ms(&self) -> u64 {
         self.start_ms
@@ -2914,7 +2959,7 @@ impl LiveStats {
         } else {
             self.map
         };
-        let (held_detail, held_ms) = self.held_value();
+        let (held_detail, held_pins, held_ms) = self.held_value();
         json!({
             "v": 1,
             "t": unix_ms,
@@ -2924,7 +2969,9 @@ impl LiveStats {
             "timeline": timeline,
             "healing": healing,
             "detail": self.detail_value(reg),
+            "pins": self.pins_value(reg),
             "held_detail": held_detail,
+            "held_pins": held_pins,
             "held_ms": held_ms,
             "relay": self.relay,
             "game_updated": self.game_updated,
@@ -3025,7 +3072,7 @@ pub fn write_feed(
     let mut json = stats.snapshot(p.registry(), unix_ms);
     if let Some(f) = past {
         let (detail, skill) = stats.detail();
-        f.apply(&mut json, stats.start_ms(), detail, skill);
+        f.apply(&mut json, stats.start_ms(), detail, skill, stats.pins());
     }
     if let Some(o) = json.as_object_mut() {
         o.insert("around".to_owned(), extras.around.value(p));
@@ -3545,6 +3592,43 @@ mod tests {
         assert_eq!(q["dps"], 0.0);
         // Sorted by damage, highest first.
         assert_eq!(v["players"][0]["name"], "Char 1");
+    }
+
+    /// Pinned Details: each pinned account's breakdown with its own picked skill, in order, apart
+    /// from the details window's player; at most MAX_PINS.
+    #[test]
+    fn pins_carry_each_pinned_players_breakdown() {
+        let r = world();
+        let mut l = LiveStats::new();
+        l.begin(1000, 38);
+        feed(
+            &mut l,
+            &r,
+            &[
+                (1100, strike(1, NPC, 500, 0)),
+                (1200, strike(4, NPC, 300, 0)),
+            ],
+        );
+        l.advance(2000);
+        assert_eq!(l.snapshot(&r, 0)["pins"], json!([]));
+        let a1 = player(&l.snapshot(&r, 0), "Char 1").unwrap()["account"].as_str().unwrap().to_owned();
+        let a4 = player(&l.snapshot(&r, 0), "Char 4").unwrap()["account"].as_str().unwrap().to_owned();
+        l.set_detail(Some(a1.clone()));
+        l.set_pins(vec![(a4.clone(), Some(9)), (a1.clone(), None), (":Nobody.0001".into(), None)]);
+        let v = l.snapshot(&r, 0);
+        assert_eq!(v["detail"]["account"], a1.as_str());
+        let pins = v["pins"].as_array().unwrap();
+        assert_eq!(pins.len(), 3);
+        assert_eq!(pins[0]["account"], a4.as_str());
+        assert_eq!(pins[0]["skill"]["id"], 9);
+        assert_eq!(pins[1]["account"], a1.as_str());
+        assert!(pins[1]["skill"].is_null());
+        assert!(pins[2].is_null(), "an account with no numbers");
+        let g = l.generation;
+        l.set_pins(vec![(a4.clone(), Some(9)), (a1.clone(), None), (":Nobody.0001".into(), None)]);
+        assert_eq!(l.generation, g, "the same pins change nothing");
+        l.set_pins(vec![(a1.clone(), None); MAX_PINS + 2]);
+        assert_eq!(l.snapshot(&r, 0)["pins"].as_array().unwrap().len(), MAX_PINS);
     }
 
     /// The details window's player: damage per second and by skill both ways, and its downs,
@@ -4461,6 +4545,8 @@ mod tests {
                 "healing",
                 "held_detail",
                 "held_ms",
+                "held_pins",
+                "pins",
                 "players",
                 "relay",
                 "state",
