@@ -63,9 +63,8 @@ It ends when:
 - on a WvW map, 30 s pass by default with no hit between your squad and an enemy player, or
   anything else counted on the hub's Combat & logs page (**End when enemies stop**, Off or 5 to
   120 s). Squad members still in combat don't hold the fight open, so back-to-back fights get a
-  log each. The log ends at the last such hit, and the next one starts a new fight. With
-  **WvW guards and NPCs** on (the default), hitting guards counts too; turn it off to split
-  fights at the enemy players only;
+  log each. The log ends at the last such hit, and the next one starts a new fight. By default
+  only enemy players count; turn on **WvW guards and NPCs** and hitting guards counts too;
 - you change maps;
 - axidps stops (for an update, or when the launcher quits): it finishes the fight in progress
   first.
@@ -84,9 +83,11 @@ came back. The meter still shows such a fight while it lasts and after it ends; 
 isn't listed among past fights. Outside WvW the setting does nothing.
 
 The options on the hub's Combat & logs page (**WvW siege, gates and walls**,
-**WvW guards and NPCs**) change what the meter shows, not what a saved log holds. They do decide
-whether a WvW fight is saved at all: with one switched off, a fight in which your squad only
-hit (and was only hit by) those targets saves no log. Hitting a gate with gadgets off, or
+**WvW guards and NPCs**, both off by default) change what the meter shows, not what a saved log
+holds. They also decide what counts as fighting right now, which is what plugins wait for before
+showing enemy specializations or notices. They do decide whether a WvW fight is saved at all:
+with one switched off, a fight in which your squad only hit (and was only hit by) those targets
+saves no log. Hitting a gate with gadgets off, or
 guards with NPCs off, leaves nothing behind; a fight with an enemy player in it is kept whole,
 gates and guards included.
 

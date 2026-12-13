@@ -3645,8 +3645,8 @@ function syncToasts() {
 const BUILD = window.AXIDPS_BUILD || "dev";
 // Core settings (saved.core, read by axidps core from ui.json): [key, label, detail, default].
 const CORE_OPTS = [
-  ["wvw_gadgets", "WvW siege, gates and walls", "Off: a fight with only these in it saves no log.", true],
-  ["wvw_npcs", "WvW guards and NPCs", "Also the golems in Armistice Bastion.", true],
+  ["wvw_gadgets", "WvW siege, gates and walls", "Off: a fight with only these in it saves no log.", false],
+  ["wvw_npcs", "WvW guards and NPCs", "Also the golems in Armistice Bastion.", false],
   ["relay", "Share healing and condi damage", "Squad members running AxiDPS see each other's exact numbers. arcdps healing stats users see your healing, and you see theirs.", true],
 ];
 // The log folder to show and open: the hub's own choice at once, else where core says it saves.

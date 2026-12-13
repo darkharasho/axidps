@@ -23,7 +23,7 @@ feed, at most twice a second and only when it changes, between fights too.
 | --- | --- |
 | `members` | One row per squad or party member axidps has seen on this map, you included, sorted by `group`, then `name`. |
 | `commander` | The account of the squad member wearing a commander tag, or `null`. |
-| `fight` | `{active}`: whether a fight is running. |
+| `fight` | `{active}`: whether your squad is fighting now. In WvW that means it hit, or was hit by, an enemy player in the last 5 seconds. Guard and siege fire count only if the player turned on **WvW guards and NPCs** or **WvW siege, gates and walls** (both off by default). Elsewhere it is whether a fight is running. |
 | `ready_check` | `true` while the commander's ready check runs, `false` otherwise. `null` with an axidps DLL from before 1.0.7. |
 | `truncated` | `true` when there were more than 100 rows and the rest were left out. Absent otherwise. |
 

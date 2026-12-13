@@ -139,7 +139,7 @@ changes, also between fights, since players arrive and leave then.
 | `you` | `{team}`: your team id, or `null` before it is known. |
 | `teams` | One entry per team among the rows, plus yours: `{team, colour, name}`. `colour` is `"red"`, `"blue"`, `"green"` or `null` (no colour, for example outside WvW); `name` is `"Red"`, `"Blue"` or `"Green"`, else `"Team N"`. |
 | `players` | One row per player in range now or who fought this fight, you included. Pets, minions, clones and NPCs are never rows. Sorted by team, then spec, then `squad`. |
-| `fight` | `{active}`: whether a fight is running. Between fights, `fought`, `damage`, `downs` and `deaths` show the last fight and reset when the next one starts. |
+| `fight` | `{active}`: whether your squad is fighting now. In WvW that means it hit, or was hit by, an enemy player in the last 5 seconds. Guard and siege fire count only if the player turned on **WvW guards and NPCs** or **WvW siege, gates and walls** (both off by default). Elsewhere it is whether a fight is running. Between fights, `fought`, `damage`, `downs` and `deaths` show the last fight and reset when the next one starts. |
 | `truncated` | `true` when there were more than 400 rows and the rest were left out. Absent otherwise. |
 
 Each row has these fields:

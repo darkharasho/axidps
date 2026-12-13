@@ -1205,8 +1205,12 @@ fn main() -> ExitCode {
                 .spawn(move || index.scan(&dirs));
         }
         app.fights = Some(index.clone());
+        // The hub's defaults until ui.json is read (it may not exist yet).
+        let mut stats = LiveStats::new();
+        stats.set_counting(live::Counting::SETTINGS_DEFAULT);
+        app.processor.set_counting(live::Counting::SETTINGS_DEFAULT);
         app.live = Some(Live {
-            stats: LiveStats::new(),
+            stats,
             around: Around::new(),
             squad: Squad::new(),
             positions: Positions::new(),

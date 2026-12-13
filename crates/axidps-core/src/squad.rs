@@ -28,6 +28,8 @@ pub struct Squad {
     /// The `(map_id, shard)` of the last `Map`: the DLL re-sends the same one every 10 s, and
     /// only a different one makes tags and roles stale.
     map: Option<(u32, u32)>,
+    /// `Processor::engaged` when last seen: the feed's `fight.active`.
+    engaged: bool,
     generation: u64,
 }
 
@@ -38,6 +40,7 @@ impl Squad {
         roles: BTreeMap::new(),
         ready_check: None,
         map: None,
+        engaged: false,
         generation: 0,
     };
 
@@ -60,7 +63,11 @@ impl Squad {
     }
 
     /// Call after `replay::apply(p, step)`.
-    pub fn after_step(&mut self, _p: &Processor, step: &Step) {
+    pub fn after_step(&mut self, p: &Processor, step: &Step) {
+        if p.engaged() != self.engaged {
+            self.engaged = !self.engaged;
+            self.generation += 1;
+        }
         let (Step::Prime(_, ev) | Step::Push(_, ev)) = step else {
             return;
         };
@@ -176,7 +183,7 @@ impl Squad {
         let mut v = json!({
             "members": rows,
             "commander": commander,
-            "fight": {"active": p.fight_start_ms().is_some()},
+            "fight": {"active": p.engaged()},
             "ready_check": self.ready_check,
         });
         if truncated {

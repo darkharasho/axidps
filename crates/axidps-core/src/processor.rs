@@ -44,6 +44,9 @@ fn cut_short(t: u64, until: u64) -> bool {
 }
 /// A boss log's backstop, in place of `inactive_ms`: phases can leave the squad idle for long.
 pub const BOSS_IDLE_MS: u64 = 180_000;
+/// How long after the last hit between the squad and an enemy player a WvW fight still counts
+/// as fighting now (`Processor::engaged`).
+pub const ENGAGED_MS: u64 = 5_000;
 
 /// Whether `map` (a `Map` event) is a PvP match map.
 fn pvp_map(map: Option<Event>) -> bool {
@@ -566,6 +569,10 @@ pub struct Processor {
     /// Latest values, kept across idle time and used to seed each new fight.
     map: Option<Event>,
     pov: Option<u32>,
+    /// The latest event or tick time seen (game ms).
+    now_ms: u64,
+    /// The last hit between the squad and an enemy player or a counted guard or siege.
+    last_hit_ms: Option<u64>,
     status: Option<Event>,
     unix_at: Option<(u64, i64)>,
     /// Set when core turns off; cleared by a `Status` with core Live.
@@ -679,6 +686,8 @@ impl Processor {
             active: None,
             map: None,
             pov: None,
+            now_ms: 0,
+            last_hit_ms: None,
             status: None,
             unix_at: None,
             blocked: false,
@@ -716,8 +725,12 @@ impl Processor {
     /// The enemy-gap rule applies: it is on, the map is WvW, and the POV's team is known (no
     /// hit can be told to be on an enemy player without it).
     fn enemy_gap_applies(&self) -> bool {
-        self.rules.enemy_gap_ms > 0
-            && self.map_type().is_some_and(counts_as_wvw)
+        self.rules.enemy_gap_ms > 0 && self.enemy_players_known()
+    }
+
+    /// On a WvW map with the POV's team known: a hit can be told to be on an enemy player.
+    fn enemy_players_known(&self) -> bool {
+        self.map_type().is_some_and(counts_as_wvw)
             && self
                 .registry
                 .pov()
@@ -887,6 +900,7 @@ impl Processor {
     }
 
     pub fn push(&mut self, time_ms: u64, ev: &Event) -> Option<FightOutcome> {
+        self.now_ms = self.now_ms.max(time_ms);
         let mut outcome = self.check_inactive(time_ms);
         self.note_tag(time_ms, ev);
 
@@ -1117,6 +1131,21 @@ impl Processor {
         self.active.as_ref().map(|a| a.fight.start_ms)
     }
 
+    /// The squad is fighting right now: what holds back enemy details and plugin notices. A
+    /// fight is recording and, in WvW, the squad hit or was hit by an enemy player, or by a
+    /// guard or siege the counting settings keep, in the last `ENGAGED_MS`. The recording runs
+    /// on through pauses (it ends `enemy_gap_ms` after the last such hit, or when the squad
+    /// leaves combat); this doesn't.
+    pub fn engaged(&self) -> bool {
+        if self.active.is_none() {
+            return false;
+        }
+        !self.enemy_players_known()
+            || self
+                .last_hit_ms
+                .is_some_and(|t| self.now_ms.saturating_sub(t) <= ENGAGED_MS)
+    }
+
     /// The current map id, if a `Map` was seen.
     pub fn map_id(&self) -> Option<u32> {
         match self.map {
@@ -1165,6 +1194,7 @@ impl Processor {
     }
 
     pub fn tick(&mut self, now_ms: u64) -> Option<FightOutcome> {
+        self.now_ms = self.now_ms.max(now_ms);
         self.check_inactive(now_ms)
     }
 
@@ -1514,6 +1544,9 @@ impl Processor {
         };
         let pvp = self.pvp_match();
         let foe = self.squad_foe(ev);
+        if contact {
+            self.last_hit_ms = Some(time_ms);
+        }
         let a = self.active.as_mut()?;
         if let Some(b) = a.boss.as_mut() {
             b.apply(time_ms, ev, foe);
@@ -2197,8 +2230,8 @@ mod tests {
     /// Guards and NPCs not counted (the user's "WvW guards and NPCs" off).
     fn guards_off(p: &mut Processor) {
         p.set_counting(Counting {
+            wvw_gadgets: true,
             wvw_npcs: false,
-            ..Counting::default()
         });
     }
 
@@ -2260,6 +2293,65 @@ mod tests {
         enemy(&mut p, 100);
         assert!(enemies_then_guard(&mut p, 40_000).is_none());
         assert_eq!(p.fight_start_ms(), Some(0));
+    }
+
+    /// 2026-12-12: Team Breakdown hid specializations long after the last enemy, because the
+    /// recording runs on through guard and siege fire. Fighting now is counted hits in the last
+    /// `ENGAGED_MS`; with the default settings (guards off) a guard hit isn't one.
+    #[test]
+    fn engaged_follows_enemy_hits_not_the_recording() {
+        let mut p = wvw_min(0, 9, 1);
+        p.set_enemy_gap_ms(20_000);
+        p.set_counting(Counting::SETTINGS_DEFAULT);
+        assert!(!p.engaged());
+        p.push(0, &other(200, AgentKind::Npc, 3));
+        p.push(0, &combat(1, true));
+        // In combat, but no enemy player yet: recording, not fighting.
+        assert!(p.recording());
+        assert!(!p.engaged());
+        p.push(1000, &strike(1, 100));
+        assert!(p.engaged());
+        p.push(6000, &strike(1, 200));
+        assert!(p.engaged());
+        p.push(6001, &strike(1, 200));
+        assert!(p.recording());
+        assert!(!p.engaged());
+        // A tick alone runs the window out too.
+        p.push(7000, &strike(100, 1));
+        assert!(p.engaged());
+        p.tick(12_001);
+        assert!(!p.engaged());
+        p.tick(30_000);
+        assert!(!p.engaged());
+    }
+
+    /// With "WvW guards and NPCs" on, guard hits count as fighting now too.
+    #[test]
+    fn engaged_follows_the_counting_settings() {
+        let mut p = wvw_min(0, 9, 1);
+        p.set_enemy_gap_ms(20_000);
+        p.set_counting(Counting {
+            wvw_gadgets: false,
+            wvw_npcs: true,
+        });
+        p.push(0, &other(200, AgentKind::Npc, 3));
+        p.push(0, &combat(1, true));
+        p.push(1000, &strike(1, 200));
+        assert!(p.engaged());
+        p.tick(6001);
+        assert!(!p.engaged());
+    }
+
+    /// Outside WvW (or with no team known) fighting now is the recording, as before.
+    #[test]
+    fn engaged_is_the_recording_outside_wvw() {
+        let mut p = wvw_min(0, 5, 1);
+        p.push(0, &other(200, AgentKind::Npc, 3));
+        p.push(0, &combat(1, true));
+        p.push(1000, &strike(1, 200));
+        p.tick(15_000);
+        assert_eq!(p.engaged(), p.recording());
+        assert!(p.engaged());
     }
 
     /// The next enemy hit, with the squad still in combat, starts the next fight.
@@ -2836,6 +2928,10 @@ mod tests {
         wvw_gadgets: false,
         wvw_npcs: false,
     };
+    const ON: Counting = Counting {
+        wvw_gadgets: true,
+        wvw_npcs: true,
+    };
 
     fn skipped(o: &Option<FightOutcome>) -> bool {
         matches!(
@@ -2869,7 +2965,7 @@ mod tests {
     fn players_other_maps_and_default_settings_keep_the_log() {
         ended(skipped_fight(9, OFF, &[(50, AgentKind::Gadget), (51, AgentKind::Player)]));
         ended(skipped_fight(5, OFF, &[(50, AgentKind::Gadget), (51, AgentKind::Npc)]));
-        ended(skipped_fight(9, Counting::default(), &[(50, AgentKind::Gadget)]));
+        ended(skipped_fight(9, ON, &[(50, AgentKind::Gadget)]));
         // Armistice Bastion's golems follow the settings too.
         assert!(skipped(&skipped_fight(18, OFF, &[(51, AgentKind::Npc)])));
     }
