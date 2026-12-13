@@ -3,6 +3,23 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.6.9 — December 12, 2026
+
+AxiDPS uses much less memory in fights when combat plugins like Death Recap are on, and you can choose how many rows each table shows before it scrolls.
+
+## New
+
+- **Rows before scroll, for each table.** Choose how many players a table shows before the mouse wheel scrolls it. Find it under **Windows**, then the window, then **Display**. **Auto** follows **Players per table**. The Details window now follows **Players per table** too, instead of always showing 12. (#195)
+
+## Fixed
+
+- **Memory climbing in fights.** With a combat plugin such as Death Recap on, AxiDPS's memory could climb past 1 GB during long fights. AxiDPS now passes each combat event to plugins only once, and only to the plugin windows that use them. (#196)
+- **For plugin authors.** Combat batches now go only to windows with an `on("combat")` handler. The SDK sets this up for you; see the protocol page if you don't use the SDK. (#196)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.6.8 — December 12, 2026
 
 Every window now has the same window settings: which way it grows, its title bar and a see-through background.
