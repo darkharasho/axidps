@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.6.7 — December 12, 2026
+
+Team Breakdown and plugin notices now know when the fight is really over, and the WvW meter counts only enemy players by default.
+
+## Changed
+
+- **WvW guards and siege off by default.** **WvW guards and NPCs** and **WvW siege, gates and walls** now start off, so the meter shows damage to and from enemy players only. Turn them on in **Options** if you want guard, gate, wall and siege damage counted. If you already changed either setting, your choice is kept. (#193)
+
+## Fixed
+
+- **Out of combat too long.** In WvW, Team Breakdown kept saying specializations would show "when the fight ends" long after the fighting had stopped, and plugin notices stayed held back. AxiDPS now counts you as fighting only while the squad has hit or been hit by enemy players in the last 5 seconds (or guards and siege, if you turned those settings on). (#193)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.6.6 — December 12, 2026
 
 A fix for players who start the game from Gw2Launcher.
