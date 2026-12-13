@@ -87,10 +87,18 @@ impl Default for Counting {
 }
 
 impl Counting {
-    /// From the overlay's ui.json (`{"core": {"wvw_gadgets": false, ...}}`); missing keys keep
-    /// their default.
+    /// What a player starts with (the hub's defaults): WvW counts enemy players only, so guard
+    /// and siege fire neither fills the meter nor counts as fighting. [`Counting::default`]
+    /// counts everything, for replays and tools.
+    pub const SETTINGS_DEFAULT: Counting = Counting {
+        wvw_gadgets: false,
+        wvw_npcs: false,
+    };
+
+    /// From the overlay's ui.json (`{"core": {"wvw_gadgets": true, ...}}`); missing keys keep
+    /// [`Counting::SETTINGS_DEFAULT`].
     pub fn from_ui_json(v: &Value) -> Self {
-        let d = Counting::default();
+        let d = Counting::SETTINGS_DEFAULT;
         let c = &v["core"];
         Counting {
             wvw_gadgets: c["wvw_gadgets"].as_bool().unwrap_or(d.wvw_gadgets),
@@ -3398,10 +3406,15 @@ mod tests {
     #[test]
     fn counting_reads_the_overlay_ui_json() {
         let v: Value =
-            serde_json::from_str(r#"{"theme":"glass","core":{"wvw_npcs":false}}"#).unwrap();
+            serde_json::from_str(r#"{"theme":"glass","core":{"wvw_gadgets":true}}"#).unwrap();
         let c = Counting::from_ui_json(&v);
         assert!(c.wvw_gadgets && !c.wvw_npcs);
-        assert_eq!(Counting::from_ui_json(&Value::Null), Counting::default());
+        // 2026-12-12: both start off, so guard and siege fire doesn't count as fighting.
+        let off = Counting {
+            wvw_gadgets: false,
+            wvw_npcs: false,
+        };
+        assert_eq!(Counting::from_ui_json(&Value::Null), off);
     }
 
     #[test]

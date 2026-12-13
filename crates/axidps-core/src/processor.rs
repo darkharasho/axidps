@@ -571,8 +571,8 @@ pub struct Processor {
     pov: Option<u32>,
     /// The latest event or tick time seen (game ms).
     now_ms: u64,
-    /// The last hit between the squad and an enemy player, in a recording fight.
-    last_enemy_ms: Option<u64>,
+    /// The last hit between the squad and an enemy player or a counted guard or siege.
+    last_hit_ms: Option<u64>,
     status: Option<Event>,
     unix_at: Option<(u64, i64)>,
     /// Set when core turns off; cleared by a `Status` with core Live.
@@ -687,7 +687,7 @@ impl Processor {
             map: None,
             pov: None,
             now_ms: 0,
-            last_enemy_ms: None,
+            last_hit_ms: None,
             status: None,
             unix_at: None,
             blocked: false,
@@ -1132,16 +1132,17 @@ impl Processor {
     }
 
     /// The squad is fighting right now: what holds back enemy details and plugin notices. A
-    /// fight is recording and, in WvW, the squad hit or was hit by an enemy player in the last
-    /// `ENGAGED_MS`. The recording runs on through pauses and guard or siege fire (it ends
-    /// `enemy_gap_ms` after the last enemy hit, or when the squad leaves combat); this doesn't.
+    /// fight is recording and, in WvW, the squad hit or was hit by an enemy player, or by a
+    /// guard or siege the counting settings keep, in the last `ENGAGED_MS`. The recording runs
+    /// on through pauses (it ends `enemy_gap_ms` after the last such hit, or when the squad
+    /// leaves combat); this doesn't.
     pub fn engaged(&self) -> bool {
         if self.active.is_none() {
             return false;
         }
         !self.enemy_players_known()
             || self
-                .last_enemy_ms
+                .last_hit_ms
                 .is_some_and(|t| self.now_ms.saturating_sub(t) <= ENGAGED_MS)
     }
 
@@ -1543,8 +1544,8 @@ impl Processor {
         };
         let pvp = self.pvp_match();
         let foe = self.squad_foe(ev);
-        if enemy.is_some() {
-            self.last_enemy_ms = Some(time_ms);
+        if contact {
+            self.last_hit_ms = Some(time_ms);
         }
         let a = self.active.as_mut()?;
         if let Some(b) = a.boss.as_mut() {
@@ -2229,8 +2230,8 @@ mod tests {
     /// Guards and NPCs not counted (the user's "WvW guards and NPCs" off).
     fn guards_off(p: &mut Processor) {
         p.set_counting(Counting {
+            wvw_gadgets: true,
             wvw_npcs: false,
-            ..Counting::default()
         });
     }
 
@@ -2295,12 +2296,13 @@ mod tests {
     }
 
     /// 2026-12-12: Team Breakdown hid specializations long after the last enemy, because the
-    /// recording runs on through guard and siege fire. Fighting now is enemy-player hits in the
-    /// last `ENGAGED_MS`; guards keep the recording going but not that.
+    /// recording runs on through guard and siege fire. Fighting now is counted hits in the last
+    /// `ENGAGED_MS`; with the default settings (guards off) a guard hit isn't one.
     #[test]
     fn engaged_follows_enemy_hits_not_the_recording() {
         let mut p = wvw_min(0, 9, 1);
         p.set_enemy_gap_ms(20_000);
+        p.set_counting(Counting::SETTINGS_DEFAULT);
         assert!(!p.engaged());
         p.push(0, &other(200, AgentKind::Npc, 3));
         p.push(0, &combat(1, true));
@@ -2320,6 +2322,23 @@ mod tests {
         p.tick(12_001);
         assert!(!p.engaged());
         p.tick(30_000);
+        assert!(!p.engaged());
+    }
+
+    /// With "WvW guards and NPCs" on, guard hits count as fighting now too.
+    #[test]
+    fn engaged_follows_the_counting_settings() {
+        let mut p = wvw_min(0, 9, 1);
+        p.set_enemy_gap_ms(20_000);
+        p.set_counting(Counting {
+            wvw_gadgets: false,
+            wvw_npcs: true,
+        });
+        p.push(0, &other(200, AgentKind::Npc, 3));
+        p.push(0, &combat(1, true));
+        p.push(1000, &strike(1, 200));
+        assert!(p.engaged());
+        p.tick(6001);
         assert!(!p.engaged());
     }
 
@@ -2909,6 +2928,10 @@ mod tests {
         wvw_gadgets: false,
         wvw_npcs: false,
     };
+    const ON: Counting = Counting {
+        wvw_gadgets: true,
+        wvw_npcs: true,
+    };
 
     fn skipped(o: &Option<FightOutcome>) -> bool {
         matches!(
@@ -2942,7 +2965,7 @@ mod tests {
     fn players_other_maps_and_default_settings_keep_the_log() {
         ended(skipped_fight(9, OFF, &[(50, AgentKind::Gadget), (51, AgentKind::Player)]));
         ended(skipped_fight(5, OFF, &[(50, AgentKind::Gadget), (51, AgentKind::Npc)]));
-        ended(skipped_fight(9, Counting::default(), &[(50, AgentKind::Gadget)]));
+        ended(skipped_fight(9, ON, &[(50, AgentKind::Gadget)]));
         // Armistice Bastion's golems follow the settings too.
         assert!(skipped(&skipped_fight(18, OFF, &[(51, AgentKind::Npc)])));
     }
