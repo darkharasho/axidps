@@ -830,10 +830,16 @@ test("search finds column header alignment and each window's own size settings",
   assert.deepStrictEqual(H.searchSettings("column headers", all)[0], H.SETTINGS.find(e => e.anchor === "head-align"));
   assert.strictEqual(H.searchSettings("header", all)[0].page, "appearance");
   assert.deepStrictEqual(H.searchSettings("grow up", all).map(e => [e.label, e.where, e.page, e.anchor]),
-    [["Rows grow", "Windows · Meter", "win:meter", "grow"], ["Rows grow", "Windows · Fights", "win:fights", "grow"]]);
+    [["Grows", "Windows · Meter", "win:meter", "grow"], ["Grows", "Windows · Fights", "win:fights", "grow"]]);
   assert.deepStrictEqual(H.searchSettings("height", all).map(e => [e.page, e.anchor]), [["win:fights", "height"]]);
   // Two windows and five of their settings (an unknown one is left out).
   assert.strictEqual(all.length, H.SETTINGS.length + 2 + 5);
+});
+
+test("search finds every window's title bar and see-through background", () => {
+  const all = H.searchEntries({windows: [{id: "timeline", name: "Timeline", sets: ["grow", "look"]}]});
+  assert.ok(H.searchSettings("see-through", all).some(e => e.label === "Title bar" && e.page === "win:timeline" && e.anchor === "look"));
+  assert.deepStrictEqual(H.searchSettings("grow up", all).map(e => [e.label, e.page]), [["Grows", "win:timeline"]]);
 });
 
 test("settings search finds a custom table's Percentages option (colour red to green)", () => {

@@ -809,9 +809,9 @@ function posOf(w) {
 }
 // Its height on screen: as laid out, else (closed) as last reported.
 const heightOf = w => w.el.offsetHeight || w.lastH || 0;
-// Rows grow up (its page's Rows grow: Up): windows whose height follows their rows (tables, bars,
-// Fights' list). A joined window grows up when every table in it does.
-const growable = w => !!w && (rowsWin(w) || w.id === "fights");
+// Grows up (its page's Grows: Up): any window the player places, plugin windows too. A joined
+// window grows up when every window in it does.
+const growable = w => !!w && !w.def.fixed && !w.def.session && !w.def.bare && !w.def.group && !w.def.editOnly;
 function growsUp(w) {
   if (!w || w.def.fixed || w.def.session) return false;
   if (w.def.group) {
@@ -922,6 +922,7 @@ function renderAll() {
       for (const [k] of COMPACT_PARTS) w.el.classList.toggle("c-" + k, c[k]);
       w.el.classList.toggle("norank", !rankOn(w));
       w.el.classList.toggle("nofoot", !footOn(w));
+      winLook(w);
     }
     if (open && w.def.render && !(liveOnly && w === hub && !hubLiveDue())) { w.def.render(w); fitWidth(w); paintIcons(w.el); }
   }
@@ -2509,10 +2510,13 @@ function fightClick(e, w) {
   return false;
 }
 
-// The Fights window's own options (saved.win.fights): bar: false hides its title bar, clear: true
-// drops its background, as plugin windows can.
-function fightsLook(w) {
-  const o = winSet(w), cl = w.el.classList;
+// A window's own look (saved.win): bar: false hides its title bar, clear: true drops its
+// background, as plugin windows can (theirs are saved.pwin, set by the plugin host). A window
+// joined to others shows the joined window's bar and background.
+const lookable = w => !!w && !w.def.plugin && !w.def.fixed && !w.def.session && !w.def.bare && !w.def.group && !w.def.editOnly;
+function winLook(w) {
+  if (!lookable(w)) return;
+  const o = w.inGroup ? {} : winSet(w), cl = w.el.classList;
   cl.toggle("nobar", o.bar === false);
   cl.toggle("clear", o.clear === true);
   w.clear = o.clear === true;
@@ -2530,7 +2534,6 @@ defineWindow({
   },
   render(w) {
     if (w.sizeKey !== sizeKey(w)) w.def.mount(w);
-    fightsLook(w);
     const fixH = fixedH(w), box = w.body.querySelector(".fwin");
     // Its own width (300) until one is set; then the body's (fitWidth) and the box fills it.
     const bw = widthOf(w) ? "" : boxW(300, w) + "px";
@@ -4379,14 +4382,18 @@ function widthField(x, v) {
   if (!t) return `<b class="field num" data-wdtext data-tip="click to type a width">${v || "auto"}</b>`;
   return `<b class="field num focus" data-wdtext>${esc(t.value.slice(0, t.caret))}<i class="caret"></i>${esc(t.value.slice(t.caret))}</b>`;
 }
-// Which way a window grows as rows come and go (saved.win up): Down keeps its top edge in place,
+// Which way a window grows as it changes size (saved.win up): Down keeps its top edge in place,
 // Up its bottom edge, as arcdps's grow upwards.
 const GROW = [["down", "Down"], ["up", "Up"]];
 function growHtml(x) {
-  if (!growable(x) || x.def.plugin) return "";
-  return G.row("Rows grow", G.seg(GROW, winSet(x).up === true ? "up" : "down", "data-grow"),
-    {sub: "Up keeps the bottom edge in place as rows come and go.", anchor: "grow"});
+  if (!growable(x)) return "";
+  return G.row("Grows", G.seg(GROW, winSet(x).up === true ? "up" : "down", "data-grow"),
+    {sub: "Up keeps the bottom edge in place as the window changes size.", anchor: "grow"});
 }
+// A window's title bar and background (plugin windows have theirs in their Window box).
+const lookHtml = x => lookable(x) ?
+  toggleHtml('data-ws="bar" data-anchor="look"', "Title bar", "Shows while you arrange windows either way.", winSet(x).bar !== false) +
+  toggleHtml('data-ws="clear"', "See-through background", "", winSet(x).clear === true) : "";
 // A window page's Size box: width, height and which way it grows.
 const sizeHtml = x => widthHtml(x) + heightHtml(x) + growHtml(x);
 // The height's number, typed as the width's.
@@ -4640,7 +4647,7 @@ function renderWindows(w) {
   if (x.def.plugin) {
     // How it sits on screen here; what the plugin does is on the plugin's page.
     const sec = p ? pluginHost.panelModel(p, saved).filter(sc => sc.fullId === x.key) : [];
-    body += box("Window", sec.length ? plugPanel(sec.map(sc => Object.assign({}, sc, {fields: []}))) : "");
+    body += box("Window", (sec.length ? plugPanel(sec.map(sc => Object.assign({}, sc, {fields: []}))) : "") + growHtml(x));
     if (p) body += G.group("", [G.row(`${String(p.name || p.id)} settings`, "", {go: true, ind: true, lead: G.mini(t.colour, t.icon),
       attrs: `data-page="plugin:${esc(String(p.id))}"`, sub: "What it shows, hotkeys and permissions"})],
       "A window's page sets how it sits on screen. What a plugin does is set on the plugin's page.");
@@ -4649,11 +4656,11 @@ function renderWindows(w) {
   } else if (x.def.custom) {
     const cs = customSettings(x.def.spec, full, w.filterOpen === x.id,
       w.cardNote && w.cardNote.id === x.id ? w.cardNote.text : "", w.addCol === x.id);
-    body += box("Data", cs.data) + box("Columns", cs.cols) + box("Size", sizeHtml(x)) + box("Display", disp.main) +
+    body += box("Data", cs.data) + box("Columns", cs.cols) + box("Size", sizeHtml(x)) + box("Window", lookHtml(x)) + box("Display", disp.main) +
       G.disc(w, "adv:" + x.id, "Advanced", box("", (cs.look || "") + fight + disp.adv)) +
       `<div class="wacts"><button class="danger" data-cact="del">${icon("lucide:trash-2", 15, "bad")}Remove window…</button></div>`;
   } else {
-    body += box("Size", sizeHtml(x)) + box("Display", disp.main);
+    body += box("Size", sizeHtml(x)) + box("Window", lookHtml(x)) + box("Display", disp.main);
     if (x.def.table) {
       const extra = Array.isArray(x.cfg.cols) ? [] : (x.def.extra || []).filter(k => STATS[k]);
       body += (extra.length ? `<div class="gsp"></div><div class="gl gopt">` +
@@ -4661,10 +4668,6 @@ function renderWindows(w) {
           colsOf(x).includes(k))).join("") + `</div>` : "") +
         `<p class="gfoot">To choose which stats a built-in window shows, make an editable copy.</p>` + copyBtn +
         (builtinChanged(x) ? `<div class="wacts"><button data-cact="defaults" data-tip="its default stats, for the whole squad">Use the defaults</button></div>` : "");
-    } else if (x.id === "fights") {
-      const o = winSet(x);
-      body += box("Window", toggleHtml('data-ws="bar"', "Title bar", "Shows while you arrange windows either way.", o.bar !== false) +
-        toggleHtml('data-ws="clear"', "See-through background", "", o.clear === true));
     }
     body += G.disc(w, "adv:" + x.id, "Advanced", box("", fight + disp.adv));
   }
@@ -5734,7 +5737,7 @@ function hubFindEntries(w) {
     windows: windowItems().map(i => {
       const x = winById(i.id);
       return {id: i.id, name: i.name, note: i.note,
-        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && !x.def.plugin && "grow",
+        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && "grow", lookable(x) && "look",
           x.def.custom && x.def.spec.look === "table" && hasPcts(x.def.spec) && "pcts", colTable(x) && "columns"].filter(Boolean) : []};
     }),
     ownKeys: hm.groups[0] ? hm.groups[0].rows : [],

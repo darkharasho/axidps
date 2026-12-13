@@ -13,8 +13,8 @@ const axidpsWinOpts = (() => {
     rank: v => v === false ? false : undefined, // no rank numbers
     foot: v => v === false ? false : undefined, // no footer
     full: v => v === true ? true : undefined, // blank rows up to the row count
-    bar: v => v === false ? false : undefined, // no title bar (Fights)
-    clear: v => v === true ? true : undefined, // see-through background (Fights)
+    bar: v => v === false ? false : undefined, // no title bar
+    clear: v => v === true ? true : undefined, // see-through background
     share: v => v === true ? true : undefined, // damage with its % share of the rows counted (tables with Dmg)
     up: v => v === true ? true : undefined, // rows grow up: the window keeps its bottom edge in place
     wvw: v => typeof v === "boolean" ? v : undefined, // Only in WvW (inWvw); false switches off a plugin window's manifest default
