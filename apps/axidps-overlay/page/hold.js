@@ -13,12 +13,19 @@ const axidpsHold = (() => {
   // The stats of `kept` with everything else (fights, relay, plugin extras, ...) from `d`.
   // Details: core's copy of the kept fight's breakdown (`held_detail`, for whoever is open now;
   // matched by the fight's length), else the one kept with the fight if it is the same player.
+  // Pinned Details (`pins`) the same way, each from `held_pins`.
   function heldView(kept, d) {
     const fightMs = kept.fight && kept.fight.duration_ms;
-    const detail = d.held_detail && d.held_ms != null && d.held_ms === fightMs ? d.held_detail
-      : d.detail && kept.detail && d.detail.account === kept.detail.account ? kept.detail : null;
+    const sameFight = d.held_ms != null && d.held_ms === fightMs;
+    const pick = (held, now, old) => held && sameFight ? held
+      : now && old && now.account === old.account ? old : null;
+    const detail = pick(d.held_detail, d.detail, kept.detail);
+    const keptPins = Array.isArray(kept.pins) ? kept.pins : [];
+    const heldPins = Array.isArray(d.held_pins) ? d.held_pins : [];
+    const pins = Array.isArray(d.pins) ? d.pins.map((now, i) => pick(heldPins[i], now,
+      keptPins.find(o => o && now && o.account === now.account))) : d.pins;
     return Object.assign({}, d, {state: "last", fight: kept.fight, players: kept.players,
-      timeline: kept.timeline, healing: kept.healing, detail, held: true});
+      timeline: kept.timeline, healing: kept.healing, detail, pins, held: true});
   }
 
   // A holder: `view(d)` is what to show for feed `d`; `drop()` forgets the kept fight.

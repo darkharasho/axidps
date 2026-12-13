@@ -848,6 +848,8 @@ impl App {
                             .and_then(|k| u32::try_from(k).ok())
                             .filter(|&k| k != 0),
                     );
+                    // Pinned Details windows: each one's account and picked skill.
+                    l.stats.set_pins(ui_pins(&v));
                     // The past fight the overlay shows (none: the live one).
                     l.past
                         .set_asked(v.get("past").and_then(serde_json::Value::as_u64));
@@ -1296,6 +1298,25 @@ fn scan_dirs(dir: &Path) -> Vec<PathBuf> {
 
 /// The log folder chosen in the hub (`core.log_dir` in ui.json), if one is set: a non-empty
 /// absolute path. Anything else means the default folder.
+/// ui.json's pinned Details (`pins`: `{account, skill}` each), at most [`live::MAX_PINS`].
+fn ui_pins(v: &serde_json::Value) -> Vec<(String, Option<u32>)> {
+    v.get("pins")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let account = p.get("account")?.as_str().filter(|a| !a.is_empty())?;
+            let skill = p
+                .get("skill")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|k| u32::try_from(k).ok())
+                .filter(|&k| k != 0);
+            Some((account.to_owned(), skill))
+        })
+        .take(live::MAX_PINS)
+        .collect()
+}
+
 fn hub_log_dir(v: &serde_json::Value) -> Option<PathBuf> {
     let s = v["core"]["log_dir"].as_str()?.trim();
     Some(PathBuf::from(s)).filter(|p| !s.is_empty() && p.is_absolute())

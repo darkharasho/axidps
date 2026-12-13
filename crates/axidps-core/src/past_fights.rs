@@ -265,8 +265,8 @@ impl Index {
 type Loaded = Result<Arc<LogView>, String>;
 
 /// The fight the overlay shows: what it asked for, and the parsed logs kept for it.
-/// Feed pieces made for (fight, detail account, detail skill).
-type Made = ((u64, Option<String>, Option<u32>), Value);
+/// Feed pieces made for (fight, detail account, detail skill, pinned Details).
+type Made = ((u64, Option<String>, Option<u32>, Vec<(String, Option<u32>)>), Value);
 
 #[derive(Default)]
 pub struct PastFights {
@@ -274,7 +274,7 @@ pub struct PastFights {
     asked: Option<u64>,
     loaded: VecDeque<(u64, Arc<LogView>)>,
     loading: Option<(u64, Receiver<Loaded>)>,
-    /// The last feed pieces made, by (fight, detail account, detail skill).
+    /// The last feed pieces made, by (fight, detail account, detail skill, pinned Details).
     cache: Option<Made>,
     /// The live state seen last (a new fight goes back to the live numbers).
     was_fighting: bool,
@@ -375,13 +375,14 @@ impl PastFights {
 
     /// Add `fights`, `live`, `live_fight`, `past` and `loading` to the live snapshot `v`, and
     /// when a past fight is shown, put its numbers in place of the live ones. `start_ms`: when
-    /// the live numbers' fight started (game ms).
+    /// the live numbers' fight started (game ms). `pins`: the pinned Details (account, skill).
     pub fn apply(
         &mut self,
         v: &mut Value,
         start_ms: u64,
         detail: Option<&str>,
         skill: Option<u32>,
+        pins: &[(String, Option<u32>)],
     ) {
         let entries = self.listed();
         let live = v.get("state").cloned().unwrap_or(Value::Null);
@@ -394,16 +395,17 @@ impl PastFights {
             .and_then(|id| self.loaded.iter().find(|(i, _)| *i == id).cloned());
         let loading = self.asked.filter(|_| shown.is_none());
         if let Some((id, view)) = shown {
-            let key = (id, detail.map(str::to_owned), skill);
+            let key = (id, detail.map(str::to_owned), skill, pins.to_vec());
             let parts = match &self.cache {
                 Some((k, p)) if *k == key => p.clone(),
                 _ => {
-                    let p = view.feed(detail, skill);
+                    let mut p = view.feed(detail, skill);
+                    p["pins"] = Value::Array(pins.iter().map(|(a, s)| view.detail(a, *s)).collect());
                     self.cache = Some((key, p.clone()));
                     p
                 }
             };
-            for k in ["fight", "players", "timeline", "healing", "detail"] {
+            for k in ["fight", "players", "timeline", "healing", "detail", "pins"] {
                 v[k] = parts.get(k).cloned().unwrap_or(Value::Null);
             }
             v["state"] = json!("last");
@@ -472,7 +474,7 @@ mod tests {
         });
         let mut p = PastFights::new(ix);
         let mut v = json!({"state": "last", "players": [1]});
-        p.apply(&mut v, 700, None, None);
+        p.apply(&mut v, 700, None, None, &[]);
         assert_eq!(v["fights"][0]["id"], 9);
         assert_eq!(v["live"], "last");
         assert_eq!(v["live_fight"], 9);
@@ -480,12 +482,12 @@ mod tests {
         assert_eq!(v["players"], json!([1]), "live numbers untouched");
         // Asked for but not parsed yet: still the live numbers, marked loading.
         p.set_asked(Some(5));
-        p.apply(&mut v, 700, None, None);
+        p.apply(&mut v, 700, None, None, &[]);
         assert_eq!(v["loading"], 5);
         assert_eq!(v["past"], Value::Null);
         // A new fight drops the ask.
         p.poll(true);
-        p.apply(&mut v, 700, None, None);
+        p.apply(&mut v, 700, None, None, &[]);
         assert_eq!(v["loading"], Value::Null);
     }
 
@@ -498,7 +500,7 @@ mod tests {
         let mut p = PastFights::new(ix);
         let ids = |p: &mut PastFights| {
             let mut v = json!({});
-            p.apply(&mut v, 0, None, None);
+            p.apply(&mut v, 0, None, None, &[]);
             v["fights"].as_array().unwrap().iter().map(|f| f["id"].as_u64().unwrap()).collect::<Vec<_>>()
         };
         assert_eq!(ids(&mut p), [9, 5, 3], "no game yet: all");
@@ -542,7 +544,7 @@ mod tests {
         ix.insert(entry(3));
         let mut p = PastFights::new(ix);
         let mut v = json!({});
-        p.apply(&mut v, 0, None, None);
+        p.apply(&mut v, 0, None, None, &[]);
         assert_eq!(v["fights"][0]["result"], "kill");
         assert_eq!(v["fights"][1]["result"], Value::Null);
         let _ = std::fs::remove_dir_all(&dir);
@@ -612,7 +614,7 @@ mod tests {
         loop {
             pf.poll(false);
             v = json!({"state": "idle", "fight": {}, "players": [], "timeline": {}, "healing": {}, "detail": null});
-            pf.apply(&mut v, 0, None, None);
+            pf.apply(&mut v, 0, None, None, &[]);
             if v["past"] == json!(id) || t.elapsed().as_secs() > 30 {
                 break;
             }
@@ -631,7 +633,7 @@ mod tests {
         // A fight starting drops the ask.
         pf.poll(true);
         let mut w = json!({"state": "fight", "fight": {}});
-        pf.apply(&mut w, 0, None, None);
+        pf.apply(&mut w, 0, None, None, &[]);
         assert!(w.get("past").is_none_or(|p| p.is_null()), "{w}");
     }
 }

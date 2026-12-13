@@ -366,7 +366,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
   // dragFree: on for a new install (testers kept trying to drag by the title bar); restore keeps
   // an existing install's choice, and one saved before it was on by default stays off.
   win: {}, dragFree: true, dragDetails: false, mapHide: true, pvpHide: false, trailClear: true, detailAt: "beside", noticeAt: "top", clickKeys: "", profiles: [], profile: "", profileHome: "", profileAuto: false,
-  clashOk: [], introVersion: axidpsIntro.VERSION};
+  clashOk: [], introVersion: axidpsIntro.VERSION, pins: []};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
@@ -580,14 +580,14 @@ function profileAuto() {
 // def: {id, key (saved under; default id), title, open (default), editOnly, ed (interactive in edit mode),
 //       bare (no title bar), session (always starts closed), modal (dims the game, takes all
 //       input; a click outside or Esc closes it), fixed (always at its default spot),
-//       tools: [{id, tip, label}], cfg: defaults, at([sw, sh], el) -> default [x, y],
+//       tools: [{id, tip, label or icon (a Lucide name)}], cfg: defaults, at([sw, sh], el) -> default [x, y],
 //       mount(w), render(w), tool(w, id), closed() (called as it is closed)}
 function defineWindow(def) {
   const el = document.createElement("div");
   el.className = "win" + (def.ed ? " ed" : "") + (def.bare ? " bare" : "") + (def.modal ? " modal" : "") + (def.group ? " group" : "");
   el.dataset.id = def.id;
   const tools = (def.tools || []).map(t =>
-    `<button data-tool="${t.id}" data-tip="${esc(t.tip)}">${esc(t.label)}</button>`).join("");
+    `<button data-tool="${t.id}" data-tip="${esc(t.tip)}">${t.icon ? icon(t.icon, 12, "dim") : esc(t.label)}</button>`).join("");
   el.innerHTML = (def.bare ? "" : `<div class="bar"><b>${esc(def.title)}</b><span class="state"></span>` +
     `<div class="tools">${tools}</div></div>`) + `<div class="body"></div><div class="tip"></div>` +
     `<div class="edit"><b>${esc(def.blurb ? def.blurb[0] : def.title)}</b><small>drag to move</small></div>`;
@@ -1080,6 +1080,8 @@ function wvwOn(w) {
 function freeDrag(w) {
   if (ui.editing || !w.bar || !w.bar.offsetHeight) return false;
   if (w.id === "details") return !!(saved.dragFree || saved.dragDetails);
+  // A pinned Details always drags by its title bar: it floats where the player puts it.
+  if (w.def.pinned) return true;
   return !!saved.dragFree && (w.def.group || movable().includes(w));
 }
 function barGrip(w, r) {
@@ -2267,6 +2269,58 @@ function closeDetails() {
   saveNow();
   setOpen(w, false);
 }
+// Pinned Details: Pin on the Details title bar keeps that player's breakdown in a window of its
+// own, where the player drags it, and the next click opens a fresh Details as before. saved.pins
+// lists them ({id, account, skill, pos}; ui.json carries it, and core sends each one's breakdown in
+// the feed's `pins`, in this order). They last until closed or AxiDPS restarts. Their places are
+// kept here, not in saved.pos, so profiles (which switch saved.pos) leave them where they are.
+const MAX_PINS = 4;
+const pinOf = w => w && w.def.pinned ? (saved.pins || []).find(p => p.id === w.def.pinned) || null : null;
+const detailsWins = () => wins.filter(w => w.id === "details" || w.def.pinned);
+// A Details window's player (its account), its picked skill, and its breakdown in the feed.
+function detAcct(w) {
+  if (!w.def.pinned) return saved.detail || "";
+  const p = pinOf(w);
+  return p ? p.account : "";
+}
+function detSkill(w) {
+  if (!w.def.pinned) return saved.detail_skill || 0;
+  const p = pinOf(w);
+  return p ? p.skill || 0 : 0;
+}
+function detData(w) {
+  if (!ui.live || ui.cleared) return null;
+  const want = detAcct(w);
+  const i = w.def.pinned ? (saved.pins || []).findIndex(p => p.id === w.def.pinned) : -1;
+  const d = !w.def.pinned ? ui.live.detail : i >= 0 && Array.isArray(ui.live.pins) ? ui.live.pins[i] : null;
+  return d && d.account === want ? d : null;
+}
+// Pin the open Details: a pinned window takes its place (same spot, view and skill) and the
+// Details that follows clicks closes, ready for the next one.
+function pinDetails() {
+  const w = wins.find(v => v.id === "details");
+  if (!w || !isOpen(w) || !saved.detail) return;
+  saved.pins = (saved.pins || []).filter(p => wins.some(v => v.def.pinned === p.id));
+  if (saved.pins.length >= MAX_PINS) return;
+  ui.pinSeq = (ui.pinSeq || 0) + 1;
+  const id = "details:" + ui.pinSeq;
+  saved.pins.push({id, account: saved.detail, skill: saved.detail_skill || 0, pos: posOf(w).slice(0, 2).map(Math.round)});
+  saved.cfg[id] = {view: w.cfg.view, by: w.cfg.by};
+  const pw = defineWindow(detailsDef(id));
+  pw.sort = w.sort;
+  closeDetails();
+  setOpen(pw, true);
+}
+// Close a pinned Details: it goes for good.
+function unpinDetails(w) {
+  saved.pins = (saved.pins || []).filter(p => p.id !== w.def.pinned);
+  delete saved.cfg[w.key];
+  setOpen(w, false);
+  removeWindow(w);
+  delete ui.session[w.id];
+  saveNow();
+  renderAll();
+}
 // Beside the window it was opened from: to its right if it fits on screen, else to its left;
 // level with its top, kept on screen. The middle of the screen when that window is gone.
 // The skill panel counts while hidden too, so the side is chosen as if it were open: hovering a
@@ -2359,8 +2413,7 @@ async function fetchIcons() {
     iconFails += 1;
     for (const id of ids) iconWanted.add(id);
   }
-  const w = wins.find(v => v.id === "details");
-  if (w && isOpen(w)) { w.drawnTable = ""; w.def.render(w); }
+  for (const w of detailsWins()) if (isOpen(w)) { w.drawnTable = ""; w.def.render(w); }
   if (iconWanted.size && iconFails < 3) iconTimer = setTimeout(fetchIcons, iconFails ? 5000 : 150);
 }
 const iconImg = id => {
@@ -2553,14 +2606,24 @@ defineWindow({
   },
 });
 
-defineWindow({
-  id: "details", title: "Details", session: true, fixed: true,
+// The Details window (id "details", it follows clicks) and each pinned one ("details:<n>",
+// `pinned` its id in saved.pins): the same window, reading its own player (detAcct, detData).
+const detailsDef = pinned => ({
+  id: pinned || "details", title: "Details", session: true, fixed: true, pinned: pinned || "",
   cfg: {view: "damage", by: "skill"},
-  tools: [{id: "close", tip: "Close", label: "✕"}],
+  tools: pinned ? [{id: "close", tip: "Close", label: "✕"}]
+    : [{id: "pin", tip: "Pin: keep this player here; the next click opens a new Details", icon: "lucide:pin"},
+      {id: "close", tip: "Close", label: "✕"}],
   tool(w, id) {
-    if (id === "close") closeDetails();
+    if (id === "pin") pinDetails();
+    else if (id === "close") { if (pinned) unpinDetails(w); else closeDetails(); }
   },
-  at: besideSource,
+  // A pinned one sits where it was pinned or last dropped (kept on screen).
+  at: pinned ? ([sw, sh], el) => {
+    const p = (saved.pins || []).find(x => x.id === pinned), dw = el.offsetWidth || 600, dh = el.offsetHeight || 480;
+    const [x, y] = p && Array.isArray(p.pos) ? p.pos : [sw / 2 - dw / 2, sh / 2 - dh / 2];
+    return [Math.max(0, Math.min(Math.round(x), sw - dw)), Math.max(0, Math.min(Math.round(y), sh - dh))];
+  } : besideSource,
   mount(w) {
     w.body.style.width = "";
     w.body.innerHTML = `<div class="dmain" style="width:${boxW(620, w)}px"><div class="dhead"><span class="who"></span><div class="seg by">` +
@@ -2571,7 +2634,7 @@ defineWindow({
       `<div class="foot"><span class="sum"></span><span class="scroll"></span></div></div>` +
       `<div class="dside" style="width:${boxW(210, w)}px"><div class="din"><div class="dtop"></div><div class="dscroll"></div></div></div>`;
     w.body.querySelectorAll("[data-view]").forEach(b => b.onclick = () => {
-      w.cfg.view = b.dataset.view; w.offset = 0; w.drawn = ""; w.drawnTable = ""; w.pin = 0; w.hover = 0; pickSkill(0); save(); w.def.render(w);
+      w.cfg.view = b.dataset.view; w.offset = 0; w.drawn = ""; w.drawnTable = ""; w.pin = 0; w.hover = 0; pickSkill(w, 0); save(); w.def.render(w);
     });
     // The table is rebuilt whole when the view changes (colgroup, header and rows in one write, as
     // the player tables do): rewriting its parts one by one left the old view's rows on screen in
@@ -2594,8 +2657,8 @@ defineWindow({
       if (!tr) return;
       const id = Number(tr.dataset.panel || tr.dataset.skill);
       // A boon stays charted (clicking it again keeps it).
-      if (w.cfg.view === "boons") pickSkill(id);
-      else if (tr.dataset.skill) pickSkill(saved.detail_skill === id ? 0 : id);
+      if (w.cfg.view === "boons") pickSkill(w, id);
+      else if (tr.dataset.skill) pickSkill(w, detSkill(w) === id ? 0 : id);
       else w.pin = w.pin === id ? 0 : id;
       w.hover = 0;
       w.drawn = ""; w.drawnTable = ""; w.def.render(w);
@@ -2613,15 +2676,23 @@ defineWindow({
     table.onmouseleave = leave;
     side.onmouseleave = leave;
     w.body.querySelectorAll("[data-by]").forEach(b => b.onclick = () => {
-      w.cfg.by = b.dataset.by; w.offset = 0; w.drawnTable = ""; w.drawn = ""; w.pin = 0; w.hover = 0; pickSkill(0); save(); w.def.render(w);
+      w.cfg.by = b.dataset.by; w.offset = 0; w.drawnTable = ""; w.drawn = ""; w.pin = 0; w.hover = 0; pickSkill(w, 0); save(); w.def.render(w);
     });
     w.sizeKey = sizeKey(w);
   },
   render(w) {
     if (w.sizeKey !== sizeKey(w)) w.def.mount(w);
     fightState(w);
-    const want = saved.detail || "";
-    const d = ui.live && !ui.cleared && ui.live.detail && ui.live.detail.account === want ? ui.live.detail : null;
+    const want = detAcct(w);
+    const d = detData(w);
+    // Pin: only with a player open, and while fewer than MAX_PINS are pinned.
+    const pinBtn = w.tools && w.tools.querySelector('[data-tool="pin"]');
+    if (pinBtn) {
+      const full = (saved.pins || []).length >= MAX_PINS;
+      pinBtn.disabled = !want || full;
+      pinBtn.dataset.tip = full ? `Up to ${MAX_PINS} pinned at once: close one first`
+        : "Pin: keep this player here; the next click opens a new Details";
+    }
     const view = DETAIL_VIEWS.some(([k]) => k === w.cfg.view) ? w.cfg.view : "damage";
     const by = w.cfg.by === "player" ? "player" : "skill";
     w.body.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === view));
@@ -2651,9 +2722,9 @@ defineWindow({
         : (Number(a.keys && a.keys[so.col]) || 0) - (Number(b.keys && b.keys[so.col]) || 0);
       return so.asc ? d : -d;
     });
-    let pick = v.pick && rows.some(r => r.icon === saved.detail_skill) ? saved.detail_skill : 0;
+    let pick = v.pick && rows.some(r => r.icon === detSkill(w)) ? detSkill(w) : 0;
     // Boons always chart one: the first until another is clicked.
-    if (v.pick === "boon" && !pick && rows.length) { pick = rows[0].icon; pickSkill(pick); }
+    if (v.pick === "boon" && !pick && rows.length) { pick = rows[0].icon; pickSkill(w, pick); }
     const boonUp = v.pick === "boon" && d && d.boon && d.boon.id === pick ? d.boon.up || [] : null;
     if (v.pick === "boon") {
       // Uptime in % per second; Might and Stability as average stacks.
@@ -2717,6 +2788,7 @@ defineWindow({
       pick && v.pick !== "boon" ? {id: pick, of: v.pick} : null);
   },
 });
+defineWindow(detailsDef(""));
 // The Details skill panel for row `r`: its header and its scrolling stats, split by a NUL.
 function skillPanel(r, d) {
   const s = r.stat || {}, p = r.panel;
@@ -2817,9 +2889,11 @@ function drawDetail(w, d, series, col, view, perSecond, pick) {
   }
 }
 // The skill the Details chart marks (saved: the core sends its numbers per second).
-function pickSkill(id) {
-  if ((saved.detail_skill || 0) === id) return;
-  saved.detail_skill = id;
+function pickSkill(w, id) {
+  if (detSkill(w) === id) return;
+  const p = pinOf(w);
+  if (p) p.skill = id;
+  else if (!w.def.pinned) saved.detail_skill = id;
   saveNow();
 }
 
@@ -7140,6 +7214,9 @@ window.axidps = {
     if (saved.open.details !== undefined || saved.pos.details) {
       delete saved.open.details; delete saved.pos.details; migrated = true;
     }
+    // Pinned Details last until AxiDPS closes: none come back, nor their views.
+    for (const k of Object.keys(saved.cfg)) if (k.startsWith("details:")) delete saved.cfg[k];
+    saved.pins = [];
     // The old fixed tables become custom windows once (saved.custom absent).
     if (saved.custom === undefined && axidpsCustom.migrateTables(saved)) migrated = true;
     saved.custom = axidpsCustom.normalizeAll(saved.custom);
@@ -7252,6 +7329,13 @@ window.axidps = {
   moved(name, x, y) {
     const w = wins.find(v => v.id === name);
     if (w === hub) return hubDropped(x, y);
+    if (w && w.def.pinned) {
+      // A pinned Details stays where it is dropped (it never joins other windows).
+      const p = pinOf(w);
+      if (p) p.pos = [Math.round(x), Math.round(y)];
+      save(); renderAll();
+      return;
+    }
     if (w && w.id === "details") {
       // Stays there while open; Where I last put it opens it there next time too.
       ui.detailMoved = [Math.round(x), Math.round(y)];
@@ -7787,8 +7871,7 @@ if (DEMO.includes("demo")) {
     const k = tl.out.length - 1;
     tl.out[k] = (tl.out[k] || 0) + Math.round(60000 * (1 + Math.sin(k / 9)) * (0.6 + Math.random() * 0.8));
     tl.in[k] = (tl.in[k] || 0) + Math.round(40000 * (1 + Math.cos(k / 13)) * (0.6 + Math.random() * 0.8));
-    // The Details window's player (the core sends only the one asked for).
-    const dp = ps.find(p => p.account === saved.detail);
+    // The Details window's player and the pinned ones' (the core sends only those asked for).
     // Real skill ids, so the icons show; ids under 1000 and Torment are conditions.
     const sk = (list, scale) => list.map(([id, n], i) => {
       const condi = [736, 737, 723, 861, 19426].includes(id), hits = Math.max(1, Math.round(ms / 900 / (i + 1)));
@@ -7800,7 +7883,7 @@ if (DEMO.includes("demo")) {
       barrier: i % 3 ? 0 : Math.round(ms / (i + 2)), hits: Math.round(ms / 1500 / (i + 1))}));
     const peers = ps.slice(0, 8).map((p, i) => ({name: p.name, account: p.account, prof: p.prof, spec: p.spec,
       healing: Math.round(2 * ms / (i + 1.5)), barrier: Math.round(ms / (i + 3))}));
-    const detail = dp && {account: dp.account, name: dp.name, prof: dp.prof, spec: dp.spec, bucket_ms: 1000,
+    const detailOf = (acct, pick) => { const dp = ps.find(p => p.account === acct); return dp ? {account: dp.account, name: dp.name, prof: dp.prof, spec: dp.spec, bucket_ms: 1000,
       out: tl.out.map(v => Math.round((v || 0) / 9)), in: tl.in.map(v => Math.round((v || 0) / 14)),
       out_condi: tl.out.map(v => Math.round((v || 0) / 30)),
       skills_out: sk([[5690, "Earthquake"], [737, "Burning"], [5671, "Static Field"], [736, "Bleeding"], [5681, "Geyser"],
@@ -7817,14 +7900,16 @@ if (DEMO.includes("demo")) {
       cleanses: [{id: 736, name: "Bleeding", count: 55}, {id: 737, name: "Burning", count: 23}, {id: 721, name: "Crippled", count: 7}],
       casts: [5690, 5671, 5681, 5675, 5683, 5661, 5687, 9083, 9158].flatMap((id, j) =>
         tl.out.map((_, i) => i).filter(i => (i + j * 3) % (6 + j) === 0).map(i => [i * 1000 + 200, id])),
-      skill: saved.detail_skill ? {id: saved.detail_skill,
+      skill: pick ? {id: pick,
         out: tl.out.map((_, i) => (i % 6) < 2 ? Math.round(9000 + 4000 * Math.sin(i)) : 0),
         heal: tl.out.map((_, i) => (i % 5) < 2 ? 1500 : 0)} : null,
-      boon: axidpsCustom.SQUAD_BOONS.includes(saved.detail_skill) ? {id: saved.detail_skill,
-        up: tl.out.map((_, i) => [740, 1122].includes(saved.detail_skill)
+      boon: axidpsCustom.SQUAD_BOONS.includes(pick) ? {id: pick,
+        up: tl.out.map((_, i) => [740, 1122].includes(pick)
           ? Math.round(1000 * (12 + 10 * Math.sin(i / 7))) : (i % 40) < 28 ? 1000 : (i % 40) < 31 ? 500 : 0)} : null,
       strip_series: tl.out.map((_, i) => (i * 7) % 5 === 0 ? 3 : i % 4 === 0 ? 1 : 0),
-      cleanse_series: tl.out.map((_, i) => (i * 3) % 7 === 0 ? 4 : i % 5 === 0 ? 2 : 0)};
+      cleanse_series: tl.out.map((_, i) => (i * 3) % 7 === 0 ? 4 : i % 5 === 0 ? 2 : 0)} : null; };
+    const detail = detailOf(saved.detail, saved.detail_skill);
+    const pins = (saved.pins || []).map(p => detailOf(p.account, p.skill));
     const relay = {state: "connected", peers: ps.filter(p => !p.me).slice(0, 3)
       .map((p, i) => ({account: p.account, fresh: i !== 2 || ms % 20000 < 12000}))};
     // Past fights to look back at; a picked one is the live numbers scaled down.
@@ -7836,12 +7921,12 @@ if (DEMO.includes("demo")) {
       axidps.update({v: 1, t: Date.now(), state: "last", past: pf.id, live: "fight", live_fight: null, fights: DEMO_FIGHTS,
         fight: {duration_ms: pf.duration_ms, map: pf.map, name: pf.name}, players: ps.map(scale).sort((a, b) => b.damage - a.damage),
         timeline: {bucket_ms: 1000, out: tl.out.slice(0, pf.duration_ms / 1000).map(v => Math.round((v || 0) * 0.7)),
-          in: tl.in.slice(0, pf.duration_ms / 1000).map(v => v || 0)}, healing: heal, detail: detail || null, relay});
+          in: tl.in.slice(0, pf.duration_ms / 1000).map(v => v || 0)}, healing: heal, detail: detail || null, pins, relay});
       return;
     }
     axidps.update({v: 1, t: Date.now(), state: "fight", fight: {duration_ms: ms, map: 38, name: "EBG: Stonemist Castle"}, players: ps,
       timeline: {bucket_ms: 1000, out: tl.out.map(v => v || 0), in: tl.in.map(v => v || 0)}, healing: heal,
-      detail: detail || null, past: null, live: "fight", live_fight: null, fights: DEMO_FIGHTS,
+      detail: detail || null, pins, past: null, live: "fight", live_fight: null, fights: DEMO_FIGHTS,
       // Three squadmates sharing over the relay, one of them quiet now and then.
       relay});
   };

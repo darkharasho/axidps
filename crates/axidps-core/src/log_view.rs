@@ -146,9 +146,7 @@ impl LogView {
     /// account's breakdown, with `detail_skill`'s damage and healing per bucket, or a boon's
     /// uptime; null when the account isn't in the log).
     pub fn feed(&self, detail: Option<&str>, detail_skill: Option<u32>) -> Value {
-        let d = detail
-            .and_then(|a| self.details.get(a))
-            .map_or(Value::Null, |d| d.value(detail_skill));
+        let d = detail.map_or(Value::Null, |a| self.detail(a, detail_skill));
         json!({
             "fight": {"duration_ms": self.summary.duration_ms, "map": self.summary.map,
                 "name": self.summary.name},
@@ -157,6 +155,11 @@ impl LogView {
             "healing": self.healing,
             "detail": d,
         })
+    }
+
+    /// `account`'s breakdown with `skill`'s chart line; null when the account isn't in the log.
+    pub fn detail(&self, account: &str, skill: Option<u32>) -> Value {
+        self.details.get(account).map_or(Value::Null, |d| d.value(skill))
     }
 }
 
