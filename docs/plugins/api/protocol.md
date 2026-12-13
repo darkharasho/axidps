@@ -16,6 +16,7 @@ Frame to page:
 | `settings` | `value` | Save this object as the window's settings (at most 16 KB as JSON). |
 | `log` | `level`, `msg` | `"warn"` or `"error"`, and the message. |
 | `pong` | `n` | The answer to `ping`. |
+| `listen` | `event` | `"combat"`: send this window combat batches (the SDK sends it when the first `on("combat")` handler is added). Without it a window gets none. |
 | `textures` | `rules` | This plugin's icon rules (at most 64; only with the `textures` permission). |
 | `world` | `markers` | This plugin's world markers (at most 64; only with the `world` permission). |
 | `toast` | `text`, `kind` | A notice (at most 140 characters; `kind` `"info"`, `"good"` or `"bad"`, or left out). |
@@ -36,7 +37,7 @@ Page to frame:
 | `fight` | `feed` | The live feed (only with the `fight` permission). |
 | `players` | `players` | The players feed (only with the `enemies` permission). |
 | `squad` | `squad` | The squad feed (only with the `squad` permission). |
-| `combat` | `batch` | New combat events (only with the `combat` permission). |
+| `combat` | `batch` | New combat events (only with the `combat` permission, after `listen`). |
 | `logs` | `logs` | The saved logs (only with the `logs` permission). |
 | `position` | `position` | Your position and camera, and your squad's with `squad` (only with the `position` permission). |
 | `build` | `build` | Your build, or `null` (only with the `build` permission). |

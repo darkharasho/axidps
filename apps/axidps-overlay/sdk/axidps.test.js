@@ -127,6 +127,15 @@ test("combat batches reach handlers, and a late handler gets no old batch", () =
   sdk.on("combat", b => { late = b; });
   assert.strictEqual(late, null);
   assert.ok(sdk.events.includes("combat"));
+  // The first combat handler asks the page for batches; later ones don't ask again.
+  assert.deepStrictEqual(msgs(w, "listen").map(m => m.event), ["combat"]);
+});
+
+test("a window with no combat handler doesn't ask for combat batches", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  sdk.on("fight", () => {});
+  assert.deepStrictEqual(msgs(w, "listen"), []);
 });
 
 test("logs.fetch reads a log from the plugin's own _logs/", async () => {
