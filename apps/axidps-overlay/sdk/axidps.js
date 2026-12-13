@@ -611,6 +611,8 @@ b, strong { font-weight: 600; }
       on(type, fn) {
         if (!TYPES.includes(type) || typeof fn !== "function") return;
         handlers[type].push(fn);
+        // The host sends combat batches only to windows that listen for them.
+        if (type === "combat" && handlers.combat.length === 1) post("listen", {event: "combat"});
         if (last[type]) call(fn, clone(last[type].v));
       },
       settings: {

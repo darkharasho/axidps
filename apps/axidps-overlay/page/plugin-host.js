@@ -925,6 +925,7 @@
       }
       case "log": return (m.level === "warn" || m.level === "error") && typeof m.msg === "string";
       case "pong": return num(m.n);
+      case "listen": return m.event === "combat";
       case "toast": return typeof m.text === "string" && m.text.trim() !== "" && m.text.length <= MAX_TOAST
         && (m.kind === undefined || TOAST_KINDS.includes(m.kind));
       case "sound": return typeof m.name === "string" && m.name.length > 0 && m.name.length <= 120;
@@ -1908,7 +1909,9 @@
       }
     },
     // Core's combat feed, as the host read it: each event once, by `seq`, to every `combat`
-    // frame that answers (open or not: it is a stream, not a state to catch up on). A batch
+    // frame that answers and has an on("combat") handler (open or not: it is a stream, not a
+    // state to catch up on). A plugin's other windows (a Last death list) don't get batches they
+    // would only throw away: each one is a copy of up to thousands of events. A batch
     // with nothing new posts nothing; `missed` counts events that left core's window unseen.
     combat(file) {
       if (!file || typeof file !== "object" || !Array.isArray(file.events)) return;
@@ -1923,7 +1926,7 @@
       if (!events.length) return;
       const batch = {events, agents: file.agents || {}, skills: file.skills || {}, missed};
       for (const ent of this.entries) {
-        if (ent.hello && !ent.stalled && this.hasCombat(ent)) this.post(ent, "combat", {batch});
+        if (ent.hello && !ent.stalled && this.hasCombat(ent) && ent.listens && ent.listens.has("combat")) this.post(ent, "combat", {batch});
       }
     },
     // Whether a plugin may read your squad or party (the feed's `squad`).
@@ -2066,6 +2069,7 @@
           if (now - ent.helloAt < 250) return; // a frame repeating hello gets one answer
           ent.helloAt = now;
           ent.hello = true;
+          ent.listens = new Set(); // a new document adds its handlers again
           // The SDK says hello once per document: a (re)load, the frame's own included.
           ent.badge = errorBadge(ent.badge, {type: "load"});
           this.showBadge(ent);
@@ -2094,6 +2098,10 @@
           ent.buildStale = ent.gameStale = ent.wvwStale = false;
           break;
         }
+        case "listen":
+          // The frame added its first handler for an event only some frames use (combat).
+          (ent.listens || (ent.listens = new Set())).add(m.event);
+          break;
         case "resize": {
           // The latest size wins; it is applied now or, after a recent change, once resizeGate allows.
           ent.wantSize = clampSize(m.w, m.h);

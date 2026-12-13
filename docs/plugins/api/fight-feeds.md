@@ -58,7 +58,8 @@ Each player row:
 
 The `combat` event's value: combat events as they happen, a batch at a time, about twice a
 second. Only plugins whose manifest names `combat` get it. axidps core keeps the feed only while
-such a plugin runs, so the first batch comes a few seconds after the plugin loads.
+such a plugin runs, so the first batch comes a few seconds after the plugin loads. Only windows with an `on("combat")`
+handler get batches, so a plugin's other windows don't pay for them.
 
 ```json
 {

@@ -543,6 +543,7 @@ test("a hidden squad frame catches up on the latest squad", () => {
 test("combat events go to combat frames once each, by seq, open or not", () => {
   const { h, state, ent } = feedHost();
   const c = ent("a.combat", ["combat"]), f = ent("a.fight", ["fight-live"]);
+  h.handle(c, { axidps: 1, type: "listen", event: "combat" });
   state.closed.add(c.w);
   const ev = seq => ({ seq, t: seq, type: "strike", src: 1, dst: 2 });
   h.combat({ run: 7, first: 1, last: 2, events: [ev(1), ev(2)], agents: { 1: { kind: "squad" } }, skills: {} });
@@ -566,6 +567,26 @@ test("combat events go to combat frames once each, by seq, open or not", () => {
   assert.strictEqual(c.posted[3].batch.missed, 0);
   h.combat(null);
   assert.strictEqual(c.posted.length, 4);
+});
+
+test("combat batches go only to windows with an on(\"combat\") handler", () => {
+  assert.ok(ph.accept({ axidps: 1, type: "listen", event: "combat" }));
+  assert.ok(!ph.accept({ axidps: 1, type: "listen", event: "fight" }));
+  const { h, ent } = feedHost();
+  const card = ent("a.dr", ["combat"]), last = ent("a.dr", ["combat"]);
+  h.handle(card, { axidps: 1, type: "listen", event: "combat" });
+  const ev = seq => ({ seq, t: seq, type: "strike", src: 1, dst: 2 });
+  h.combat({ run: 1, first: 1, last: 1, events: [ev(1)] });
+  assert.deepStrictEqual(kinds(card), ["combat"]);
+  assert.deepStrictEqual(kinds(last), [], "a window that never listens gets no batches");
+  // A reload starts over: the new document adds its handler again.
+  h.handle(card, { axidps: 1, type: "hello" });
+  card.posted.length = 0;
+  h.combat({ run: 1, first: 2, last: 2, events: [ev(2)] });
+  assert.deepStrictEqual(kinds(card), []);
+  h.handle(card, { axidps: 1, type: "listen", event: "combat" });
+  h.combat({ run: 1, first: 3, last: 3, events: [ev(3)] });
+  assert.deepStrictEqual(kinds(card), ["combat"]);
 });
 
 test("combat_feed is on in ui.json while a combat plugin runs", () => {

@@ -1130,6 +1130,31 @@ impl LiveFeed {
     }
 }
 
+/// The combat file cut down to the events the page hasn't been given (`sent`: the run and newest
+/// `seq` handed over). Core repeats the last 1.5 s in every write (twice a second), so passing the
+/// whole file had the page parse, and post to every combat frame, each event about three times;
+/// in a big fight that is hundreds of KB a second the overlay's memory grew with. `None` when
+/// nothing is new; "null" (the feed is gone) passes through and starts over.
+fn combat_fresh(text: &str, sent: &mut Option<(u64, u64)>) -> Option<String> {
+    let mut v: serde_json::Value = serde_json::from_str(text).ok()?;
+    if v.is_null() {
+        *sent = None;
+        return Some("null".into());
+    }
+    let run = v.get("run").and_then(|x| x.as_u64()).unwrap_or(0);
+    let after = match *sent {
+        Some((r, seq)) if r == run => seq,
+        _ => 0,
+    };
+    let last = v.get("last").and_then(|x| x.as_u64()).unwrap_or(after);
+    let events = v.get_mut("events")?.as_array_mut()?;
+    events.retain(|e| e.get("seq").and_then(|x| x.as_u64()).is_some_and(|q| q > after));
+    *sent = Some((run, after.max(last)));
+    let first = events.first()?.get("seq").cloned()?;
+    v["first"] = first;
+    Some(v.to_string())
+}
+
 /// The request file the launcher installs a waiting update on, although the game runs
 /// (`UPDATE_NOW` in crates/axidps-app/src/run.rs).
 const UPDATE_NOW_FILE: &str = "update-now";
@@ -1238,6 +1263,8 @@ struct App {
     live: LiveFeed,
     /// Core's combat feed (`axidps-combat.json` beside the live feed), for `combat` plugins.
     combat: LiveFeed,
+    /// The combat feed's run and newest `seq` already given to the page (`combat_fresh`).
+    combat_sent: Option<(u64, u64)>,
     update: UpdateFeed,
     /// Last DLL heartbeat value and when it last changed.
     dll_hb: (u64, Instant),
@@ -1843,6 +1870,7 @@ impl App {
                 self.told_pose = None;
                 self.told_game = None;
                 self.told_build = None;
+                self.combat_sent = None;
                 self.update.seen = None;
                 self.update.last_check = None;
             }
@@ -2303,7 +2331,8 @@ impl App {
                 Self::js(st, format!("window.axidps && window.axidps.update({json})"));
             }
             self.combat.poll();
-            if let Some(json) = self.combat.pending.take() {
+            let combat = self.combat.pending.take();
+            if let Some(json) = combat.and_then(|j| combat_fresh(&j, &mut self.combat_sent)) {
                 Self::js(st, format!("window.axidps && window.axidps.combat && window.axidps.combat({json})"));
             }
             self.update.poll();
@@ -2801,6 +2830,7 @@ fn main() -> anyhow::Result<()> {
         nexus_checked: None,
         start: Instant::now(),
         state: None,
+        combat_sent: None,
         combat: LiveFeed {
             path: live.with_file_name(axidps_protocol::paths::COMBAT_FILE),
             seen: None,
@@ -2869,6 +2899,34 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn combat_fresh_passes_each_event_once() {
+        let file = |run: u64, a: u64, b: u64| {
+            let ev: Vec<_> = (a..=b).map(|q| serde_json::json!({"seq": q, "type": "strike"})).collect();
+            serde_json::json!({"run": run, "first": a, "last": b, "events": ev, "agents": {}, "skills": {}}).to_string()
+        };
+        let seqs = |s: &str| -> Vec<u64> {
+            let v: serde_json::Value = serde_json::from_str(s).unwrap();
+            assert_eq!(v["first"], v["events"][0]["seq"]);
+            v["events"].as_array().unwrap().iter().map(|e| e["seq"].as_u64().unwrap()).collect()
+        };
+        let mut sent = None;
+        assert_eq!(seqs(&combat_fresh(&file(1, 1, 3), &mut sent).unwrap()), [1, 2, 3]);
+        // The next write repeats 2..3: only 4..5 go on.
+        assert_eq!(seqs(&combat_fresh(&file(1, 2, 5), &mut sent).unwrap()), [4, 5]);
+        // Nothing new: nothing to give the page.
+        assert_eq!(combat_fresh(&file(1, 3, 5), &mut sent), None);
+        // Events that left core's window unseen leave a gap the page counts as missed.
+        assert_eq!(seqs(&combat_fresh(&file(1, 9, 10), &mut sent).unwrap()), [9, 10]);
+        // A new core starts its numbering over.
+        assert_eq!(seqs(&combat_fresh(&file(2, 1, 2), &mut sent).unwrap()), [1, 2]);
+        // The feed going away passes through and starts over.
+        assert_eq!(combat_fresh("null", &mut sent).as_deref(), Some("null"));
+        assert_eq!(sent, None);
+        assert_eq!(seqs(&combat_fresh(&file(2, 1, 2), &mut sent).unwrap()), [1, 2]);
+        assert_eq!(combat_fresh("{not json", &mut sent), None);
+    }
 
     /// A host over one bundled theme pack with one font; `off` switches it off in the saved ui.
     fn font_host(off: bool) -> (tempfile::TempDir, PluginHost) {
