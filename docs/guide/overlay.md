@@ -83,7 +83,7 @@ Lower down, the settings for all windows:
 
 | Setting | What it does |
 | --- | --- |
-| Players per table | Rows per table, 1 to 50 (default 15). Scroll the wheel over a table for the rest. |
+| Players per table | Rows per table, 1 to 50 (default 15), for tables, the Details window, and windows set to Auto. Scroll the wheel over a table for the rest. |
 | Gap between snapped windows | 0 to 32 px (default 6), in steps of 2. 0 puts snapped windows edge to edge. |
 | Join windows that touch | See [Moving windows](#moving-windows). Off by default. |
 | Hide with the world map | Windows go while the world map is open. The hub stays. |
@@ -112,7 +112,9 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   every window in it does.
 - **Window**: **Title bar** (it still shows while you arrange windows) and **See-through
   background**. A joined window shows the joined window's title bar and background.
-- **Display**: **Rank numbers**, **Keep empty rows** (the window keeps its height as players
+- **Display**: **Rows before scroll** (built-in tables: how many players show before you scroll
+  the wheel for the rest; **Auto** follows **Players per table**; a custom window has **How many
+  rows** instead), **Rank numbers**, **Keep empty rows** (the window keeps its height as players
   leave), **Footer totals**, and on the Meter **Damage % share**: each damage cell adds its share
   of the damage of everyone the window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup
   only, it's the share of your subgroup. Off by default. Tables also have **Columns**: a built-in
@@ -171,7 +173,7 @@ In the table windows:
 - Click a column header to sort by it; click again to reverse.
 - Columns move and resize while you arrange windows; see below.
 - Scroll the mouse wheel over a table to see more players. **Players per table** on the Windows
-  page sets how many rows show at once.
+  page sets how many rows show at once, and each table's **Rows before scroll** can set its own.
 - Hover a column header for what it counts, and a name for the player's account.
 - A dimmed number is incomplete: condition damage estimated for a player whose exact ticks
   nobody shares, or healing the game didn't report to you (see [Healing](healing.md)).

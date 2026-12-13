@@ -154,3 +154,8 @@ test("gameMode sorts the feed into WvW, PvP and PvE", () => {
   assert.equal(W.gameMode(null), null);
   assert.equal(W.gameMode({}), null);
 });
+
+test("a table's Rows before scroll survives a restart, kept to 1-50", () => {
+  assert.deepStrictEqual(W.normalize({meter: {rows: 8}, support: {rows: 0}, defense: {rows: 99.6}, healing: {rows: "5"}}),
+    {meter: {rows: 8}, support: {rows: 1}, defense: {rows: 50}});
+});
