@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.6.8 — December 12, 2026
+
+Every window now has the same window settings: which way it grows, its title bar and a see-through background.
+
+## New
+
+- **Grows up or down, for every window.** **Rows grow** is now **Grows**, and every window you can move has it: Timeline, Fight, chart and number windows, your own windows and plugin windows. Pick **Up** to keep a window's bottom edge in place as it changes size. Find it on the window's page in the hub. (#194)
+- **Title bar and see-through background, for every window.** Before, only Fights and plugin windows had these. Now every window has them, in the **Window** box on its page. The title bar still shows while you arrange windows. (#194)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.6.7 — December 12, 2026
 
 Team Breakdown and plugin notices now know when the fight is really over, and the WvW meter counts only enemy players by default.
