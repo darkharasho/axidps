@@ -662,6 +662,7 @@ const axidpsHub = (() => {
     wvw: ["Only in WvW", "wvw", "world vs world borderlands eternal armistice bastion hide pve map"],
     width: ["Width", "width", "size wider narrower resize fixed"],
     height: ["Height", "height", "size taller shorter resize fixed"],
+    rows: ["Rows before scroll", "rows", "rows players scroll max maximum limit how many height taller shorter"],
     grow: ["Grows", "grow", "rows grow up down upward downward bottom top anchor edge empty rows"],
     look: ["Title bar", "look", "see-through transparent clear background hide title bar header"],
     pcts: ["Percentages", "pcts", "colour color red green tint percent uptime boons arcdps"],

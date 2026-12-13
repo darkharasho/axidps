@@ -393,6 +393,9 @@ function compactOf(w) {
 const rankOn = w => winSet(w).rank !== false;
 const footOn = w => winSet(w).foot !== false;
 const fullOn = w => winSet(w).full === true;
+// Rows a table shows before it scrolls: its own (Rows before scroll, built-in tables), else
+// Players per table. A custom window has its own (How many rows, spec.limit).
+const rowsOf = w => winSet(w).rows || maxRows();
 // Damage % share (tables with a Dmg column): `1.2M (9%)`, as arcdps's damage %.
 const SHARE_W = 40;
 const shareOn = w => !!(w && w.def && w.def.table && winSet(w).share === true && colsOf(w).includes("damage"));
@@ -2031,7 +2034,7 @@ function tableWindow(def) {
         const d = typeof x === "string" ? String(x).localeCompare(String(y)) : (x || 0) - (y || 0);
         return c.sortAsc ? d : -d;
       });
-      const rows = maxRows();
+      const rows = rowsOf(w);
       w.offset = Math.max(0, Math.min(w.offset, ps.length - rows));
       const top = Math.max(1, ...ps.map(p => p[k] || 0).filter(v => typeof v === "number"));
       const shown = ps.slice(w.offset, w.offset + rows);
@@ -2550,7 +2553,6 @@ defineWindow({
   },
 });
 
-const DETAIL_ROWS = 12;
 defineWindow({
   id: "details", title: "Details", session: true, fixed: true,
   cfg: {view: "damage", by: "skill"},
@@ -2658,8 +2660,8 @@ defineWindow({
       const stacks = [740, 1122].includes(pick), bucket = (d && d.bucket_ms) || 1000;
       v.series = boonUp ? boonUp.map(ms => stacks ? ms / 1000 : Math.min(100, ms / bucket * 100)) : [];
     }
-    w.offset = Math.max(0, Math.min(w.offset, rows.length - DETAIL_ROWS));
-    const shown = rows.slice(w.offset, w.offset + DETAIL_ROWS);
+    w.offset = Math.max(0, Math.min(w.offset, rows.length - rowsOf(w)));
+    const shown = rows.slice(w.offset, w.offset + rowsOf(w));
     const top = Math.max(1, ...rows.map(r => r.v));
     const html = shown.map(r => {
       const frac = (Math.max(0, r.v) / top * 100).toFixed(1);
@@ -2691,8 +2693,8 @@ defineWindow({
       : pickRow
       ? `${pickRow.name}: ${nCasts ? `${int(nCasts)} cast${nCasts === 1 ? "" : "s"}` : "no casts (it comes from another skill or a trait)"}`
       : v.sum + (v.pick ? " · click a skill for its casts" : "");
-    w.body.querySelector(".scroll").textContent = v.rows.length > DETAIL_ROWS
-      ? `${w.offset + 1}-${Math.min(v.rows.length, w.offset + DETAIL_ROWS)} of ${v.rows.length} (wheel)` : "";
+    w.body.querySelector(".scroll").textContent = v.rows.length > rowsOf(w)
+      ? `${w.offset + 1}-${Math.min(v.rows.length, w.offset + rowsOf(w))} of ${v.rows.length} (wheel)` : "";
     // The skill panel: the hovered row's, else the clicked one's.
     const shownId = w.hover || (v.pick ? pick : w.pin) || 0;
     const prow = shownId && rows.find(r => r.icon === shownId && r.panel);
@@ -4454,6 +4456,10 @@ function displayParts(x) {
   const out = {main: "", adv: ""};
   if (x.def.bare || x.def.session) return out;
   if (rowsWin(x) && !(x.def.custom && x.def.spec.rows === "total")) {
+    // A custom window sets its rows with How many rows.
+    if (x.def.table) out.main += `<div class="opt" data-anchor="rows"><div>Rows before scroll<small>Auto follows Players per table.</small></div>` +
+      `<div class="step"><button data-ws="rows-" aria-label="Fewer">&minus;</button><b>${winSet(x).rows || "Auto"}</b>` +
+      `<button data-ws="rows+" aria-label="More">+</button></div></div>`;
     out.main += toggleHtml('data-ws="rank"', "Rank numbers", "", rankOn(x)) +
       toggleHtml('data-ws="full"', "Keep empty rows", "The window keeps its height as players leave.", fullOn(x));
   }
@@ -5737,7 +5743,7 @@ function hubFindEntries(w) {
     windows: windowItems().map(i => {
       const x = winById(i.id);
       return {id: i.id, name: i.name, note: i.note,
-        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && "grow", lookable(x) && "look",
+        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && "grow", x.def.table && "rows", lookable(x) && "look",
           x.def.custom && x.def.spec.look === "table" && hasPcts(x.def.spec) && "pcts", colTable(x) && "columns"].filter(Boolean) : []};
     }),
     ownKeys: hm.groups[0] ? hm.groups[0].rows : [],
@@ -6338,6 +6344,8 @@ const hub = defineWindow({
         const k = ws.dataset.ws;
         if (k === "rank") setWin(x, {rank: rankOn(x) ? false : undefined});
         else if (k === "full") setWin(x, {full: fullOn(x) ? undefined : true});
+        else if (k === "rows+") setWin(x, {rows: Math.min(MAX_ROWS, rowsOf(x) + 1)});
+        else if (k === "rows-") setWin(x, {rows: winSet(x).rows === 1 || rowsOf(x) <= 1 ? undefined : rowsOf(x) - 1});
         else if (k === "foot") setWin(x, {foot: footOn(x) ? false : undefined});
         else if (k === "bar") setWin(x, {bar: winSet(x).bar === false ? undefined : false});
         else if (k === "clear") setWin(x, {clear: winSet(x).clear === true ? undefined : true});

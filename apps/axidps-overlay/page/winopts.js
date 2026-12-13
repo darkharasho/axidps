@@ -6,6 +6,8 @@ const axidpsWinOpts = (() => {
   const COMPACT_PARTS = ["head", "foot", "rows"];
   // A fixed height's bounds (the Fights window's Height), px.
   const MIN_H = 60, MAX_H = 1200;
+  // Rows a table shows before it scrolls (ui.js MAX_ROWS).
+  const MAX_ROWS = 50;
   // A column's id ("name", "rank", "damage", "boon:might|share"), how many a window keeps, and a
   // dragged width's bounds (px at Normal text; custom.js has the same).
   const COL_RE = /^[\w:|.-]{1,40}$/, MAX_COLS = 40, MIN_COL = 16, MAX_COL = 400;
@@ -18,6 +20,7 @@ const axidpsWinOpts = (() => {
     share: v => v === true ? true : undefined, // damage with its % share of the rows counted (tables with Dmg)
     up: v => v === true ? true : undefined, // rows grow up: the window keeps its bottom edge in place
     wvw: v => typeof v === "boolean" ? v : undefined, // Only in WvW (inWvw); false switches off a plugin window's manifest default
+    rows: v => Number.isFinite(v) ? Math.max(1, Math.min(MAX_ROWS, Math.round(v))) : undefined, // rows before scroll (built-in tables)
     h: v => Number.isFinite(v) ? Math.max(MIN_H, Math.min(MAX_H, Math.round(v))) : undefined, // fixed height, px (Fights)
     footKeys: v => Array.isArray(v) ? v.filter(x => typeof x === "string").slice(0, 6) : undefined,
     // A table's columns as dragged in Arrange: their order ("rank", "name" and the stat columns'
