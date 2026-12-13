@@ -106,10 +106,12 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   (**Fixed**, then − and +, or click the number to type one). **Use for all tables** gives every
   such window this width, so they line up. The Fights window takes a **Width** the same way, and a
   **Height**: with **Fixed**, its list of fights stays open and fills that height, so it can sit
-  beside other windows at their size. **Rows grow** (tables, bars and Fights): **Down** keeps the
-  window's top edge in place as rows come and go; **Up** keeps its bottom edge in place, so the
+  beside other windows at their size. **Grows** (every window, plugin windows too): **Down** keeps
+  the window's top edge in place as it changes size; **Up** keeps its bottom edge in place, so the
   window grows and shrinks upwards, as arcdps's grow upwards does. A joined window grows up when
-  every table in it does.
+  every window in it does.
+- **Window**: **Title bar** (it still shows while you arrange windows) and **See-through
+  background**. A joined window shows the joined window's title bar and background.
 - **Display**: **Rank numbers**, **Keep empty rows** (the window keeps its height as players
   leave), **Footer totals**, and on the Meter **Damage % share**: each damage cell adds its share
   of the damage of everyone the window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup
@@ -123,8 +125,8 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   [Fight state](#titles)), **Which totals** the footer shows (a check marks each one picked, up
   to 4), and **Compact title bar**, **Compact footer** and **Compact rows**, which follow
   Compact on Appearance until you change one here.
-- A plugin's window has **Title bar** and **See-through background**, and a link to the plugin's
-  page for what the plugin itself does.
+- A plugin's window has **Title bar**, **See-through background** and **Grows**, and a link to the
+  plugin's page for what the plugin itself does.
 
 ## Moving windows
 
