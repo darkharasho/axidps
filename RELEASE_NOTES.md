@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.0 — December 12, 2026
+
+You can now keep several players' Details open at once by pinning them.
+
+## New
+
+- **Pin a player in Details.** Click the pin on a Details window's title bar to keep that player there. The next player you click opens in a new Details window, so you can compare up to 4 pinned players side by side. Pinned windows drag by their title bar and close with their ✕. (#197)
+- **For plugin authors.** Fight feeds now carry `pins` (and `held_pins`), each pinned player's breakdown in the same shape as `detail`. (#197)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.6.9 — December 12, 2026
 
 AxiDPS uses much less memory in fights when combat plugins like Death Recap are on, and you can choose how many rows each table shows before it scrolls.
