@@ -2256,6 +2256,21 @@ test("toast and sound: dropped while the player is in a fight", () => {
   assert.strictEqual(sent.length, 1);
 });
 
+test("toast: follows around.fight.active over the meter's state (guard and siege fire isn't fighting)", () => {
+  const { h, ent } = feedHost();
+  const toasts = [];
+  h.env.toast = t => toasts.push(t);
+  h.notifyAt = new Map();
+  const a = ent("a.a", []);
+  const msg = (type, o) => Object.assign({ axidps: 1, type }, o);
+  h.fight({ state: "fight", past: null, around: { fight: { active: true } } });
+  h.handle(a, msg("toast", { text: "held" }));
+  assert.strictEqual(toasts.length, 0);
+  h.fight({ state: "fight", past: null, around: { fight: { active: false } } });
+  h.handle(a, msg("toast", { text: "shown" }));
+  assert.deepStrictEqual(toasts.map(t => t.text), ["shown"]);
+});
+
 test("channels: only between plugins that both name the channel, rate-limited, shown on the card", () => {
   const { h, ent } = feedHost();
   h.channelAt = new Map();

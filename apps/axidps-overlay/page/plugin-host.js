@@ -2503,8 +2503,11 @@
         if (this.world && Object.keys(this.world).length) this.syncWorld();
       }
       // `wvw` only when it changed: the feed is rewritten for fight numbers many times a second.
-      // Whether the player is in a fight now. A look back at an ended fight (`past`) says nothing about now.
-      if (sp.fight && !sp.fight.past) this.inCombat = sp.fight.state === "fight";
+      // Whether the squad is fighting now: `around.fight.active` (in WvW, enemy-player hits in the
+      // last few seconds, not guard or siege fire). Older cores lack it: the live meter's state,
+      // unless it shows a look back at an ended fight (`past`), which says nothing about now.
+      if (sp.players && sp.players.fight && typeof sp.players.fight.active === "boolean") this.inCombat = sp.players.fight.active;
+      else if (sp.fight && !sp.fight.past) this.inCombat = sp.fight.state === "fight";
       const wvwKey = JSON.stringify(sp.wvw), wvwNew = wvwKey !== this.lastWvwKey;
       this.lastWvwKey = wvwKey;
       if (this.entries.some(e => this.hasFight(e) && !this.liveFight(e))) this.lagFight(sp.fight, Date.now());
