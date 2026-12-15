@@ -3,6 +3,20 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.2 — December 15, 2026
+
+Plugin pages in the hub are steadier: the sidebar stays put and long pages show in full.
+
+## Fixed
+
+- **The sidebar stays open on plugin pages.** **View** no longer folds the hub's sidebar to icons. It stays open, and the plugin's page fills the rest of the hub.
+- **Long plugin pages show in full.** A plugin page taller than the hub was cut off at the bottom. Now the whole page shows, and the hub scrolls it with one scroll bar.
+- **For plugin authors.** A hub page's frame is now about 750 px wide at the hub's full size, and its height can be up to 8000 px. The hub scrolls it, so leave out your own scroll bar under `body.axidps-page`.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.1 — December 14, 2026
 
 Plugin pages in the hub get much more room.
