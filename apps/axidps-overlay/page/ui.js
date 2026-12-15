@@ -4973,23 +4973,25 @@ function renderOptions(w) {
       (pg.description ? `<p class="odesc">${esc(pg.description)}</p>` : "") +
       (pg.lines.length ? `<p class="olines">${pg.lines.map(l => esc(l)).join(" · ")}</p>` : "") +
       (st ? `<p class="ostat${st.bad ? " bad" : st.dev ? " dev" : ""}"${st.tip ? ` data-tip="${esc(st.tip)}"` : ""}>${esc(st.text)}</p>` : ""));
-    // On the plugin's own page the title heads its card; not when it only repeats the plugin's name.
-    const owner = pluginHost.list.find(x => x && typeof x === "object" && x.id === pg.id);
-    el.classList.toggle("samename", !!owner && String(owner.name || "").trim().toLowerCase() === String(pg.title).trim().toLowerCase());
-    const p = pg.on ? owner : null;
+    const p = pg.on ? pluginHost.list.find(x => x && x.id === pg.id) : null;
     const sec = p ? pluginHost.panelModel(p, saved).filter(x => x.fullId === pg.fullId && x.fields.length) : [];
     putHtml(el.querySelector(".oset"), sec.length ? plugPanel(sec, {winOpts: false}) : "");
   }
   // An installed plugin's page: its own parts around its Options pages (all of them, in their frames).
   // (A page whose plugin is off has no frame, so it isn't shown.)
-  const mine = w.plug ? new Set(pages.filter(pg => String(pg.id) === w.plug && pg.on).map(pg => "p:" + pg.fullId)) : null;
   const pp = w.plug ? pluginPageHtml(w, w.plug, pages) : {top: "", bot: ""};
+  // Its hub pages show on the View tab only; About has the rest.
+  const mine = w.plug ? new Set(pages.filter(pg => String(pg.id) === w.plug && pg.on && pp.tab !== "about").map(pg => "p:" + pg.fullId)) : null;
+  // While a plugin's View shows, the sidebar folds to its icons (it unfolds under the pointer).
+  w.plugView = pp.tab === "view";
   putHtml(w.body.querySelector(".plugtop"), pp.top);
   putHtml(w.body.querySelector(".plugbot"), pp.bot);
   const optpage = w.body.querySelector('section[data-tab="options"] .optpage');
   optpage.classList.toggle("plugmode", !!mine);
-  // A plugin page with content of its own uses the hub's whole width.
-  optpage.classList.toggle("plugwide", !!(mine && mine.size));
+  // A plugin's View uses the page's whole width.
+  optpage.classList.toggle("plugwide", w.plugView);
+  // Several hub pages: each under its title. One: no title, the strip already names the plugin.
+  optpage.classList.toggle("plugone", !!(mine && mine.size === 1));
   // The theme editor fills the page's whole width and height: its two panes scroll on their own.
   optpage.parentElement.classList.toggle("tedmode", !mine && nav.sel === "theme");
   w.body.querySelectorAll('section[data-tab="options"] .opage').forEach(el => {
@@ -5057,6 +5059,9 @@ function pluginPageHtml(w, id, pages) {
   const meta = [who ? esc(who) : "", esc(r.have || r.version || "")].filter(Boolean).join(" · ");
   const mineHub = pages.filter(pg => String(pg.id) === id);
   const pop = mineHub.find(pg => pg.popout && pg.on);
+  // A plugin with its own hub page gets two tabs: View (just that page, as wide as the hub lets it
+  // be) and About (everything else). Its buttons move from the header to the strip with the tabs.
+  const tab = on && mineHub.some(pg => pg.on) ? ((w.ptab || {})[id] || "view") : null;
   const acts = r.busy ? `<button disabled>Working…</button>` :
     (r.reload ? `<button data-pact="reload" data-tip="reload its windows">Reload</button>` : "") +
     (PLUGIN_BUTTON[r.store] && r.store !== "update" ? `<button data-sact="${r.store}" class="primary">${esc(PLUGIN_BUTTON[r.store])}</button>` : "") +
@@ -5067,11 +5072,12 @@ function pluginPageHtml(w, id, pages) {
   let top = `<div class="phead plhead" data-p="${esc(id)}">${G.mini(tile.colour, tile.icon, 56)}` +
     `<div class="pht"><h2>${esc(r.title)}</h2>${blurb ? `<div class="plsum">${esc(blurb)}</div>` : ""}` +
     `<div class="pmeta">${r.dev ? DEV_PILL : ""}${meta}${meta ? " · " : ""}${trustHtml(r, p)}</div></div>` +
-    `<span class="sa">${acts}</span></div>` +
-    // A new version: its strip, with Update.
-    (r.store === "update" && !r.busy ? `<div class="upd" data-p="${esc(id)}">${icon("lucide:arrow-down-circle", 16, "accent")}` +
-      `<div class="grow">Version ${esc(r.version)} is ready.<small>${esc(r.note && r.note !== r.reason ? r.note : "Update when you like.")}</small></div>` +
-      `<button class="primary" data-sact="update">Update</button></div>` : "") +
+    (tab ? "" : `<span class="sa">${acts}</span>`) + `</div>`;
+  // A new version: its strip, with Update (on both tabs).
+  const upd = r.store === "update" && !r.busy ? `<div class="upd" data-p="${esc(id)}">${icon("lucide:arrow-down-circle", 16, "accent")}` +
+    `<div class="grow">Version ${esc(r.version)} is ready.<small>${esc(r.note && r.note !== r.reason ? r.note : "Update when you like.")}</small></div>` +
+    `<button class="primary" data-sact="update">Update</button></div>` : "";
+  top += upd +
     (r.note && r.note !== r.reason && r.store !== "update" ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "") +
     (!on && !r.reason ? `<p class="gfoot poff">${esc(blurb ? blurb + " " : "")}Turn it on to use its windows and settings.</p>` : "");
   // Windows and settings go under the plugin's own hub pages (bot), so its content comes first.
@@ -5121,7 +5127,13 @@ function pluginPageHtml(w, id, pages) {
   if (r.remove) bot += `<div class="wacts" data-p="${esc(id)}"><button class="danger" data-sact="uninstall">` +
     `${icon("lucide:trash-2", 15, "bad")}Remove plugin…</button></div>`;
   else if (p.bundled) bot += `<p class="gfoot pbund">Comes with AxiDPS. Turn it off if you don't use it.</p>`;
-  return {top, bot};
+  if (!tab) return {top, bot};
+  // (The toolbar above already names the plugin.)
+  const strip = `<div class="pstrip" data-p="${esc(id)}">` +
+    `<span class="seg ptabs">${[["view", "View"], ["about", "About"]].map(([k, l]) =>
+      `<button data-ptab="${k}"${k === tab ? ` class="on"` : ""}>${l}</button>`).join("")}</span>` +
+    `<span class="grow"></span><span class="sa">${acts}</span></div>`;
+  return tab === "view" ? {top: strip + upd, bot: "", tab} : {top: strip + top, bot, tab};
 }
 
 function plugActs(r) {
@@ -5856,6 +5868,9 @@ function hubFind(w, e) {
   // Get more cursors: the Marketplace on its Cursors section.
   if (e.sec) { saved.storeSection = e.sec; save(); }
   w.flash = e.anchor ? {anchor: e.anchor, at: Date.now()} : null;
+  // A row on a plugin's page (a setting, a hotkey, its notices) is on its About tab.
+  const pk = e.anchor ? axidpsHub.pageKind(e.page) : null;
+  if (pk && pk.kind === "plugin") w.ptab = Object.assign({}, w.ptab, {[pk.id]: "about"});
   if (e.page === w.nav.page) renderAll(); else hubGo(w, e.page);
   flashRow(w);
 }
@@ -6648,6 +6663,9 @@ const hub = defineWindow({
       if (sh) { const x = winById(sh.dataset.show); if (x && !sh.disabled && !sh.closest(".dis")) setOpen(x, true); return; }
       const hd = e.target.closest("[data-hide]");
       if (hd) { const x = winById(hd.dataset.hide); if (x) setOpen(x, false); return; }
+      // A plugin page's View and About tabs, remembered per plugin while AxiDPS runs.
+      const pt = e.target.closest("[data-ptab]"), ptp = pt && pt.closest("[data-p]");
+      if (ptp) { w.ptab = Object.assign({}, w.ptab, {[ptp.dataset.p]: pt.dataset.ptab}); renderAll(); return; }
       const popid = e.target.closest("[data-popid]");
       if (popid) { popOut(popid.dataset.popid); return; }
       const pop = e.target.closest("[data-pop]"), pageEl = pop && pop.closest(".hpage");
@@ -6763,6 +6781,7 @@ const hub = defineWindow({
     if (finding) w.body.querySelector(".ptitle").textContent = "Search";
     if (w.tab === "windows") renderWindows(w);
     renderOptions(w);
+    w.body.querySelector(".hub").classList.toggle("rail", w.tab === "options" && !finding && !ui.popout && !!w.plugView);
     renderTed(w);
     w.nUpd = renderPlugins(w);
     putHtml(w.body.querySelector(".sfind"), findFieldHtml(w));
