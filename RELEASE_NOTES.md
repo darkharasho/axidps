@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.3 — December 15, 2026
+
+Choose which game modes save logs, and give each mode its own log folder.
+
+## New
+
+- **Save logs per game mode.** **Combat & Logs → Logs** has **Save WvW logs**, **Save PvE logs** and **Save PvP logs**. Turn one off and fights in that mode save no log, but they still show in the meter. All three are on by default. (#198)
+- **A folder per game mode.** Turn on **Folder per game mode** in the same place, and WvW, PvE and PvP logs each go in their own folder (`WvW`, `PvE`, `PvP`) inside your log folder. It's off by default, so log uploaders keep finding your logs where they are now. If you turn it on, point your uploader and Elite Insights at the new folders. Past fights stay listed either way. (#198)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.2 — December 15, 2026
 
 Plugin pages in the hub are steadier: the sidebar stays put and long pages show in full.
