@@ -3728,6 +3728,15 @@ const CORE_OPTS = [
   ["wvw_npcs", "WvW guards and NPCs", "Also the golems in Armistice Bastion.", false],
   ["relay", "Share healing and condi damage", "Squad members running AxiDPS see each other's exact numbers. arcdps healing stats users see your healing, and you see theirs.", true],
 ];
+// Logs: which game modes save one, and a folder per mode (saved.core; core reads the same keys,
+// rules::log_modes_from_ui_json and rules::mode_folders_from_ui_json). Same shape as CORE_OPTS.
+const LOG_OPTS = [
+  ["log_wvw", "Save WvW logs", "", true],
+  ["log_pve", "Save PvE logs", "Boss fights, and squad fights outside WvW.", true],
+  ["log_pvp", "Save PvP logs", "One log per match.", true],
+  ["log_mode_folders", "Folder per game mode", "WvW, PvE and PvP logs each go in their own folder inside this one.", false],
+];
+const logOptRow = ([k, label, detail]) => G.row(label, G.tog(false), {attrs: `data-opt="${k}"`, anchor: k, sub: detail});
 // The log folder to show and open: the hub's own choice at once, else where core says it saves.
 function logDirAt() {
   return ((saved.core || {}).log_dir || "").trim() || ui.logDirCore || "";
@@ -3739,7 +3748,7 @@ function regroupS() {
   return (saved.core || {}).regroup_s === undefined || !Number.isFinite(v) ? 5 : Math.max(0, Math.min(30, Math.round(v)));
 }
 function coreOpt(k) {
-  const o = CORE_OPTS.find(x => x[0] === k), c = saved.core || {};
+  const o = CORE_OPTS.concat(LOG_OPTS).find(x => x[0] === k), c = saved.core || {};
   return c[k] === undefined ? o[3] : !!c[k];
 }
 
@@ -6125,12 +6134,14 @@ const hub = defineWindow({
           sub: "The fight ends this long after the squad last fought an enemy. Off waits for the whole squad to leave combat."}),
       ]) +
       G.group("Logs", [
+        ...LOG_OPTS.slice(0, 3).map(logOptRow),
         G.row("Folder", `<span class="val mono logdir-state"></span>`, {anchor: "logdir"}),
         G.row("", `<button data-logdir="open" data-tip="show the log folder in your file manager">Open folder</button>` +
           `<button data-logdir="choose" data-tip="pick a folder for logs">Choose folder\u2026</button>` +
           `<button data-logdir="paste" data-tip="paste a folder's path you copied">Paste folder</button>` +
           `<button data-logdir="default">Use default</button>`),
-      ], "Log uploaders and Elite Insights need to look in the same folder.") +
+        logOptRow(LOG_OPTS[3]),
+      ], "A fight that saves no log still shows in the meter. Log uploaders and Elite Insights need to look in the same folder.") +
       `<p class="note logdir-msg"></p>` +
       G.group("Right now", [
         G.row("Clear this fight", `<button data-act="clear">Clear</button>`, {anchor: "clear-fight",

@@ -370,6 +370,7 @@ mod tests {
             processor: Processor::new(WvwRules::default()),
             dir: dir.to_path_buf(),
             default_dir: None,
+            mode_folders: false,
             clock: None,
             writer: Rc::new(RefCell::new(LogWriter::start())),
             saved: crate::SavedLogs::new(),

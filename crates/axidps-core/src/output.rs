@@ -123,10 +123,28 @@ pub fn is_own_log_dir(dir: &Path) -> bool {
     legacy_log_dir_beside(dir).is_some()
 }
 
+/// Where a fight in `mode` saves with folders per game mode on: the mode's folder in the log
+/// folder `dir` (`logs/WvW`). In axidps's own folder that one again splits into `zevtc` and
+/// `axlog` ([`zevtc_dir_of`]); a folder the player chose gets both side by side in it.
+pub fn mode_dir(dir: &Path, mode: crate::rules::GameMode) -> PathBuf {
+    dir.join(mode.folder())
+}
+
+/// Whether `dir` splits its logs into `zevtc` and `axlog` subfolders: axidps's own folder, or
+/// a game mode's folder in it ([`mode_dir`]).
+pub fn splits_by_kind(dir: &Path) -> bool {
+    is_own_log_dir(dir)
+        || dir.parent().is_some_and(is_own_log_dir)
+            && crate::rules::GameMode::ALL
+                .iter()
+                .any(|m| dir.file_name().is_some_and(|n| n == m.folder()))
+}
+
 /// Where the `.zevtc` logs go for the log folder `dir`: its `zevtc` subfolder for axidps's
-/// own folder (`Guild Wars 2/axidps/logs/zevtc`), else `dir` itself (a folder the player chose).
+/// own folder (`Guild Wars 2/axidps/logs/zevtc`) and the game modes' folders in it
+/// (`logs/WvW/zevtc`), else `dir` itself (a folder the player chose, or a mode folder in one).
 pub fn zevtc_dir_of(dir: &Path) -> PathBuf {
-    if is_own_log_dir(dir) {
+    if splits_by_kind(dir) {
         dir.join(ZEVTC_SUBDIR)
     } else {
         dir.to_path_buf()
@@ -749,6 +767,10 @@ mod legacy_beside_tests {
         // arcdps's own log, and a log anywhere else, keep the `.axlog` beside it.
         assert_eq!(home(&arc.join("1.zevtc")), arc.join("1.axlog"));
         assert_eq!(home(Path::new("/c/1_axidps.zevtc")), Path::new("/c/1.axlog"));
+        // A game mode's folder splits as the own folder does; in a chosen folder it doesn't.
+        let wvw = own.join("WvW");
+        assert_eq!(home(&wvw.join("zevtc/1_axidps.zevtc")), wvw.join("axlog/1.axlog"));
+        assert_eq!(home(Path::new("/c/PvE/1_axidps.zevtc")), Path::new("/c/PvE/1.axlog"));
     }
 
     #[test]
@@ -757,6 +779,13 @@ mod legacy_beside_tests {
         let home = crate::axlog_out::axlog_home;
         assert_eq!(zevtc_dir_of(&own), own.join("zevtc"));
         assert_eq!(zevtc_dir_of(Path::new("/c")), Path::new("/c"));
+        use crate::rules::GameMode;
+        let wvw = mode_dir(&own, GameMode::Wvw);
+        assert_eq!(wvw, own.join("WvW"));
+        assert_eq!(zevtc_dir_of(&wvw), own.join("WvW/zevtc"));
+        let chosen = mode_dir(Path::new("/c"), GameMode::Pve);
+        assert_eq!(zevtc_dir_of(&chosen), Path::new("/c/PvE"));
+        assert_eq!(zevtc_dir_of(&own.join("Other")), own.join("Other"));
         assert_eq!(home(&own.join("zevtc/1_axidps.zevtc")), own.join("axlog/1.axlog"));
         assert_eq!(home(&own.join("zevtc/1_axidps_2.zevtc")), own.join("axlog/1_axidps_2.axlog"));
         // A `zevtc` folder somewhere else is just a folder.
