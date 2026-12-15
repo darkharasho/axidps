@@ -1461,6 +1461,18 @@
   .hub .mini.ptl.deep { background: #26344f; }
   .hub .gla .deep { color: var(--h-acc); }
   .hub .plugbot > .gh:first-child { margin-top: 22px; }
+  /* A plugin's own hub pages, on its page: each a card under its title, right below the header. */
+  .hub .optpage.plugwide { max-width: none; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage { margin-top: 22px; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .ohead { display: block; margin: 0 4px 7px; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .ohead > :not(.otop),
+  .win:not(.popped) .hub .optpage.plugmode .hpage .otop > :not(h3) { display: none; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .otop h3 { font-size: var(--h-fs-gh); font-weight: 600; color: var(--h-dim);
+    text-transform: none; letter-spacing: 0; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage.samename .ohead { display: none; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .oset { margin: 0 0 10px; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .hframe { margin: 0; padding: 14px 16px; background: var(--h-grp);
+    border: 1px solid var(--h-line); border-radius: var(--h-r-card); }
   .si.on.off .sl { color: var(--h-on-acc); }
 
   /* ---- the Marketplace (Plugins, Cursors, Themes), as the design mockup draws the store ---- */

@@ -4973,17 +4973,23 @@ function renderOptions(w) {
       (pg.description ? `<p class="odesc">${esc(pg.description)}</p>` : "") +
       (pg.lines.length ? `<p class="olines">${pg.lines.map(l => esc(l)).join(" · ")}</p>` : "") +
       (st ? `<p class="ostat${st.bad ? " bad" : st.dev ? " dev" : ""}"${st.tip ? ` data-tip="${esc(st.tip)}"` : ""}>${esc(st.text)}</p>` : ""));
-    const p = pg.on ? pluginHost.list.find(x => x && x.id === pg.id) : null;
+    // On the plugin's own page the title heads its card; not when it only repeats the plugin's name.
+    const owner = pluginHost.list.find(x => x && typeof x === "object" && x.id === pg.id);
+    el.classList.toggle("samename", !!owner && String(owner.name || "").trim().toLowerCase() === String(pg.title).trim().toLowerCase());
+    const p = pg.on ? owner : null;
     const sec = p ? pluginHost.panelModel(p, saved).filter(x => x.fullId === pg.fullId && x.fields.length) : [];
     putHtml(el.querySelector(".oset"), sec.length ? plugPanel(sec, {winOpts: false}) : "");
   }
   // An installed plugin's page: its own parts around its Options pages (all of them, in their frames).
-  const mine = w.plug ? new Set(pages.filter(pg => String(pg.id) === w.plug).map(pg => "p:" + pg.fullId)) : null;
+  // (A page whose plugin is off has no frame, so it isn't shown.)
+  const mine = w.plug ? new Set(pages.filter(pg => String(pg.id) === w.plug && pg.on).map(pg => "p:" + pg.fullId)) : null;
   const pp = w.plug ? pluginPageHtml(w, w.plug, pages) : {top: "", bot: ""};
   putHtml(w.body.querySelector(".plugtop"), pp.top);
   putHtml(w.body.querySelector(".plugbot"), pp.bot);
   const optpage = w.body.querySelector('section[data-tab="options"] .optpage');
   optpage.classList.toggle("plugmode", !!mine);
+  // A plugin page with content of its own uses the hub's whole width.
+  optpage.classList.toggle("plugwide", !!(mine && mine.size));
   // The theme editor fills the page's whole width and height: its two panes scroll on their own.
   optpage.parentElement.classList.toggle("tedmode", !mine && nav.sel === "theme");
   w.body.querySelectorAll('section[data-tab="options"] .opage').forEach(el => {
@@ -5068,21 +5074,22 @@ function pluginPageHtml(w, id, pages) {
       `<button class="primary" data-sact="update">Update</button></div>` : "") +
     (r.note && r.note !== r.reason && r.store !== "update" ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "") +
     (!on && !r.reason ? `<p class="gfoot poff">${esc(blurb ? blurb + " " : "")}Turn it on to use its windows and settings.</p>` : "");
+  // Windows and settings go under the plugin's own hub pages (bot), so its content comes first.
+  let mid = "";
   if (on) {
     const wins_ = windowItems().filter(i => i.kind === "plugin" && (pluginOf(winById(i.id)) || {}).id === p.id);
-    if (wins_.length) top += G.group("Windows", wins_.map(i => G.row(i.name,
+    if (wins_.length) mid += G.group("Windows", wins_.map(i => G.row(i.name,
       (i.open ? `<span class="tog on" data-hide="${esc(i.id)}"><i></i></span>` : `<span class="tog" data-show="${esc(i.id)}"><i></i></span>`),
       {go: true, ind: true, lead: G.mini(tile.colour, tile.icon), sub: i.open ? "On screen" : "Hidden", attrs: `data-page="win:${esc(i.id)}"`})));
     // A cursor pack: its files are picked on the Cursors page, beside the player's own.
     const nCur = Array.isArray(p.cursors) ? p.cursors.length : 0;
-    if (nCur) top += G.group("Cursors", [G.row(`Adds ${nCur} cursor${nCur === 1 ? "" : "s"}`, "",
+    if (nCur) mid += G.group("Cursors", [G.row(`Adds ${nCur} cursor${nCur === 1 ? "" : "s"}`, "",
       {go: true, attrs: `data-page="plugin:axidps.cursors"`, sub: "Pick them on the Cursors page."})]);
     const hubIds = new Set(mineHub.map(pg => pg.fullId));
     const sec = pluginHost.panelModel(p, saved).filter(sc => sc.fields.length && !hubIds.has(sc.fullId));
-    top += box("Settings", sec.length ? plugPanel(sec, {winOpts: false}) : "");
-    if (mineHub.length) top += `<h4 class="gh"><span>${sec.length ? "More settings" : "Settings"}</span></h4>`;
+    mid += box("Settings", sec.length ? plugPanel(sec, {winOpts: false}) : "");
   }
-  let bot = "";
+  let bot = mid;
   if (on) {
     const hm = axidpsHub.hotkeyRows(pluginHost.bindings(), pluginHost.binding, pluginHost.canHotkeys === true, pluginHost.canOwnKeys === true);
     const g = hm.groups.find(x => x.plugin === p.id);
