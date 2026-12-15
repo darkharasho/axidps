@@ -49,6 +49,28 @@ Each log is named after the local time the fight ended, with `_axidps` at the en
 `20261128-203015_axidps.zevtc`. A name already taken gets `_2`, `_3` and so on. A log only
 appears once it is complete, so a folder watcher never picks up half a file.
 
+### A folder per game mode
+
+Turn on **Folder per game mode** on the hub's Combat & logs page to keep WvW, PvE and PvP logs
+apart. Each fight then saves in a folder named after its game mode, inside the log folder:
+
+| File | Folder (inside `Documents\Guild Wars 2\axidps\logs`) |
+| --- | --- |
+| `.zevtc` | `WvW\zevtc`, `PvE\zevtc`, `PvP\zevtc` |
+| `.axlog` | `WvW\axlog`, `PvE\axlog`, `PvP\axlog` |
+
+A folder you chose gets `WvW`, `PvE` and `PvP` folders with both files in each. Armistice Bastion
+counts as WvW, and the Heart of the Mists lobby as PvE. Logs saved before you turned it on stay
+where they are, and every one of them still shows among past fights. Point your uploader at the
+log folder itself and have it look in subfolders (AxiBridge does), or at one mode's folder.
+
+### Which logs are saved
+
+**Save WvW logs**, **Save PvE logs** and **Save PvP logs** on the hub's Combat & logs page pick
+which game modes save logs. All three are on by default. With one off, fights in that mode still
+show in the meter while they last and after they end, but save no log and aren't listed among
+past fights.
+
 ## When a fight starts and ends
 
 A fight starts when a squad member (you count as one) enters combat, or when a squad member

@@ -205,6 +205,8 @@ pub enum DiscardReason {
     OnlySkippedTargets,
     /// In WvW, the squad fought fewer enemy players than the hub's minimum.
     FewEnemies,
+    /// Logs for the fight's game mode are switched off in the hub.
+    ModeOff,
 }
 
 // Exact shape fixed by the plan (Task 6 destructures `Ended { fight, registry }`); one per fight.
@@ -714,6 +716,22 @@ impl Processor {
     /// under it still shows in the live meter; only its log is discarded.
     pub fn set_min_enemies(&mut self, n: usize) {
         self.rules.min_enemies = n;
+    }
+
+    /// Which game modes save logs. A fight in a mode switched off still shows in the live
+    /// meter; only its log is discarded.
+    pub fn set_log_modes(&mut self, modes: crate::rules::LogModes) {
+        self.rules.save = modes;
+    }
+
+    /// The game mode `fight` was played in, by its map (the current one if it saw none).
+    pub fn fight_mode(&self, fight: &Fight) -> crate::rules::GameMode {
+        crate::rules::GameMode::of_map(match fight.map.or(self.map) {
+            Some(Event::Map {
+                map_type, map_id, ..
+            }) => Some((map_type, map_id)),
+            _ => None,
+        })
     }
 
     /// How long after the last counted hit (an enemy player; guards and siege when counted) a
@@ -1702,6 +1720,12 @@ impl Processor {
                 duration_ms,
             });
         }
+        if !self.rules.save.saves(self.fight_mode(&fight)) {
+            return Some(FightOutcome::Discarded {
+                reason: DiscardReason::ModeOff,
+                duration_ms,
+            });
+        }
         Some(FightOutcome::Ended {
             fight,
             registry: self.registry.clone(),
@@ -2204,6 +2228,42 @@ mod tests {
         for map_type in [5, 18] {
             let mut p = wvw_min(5, map_type, 1);
             ended(fight_enemies(&mut p, 1));
+        }
+    }
+
+    /// A mode switched off in the hub discards its fights' logs and only its own: WvW off
+    /// drops a WvW fight but keeps a PvE one (map type 5), and the other way round.
+    #[test]
+    fn log_modes_switch_off_one_mode() {
+        use crate::rules::LogModes;
+        let modes = |wvw, pve| LogModes {
+            wvw,
+            pve,
+            pvp: true,
+        };
+        for (modes, map_type, saved) in [
+            (modes(false, true), 9, false),
+            (modes(false, true), 5, true),
+            (modes(true, false), 9, true),
+            (modes(true, false), 5, false),
+        ] {
+            let mut p = wvw_min(0, map_type, 1);
+            p.set_log_modes(modes);
+            let o = fight_enemies(&mut p, 1);
+            if saved {
+                ended(o);
+            } else {
+                assert!(
+                    matches!(
+                        o,
+                        Some(FightOutcome::Discarded {
+                            reason: DiscardReason::ModeOff,
+                            ..
+                        })
+                    ),
+                    "{modes:?} map type {map_type}: {o:?}"
+                );
+            }
         }
     }
 

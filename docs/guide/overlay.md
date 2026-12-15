@@ -335,7 +335,9 @@ shared by all profiles. The **Profiles** page lists them.
 | Keep a fight going (Fights) | 0 to 30 s (default 5). After the squad leaves combat, a fight waits this long for it to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
 | Enemies for a log (WvW fights) | Off, or 1 to 50 (default off). On a WvW map, a fight in which your squad fought fewer enemy players than this saves no log; the meter still shows it. See [Logs](logs.md#when-a-fight-starts-and-ends). |
 | End when enemies stop (WvW fights) | Off, or 5 to 120 s (default 30). On a WvW map, a fight ends this long after your squad last hit, or was hit by, an enemy player, or anything else counted above, even while squad members are still in combat. With **WvW guards and NPCs** off (the default), fighting guards between fights doesn't hold a fight open. Off waits for the whole squad to leave combat. See [Logs](logs.md#when-a-fight-starts-and-ends). |
+| Save WvW logs, Save PvE logs, Save PvP logs (Logs) | Which game modes save logs. All on by default. Off: fights there still show in the meter, but save no log. See [Logs](logs.md#which-logs-are-saved). |
 | Folder (Logs) | Where logs are saved. **Open folder** shows it in your file manager; **Choose folder…**, **Paste folder** or **Use default** change it. See [Logs](logs.md). |
+| Folder per game mode (Logs) | WvW, PvE and PvP logs each go in their own folder (`WvW`, `PvE`, `PvP`) inside the log folder. Off by default. See [Logs](logs.md#a-folder-per-game-mode). |
 | Clear this fight | Blanks every window until the next fight starts. |
 | Restart the session | Starts the "Whole session" span of every custom window over. |
 

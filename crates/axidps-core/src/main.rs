@@ -589,6 +589,8 @@ struct App {
     /// The log folder without the hub's choice (`--log-dir`, else the game's), to go back to
     /// when the hub's is cleared; `None` if there is none.
     default_dir: Option<PathBuf>,
+    /// The hub's "Folder per game mode": each fight saves in its mode's folder in `dir`.
+    mode_folders: bool,
     /// Last event time seen (game ms) and when it was read, to estimate "now" for `tick`.
     clock: Option<(u64, Instant)>,
     /// Writes finished fights' logs off the reading thread; one for every game client's ring, so
@@ -616,6 +618,7 @@ impl App {
             processor: Processor::new(rules),
             dir: self.dir.clone(),
             default_dir: self.default_dir.clone(),
+            mode_folders: self.mode_folders,
             clock: None,
             writer: Rc::clone(&self.writer),
             saved: self.saved.clone(),
@@ -822,6 +825,9 @@ impl App {
                         .set_min_enemies(rules::min_enemies_from_ui_json(&v));
                     self.processor
                         .set_enemy_gap_ms(rules::enemy_gap_ms_from_ui_json(&v));
+                    self.processor
+                        .set_log_modes(rules::log_modes_from_ui_json(&v));
+                    self.mode_folders = rules::mode_folders_from_ui_json(&v);
                     // The hub's log folder (cleared: back to the default one).
                     if let Some(want) = hub_log_dir(&v).or_else(|| self.default_dir.clone())
                         && want != self.dir
@@ -941,7 +947,11 @@ impl App {
                     }
                     None => now_unix_s(),
                 };
-                let dir = self.dir.clone();
+                let dir = if self.mode_folders {
+                    axidps_core::output::mode_dir(&self.dir, self.processor.fight_mode(&fight))
+                } else {
+                    self.dir.clone()
+                };
                 let saved = self.saved.clone();
                 let map = match fight.map {
                     Some(Event::Map { map_id, .. }) => map_id,
@@ -1183,6 +1193,7 @@ fn main() -> ExitCode {
         processor: Processor::new(rules),
         dir,
         default_dir,
+        mode_folders: false,
         clock: None,
         writer: Rc::new(RefCell::new(LogWriter::start())),
         saved: SavedLogs::new(),
@@ -1285,12 +1296,18 @@ fn finish(writer: Rc<RefCell<LogWriter>>) -> ExitCode {
 }
 
 /// The folders past fights are listed from: where the `.zevtc` logs go now (the `zevtc`
-/// subfolder of the default folder), the log folder itself (older versions saved there), then
+/// subfolder of the default folder), the log folder itself (older versions saved there), the
+/// game modes' folders in it (the hub's "Folder per game mode"), then
 /// the arcdps folder beside it (the prefix the game runs in), then the default arcdps folder
 /// older versions saved to, so fights saved there still show. The scan skips a folder it
 /// already read.
 fn scan_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![axidps_core::output::zevtc_dir_of(dir), dir.to_path_buf()];
+    // The game modes' folders, whether or not they're on now: logs saved there stay listed.
+    for mode in axidps_core::rules::GameMode::ALL {
+        let at = axidps_core::output::mode_dir(dir, mode);
+        dirs.push(axidps_core::output::zevtc_dir_of(&at));
+    }
     dirs.extend(axidps_core::output::legacy_log_dir_beside(dir));
     dirs.extend(axidps_core::output::legacy_log_dir());
     dirs
