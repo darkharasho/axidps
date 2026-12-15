@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.1 — December 14, 2026
+
+Plugin pages in the hub get much more room.
+
+## New
+
+- **View and About for plugin pages.** A plugin that shows its own page in the hub, such as a marker pack browser, now opens on **View**: just the plugin, with the hub's sidebar folded to icons so the page is much wider. Point at the sidebar to unfold it. **About** has the plugin's details, windows, settings, hotkeys and notifications. Searching settings for one of a plugin's rows opens About.
+- **For plugin authors.** A hub page's frame is now about 940 px wide at the hub's full size, and the hub scrolls the page. Leave out your own fixed width and scroll bar under `body.axidps-page`.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.0 — December 12, 2026
 
 You can now keep several players' Details open at once by pinning them.

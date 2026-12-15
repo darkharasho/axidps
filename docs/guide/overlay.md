@@ -449,6 +449,11 @@ they have nothing to set, so they live on the Cursors page and in Appearance. Fr
 - **View in Marketplace**, its version, and **Remove plugin…**, which uninstalls it with its
   windows and settings.
 
+A plugin that brings its own page into the hub opens on **View**: just that page, with the
+sidebar folded to icons so the plugin gets the room. Point at the sidebar to unfold it. **About**,
+next to **View**, has everything listed above. The plugin's buttons and its switch sit on the
+right of the same strip.
+
 Some plugins have **Pop out** at the top: the hub shrinks to just that plugin's settings page,
 at the side of the screen and not dimmed, so you can watch the game change while you set it.
 Click the axidps button, or **All settings**, to get the full hub back.
