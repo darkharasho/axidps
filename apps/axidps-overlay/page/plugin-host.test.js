@@ -75,6 +75,9 @@ test("clampSize", () => {
   assert.deepStrictEqual(ph.clampSize(100.2, 50.5), [100.2, 50.5]);
   assert.deepStrictEqual(ph.clampSize(39.5, 23.9), [40, 24]);
   assert.deepStrictEqual(ph.clampSize(NaN, "x"), [240, 120]);
+  // A hub page: the hub scrolls it, so it may be much taller.
+  assert.deepStrictEqual(ph.clampSize(2000, 2400, true), [1000, 2400]);
+  assert.deepStrictEqual(ph.clampSize(500, 90000, true), [500, 8000]);
 });
 
 test("accept", () => {
@@ -1641,9 +1644,10 @@ test("a hub frame resize sets only the height", () => withFrames(() => {
   const { h } = hubHost([p], { plugins: { "x.y": { enabled: true, granted: ["fight"] } }, pos: {}, open: {}, cfg: {} });
   h.setList([p]);
   const ent = h.entries[0];
+  // Taller than a window may be: the hub scrolls the page, so all of it shows.
   h.handle(ent, { type: "resize", w: 300, h: 2000 });
   assert.strictEqual(ent.frame.style.width, "100%");
-  assert.strictEqual(ent.frame.style.height, "1000px");
+  assert.strictEqual(ent.frame.style.height, "2000px");
 }));
 
 test("disabling a hub plugin drops its frame and its outline", () => withFrames(() => {

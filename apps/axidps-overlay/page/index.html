@@ -1462,7 +1462,7 @@
   .hub .gla .deep { color: var(--h-acc); }
   .hub .plugbot > .gh:first-child { margin-top: 22px; }
   /* A plugin with its own hub page: a strip with View and About and its buttons; View is just its
-     page(s), as wide as the hub lets them be, and the sidebar folds to its icons meanwhile. */
+     page(s), as wide as the hub lets them be. */
   .hub .pstrip { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
   .hub .pstrip .ptabs { flex: none; }
   .hub .pstrip .grow { flex: 1; }
@@ -1470,7 +1470,6 @@
   .hub .pstrip .sa button { padding: 0 12px; font-size: var(--h-fs-btn); }
   .hub .pstrip + .upd { margin: 0 0 14px; }
   .hub .optpage.plugwide { max-width: none; }
-  .hub.rail .opane { padding: 16px 18px 24px; }
   .win:not(.popped) .hub .optpage.plugmode .hpage + .hpage { margin-top: 22px; }
   .win:not(.popped) .hub .optpage.plugmode .hpage .ohead { display: block; margin: 0 4px 7px; }
   .win:not(.popped) .hub .optpage.plugmode .hpage .ohead > :not(.otop),
@@ -1480,23 +1479,6 @@
   .win:not(.popped) .hub .optpage.plugone .hpage .ohead { display: none; }
   .win:not(.popped) .hub .optpage.plugmode .hpage .oset { margin: 0 0 10px; }
   .win:not(.popped) .hub .optpage.plugmode .hpage .hframe { margin: 0; }
-  /* The folded sidebar: icons only, over the page; under the pointer it unfolds over the page
-     (so the plugin's frame never changes width). */
-  .hub.rail { position: relative; }
-  .hub.rail .hside { position: absolute; left: 0; top: 0; bottom: 0; z-index: 20; width: 60px; overflow: hidden;
-    border-radius: var(--h-r-hub) 0 0 var(--h-r-hub); }
-  .hub.rail .hside:hover { width: var(--h-side-w); box-shadow: 8px 0 24px rgba(0,0,0,.45); }
-  .hub.rail .hcol { margin-left: 60px; }
-  .hub.rail .hside:not(:hover) .brand { padding-left: 19px; padding-right: 0; }
-  .hub.rail .hside:not(:hover) .brand b, .hub.rail .hside:not(:hover) .brand small,
-  .hub.rail .hside:not(:hover) .sfind, .hub.rail .hside:not(:hover) .si .sl,
-  .hub.rail .hside:not(:hover) .si .soff, .hub.rail .hside:not(:hover) .si .sdev { display: none; }
-  .hub.rail .hside:not(:hover) .snav { overflow: hidden; }
-  .hub.rail .hside:not(:hover) .snav .sh { height: 0; padding: 0; margin: 9px 8px; border-top: 1px solid var(--h-line); overflow: hidden; }
-  .hub.rail .hside:not(:hover) .si { position: relative; height: var(--h-item-h); min-height: 0; width: 44px; justify-content: center; padding: 0; }
-  .hub.rail .hside:not(:hover) .si .sbadge { position: absolute; top: 1px; right: 2px; min-width: 14px; height: 14px; padding: 0 3px;
-    font-size: 9px; line-height: 14px; }
-  .hub.rail .hside:not(:hover) .si .sdot { position: absolute; top: 3px; right: 5px; }
   .si.on.off .sl { color: var(--h-on-acc); }
 
   /* ---- the Marketplace (Plugins, Cursors, Themes), as the design mockup draws the store ---- */

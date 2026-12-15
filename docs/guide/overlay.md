@@ -449,8 +449,8 @@ they have nothing to set, so they live on the Cursors page and in Appearance. Fr
 - **View in Marketplace**, its version, and **Remove plugin…**, which uninstalls it with its
   windows and settings.
 
-A plugin that brings its own page into the hub opens on **View**: just that page, with the
-sidebar folded to icons so the plugin gets the room. Point at the sidebar to unfold it. **About**,
+A plugin that brings its own page into the hub opens on **View**: just that page, across the
+hub's whole page area. **About**,
 next to **View**, has everything listed above. The plugin's buttons and its switch sit on the
 right of the same strip.
 

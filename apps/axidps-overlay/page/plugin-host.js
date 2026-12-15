@@ -794,12 +794,14 @@
 
   // A frame's size, kept so a plugin can't break the atlas: 40-1000 x 24-1000. Fractions stay (an
   // autosized body's exact size), so a window is as tall as with the same content in the page.
-  function clampSize(w, h) {
-    const c = (v, lo, d) => {
+  // A hub page isn't in the atlas and the hub scrolls it, so it may be up to 8000 tall (all of a long
+  // page shows, with no scroll of its own).
+  function clampSize(w, h, hub) {
+    const c = (v, lo, hi, d) => {
       v = Number(v);
-      return Number.isFinite(v) ? Math.max(lo, Math.min(1000, v)) : d;
+      return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
     };
-    return [c(w, 40, DEFAULT_SIZE[0]), c(h, 24, DEFAULT_SIZE[1])];
+    return [c(w, 40, 1000, DEFAULT_SIZE[0]), c(h, 24, hub ? 8000 : 1000, DEFAULT_SIZE[1])];
   }
 
   function utf8Len(s) {
@@ -2104,7 +2106,7 @@
           break;
         case "resize": {
           // The latest size wins; it is applied now or, after a recent change, once resizeGate allows.
-          ent.wantSize = clampSize(m.w, m.h);
+          ent.wantSize = clampSize(m.w, m.h, !!ent.hub);
           if (ent.sizeTimer) return;
           const apply = () => {
             ent.sizeTimer = 0;

@@ -4982,7 +4982,6 @@ function renderOptions(w) {
   const pp = w.plug ? pluginPageHtml(w, w.plug, pages) : {top: "", bot: ""};
   // Its hub pages show on the View tab only; About has the rest.
   const mine = w.plug ? new Set(pages.filter(pg => String(pg.id) === w.plug && pg.on && pp.tab !== "about").map(pg => "p:" + pg.fullId)) : null;
-  // While a plugin's View shows, the sidebar folds to its icons (it unfolds under the pointer).
   w.plugView = pp.tab === "view";
   putHtml(w.body.querySelector(".plugtop"), pp.top);
   putHtml(w.body.querySelector(".plugbot"), pp.bot);
@@ -6781,7 +6780,6 @@ const hub = defineWindow({
     if (finding) w.body.querySelector(".ptitle").textContent = "Search";
     if (w.tab === "windows") renderWindows(w);
     renderOptions(w);
-    w.body.querySelector(".hub").classList.toggle("rail", w.tab === "options" && !finding && !ui.popout && !!w.plugView);
     renderTed(w);
     w.nUpd = renderPlugins(w);
     putHtml(w.body.querySelector(".sfind"), findFieldHtml(w));
