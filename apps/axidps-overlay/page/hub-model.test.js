@@ -1124,3 +1124,14 @@ test("My themes and Import theme are in the settings search, on Appearance", () 
   const copy = H.searchSettings("editable copy", all)[0];
   assert.deepStrictEqual([copy.label, copy.page, copy.anchor], ["Make an editable copy", "appearance", "theme"]);
 });
+
+test("downloads: the store's count, grouped, singular at one, none for a local plugin", () => {
+  assert.deepStrictEqual(H.downloads({popularity: 39}), {n: "39", long: "39 downloads"});
+  assert.deepStrictEqual(H.downloads({popularity: 1}), {n: "1", long: "1 download"});
+  assert.deepStrictEqual(H.downloads({popularity: 0}), {n: "0", long: "0 downloads"});
+  assert.deepStrictEqual(H.downloads({}), {n: "0", long: "0 downloads"});
+  assert.deepStrictEqual(H.downloads({popularity: 12045.7}), {n: "12,045", long: "12,045 downloads"});
+  assert.deepStrictEqual(H.downloads({popularity: -3}), {n: "0", long: "0 downloads"});
+  assert.strictEqual(H.downloads({popularity: 9, local: true}), null);
+  assert.strictEqual(H.downloads(null), null);
+});

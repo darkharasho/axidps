@@ -807,6 +807,17 @@ const axidpsHub = (() => {
     return `<div class="mkpv${o.big ? " big" : ""}" style="${esc(themesLib().scopeVars(t))}">` +
       themeSampleHtml(t, Object.assign({}, o, {cls: `tb-${t.s.bar}${t.s.caps ? " caps" : ""}`})) + `</div>`;
   }
+  // A Marketplace item's download count (the store index's popularity): {n: "1,204" for a card,
+  // long: "1,204 downloads" for its page and the card's tip}. Updates count too, as each one is a
+  // download. null for a plugin that isn't in the store (installed from your computer).
+  function downloads(card) {
+    if (!card || card.local) return null;
+    const v = Number(card.popularity);
+    const k = Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+    const n = k.toLocaleString("en-US");
+    return {n, long: `${n} download${k === 1 ? "" : "s"}`};
+  }
+
   // A Marketplace theme card: the pack's first theme as a small meter (its colours, shape and font,
   // scoped to the card), the pack's name, author and how many themes, a dot per theme in its accent,
   // and the action. card: a pluginRows row; o: {bar(colour, percent, theme), action (HTML),
@@ -830,7 +841,7 @@ const axidpsHub = (() => {
       `<div class="ctl">${o.action || ""}</div></div></div>`;
   }
 
-  return {TABS, tabFor, addonRows, addonName, heroStep, themeSampleHtml, scopedSample, marketThemeCard,
+  return {TABS, tabFor, addonRows, addonName, heroStep, themeSampleHtml, scopedSample, marketThemeCard, downloads,
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, themePageTitle, sidebarFor, homePage, pageFallback, PACK_PAGE, packTarget, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, sortRows, heroPick, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,
