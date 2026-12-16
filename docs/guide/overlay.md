@@ -417,6 +417,8 @@ store page: pictures, what it does, what it can see (**Basic**, **Reviewed acces
 servers it **Connects to**) and how far it is trusted (**Reviewed** or **Not reviewed yet**).
 
 **Sort** lists the most popular first, or the newest. Popular is based on how many players download each one.
+Each card shows its download count under its button, and a store page shows it beside the trust
+label. Updates count as downloads too, and the counts refresh once a day.
 
 - **GET** installs a store plugin and turns it on. Installing is your OK for exactly what its
   page shows it can see.

@@ -4891,6 +4891,15 @@ const filterOf = f => PLUGIN_FILTERS.some(x => x[0] === f) ? f : "all";
 const STORE_SEGS = [["all", "Discover"], ["installed", "Installed"], ["updates", "Updates"]];
 // A listing's one action, as the mockup's pill: GET, UPDATE, REPLACE or OPEN (its page). Your own
 // copy loaded with a developer pass is on purpose: OPEN (Replace is on the store page).
+// A Marketplace card's download count, under its button; its page's, beside the trust badge.
+function cardDownloads(r) {
+  const d = axidpsHub.downloads(r);
+  return d ? `<span class="sdl" data-tip="${esc(d.long)}">${icon("lucide:download", 11)}${esc(d.n)}</span>` : "";
+}
+function pageDownloads(r) {
+  const d = axidpsHub.downloads(r);
+  return d ? `<span class="trust sdl">${icon("lucide:download", 12)}${esc(d.long)}</span>` : "";
+}
 function storePill(r) {
   if (r.busy) return `<button class="gpill" disabled>…</button>`;
   if (r.store === "install") return `<button class="gpill" data-sact="install">GET</button>`;
@@ -5429,7 +5438,7 @@ function renderPlugins(w) {
     // Theme packs: a card each, its first theme drawn as a small meter in its own look.
     const rows = pm.rows.filter(r => !bundled(r.id));
     html += rows.length ? `<h4 class="gh"><span>${query.trim() ? "Results" : "Theme packs"}</span></h4><div class="mkgrid">` +
-      rows.map(r => axidpsHub.marketThemeCard(r, {bar: packBar, action: storePill(r), fontFamilies: packFamiliesOf(r.id)})).join("") +
+      rows.map(r => axidpsHub.marketThemeCard(r, {bar: packBar, action: storePill(r) + cardDownloads(r), fontFamilies: packFamiliesOf(r.id)})).join("") +
       `</div>` : "";
   } else if (filter === "all" && sec === "cursors") {
     // Cursor packs: a card each with its cursors.
@@ -5439,7 +5448,7 @@ function renderPlugins(w) {
         return `<div class="mkcard cur" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${cursorsHtml(r, 6)}` +
           `<div class="mkinfo"><div class="lab"><b>${esc(r.title)}</b><small>${r.author ? esc(r.author) + " · " : ""}` +
           `${n} cursor${n === 1 ? "" : "s"}${!r.noCode && r.trustLabel ? ` · <span class="mktrust">${esc(r.trustLabel)}</span>` : ""}` +
-          `</small></div><div class="ctl">${storePill(r)}</div></div></div>`; }).join("") +
+          `</small></div><div class="ctl">${storePill(r)}${cardDownloads(r)}</div></div></div>`; }).join("") +
       `</div>` : "";
   } else if (filter === "all") {
     const rows = pm.rows.filter(r => !bundled(r.id));
@@ -5459,7 +5468,7 @@ function renderPlugins(w) {
     }
     html += rows.length ? `<h4 class="gh"><span>${query.trim() ? "Results" : "All plugins"}</span></h4><div class="sgrid">` +
       rows.map(r => { const tl = tileOf(r); return `<div class="scard" data-s="${esc(r.id)}" data-p="${esc(r.id)}">${G.mini(tl.colour, tl.icon, 46)}` +
-        `<div class="lab"><b>${esc(r.title)}</b>${r.description ? `<p>${esc(r.description)}</p>` : ""}</div><div class="ctl">${storePill(r)}</div></div>`; }).join("") +
+        `<div class="lab"><b>${esc(r.title)}</b>${r.description ? `<p>${esc(r.description)}</p>` : ""}</div><div class="ctl">${storePill(r)}${cardDownloads(r)}</div></div>`; }).join("") +
       `</div>` : "";
   } else if (filter === "installed") {
     html += pm.rows.length ? G.group("", pm.rows.map(r => { const tl = tileOf(r), on = r.toggle === "disable";
@@ -5575,7 +5584,7 @@ function renderPluginPage(w, r) {
   const who = r.local ? "Installed from your computer" : r.author;
   const head = `<div class="hero-row">${G.mini(tl.colour, tl.icon, 72)}<div class="grow"><h2 class="hbig">${esc(r.title)}</h2>` +
     `<div class="meta">${[who, ...(r.tags || [])].filter(Boolean).map(esc).join(" · ")}</div>` +
-    `<div class="sacts" data-p="${esc(r.id)}">${storePagePills(r)}${r.dev ? DEV_PILL : ""}${trustHtml(r, p)}</div></div></div>` +
+    `<div class="sacts" data-p="${esc(r.id)}">${storePagePills(r)}${r.dev ? DEV_PILL : ""}${trustHtml(r, p)}${pageDownloads(r)}</div></div></div>` +
     (r.note && r.note !== r.reason ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "");
   // The screenshots: one big (press it for the viewer), arrows to step through them, and a row of
   // small ones to pick from. Every screenshot is asked for as the page opens.
