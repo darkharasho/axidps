@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.4 — December 18, 2026
+
+A small update that helps track down the character outline flickering when you zoom all the way out.
+
+## Changed
+
+- **Outline flicker, zoomed out.** With the camera zoomed all the way out, parts of your character's outline can blink off. AxiDPS now notes in its debug log which pieces of your character weren't outlined and how far away the camera was, so the next update can fix it. Nothing changes on screen yet. (#201)
+- **Healing sharing guide.** The guide now explains how the relay counts players per day and per month: it keeps a hash of your account name that changes each day and month, never the name itself. (#199)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.3 — December 15, 2026
 
 Choose which game modes save logs, and give each mode its own log folder.
