@@ -11,8 +11,8 @@ Each stat is one number per player. A window can list players, show a single tot
 | `power` | Strike damage dealt | players, total | fight outcome, also shown by the built-in windows |
 | `condi` | Condition damage dealt | players, total | fight outcome, also shown by the built-in windows |
 | `down_contrib` | Down contribution: damage that led to enemy downs | players, total | fight outcome, also shown by the built-in windows |
-| `downs` | Enemies downed | players, total | fight outcome, also shown by the built-in windows |
-| `kills` | Enemies killed | players, total | fight outcome, also shown by the built-in windows |
+| `downs` | Enemies downed (in WvW and PvP, enemy players only) | players, total | fight outcome, also shown by the built-in windows |
+| `kills` | Enemies killed (in WvW and PvP, enemy players only) | players, total | fight outcome, also shown by the built-in windows |
 | `deaths` | Deaths | players, total | fight outcome, also shown by the built-in windows |
 | `downed` | Times downed | players, total | fight outcome, also shown by the built-in windows |
 | `taken` | Damage taken | players, total | fight outcome, also shown by the built-in windows |
