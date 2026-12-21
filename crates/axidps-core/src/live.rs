@@ -827,6 +827,15 @@ impl LiveStats {
     /// NPC that is switched off.
     fn skips(&self, reg: &Registry, ev: &Event) -> bool {
         match *ev {
+            // WvW and PvP downs and kills are enemy players' (as the logs count them): clones,
+            // pets and minions die all fight long without a downstate, guards aren't the point.
+            Event::Strike { dst, result, .. }
+                if (result == STRIKE_DOWN || result == STRIKE_KILL)
+                    && self.boss.is_none()
+                    && (self.wvw || reg.pvp_match()) =>
+            {
+                !reg.agent(dst).is_some_and(|a| a.kind == AgentKind::Player)
+            }
             Event::Strike { dst, .. }
             | Event::BuffDamage { dst, .. }
             | Event::RelayBuffDamage { dst, .. } => self.skips_target(reg, dst),
@@ -3504,6 +3513,31 @@ mod tests {
             wvw_npcs: false,
         });
         assert!(!l.skips(&r, &strike(1, 60, 500, 0)));
+    }
+
+    /// In WvW and PvP, downs and kills count on enemy players only, as the logs count them:
+    /// a clone, pet or minion dies without a downstate, and guards aren't the point.
+    #[test]
+    fn wvw_and_pvp_downs_and_kills_count_enemy_players_only() {
+        let mut r = world();
+        let mut l = LiveStats::new();
+        l.set_master(NPC, ENEMY); // the enemy player's pet
+        for result in [STRIKE_DOWN, STRIKE_KILL] {
+            assert!(!l.skips(&r, &strike(1, NPC, 0, result)), "PvE counts all");
+        }
+        l.wvw = true;
+        for counting in [Counting::default(), Counting::SETTINGS_DEFAULT] {
+            l.set_counting(counting);
+            for result in [STRIKE_DOWN, STRIKE_KILL] {
+                assert!(l.skips(&r, &strike(1, NPC, 0, result)), "a pet's death");
+                assert!(!l.skips(&r, &strike(1, ENEMY, 0, result)));
+            }
+            assert!(!l.skips(&r, &strike(1, NPC, 500, 0)), "pet damage stays");
+        }
+        l.wvw = false;
+        r.set_pvp_match(true);
+        assert!(l.skips(&r, &strike(1, NPC, 0, STRIKE_KILL)));
+        assert!(!l.skips(&r, &strike(1, ENEMY, 0, STRIKE_KILL)));
     }
 
     /// Crowd control landed (result 12) counts one per strike; breakbar damage (result 10) sums
