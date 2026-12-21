@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.6 — December 20, 2026
+
+AxiDPS uses much less memory in long sessions with plugins on.
+
+## Fixed
+
+- **Memory keeps climbing with plugins on.** Plugins that redraw every second or read combat events left old data behind that was never cleared, so AxiDPS could grow past 1.2 GB in half an hour of fights. It now clears it every minute and stays around the same size all session: about half as much after 30 minutes. Plugins don't need to change anything. (#203)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.5 — December 20, 2026
 
 Healing from squadmates on the arcdps healing addon holds up on a shaky connection, and the relay lets you back in straight away after a crash.
