@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.5 — December 20, 2026
+
+Healing from squadmates on the arcdps healing addon holds up on a shaky connection, and the relay lets you back in straight away after a crash.
+
+## Fixed
+
+- **Healing from arcdps healing addon users.** When your connection kept stalling, AxiDPS took up to 45 seconds to notice, and the heals arcdps healing addon users sent in that time were lost. Your logs could show them with only a small part of their healing. It now notices within seconds while heals are coming in and reconnects. (#202)
+- **Back on the relay after a crash.** If AxiDPS or the game closed without saying goodbye, the relay could refuse you as "already in the room" for several minutes after you came back. It now lets you straight back in once the old connection has gone quiet. This fix is on the relay itself, so it already works on any version.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.4 — December 18, 2026
 
 A small update that helps track down the character outline flickering when you zoom all the way out.
