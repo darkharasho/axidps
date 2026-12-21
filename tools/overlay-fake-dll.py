@@ -286,6 +286,7 @@ class Dll:
         self.shm = shm
         shm.put("<II", SCREEN, SCREEN_W, SCREEN_H)
         shm.put("<I", EDIT, 0)
+        self.hb = memoryview(shm.m)[DLL_HB:DLL_HB + 8].cast("Q")
         self.stopped = threading.Event()
         self.thread = threading.Thread(target=self.beat, daemon=True)
         self.thread.start()
@@ -297,7 +298,9 @@ class Dll:
         while not self.stopped.is_set():
             hb += 1
             try:
-                self.shm.put("<Q", DLL_HB, hb)
+                # One 8-byte store. shm.put (struct.pack_into) zero-fills before it writes, and a
+                # host that reads the heartbeat in between sees 0 ("no game") and exits.
+                self.hb[0] = hb
             except (ValueError, OSError):  # the mapping is gone
                 return
             now = time.monotonic()
@@ -307,6 +310,8 @@ class Dll:
     def stop(self):
         self.stopped.set()
         self.thread.join(1)
+        if not self.thread.is_alive():
+            self.hb.release()
 
     def run(self, sec, until=None):
         """Wait `sec` seconds, or until `until()` is true (then True)."""
@@ -663,7 +668,7 @@ def example_check(a, d):
 # ---- plugin isolation and robustness (--plugins) ---------------------------------------------
 
 PLUGIN_TESTS = os.path.join(ROOT, "tools/plugin-tests")
-ESCAPES = ["parent", "top", "file", "net", "storage", "open"]
+ESCAPES = ["parent", "top", "file", "net", "storage", "open", "servo", "gcfetch", "gcframe"]
 
 
 class LeakProxy:

@@ -29,6 +29,7 @@ crates/axidps-mock-producer
 apps/axidps-overlay
 tools/plugin-tests
 tools/overlay-fake-dll.py
+tools/overlay-soak.py
 tools/hub-shots
 tools/lucide-icons
 tools/npc-names.py
