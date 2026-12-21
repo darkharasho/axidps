@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.7 — December 20, 2026
+
+In WvW and PvP, the meter's downs and kills match arcdps again.
+
+## Fixed
+
+- **Too many kills in WvW and PvP.** The meter counted every enemy clone, pet, minion and guard that died as a kill, so kills ran far above arcdps and could even top downs. Downs and kills now count enemy players only, as your logs already did. (#204)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.6 — December 20, 2026
 
 AxiDPS uses much less memory in long sessions with plugins on.
