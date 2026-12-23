@@ -49,6 +49,7 @@ Each player row:
 | `cc` | Crowd control the player landed on others (stuns, knockdowns, pulls, fears and the like), one per hit. |
 | `breakbar` | Defiance bar (breakbar) damage the player did, with one decimal. |
 | `blocked`, `evaded`, `missed`, `invulned`, `interrupted` | Strikes on the player, from anyone, that were blocked, evaded, missed (the attacker was blinded) or hit invulnerability, and times the player was interrupted, as Elite Insights counts defenses. |
+| `mitigated` | Strikes on the player that were blocked, evaded or hit invulnerability: `blocked` + `evaded` + `invulned`. |
 | `healing`, `barrier`, `hps` | Healing and barrier given, and both per second. |
 | `bps` | Barrier given per second. |
 | `healing_in`, `barrier_in` | Healing and barrier received. |
