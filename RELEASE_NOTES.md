@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.9 — December 23, 2026
+
+A Mitigation column for support players, and what plugins need to count downed healing.
+
+## New
+
+- **Mitigation column.** Add **Mitigation** to any table from its column picker: strikes on the player that were blocked, evaded or hit invulnerability, added up in one number. It works for past fights too. (#206)
+- **For plugin authors.** Relayed `heal` events in the combat feed now carry `sender` (who relayed that copy) and `downed` (whether they saw the target downed). Each heal-sharing squad mate relays the heals they give and receive, so take the healer's own copy to count a heal once. (#206)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.8 — December 22, 2026
 
 AxiDPS shows up in game right away again for players with leftover Nexus files.
