@@ -28,6 +28,7 @@ Each stat is one number per player. A window can list players, show a single tot
 | `missed` | Strikes on the player that missed because the attacker was blinded | players, total | fight outcome, as Elite Insights counts defenses |
 | `invulned` | Strikes on the player that hit invulnerability. Live, condition ticks aren't counted; in a past fight's log they are, as Elite Insights does | players, total | fight outcome, as Elite Insights counts defenses |
 | `interrupted` | Times the player was interrupted | players, total | fight outcome, as Elite Insights counts defenses |
+| `mitigated` | Mitigation: strikes on the player that were blocked, evaded or hit invulnerability (`blocked` + `evaded` + `invulned`) | players, total | fight outcome, as Elite Insights counts defenses |
 | `healing` | Healing given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `barrier` | Barrier given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `hps` | Healing and barrier given per second (per second only; for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |

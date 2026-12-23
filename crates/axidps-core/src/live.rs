@@ -2427,6 +2427,7 @@ impl LiveStats {
                     "evaded": n.evaded,
                     "missed": n.missed,
                     "invulned": n.invulned,
+                    "mitigated": n.blocked + n.evaded + n.invulned,
                     "interrupted": n.interrupted,
                     "healing": given.healing,
                     "barrier": given.barrier,
@@ -4471,6 +4472,8 @@ mod tests {
         let p = player(&v, "Char 1").unwrap();
         let got = ["blocked", "evaded", "missed", "invulned", "interrupted"].map(|k| p[k].as_u64());
         assert_eq!(got, [Some(2), Some(1), Some(1), Some(1), Some(1)]);
+        // Mitigation: blocked + evaded + invulned (not missed, not interrupted).
+        assert_eq!(p["mitigated"].as_u64(), Some(4));
         assert_eq!(p["taken"], 420);
     }
 
@@ -4621,6 +4624,7 @@ mod tests {
             "evaded",
             "missed",
             "invulned",
+            "mitigated",
             "interrupted",
             "healing",
             "barrier",
@@ -4686,6 +4690,7 @@ mod tests {
             "evaded",
             "missed",
             "invulned",
+            "mitigated",
             "interrupted",
             "healing",
             "barrier",
@@ -4694,7 +4699,7 @@ mod tests {
             "healing_in",
             "barrier_in",
         ];
-        assert_eq!(catalog.len(), 28);
+        assert_eq!(catalog.len(), 29);
         let mut want: Vec<String> = identity
             .iter()
             .chain(catalog.iter())

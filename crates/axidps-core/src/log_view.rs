@@ -577,6 +577,7 @@ fn build(raw: &RawLog) -> LogView {
             "evaded": p.defenses.evaded_count,
             "missed": p.defenses.missed_count,
             "invulned": p.defenses.invulned_count,
+            "mitigated": p.defenses.blocked_count + p.defenses.evaded_count + p.defenses.invulned_count,
             "interrupted": p.defenses.interrupted_count,
             "healing": g.healing,
             "barrier": g.barrier,
