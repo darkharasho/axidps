@@ -92,7 +92,11 @@ handler get batches, so a plugin's other windows don't pay for them.
 Each event has `seq` (numbers every event in order, starting again at 1 when axidps core
 restarts), `t` (core time in ms: only differences mean anything), `type`, `src` and `dst`
 (agent ids; `0` = none), and by type (`condi` and `heal` also have `relayed: true` when a squad
-mate sent them over the relay):
+mate sent them over the relay). A relayed `heal` also has `sender`, the agent id of the squad mate
+who sent that copy, and `downed`, whether they saw `dst` downed when it landed. Each sharing squad
+mate relays the heals they give and the heals they receive, so one heal can arrive several times:
+locally and once per sharer it involves. To count each heal once, take the healer's own copy
+(`sender` is `src`, or `src`'s `master`). axidps 1.7.9 or later.
 
 | `type` | Fields | |
 | --- | --- | --- |
