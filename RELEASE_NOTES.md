@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.8 — December 22, 2026
+
+AxiDPS shows up in game right away again for players with leftover Nexus files.
+
+## Fixed
+
+- **Overlay took minutes to appear.** If your game folder still had `addons\ArcDPS.dll` from an old Nexus install, AxiDPS waited three minutes at every launch for Nexus to load it before starting the overlay, and the tray could warn that AxiDPS wasn't loaded. It now waits only when Nexus is actually running, so the overlay is there in seconds. (#205)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.7 — December 20, 2026
 
 In WvW and PvP, the meter's downs and kills match arcdps again.
