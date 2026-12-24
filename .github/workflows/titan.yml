@@ -71,8 +71,6 @@ jobs:
     needs: host
     runs-on: [self-hosted, windows-gpu]
     timeout-minutes: 90
-    env:
-      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,6 +88,8 @@ jobs:
           RENDERER: ${{ inputs.renderer || 'both' }}
         run: |
           $ErrorActionPreference = 'Continue'
+          # Python's output is UTF-8 (-X utf8: -I ignores PYTHONUTF8); read it as such.
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $out = Join-Path $env:RUNNER_TEMP 'titan-results'
           Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
           New-Item -ItemType Directory $out | Out-Null
@@ -105,7 +105,7 @@ jobs:
             foreach ($m in $modes) {
               if ($allowed -notcontains $m) { Write-Output "::error::unknown check mode '$m'"; $bad = $true; continue }
               $dir = Join-Path $out "$r-$m"
-              $pyargs = @('-I', 'tools\overlay-fake-dll.py', '--host', $host_exe, '--out', $dir)
+              $pyargs = @('-X', 'utf8', '-I', 'tools\overlay-fake-dll.py', '--host', $host_exe, '--out', $dir)
               if ($m -ne 'main') { $pyargs += "--$m" }
               if ($r -eq 'gpu') { $pyargs += '--gpu' }
               Write-Output "::group::$r $m"

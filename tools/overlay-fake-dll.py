@@ -210,8 +210,8 @@ def devtools_first_packet(port=6080, timeout=5.0):
 
 def devtools_check(run, log):
     """Servo's developer-tools server (`--devtools`) answers on 127.0.0.1:6080."""
-    run(5, lambda: "devtools: server started" in open(log, errors="replace").read())
-    started = [l.strip() for l in open(log, errors="replace") if l.startswith("devtools:")]
+    run(5, lambda: "devtools: server started" in open(log, encoding="utf-8", errors="replace").read())
+    started = [l.strip() for l in open(log, encoding="utf-8", errors="replace") if l.startswith("devtools:")]
     check(any("server started" in l for l in started), f"the host log has the devtools server-started line ({started})")
     try:
         raw, pkt = devtools_first_packet()
@@ -437,7 +437,7 @@ def dev_check(a, d):
     host = start_host(a, d, shm_path, ui, live, user_plugins)
     a.page = page
     logf = os.path.join(d, "host.log")
-    log = lambda: open(logf, errors="replace").read()
+    log = lambda: open(logf, encoding="utf-8", errors="replace").read()
 
     def debug():
         lines = [l for l in log().splitlines() if l.startswith("debug ")]
@@ -558,7 +558,7 @@ def plugin_frame_check(a, d):
     demo_live(live, 30)
     host = start_host(a, d, shm_path, ui, live, user_plugins)
     logf = os.path.join(d, "host.log")
-    log = lambda: open(logf, errors="replace").read()
+    log = lambda: open(logf, encoding="utf-8", errors="replace").read()
 
     def saved_ui():
         try:
@@ -787,7 +787,7 @@ class PluginRun:
         self.fed = time.time()
 
     def log(self):
-        return open(self.logf, errors="replace").read()
+        return open(self.logf, encoding="utf-8", errors="replace").read()
 
     def lines(self, prefix):
         return [l[len(prefix):] for l in self.log().splitlines() if l.startswith(prefix)]
@@ -971,7 +971,7 @@ def intro_check(a, d):
         check(ok, f"ui.json says the intro was seen ({saved_ui().get('introSeen')})")
         shots.append(("4-after.png", snapshot(shm)))
     finally:
-        if "game gone" in open(os.path.join(d, "host1.log"), errors="replace").read():
+        if "game gone" in open(os.path.join(d, "host1.log"), encoding="utf-8", errors="replace").read():
             print(f"     the host exited with 'game gone'; the harness heartbeat's longest gap was {dll.longest * 1000:.0f} ms")
         stop_host(host, shm_path)
     for name, snap in shots:
@@ -1532,7 +1532,7 @@ def main():
         run(5, lambda: saved_ui().get("open", {}).get("support") is True)
         saved = saved_ui()
         check(saved.get("open", {}).get("support") is True, "ui.json saved the open windows")
-        log = open(os.path.join(d, "host.log"), errors="replace").read()
+        log = open(os.path.join(d, "host.log"), encoding="utf-8", errors="replace").read()
         check("forged" not in json.dumps(saved_ui()),
               "forged untokened/wrong-token console messages did not reach ui.json")
         check(log.count("dropped untokened host message") == 1,
