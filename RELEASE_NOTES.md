@@ -3,6 +3,19 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.10 — December 24, 2026
+
+Pets and minions now count for their owner's cleanses and strips.
+
+## Changed
+
+- **Pet and minion cleanses and strips.** Cleanses and boon strips done by pets, spirits and other minions now count for the player who owns them, the same as Elite Insights 3.32 and later. A Druid's Frost Spirit and bear add to the Druid's cleanses, and a pet cleansing its owner counts as the owner's self-cleanse. The live meter and saved fights count them the same way. **Pet cl** and **Pet str** still show the arcdps meter's "from npcs" numbers, which are now mostly included in **Cleanses** and **Strips**, so don't add them together. (#207, #208)
+- **For plugin authors:** `cleanses`, `cleanses_self` and `strips` in the fight feeds now include pets' and minions' removals; `cleanses_npc` and `strips_npc` overlap them.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.9 — December 23, 2026
 
 A Mitigation column for support players, and what plugins need to count downed healing.
