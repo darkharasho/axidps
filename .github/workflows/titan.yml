@@ -86,8 +86,8 @@ jobs:
       - name: overlay-fake-dll
         shell: pwsh
         env:
-          CHECKS: ${{ inputs.checks }}
-          RENDERER: ${{ inputs.renderer }}
+          CHECKS: ${{ inputs.checks || 'main plugins intro dev popup' }}
+          RENDERER: ${{ inputs.renderer || 'both' }}
         run: |
           $ErrorActionPreference = 'Continue'
           $out = Join-Path $env:RUNNER_TEMP 'titan-results'
@@ -120,7 +120,7 @@ jobs:
               $summary += "| $r | $m | $ok | $($fails.Count) | $code |"
               if ($code -ne 0) { $bad = $true }
               if ($fails.Count) {
-                $details += '', "<details><summary>$r $m: $($fails.Count) failed</summary>", '', '```'
+                $details += '', "<details><summary>${r} ${m}: $($fails.Count) failed</summary>", '', '```'
                 $details += $fails | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) + ' ...' } else { $_ } }
                 $details += '```', '</details>'
               }
