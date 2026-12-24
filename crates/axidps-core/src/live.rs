@@ -296,9 +296,15 @@ enum Removal {
     Strip,
     Cleanse,
     SelfCleanse,
-    /// A pet's or minion's strip or cleanse, for its master.
-    StripNpc,
-    CleanseNpc,
+}
+
+/// How one remove-all row counts: an Elite Insights kind for the credited player (a pet's
+/// is its master's since Elite Insights 3.32 / axilog 1.28), or none, and whether a pet or
+/// minion made it, which also counts it in the arcdps meter's "from npcs" figure.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Counted {
+    kind: Option<Removal>,
+    npc: bool,
 }
 
 /// Boons (Elite Insights' list): removing one from a foe is a strip.
@@ -1192,30 +1198,35 @@ impl LiveStats {
             return;
         }
         self.note_relay(t, ev);
-        // The remover as is: axilog does not fold a pet's removals into its master. Its
-        // master gets them apart, as the arcdps meter counts them with "from npcs" on.
+        // A pet's or minion's removals are its master's (Elite Insights 3.32+, axilog 1.28),
+        // and also count in the arcdps meter's "from npcs" figure.
         if let Some((remover, dst, buff)) = removed
             && remover != 0
-            && let Some(kind) = self.removal(remover, dst, buff)
+            && let Some(Counted { kind, npc }) = self.removal(remover, dst, buff)
         {
             let at = self.bucket(t);
             let remover = self.key(self.owner(remover));
             let a = self.acc.entry(remover).or_default();
+            if npc {
+                if BOONS.contains(&buff) {
+                    a.strips_npc += 1;
+                } else {
+                    a.cleanses_npc += 1;
+                }
+            }
             match kind {
-                Removal::Strip => a.strips += 1,
-                Removal::Cleanse => a.cleanses += 1,
-                Removal::SelfCleanse | Removal::StripNpc | Removal::CleanseNpc => {
-                    match kind {
-                        Removal::SelfCleanse => a.cleanses_self += 1,
-                        Removal::StripNpc => a.strips_npc += 1,
-                        _ => a.cleanses_npc += 1,
+                Some(Removal::Strip) => a.strips += 1,
+                Some(Removal::Cleanse) => a.cleanses += 1,
+                Some(Removal::SelfCleanse) | None => {
+                    if kind.is_some() {
+                        a.cleanses_self += 1;
                     }
                     self.generation += 1;
                     return;
                 }
             }
             let series = self.series.entry(remover).or_default();
-            let strip = kind == Removal::Strip;
+            let strip = kind == Some(Removal::Strip);
             add_at(
                 if strip {
                     &mut series.strips
@@ -1564,21 +1575,26 @@ impl LiveStats {
 
     /// What `remover` taking `buff` off `dst` with a remove-all row counts as, by axilog's Elite
     /// Insights rule.
-    fn removal(&self, remover: u32, dst: u32, buff: u32) -> Option<Removal> {
+    fn removal(&self, remover: u32, dst: u32, buff: u32) -> Option<Counted> {
         let master = self.owner(remover);
         if master != remover {
-            // A pet's or minion's: a boon off a foe, or a condition off itself, its master or
-            // a squad player.
+            // A pet's or minion's: a boon off a foe is its master's strip; a condition off
+            // its master is the master's self-cleanse, off a squad player the master's
+            // cleanse. Off itself it isn't an Elite Insights cleanse, but arcdps's "from npcs"
+            // still counts it.
             return if BOONS.contains(&buff) {
-                self.hostile(dst).then_some(Removal::StripNpc)
+                self.hostile(dst).then_some(Counted { kind: Some(Removal::Strip), npc: true })
             } else if !CONDITIONS.contains(&buff) {
                 None
+            } else if self.canon(dst) == self.canon(master) {
+                Some(Counted { kind: Some(Removal::SelfCleanse), npc: true })
+            } else if self.squad_player(dst) {
+                Some(Counted { kind: Some(Removal::Cleanse), npc: true })
             } else {
-                let own = dst == remover || self.canon(dst) == self.canon(master);
-                (own || self.squad_player(dst)).then_some(Removal::CleanseNpc)
+                (dst == remover).then_some(Counted { kind: None, npc: true })
             };
         }
-        if BOONS.contains(&buff) {
+        let kind = if BOONS.contains(&buff) {
             self.hostile(dst).then_some(Removal::Strip)
         } else if !CONDITIONS.contains(&buff) {
             None
@@ -1586,7 +1602,8 @@ impl LiveStats {
             Some(Removal::SelfCleanse)
         } else {
             self.squad_player(dst).then_some(Removal::Cleanse)
-        }
+        }?;
+        Some(Counted { kind: Some(kind), npc: false })
     }
 
     /// One id per account, so a rejoining player keeps its boons.
@@ -3975,8 +3992,8 @@ mod tests {
     /// Strips and cleanses count as axilog's Elite Insights counters do: one per remove-all row
     /// (however many stacks it took), never the single removes that come with it. A strip takes a
     /// boon off a foe; a cleanse takes a condition off a squad player other than the remover, and
-    /// removing one's own condition is a self-cleanse, counted apart. The remover is credited as
-    /// is, not folded into its master.
+    /// removing one's own condition is a self-cleanse, counted apart. A pet's removal is its
+    /// master's (Elite Insights 3.32+, axilog 1.28).
     #[test]
     fn strips_and_cleanses_count_remove_all_rows() {
         const MIGHT: u32 = 740;
@@ -4013,7 +4030,8 @@ mod tests {
         evs.extend([
             // A remove-all of a boon with no stacks seen still counts: the row is the strip.
             (1202, all(ENEMY, 1, FURY)),
-            // Not strips: a non-boon, a boon off an ally, a boon removed by player 1's pet.
+            // Not strips: a non-boon, a boon off an ally. A boon off a foe by player 1's pet
+            // is player 1's strip.
             (1203, all(ENEMY, 1, OTHER)),
             (1204, all(4, 1, MIGHT)),
             (1205, all(ENEMY, PET, MIGHT)),
@@ -4032,14 +4050,15 @@ mod tests {
             let p = player(&v, name).unwrap();
             ["strips", "cleanses", "cleanses_self"].map(|k| p[k].as_u64())
         };
-        assert_eq!(counts("Char 1"), [Some(3), Some(1), Some(0)]);
+        assert_eq!(counts("Char 1"), [Some(4), Some(1), Some(0)]);
         assert_eq!(counts("Char 4"), [Some(0), Some(0), Some(1)]);
     }
 
-    /// Beside the Elite Insights counts, `strips_npc` and `cleanses_npc` credit a pet's or
-    /// minion's strips and cleanses to its master, as the arcdps meter does with "from npcs" on.
+    /// A pet's or minion's strips and cleanses are its master's, as Elite Insights 3.32+ and
+    /// axilog 1.28 count them: a pet cleansing its master is the master's self-cleanse. They
+    /// also stay in `strips_npc` / `cleanses_npc`, the arcdps meter's "from npcs" figure.
     #[test]
-    fn pet_strips_and_cleanses_count_for_the_master_apart() {
+    fn pet_strips_and_cleanses_count_for_the_master() {
         const MIGHT: u32 = 740;
         const BLEEDING: u32 = 736;
         let r = world();
@@ -4061,7 +4080,7 @@ mod tests {
                 // Not counted: a boon off an ally, a condition off a foe.
                 (1103, all(4, PET, MIGHT)),
                 (1104, all(ENEMY, PET, BLEEDING)),
-                // Player 1's own strip stays in `strips` only.
+                // Player 1's own strip is in `strips` only.
                 (1105, all(ENEMY, 1, MIGHT)),
             ],
         );
@@ -4075,7 +4094,7 @@ mod tests {
             "cleanses_self",
         ]
         .map(|k| p[k].as_u64());
-        assert_eq!(got, [Some(1), Some(1), Some(0), Some(2), Some(0)]);
+        assert_eq!(got, [Some(2), Some(1), Some(1), Some(2), Some(1)]);
     }
 
     /// A boon taken off a player with no known team is a strip (axilog: a player with no team

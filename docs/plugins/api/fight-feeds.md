@@ -44,8 +44,8 @@ Each player row:
 | `down_contrib` | Down contribution: damage that led to enemy downs. |
 | `deaths`, `downed` | Times died and times downed. |
 | `taken` | Damage taken. |
-| `strips`, `cleanses`, `cleanses_self` | Boons stripped from enemies; conditions cleansed from squad mates; conditions cleansed from oneself. Each counts one per removal, however many stacks it took, as Elite Insights and axilog do; a pet's removals are not its master's. |
-| `strips_npc`, `cleanses_npc` | The strips and cleanses the player's pets and minions made, counted the same way and credited to the master apart from `strips` and `cleanses` (the arcdps meter's "from npcs"). |
+| `strips`, `cleanses`, `cleanses_self` | Boons stripped from enemies; conditions cleansed from squad mates; conditions cleansed from oneself. Each counts one per removal, however many stacks it took, as Elite Insights and axilog do. A pet's or minion's removals count for its master (Elite Insights 3.32 and later); a pet cleansing its master is the master's self-cleanse. |
+| `strips_npc`, `cleanses_npc` | The strips and cleanses the player's pets and minions made, counted the same way (the arcdps meter's "from npcs"). They overlap `strips`, `cleanses` and `cleanses_self`, which already include them; only a pet cleansing itself is here alone. |
 | `cc` | Crowd control the player landed on others (stuns, knockdowns, pulls, fears and the like), one per hit. |
 | `breakbar` | Defiance bar (breakbar) damage the player did, with one decimal. |
 | `blocked`, `evaded`, `missed`, `invulned`, `interrupted` | Strikes on the player, from anyone, that were blocked, evaded, missed (the attacker was blinded) or hit invulnerability, and times the player was interrupted, as Elite Insights counts defenses. |
