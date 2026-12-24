@@ -1178,7 +1178,7 @@ def isolation_check(a, d):
         r.stop()
 
 
-CAP_NOTE = "16 windows are open; close one first"
+CAP_NOTE = "axidps can show 14 windows at once. Hide one first."
 
 
 def cap_check(a, d):
@@ -1186,8 +1186,7 @@ def cap_check(a, d):
     14 get a slot (the hub and Arrange have their own), the last one is refused and the hub says
     why; the hub still opens."""
     r = PluginRun(a, d, "cap", ["t.many", "t.more"],
-                  open_={"support": True, "defense": True, "axidps.fight/fight": True,
-                         "axidps.timeline/timeline": True, "axidps.healing/healing": True})
+                  open_={"support": True, "defense": True, "fight": True, "timeline": True, "healing": True})
     try:
         want = lambda: len([w for w in r.debug().get("windows", []) if w["window"].startswith(("t.many/", "t.more/"))]) == 8
         ok = r.run(30, lambda: want() and len(r.shm.table()[3]) >= 14)
