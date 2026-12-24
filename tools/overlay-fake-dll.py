@@ -263,6 +263,28 @@ def start_host(a, d, shm_path, ui, live, user_plugins, extra=(), forge=False, lo
     return subprocess.Popen(cmd, stdout=open(os.path.join(d, log), "w"), stderr=subprocess.STDOUT, env=env)
 
 
+def start_test_host(a, *args, **kw):
+    """start_host on `index.html?test`, so the page logs its `debug` lines."""
+    page = a.page
+    a.page = page + "?test"
+    try:
+        return start_host(a, *args, **kw)
+    finally:
+        a.page = page
+
+
+def alias_of(logf, full):
+    """The window name (p1, p2...) the page gave the plugin window `full` (its debug lines), or
+    None. Aliases count every valid plugin window in list order, so a bundled plugin's windows
+    come before a player plugin's: a check must not assume p1."""
+    try:
+        lines = [l for l in open(logf, encoding="utf-8", errors="replace").read().splitlines() if l.startswith("debug ")]
+        wins = json.loads(lines[-1][len("debug "):]).get("windows", []) if lines else []
+    except (OSError, ValueError):
+        return None
+    return next((w.get("alias") for w in wins if w.get("window") == full), None)
+
+
 def stop_host(host, shm_path):
     while DLLS:
         DLLS.pop().stop()
@@ -556,7 +578,7 @@ def plugin_frame_check(a, d):
         json.dump({"v": 1, "plugins": {"test.hello": {"enabled": True, "granted": ["fight"]}},
                    "pos": {"test.hello/card": [700, 100]}}, f)
     demo_live(live, 30)
-    host = start_host(a, d, shm_path, ui, live, user_plugins)
+    host = start_test_host(a, d, shm_path, ui, live, user_plugins)
     logf = os.path.join(d, "host.log")
     log = lambda: open(logf, encoding="utf-8", errors="replace").read()
 
@@ -569,8 +591,11 @@ def plugin_frame_check(a, d):
         shm = wait_shm(shm_path)
         dll = Dll(shm)
         win = lambda name: next((w for w in shm.table()[3] if w["name"] == name), None)
-        ok = dll.run(30, lambda: win("p1") is not None)
-        check(ok, f"the enabled player plugin's window is in the table as p1 ({[w['name'] for w in shm.table()[3]]})")
+        # The page names the window (p4 after the bundled plugins' three); its debug line says which.
+        dll.run(30, lambda: alias_of(logf, "test.hello/card"))
+        alias = alias_of(logf, "test.hello/card")
+        ok = dll.run(30, lambda: alias and win(alias) is not None)
+        check(ok, f"the enabled player plugin's window is in the table as {alias} ({[w['name'] for w in shm.table()[3]]})")
         ok = dll.run(15, lambda: "plugin test.hello: ready" in log())
         check("plugin test.hello: ready test.hello/card api 1 perms fight" in log(),
               "the frame loaded the SDK from /_sdk/, said hello and got ready (its log reached the host)")
@@ -589,8 +614,8 @@ def plugin_frame_check(a, d):
         check("forgedByFrame" not in json.dumps(s), "the frame's untokened console message did not reach ui.json")
         check(log().count("dropped untokened host message") == 1 and "forgedByFrame" not in log(),
               "the host dropped the frame's untokened console message without echoing it")
-        ok = dll.run(5, lambda: (win("p1") or {}).get("atlas", (0, 0, 0, 0))[2:] == (152, 84))
-        p1 = win("p1")
+        ok = dll.run(5, lambda: (win(alias) or {}).get("atlas", (0, 0, 0, 0))[2:] == (152, 84))
+        p1 = win(alias)
         check(ok, f"the frame sized itself to its 150x50 body (window {p1 and p1['atlas'][2:]})")
         check(p1 is not None and (p1["sx"], p1["sy"]) == (700, 100), f"the window sits at its saved spot ({p1 and (p1['sx'], p1['sy'])})")
         if p1:
@@ -600,9 +625,9 @@ def plugin_frame_check(a, d):
             px = tuple(shm.m[o:o + 4])
             check(px == (255, 0, 255, 255), f"the frame's magenta box is painted in the atlas ({px})")
         composite(shm, os.path.join(d, "plugin.png"))
-        shm.push(5, x=800, y=150, name="p1")
+        shm.push(5, x=800, y=150, name=alias)
         ok = dll.run(5, lambda: saved_ui().get("pos", {}).get("test.hello/card") == [800, 150])
-        check(ok, f"a drop of p1 saves the position under the full id ({saved_ui().get('pos')})")
+        check(ok, f"a drop of {alias} saves the position under the full id ({saved_ui().get('pos')})")
         # The frame's own console.warn lines also show as `page: ...` (frames share the page's
         # console); anything else there is a page error.
         mine = {l[len("plugin test.hello: "):] for l in log().splitlines() if l.startswith("plugin test.hello: ")}
@@ -613,16 +638,18 @@ def plugin_frame_check(a, d):
 
 
 def migration_check(a, d):
-    """A ui.json from before Fight, Timeline and Healing were plugins: the page copies their saved
-    position and open state to the full ids, the windows keep them, and ui.json is rewritten with
-    both (an older build still reads the old keys)."""
+    """A ui.json from when Fight, Timeline and Healing were bundled plugins (keys like
+    axidps.fight/fight): they are built in again, so the page moves their saved position and open
+    state to the built-in windows' ids, the windows keep them, and ui.json is rewritten without
+    the plugin keys (once)."""
     d = os.path.join(d, "migration")
     user_plugins = os.path.join(d, "user-plugins")
     os.makedirs(user_plugins, exist_ok=True)
     shm_path = shm_file("migration")
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
-        json.dump({"v": 1, "pos": {"fight": [700, 300]}, "open": {"fight": True, "healing": True}}, f)
+        json.dump({"v": 1, "pos": {"axidps.fight/fight": [700, 300]},
+                   "open": {"axidps.fight/fight": True, "axidps.healing/healing": True}}, f)
     demo_live(live, 30)
     host = start_host(a, d, shm_path, ui, live, user_plugins)
 
@@ -637,15 +664,15 @@ def migration_check(a, d):
         win = lambda name: next((w for w in shm.table()[3] if w["name"] == name), None)
         ok = dll.run(30, lambda: win("fight") is not None and win("healing") is not None)
         names = [w["name"] for w in shm.table()[3]]
-        check(ok, f"migration: the saved open Fight and Healing (old keys) are open ({names})")
+        check(ok, f"migration: the saved open Fight and Healing (plugin keys) are open ({names})")
         f = win("fight")
         check(f is not None and (f["sx"], f["sy"]) == (700, 300),
-              f"migration: fight sits at its old saved spot 700, 300 ({f and (f['sx'], f['sy'])})")
-        dll.run(5, lambda: "axidps.fight/fight" in saved_ui().get("pos", {}))
+              f"migration: fight sits at its saved spot 700, 300 ({f and (f['sx'], f['sy'])})")
+        dll.run(5, lambda: "fight" in saved_ui().get("pos", {}))
         s = saved_ui()
-        check(s.get("pos", {}).get("axidps.fight/fight") == [700, 300] and s.get("pos", {}).get("fight") == [700, 300]
-              and s.get("open", {}).get("axidps.healing/healing") is True and s.get("open", {}).get("healing") is True,
-              f"migration: ui.json has the full ids, and keeps the old keys for an older build "
+        check(s.get("pos", {}).get("fight") == [700, 300] and s.get("open", {}).get("healing") is True
+              and "axidps.fight/fight" not in s.get("pos", {}) and "axidps.healing/healing" not in s.get("open", {}),
+              f"migration: ui.json has the built-in ids and no plugin keys "
               f"(pos {s.get('pos')}, open {s.get('open')})")
         composite(shm, os.path.join(d, "migration.png"))
     finally:
@@ -662,14 +689,17 @@ def example_check(a, d):
     with open(ui, "w") as f:
         json.dump({"v": 1, "plugins": {"example.your-dps": {"enabled": True, "granted": ["fight"]}}}, f)
     demo_live(live, 30)
-    host = start_host(a, d, shm_path, ui, live, user_plugins)
+    host = start_test_host(a, d, shm_path, ui, live, user_plugins)
+    logf = os.path.join(d, "host.log")
     try:
         shm = wait_shm(shm_path)
         dll = Dll(shm)
-        size = lambda: (next((w for w in shm.table()[3] if w["name"] == "p1"), None) or {}).get("atlas", (0, 0, 0, 0))[2:]
+        dll.run(30, lambda: alias_of(logf, "example.your-dps/card"))
+        alias = alias_of(logf, "example.your-dps/card")
+        size = lambda: (next((w for w in shm.table()[3] if w["name"] == alias), None) or {}).get("atlas", (0, 0, 0, 0))[2:]
         # A window around an unreported frame (240x120) is 242x154: the card's own size shows it loaded.
         ok = dll.run(30, lambda: size()[0] > 0 and size()[1] > 0 and size() != (242, 154))
-        check(ok, f"the example plugin's window is in the table as p1, sized to its card ({size()})")
+        check(ok, f"the example plugin's window is in the table as {alias}, sized to its card ({size()})")
         dll.run(1)  # resizes are held to 4 a second: let the card's last one land before the shot
         composite(shm, os.path.join(d, "example.png"))
     finally:
