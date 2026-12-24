@@ -460,6 +460,8 @@ def dev_check(a, d):
     a.page = page
     logf = os.path.join(d, "host.log")
     log = lambda: open(logf, encoding="utf-8", errors="replace").read()
+    # The page names the plugin's window (p4 after the bundled plugins'): its debug line says which.
+    alias = lambda: alias_of(logf, "test.dev/card")
 
     def debug():
         lines = [l for l in log().splitlines() if l.startswith("debug ")]
@@ -477,7 +479,7 @@ def dev_check(a, d):
         win = lambda name: next((w for w in shm.table()[3] if w["name"] == name), None)
 
         def box():
-            p1 = win("p1")
+            p1 = win(alias())
             if not p1 or p1["atlas"][2:] != (152, 84):
                 return None
             _, b, _, _ = shm.table()
@@ -488,7 +490,7 @@ def dev_check(a, d):
         check("developer mode on" in log(), "the host read dev: true from ui.json")
         ok = dll.run(30, lambda: box() == (255, 0, 0, 255))
         check(ok, f"the plugin, linked into the player folder, paints its red box ({box()})")
-        ok = dll.run(10, lambda: errors_of("p1") == 2)
+        ok = dll.run(10, lambda: errors_of(alias()) == 2)
         check(ok, f"badge: two console.error lines show an error count of 2 ({debug()})")
 
         # Reload on save.
@@ -501,7 +503,7 @@ def dev_check(a, d):
         took = time.time() - t0
         check(ok and took <= 1.0, f"reload: the saved colour is in the atlas within 1 s ({took:.2f} s, {box()})")
         dll.run(1.5)
-        check(errors_of("p1") == 2, f"the reload restarted the error count (2 again, not 4: {errors_of('p1')})")
+        check(errors_of(alias()) == 2, f"the reload restarted the error count (2 again, not 4: {errors_of(alias())})")
 
         # A storm of writes: one reload.
         dll.run(1)
@@ -529,15 +531,9 @@ def dev_check(a, d):
         hub = win("hub")
         check(hub is not None, "the hub opens")
         if hub:
-            click(hub, 95, 218)  # nav: Plugins (the cards, with developer mode's Reload)
+            click(hub, 95, 585)  # nav: Software update (last; the sidebar lists Dev test among the plugins)
             dll.run(1)
-            composite(shm, os.path.join(d, "plugins.png"))
-            click(win("hub"), 95, 184)  # nav: Settings
-            dll.run(1)
-            hub = win("hub")
-            shm.push(1, 0, hub["atlas"][0] + 450, hub["atlas"][1] + 300)
-            # Scroll to the end (the host's wheel: positive is the page's deltaY > 0).
-            shm.push(4, 0, hub["atlas"][0] + 450, hub["atlas"][1] + 300, wheel=5)
+            click(win("hub"), 390, 487)  # Advanced: Test builds, Developer mode, Developer tools
             dll.run(1)
             composite(shm, os.path.join(d, "settings.png"))
             click(win("hub"), DEV_TOGGLE[0], DEV_TOGGLE[1])
@@ -558,8 +554,8 @@ def dev_check(a, d):
         stop_host(host, shm_path)
 
 
-# Where the Developer mode switch is in the hub's Settings tab, scrolled to the end.
-DEV_TOGGLE = (725, 424)
+# Where the Developer mode switch is in the hub (Software update, Advanced open), from the hub's corner.
+DEV_TOGGLE = (904, 578)
 
 
 def plugin_frame_check(a, d):
