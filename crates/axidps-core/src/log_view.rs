@@ -246,6 +246,26 @@ struct Heals {
     peers: BTreeMap<u64, (u64, u64)>,
 }
 
+/// Who a condition remove-all row counts as a cleanse OF OTHERS for, by
+/// axilog's rule (`support::apply`), or `None` when it isn't one. Since
+/// axilog 1.28 (Elite Insights 3.32+) a minion's removal is its master's,
+/// so the remover is the minion's master when its `dst_master_instid`
+/// resolves, else the remover itself. Self-cleanses (owner is the credited
+/// player) and recipients outside the real squad (`real_players`) don't
+/// count, matching `support.cleanses`.
+fn cleanse_credit(
+    e: &RawEvent,
+    registry: &InstidRegistry,
+    rep: &impl Fn(u64) -> u64,
+    real_players: &BTreeSet<u64>,
+) -> Option<u64> {
+    let remover = match e.dst_master_instid {
+        0 => rep(e.dst_agent),
+        m => registry.resolve_at(m, e.time).map_or_else(|| rep(e.dst_agent), rep),
+    };
+    (rep(e.src_agent) != remover && real_players.contains(&e.src_agent)).then_some(remover)
+}
+
 fn build(raw: &RawLog) -> LogView {
     let enc = resolve(raw);
     let m = analyze(&enc, raw);
@@ -445,7 +465,7 @@ fn build(raw: &RawLog) -> LogView {
     // Strips (axilog's list) and cleanses of others (axilog's rule), per buff and bucket.
     let mut strips: Vec<BTreeMap<u32, u64>> = (0..whos.len()).map(|_| BTreeMap::new()).collect();
     let mut cleanses: Vec<BTreeMap<u32, u64>> = (0..whos.len()).map(|_| BTreeMap::new()).collect();
-    for (who, list) in support::outgoing_boon_strips(raw, &enemies, &addr_to_rep) {
+    for (who, list) in support::outgoing_boon_strips(raw, &enemies, &addr_to_rep, &registry) {
         let Some(&k) = shown.get(&who) else { continue };
         for (t, buff, _) in list {
             *strips[k].entry(buff).or_default() += 1;
@@ -471,10 +491,8 @@ fn build(raw: &RawLog) -> LogView {
             e.is_statechange == 0 && e.is_activation == 0 && e.is_buffremove == buff_remove::ALL
         };
         if remove_all && CONDITION_SKILL_IDS.contains(&e.skillid) {
-            let (owner, remover) = (e.src_agent, e.dst_agent);
-            if rep(owner) != rep(remover)
-                && real_players.contains(&owner)
-                && let Some(&k) = shown.get(&rep(remover))
+            if let Some(who) = cleanse_credit(e, &registry, &rep, &real_players)
+                && let Some(&k) = shown.get(&who)
             {
                 *cleanses[k].entry(e.skillid).or_default() += 1;
                 if let Some(i) = bucket(e.time) {
@@ -1176,6 +1194,60 @@ mod tests {
     use crate::replay::{Step, apply};
     use crate::rules::WvwRules;
     use axidps_protocol::v2::{AgentKind, AgentState, Event, MotionKind, NameField};
+
+    /// A remove-all row: `remover` took `skill` off `owner`, with the
+    /// remover's master instid set when it's a minion. Era-agnostic: only
+    /// the credit rule is under test.
+    fn raw_event() -> RawEvent {
+        RawEvent {
+            time: 0, src_agent: 0, dst_agent: 0, value: 0, buff_dmg: 0, overstack: 0,
+            skillid: 0, src_instid: 0, dst_instid: 0, src_master_instid: 0,
+            dst_master_instid: 0, iff: 0, buff: 0, result: 0, is_activation: 0,
+            is_buffremove: 0, is_ninety: 0, is_fifty: 0, is_moving: 0, is_statechange: 0,
+            is_flanking: 0, is_shields: 0, is_offcycle: 0, pad: 0,
+        }
+    }
+
+    fn removal(owner: u64, remover: u64, master_instid: u16) -> RawEvent {
+        RawEvent {
+            time: 100,
+            src_agent: owner,
+            dst_agent: remover,
+            dst_master_instid: master_instid,
+            skillid: CONDITION_SKILL_IDS[0],
+            ..raw_event()
+        }
+    }
+
+    /// Player 1 registered at instid 11, so a minion with master 11 is theirs.
+    fn registry_with_player_1() -> InstidRegistry {
+        let seed = RawEvent { src_agent: 1, src_instid: 11, dst_agent: 9, ..raw_event() };
+        InstidRegistry::build(&RawLog {
+            header: axilog_core::evtc::RawHeader { build: "20260114".into(), revision: 1, boss_id: 1 },
+            agents: vec![],
+            skills: vec![],
+            events: vec![seed],
+            guid_map: vec![],
+        })
+    }
+
+    /// axilog 1.28 (EI 3.32+): a minion's cleanse is its master's. The log
+    /// view's own cleanse list must credit the same player axilog's
+    /// `support.cleanses` does, or the two disagree on screen.
+    #[test]
+    fn a_minion_cleanse_credits_its_master() {
+        let reg = registry_with_player_1();
+        let real: BTreeSet<u64> = [1, 2].into_iter().collect();
+        let rep = |a: u64| a;
+        // Pet (300) of player 1 cleanses player 2: player 1's cleanse.
+        assert_eq!(cleanse_credit(&removal(2, 300, 11), &reg, &rep, &real), Some(1));
+        // Pet of player 1 cleanses player 1: a self-cleanse, not "of others".
+        assert_eq!(cleanse_credit(&removal(1, 300, 11), &reg, &rep, &real), None);
+        // A player cleansing another player, unchanged.
+        assert_eq!(cleanse_credit(&removal(2, 1, 0), &reg, &rep, &real), Some(1));
+        // Recipient isn't a real squad player: not counted.
+        assert_eq!(cleanse_credit(&removal(5, 1, 0), &reg, &rep, &real), None);
+    }
 
     const ENEMY: u32 = 2;
     const NPC: u32 = 3;
