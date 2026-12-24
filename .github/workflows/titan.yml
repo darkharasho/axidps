@@ -9,8 +9,6 @@ name: Titan
 # Manual only: the runner is a real machine, and a public repo's pull requests must never reach
 # it (the repo also requires approval for every outside contributor's workflow runs).
 on:
-  push:
-    branches: [titan-windows-checks]  # TEMP: first runs before this is on main; drop before merging
   workflow_dispatch:
     inputs:
       ref:
