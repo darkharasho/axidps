@@ -945,14 +945,17 @@ def popup_check(a, d):
 def intro_check(a, d):
     """--intro: a fresh install (no ui.json) shows the first-run intro once the player is in the
     world: one flat modal window at the screen's top left, the only one in the table, drawn frame by
-    frame; then the default windows come back and ui.json says it was seen. A second start doesn't
-    show it again, and neither does a settings file from before it."""
+    frame; then the default windows come back and ui.json says which version of the tour was seen
+    (introVersion). A second start doesn't show it again, nor does a settings file that has seen the
+    current version; one that saw an older version (introSeen: true from before versions) sees it once."""
     d = os.path.join(d, "intro")
     os.makedirs(d, exist_ok=True)
     user_plugins = os.path.join(d, "user-plugins")
     os.makedirs(user_plugins, exist_ok=True)
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     demo_live(live, 30)
+    # The tour's version, from the page's own source (a new tour bumps it and shows again).
+    version = int(re.search(r"const VERSION = (\d+);", open(os.path.join(ROOT, "apps/axidps-overlay/page/intro.js")).read())[1])
 
     def saved_ui():
         try:
@@ -997,8 +1000,8 @@ def intro_check(a, d):
         shots.append(("3-intro-tuck.png", snapshot(shm)))
         ok = dll.run(20, lambda: names(shm) == ["launcher", "meter"])
         check(ok, f"after the intro the meter and the axidps button are back ({names(shm)})")
-        ok = dll.run(5, lambda: saved_ui().get("introSeen") is True)
-        check(ok, f"ui.json says the intro was seen ({saved_ui().get('introSeen')})")
+        ok = dll.run(5, lambda: saved_ui().get("introVersion") == version)
+        check(ok, f"ui.json says the intro was seen: introVersion {version} ({saved_ui().get('introVersion')})")
         shots.append(("4-after.png", snapshot(shm)))
     finally:
         if "game gone" in open(os.path.join(d, "host1.log"), encoding="utf-8", errors="replace").read():
@@ -1016,12 +1019,23 @@ def intro_check(a, d):
         stop_host(host, shm_path)
 
     with open(ui, "w") as f:
-        json.dump({"v": 1, "pos": {}, "open": {}}, f)
+        json.dump({"v": 1, "pos": {}, "open": {}, "introVersion": version}, f)
     host, shm_path, shm, dll = start(3)
     try:
         dll.run(30, lambda: shm.table()[3])
         shown = dll.run(6, lambda: "intro" in names(shm))
-        check(not shown, f"settings from before the intro don't show it ({names(shm)})")
+        check(not shown, f"settings that saw the current tour don't show it ({names(shm)})")
+    finally:
+        stop_host(host, shm_path)
+
+    # introSeen: true (before the tour had versions) counts as version 1: a newer tour shows once.
+    with open(ui, "w") as f:
+        json.dump({"v": 1, "pos": {}, "open": {}, "introSeen": True}, f)
+    host, shm_path, shm, dll = start(4)
+    try:
+        dll.run(30, lambda: shm.table()[3])
+        shown = dll.run(12, lambda: "intro" in names(shm))
+        check(shown and version > 1, f"settings that saw an older tour (introSeen) show the new one ({names(shm)})")
     finally:
         stop_host(host, shm_path)
 
