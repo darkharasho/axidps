@@ -1,0 +1,135 @@
+name: Titan
+
+# The overlay host on real Windows with a real GPU, without the game: tools/overlay-fake-dll.py
+# plays the DLL's side of the shared memory against the Windows host on Titan (a Windows 11
+# mini PC with a Radeon 780M, self-hosted runner `titan`, labels windows-gpu + radeon-780m). It
+# runs in the signed-in desktop session (a scheduled task at logon, not a service), so the host
+# gets the GPU players get.
+#
+# Manual only: the runner is a real machine, and a public repo's pull requests must never reach
+# it (the repo also requires approval for every outside contributor's workflow runs).
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to test (default: the branch this runs on)"
+        required: false
+        default: ""
+      checks:
+        description: "overlay-fake-dll modes, space-separated (main = the default checks)"
+        required: false
+        default: "main plugins intro dev popup"
+      renderer:
+        description: "gpu (as players run it), software, or both"
+        required: false
+        default: gpu
+        type: choice
+        options: [gpu, software, both]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: titan
+  cancel-in-progress: false
+
+jobs:
+  # Titan has no zstd, so it can't restore the caches GitHub's runners save. The host binary
+  # cache-warm.yml keeps for these sources comes over as an artifact instead.
+  host:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - id: key
+        shell: bash
+        run: echo "key=$(tools/overlay-host-key)" >> "$GITHUB_OUTPUT"
+
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: overlay-bin
+          key: overlay-host-windows-${{ steps.key.outputs.key }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          echo "::error::No Windows overlay host is cached for these sources (key ${{ steps.key.outputs.key }}). Run cache-warm.yml on main first (it builds Servo, 15-20 minutes)."
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overlay-host-windows
+          path: overlay-bin/axidps-overlay.exe
+          retention-days: 1
+
+  checks:
+    needs: host
+    runs-on: [self-hosted, windows-gpu]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: overlay-host-windows
+          path: overlay-bin
+
+      - name: overlay-fake-dll
+        shell: pwsh
+        env:
+          CHECKS: ${{ inputs.checks || 'main plugins intro dev popup' }}
+          RENDERER: ${{ inputs.renderer || 'both' }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Python's output is UTF-8 (-X utf8: -I ignores PYTHONUTF8); read it as such.
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $out = Join-Path $env:RUNNER_TEMP 'titan-results'
+          Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $out | Out-Null
+          $host_exe = (Resolve-Path overlay-bin\axidps-overlay.exe).Path
+          $renderers = if ($env:RENDERER -eq 'both') { 'gpu', 'software' } else { ,$env:RENDERER }
+          $modes = $env:CHECKS -split '\s+' | Where-Object { $_ }
+          $allowed = 'main', 'plugins', 'intro', 'dev', 'popup'
+          $gpu = (Get-CimInstance Win32_VideoController | Where-Object Name -notmatch 'Virtual' | Select-Object -First 1 -ExpandProperty Name)
+          $summary = @("## Titan: overlay host on Windows ($gpu)", '', '| renderer | checks | ok | fail | exit |', '|---|---|---|---|---|')
+          $details = @()
+          $bad = $false
+          foreach ($r in $renderers) {
+            foreach ($m in $modes) {
+              if ($allowed -notcontains $m) { Write-Output "::error::unknown check mode '$m'"; $bad = $true; continue }
+              $dir = Join-Path $out "$r-$m"
+              $pyargs = @('-X', 'utf8', '-I', 'tools\overlay-fake-dll.py', '--host', $host_exe, '--out', $dir)
+              if ($m -ne 'main') { $pyargs += "--$m" }
+              if ($r -eq 'gpu') { $pyargs += '--gpu' }
+              Write-Output "::group::$r $m"
+              $lines = & py -3 @pyargs 2>&1 | ForEach-Object { "$_" }
+              $code = $LASTEXITCODE
+              $lines | Write-Output
+              Write-Output '::endgroup::'
+              New-Item -ItemType Directory -Force $dir | Out-Null
+              $lines | Set-Content -Encoding utf8 (Join-Path $dir 'checks.txt')
+              $ok = @($lines | Where-Object { $_ -match '^ok ' }).Count
+              $fails = @($lines | Where-Object { $_ -match '^FAIL ' })
+              $summary += "| $r | $m | $ok | $($fails.Count) | $code |"
+              if ($code -ne 0) { $bad = $true }
+              if ($fails.Count) {
+                $details += '', "<details><summary>${r} ${m}: $($fails.Count) failed</summary>", '', '```'
+                $details += $fails | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) + ' ...' } else { $_ } }
+                $details += '```', '</details>'
+              }
+            }
+          }
+          ($summary + $details) -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          if ($bad) { exit 1 }
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: titan-results
+          path: ${{ runner.temp }}/titan-results
+          retention-days: 14

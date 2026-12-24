@@ -40,6 +40,13 @@ SCREEN_W, SCREEN_H = 1600, 900
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FAILED = []
+# The shared memory is a plain mapped file: tmpfs on Linux, the temp folder on Windows (Titan).
+SHM_DIR = "/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir()
+WINDOWS = os.name == "nt"
+
+
+def shm_file(tag=""):
+    return os.path.join(SHM_DIR, f"axidps-overlay-test-{os.getpid()}" + (f"-{tag}" if tag else ""))
 
 
 def check(ok, what):
@@ -203,8 +210,8 @@ def devtools_first_packet(port=6080, timeout=5.0):
 
 def devtools_check(run, log):
     """Servo's developer-tools server (`--devtools`) answers on 127.0.0.1:6080."""
-    run(5, lambda: "devtools: server started" in open(log, errors="replace").read())
-    started = [l.strip() for l in open(log, errors="replace") if l.startswith("devtools:")]
+    run(5, lambda: "devtools: server started" in open(log, encoding="utf-8", errors="replace").read())
+    started = [l.strip() for l in open(log, encoding="utf-8", errors="replace") if l.startswith("devtools:")]
     check(any("server started" in l for l in started), f"the host log has the devtools server-started line ({started})")
     try:
         raw, pkt = devtools_first_packet()
@@ -240,7 +247,8 @@ def start_host(a, d, shm_path, ui, live, user_plugins, extra=(), forge=False, lo
     """The host on private files, with the source tree's SDK and bundled plugins and the given
     player plugin folder (never ~/.config/axidps/plugins). --headless runs it in a private
     headless Wayland compositor (cage), for when the desktop's display server is busy."""
-    cmd = [a.host, "--software", "--shm", shm_path, "--ui", ui, "--live", live, *plugin_args(user_plugins),
+    # --gpu: the hardware renderer players get (Titan's Radeon), not the software one.
+    cmd = [a.host, *([] if getattr(a, "gpu", False) else ["--software"]), "--shm", shm_path, "--ui", ui, "--live", live, *plugin_args(user_plugins),
            *extra, a.page]
     env = dict(os.environ)
     if forge:
@@ -255,6 +263,28 @@ def start_host(a, d, shm_path, ui, live, user_plugins, extra=(), forge=False, lo
     return subprocess.Popen(cmd, stdout=open(os.path.join(d, log), "w"), stderr=subprocess.STDOUT, env=env)
 
 
+def start_test_host(a, *args, **kw):
+    """start_host on `index.html?test`, so the page logs its `debug` lines."""
+    page = a.page
+    a.page = page + "?test"
+    try:
+        return start_host(a, *args, **kw)
+    finally:
+        a.page = page
+
+
+def alias_of(logf, full):
+    """The window name (p1, p2...) the page gave the plugin window `full` (its debug lines), or
+    None. Aliases count every valid plugin window in list order, so a bundled plugin's windows
+    come before a player plugin's: a check must not assume p1."""
+    try:
+        lines = [l for l in open(logf, encoding="utf-8", errors="replace").read().splitlines() if l.startswith("debug ")]
+        wins = json.loads(lines[-1][len("debug "):]).get("windows", []) if lines else []
+    except (OSError, ValueError):
+        return None
+    return next((w.get("alias") for w in wins if w.get("window") == full), None)
+
+
 def stop_host(host, shm_path):
     while DLLS:
         DLLS.pop().stop()
@@ -265,7 +295,10 @@ def stop_host(host, shm_path):
         host.kill()
         host.wait(5)
     if os.path.exists(shm_path):
-        os.unlink(shm_path)
+        try:
+            os.unlink(shm_path)
+        except OSError:  # Windows: still mapped by this script; removed at exit
+            atexit.register(lambda p=shm_path: os.path.exists(p) and os.unlink(p))
 
 
 def wait_shm(shm_path, sec=15):
@@ -415,7 +448,7 @@ def dev_check(a, d):
             f.write("0")
     # The plugin reached through a symlink, as a developer links their working folder.
     os.symlink(real, os.path.join(user_plugins, "test.dev"))
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-dev"
+    shm_path = shm_file("dev")
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
         json.dump({"v": 1, "dev": True, "devtools": True, "plugins": {"test.dev": {"enabled": True, "granted": []}},
@@ -426,7 +459,9 @@ def dev_check(a, d):
     host = start_host(a, d, shm_path, ui, live, user_plugins)
     a.page = page
     logf = os.path.join(d, "host.log")
-    log = lambda: open(logf, errors="replace").read()
+    log = lambda: open(logf, encoding="utf-8", errors="replace").read()
+    # The page names the plugin's window (p4 after the bundled plugins'): its debug line says which.
+    alias = lambda: alias_of(logf, "test.dev/card")
 
     def debug():
         lines = [l for l in log().splitlines() if l.startswith("debug ")]
@@ -444,7 +479,7 @@ def dev_check(a, d):
         win = lambda name: next((w for w in shm.table()[3] if w["name"] == name), None)
 
         def box():
-            p1 = win("p1")
+            p1 = win(alias())
             if not p1 or p1["atlas"][2:] != (152, 84):
                 return None
             _, b, _, _ = shm.table()
@@ -455,7 +490,7 @@ def dev_check(a, d):
         check("developer mode on" in log(), "the host read dev: true from ui.json")
         ok = dll.run(30, lambda: box() == (255, 0, 0, 255))
         check(ok, f"the plugin, linked into the player folder, paints its red box ({box()})")
-        ok = dll.run(10, lambda: errors_of("p1") == 2)
+        ok = dll.run(10, lambda: errors_of(alias()) == 2)
         check(ok, f"badge: two console.error lines show an error count of 2 ({debug()})")
 
         # Reload on save.
@@ -468,7 +503,7 @@ def dev_check(a, d):
         took = time.time() - t0
         check(ok and took <= 1.0, f"reload: the saved colour is in the atlas within 1 s ({took:.2f} s, {box()})")
         dll.run(1.5)
-        check(errors_of("p1") == 2, f"the reload restarted the error count (2 again, not 4: {errors_of('p1')})")
+        check(errors_of(alias()) == 2, f"the reload restarted the error count (2 again, not 4: {errors_of(alias())})")
 
         # A storm of writes: one reload.
         dll.run(1)
@@ -496,15 +531,9 @@ def dev_check(a, d):
         hub = win("hub")
         check(hub is not None, "the hub opens")
         if hub:
-            click(hub, 95, 218)  # nav: Plugins (the cards, with developer mode's Reload)
+            click(hub, 95, 585)  # nav: Software update (last; the sidebar lists Dev test among the plugins)
             dll.run(1)
-            composite(shm, os.path.join(d, "plugins.png"))
-            click(win("hub"), 95, 184)  # nav: Settings
-            dll.run(1)
-            hub = win("hub")
-            shm.push(1, 0, hub["atlas"][0] + 450, hub["atlas"][1] + 300)
-            # Scroll to the end (the host's wheel: positive is the page's deltaY > 0).
-            shm.push(4, 0, hub["atlas"][0] + 450, hub["atlas"][1] + 300, wheel=5)
+            click(win("hub"), 390, 487)  # Advanced: Test builds, Developer mode, Developer tools
             dll.run(1)
             composite(shm, os.path.join(d, "settings.png"))
             click(win("hub"), DEV_TOGGLE[0], DEV_TOGGLE[1])
@@ -525,8 +554,8 @@ def dev_check(a, d):
         stop_host(host, shm_path)
 
 
-# Where the Developer mode switch is in the hub's Settings tab, scrolled to the end.
-DEV_TOGGLE = (725, 424)
+# Where the Developer mode switch is in the hub (Software update, Advanced open), from the hub's corner.
+DEV_TOGGLE = (904, 578)
 
 
 def plugin_frame_check(a, d):
@@ -539,15 +568,15 @@ def plugin_frame_check(a, d):
     for name, body in TEST_PLUGIN.items():
         with open(os.path.join(pdir, name), "w") as f:
             f.write(body)
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-plugin"
+    shm_path = shm_file("plugin")
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
         json.dump({"v": 1, "plugins": {"test.hello": {"enabled": True, "granted": ["fight"]}},
                    "pos": {"test.hello/card": [700, 100]}}, f)
     demo_live(live, 30)
-    host = start_host(a, d, shm_path, ui, live, user_plugins)
+    host = start_test_host(a, d, shm_path, ui, live, user_plugins)
     logf = os.path.join(d, "host.log")
-    log = lambda: open(logf, errors="replace").read()
+    log = lambda: open(logf, encoding="utf-8", errors="replace").read()
 
     def saved_ui():
         try:
@@ -558,8 +587,11 @@ def plugin_frame_check(a, d):
         shm = wait_shm(shm_path)
         dll = Dll(shm)
         win = lambda name: next((w for w in shm.table()[3] if w["name"] == name), None)
-        ok = dll.run(30, lambda: win("p1") is not None)
-        check(ok, f"the enabled player plugin's window is in the table as p1 ({[w['name'] for w in shm.table()[3]]})")
+        # The page names the window (p4 after the bundled plugins' three); its debug line says which.
+        dll.run(30, lambda: alias_of(logf, "test.hello/card"))
+        alias = alias_of(logf, "test.hello/card")
+        ok = dll.run(30, lambda: alias and win(alias) is not None)
+        check(ok, f"the enabled player plugin's window is in the table as {alias} ({[w['name'] for w in shm.table()[3]]})")
         ok = dll.run(15, lambda: "plugin test.hello: ready" in log())
         check("plugin test.hello: ready test.hello/card api 1 perms fight" in log(),
               "the frame loaded the SDK from /_sdk/, said hello and got ready (its log reached the host)")
@@ -578,8 +610,8 @@ def plugin_frame_check(a, d):
         check("forgedByFrame" not in json.dumps(s), "the frame's untokened console message did not reach ui.json")
         check(log().count("dropped untokened host message") == 1 and "forgedByFrame" not in log(),
               "the host dropped the frame's untokened console message without echoing it")
-        ok = dll.run(5, lambda: (win("p1") or {}).get("atlas", (0, 0, 0, 0))[2:] == (152, 84))
-        p1 = win("p1")
+        ok = dll.run(5, lambda: (win(alias) or {}).get("atlas", (0, 0, 0, 0))[2:] == (152, 84))
+        p1 = win(alias)
         check(ok, f"the frame sized itself to its 150x50 body (window {p1 and p1['atlas'][2:]})")
         check(p1 is not None and (p1["sx"], p1["sy"]) == (700, 100), f"the window sits at its saved spot ({p1 and (p1['sx'], p1['sy'])})")
         if p1:
@@ -589,9 +621,9 @@ def plugin_frame_check(a, d):
             px = tuple(shm.m[o:o + 4])
             check(px == (255, 0, 255, 255), f"the frame's magenta box is painted in the atlas ({px})")
         composite(shm, os.path.join(d, "plugin.png"))
-        shm.push(5, x=800, y=150, name="p1")
+        shm.push(5, x=800, y=150, name=alias)
         ok = dll.run(5, lambda: saved_ui().get("pos", {}).get("test.hello/card") == [800, 150])
-        check(ok, f"a drop of p1 saves the position under the full id ({saved_ui().get('pos')})")
+        check(ok, f"a drop of {alias} saves the position under the full id ({saved_ui().get('pos')})")
         # The frame's own console.warn lines also show as `page: ...` (frames share the page's
         # console); anything else there is a page error.
         mine = {l[len("plugin test.hello: "):] for l in log().splitlines() if l.startswith("plugin test.hello: ")}
@@ -602,16 +634,18 @@ def plugin_frame_check(a, d):
 
 
 def migration_check(a, d):
-    """A ui.json from before Fight, Timeline and Healing were plugins: the page copies their saved
-    position and open state to the full ids, the windows keep them, and ui.json is rewritten with
-    both (an older build still reads the old keys)."""
+    """A ui.json from when Fight, Timeline and Healing were bundled plugins (keys like
+    axidps.fight/fight): they are built in again, so the page moves their saved position and open
+    state to the built-in windows' ids, the windows keep them, and ui.json is rewritten without
+    the plugin keys (once)."""
     d = os.path.join(d, "migration")
     user_plugins = os.path.join(d, "user-plugins")
     os.makedirs(user_plugins, exist_ok=True)
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-migration"
+    shm_path = shm_file("migration")
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
-        json.dump({"v": 1, "pos": {"fight": [700, 300]}, "open": {"fight": True, "healing": True}}, f)
+        json.dump({"v": 1, "pos": {"axidps.fight/fight": [700, 300]},
+                   "open": {"axidps.fight/fight": True, "axidps.healing/healing": True}}, f)
     demo_live(live, 30)
     host = start_host(a, d, shm_path, ui, live, user_plugins)
 
@@ -626,15 +660,15 @@ def migration_check(a, d):
         win = lambda name: next((w for w in shm.table()[3] if w["name"] == name), None)
         ok = dll.run(30, lambda: win("fight") is not None and win("healing") is not None)
         names = [w["name"] for w in shm.table()[3]]
-        check(ok, f"migration: the saved open Fight and Healing (old keys) are open ({names})")
+        check(ok, f"migration: the saved open Fight and Healing (plugin keys) are open ({names})")
         f = win("fight")
         check(f is not None and (f["sx"], f["sy"]) == (700, 300),
-              f"migration: fight sits at its old saved spot 700, 300 ({f and (f['sx'], f['sy'])})")
-        dll.run(5, lambda: "axidps.fight/fight" in saved_ui().get("pos", {}))
+              f"migration: fight sits at its saved spot 700, 300 ({f and (f['sx'], f['sy'])})")
+        dll.run(5, lambda: "fight" in saved_ui().get("pos", {}))
         s = saved_ui()
-        check(s.get("pos", {}).get("axidps.fight/fight") == [700, 300] and s.get("pos", {}).get("fight") == [700, 300]
-              and s.get("open", {}).get("axidps.healing/healing") is True and s.get("open", {}).get("healing") is True,
-              f"migration: ui.json has the full ids, and keeps the old keys for an older build "
+        check(s.get("pos", {}).get("fight") == [700, 300] and s.get("open", {}).get("healing") is True
+              and "axidps.fight/fight" not in s.get("pos", {}) and "axidps.healing/healing" not in s.get("open", {}),
+              f"migration: ui.json has the built-in ids and no plugin keys "
               f"(pos {s.get('pos')}, open {s.get('open')})")
         composite(shm, os.path.join(d, "migration.png"))
     finally:
@@ -646,19 +680,22 @@ def example_check(a, d):
     d = os.path.join(d, "example")
     user_plugins = os.path.join(d, "user-plugins")
     shutil.copytree(os.path.join(ROOT, "docs/plugins/example"), os.path.join(user_plugins, "example.your-dps"))
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-example"
+    shm_path = shm_file("example")
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
         json.dump({"v": 1, "plugins": {"example.your-dps": {"enabled": True, "granted": ["fight"]}}}, f)
     demo_live(live, 30)
-    host = start_host(a, d, shm_path, ui, live, user_plugins)
+    host = start_test_host(a, d, shm_path, ui, live, user_plugins)
+    logf = os.path.join(d, "host.log")
     try:
         shm = wait_shm(shm_path)
         dll = Dll(shm)
-        size = lambda: (next((w for w in shm.table()[3] if w["name"] == "p1"), None) or {}).get("atlas", (0, 0, 0, 0))[2:]
+        dll.run(30, lambda: alias_of(logf, "example.your-dps/card"))
+        alias = alias_of(logf, "example.your-dps/card")
+        size = lambda: (next((w for w in shm.table()[3] if w["name"] == alias), None) or {}).get("atlas", (0, 0, 0, 0))[2:]
         # A window around an unreported frame (240x120) is 242x154: the card's own size shows it loaded.
         ok = dll.run(30, lambda: size()[0] > 0 and size()[1] > 0 and size() != (242, 154))
-        check(ok, f"the example plugin's window is in the table as p1, sized to its card ({size()})")
+        check(ok, f"the example plugin's window is in the table as {alias}, sized to its card ({size()})")
         dll.run(1)  # resizes are held to 4 a second: let the card's last one land before the shot
         composite(shm, os.path.join(d, "example.png"))
     finally:
@@ -756,7 +793,7 @@ class PluginRun:
     def __init__(self, a, d, name, enable, dev=False, open_=None):
         self.d = os.path.join(d, name)
         os.makedirs(self.d, exist_ok=True)
-        self.shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-{name}"
+        self.shm_path = shm_file(name)
         self.ui, self.live = os.path.join(self.d, "ui.json"), os.path.join(self.d, "live.json")
         plugin_ui(self.ui, enable, dev, open_)
         self.t = 30
@@ -776,7 +813,7 @@ class PluginRun:
         self.fed = time.time()
 
     def log(self):
-        return open(self.logf, errors="replace").read()
+        return open(self.logf, encoding="utf-8", errors="replace").read()
 
     def lines(self, prefix):
         return [l[len(prefix):] for l in self.log().splitlines() if l.startswith(prefix)]
@@ -904,14 +941,17 @@ def popup_check(a, d):
 def intro_check(a, d):
     """--intro: a fresh install (no ui.json) shows the first-run intro once the player is in the
     world: one flat modal window at the screen's top left, the only one in the table, drawn frame by
-    frame; then the default windows come back and ui.json says it was seen. A second start doesn't
-    show it again, and neither does a settings file from before it."""
+    frame; then the default windows come back and ui.json says which version of the tour was seen
+    (introVersion). A second start doesn't show it again, nor does a settings file that has seen the
+    current version; one that saw an older version (introSeen: true from before versions) sees it once."""
     d = os.path.join(d, "intro")
     os.makedirs(d, exist_ok=True)
     user_plugins = os.path.join(d, "user-plugins")
     os.makedirs(user_plugins, exist_ok=True)
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     demo_live(live, 30)
+    # The tour's version, from the page's own source (a new tour bumps it and shows again).
+    version = int(re.search(r"const VERSION = (\d+);", open(os.path.join(ROOT, "apps/axidps-overlay/page/intro.js")).read())[1])
 
     def saved_ui():
         try:
@@ -920,7 +960,7 @@ def intro_check(a, d):
             return {}
 
     def start(n, in_world=True):
-        shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-intro{n}"
+        shm_path = shm_file(f"intro{n}")
         host = start_host(a, d, shm_path, ui, live, user_plugins, log=f"host{n}.log")
         shm = wait_shm(shm_path)
         dll = Dll(shm)
@@ -956,11 +996,11 @@ def intro_check(a, d):
         shots.append(("3-intro-tuck.png", snapshot(shm)))
         ok = dll.run(20, lambda: names(shm) == ["launcher", "meter"])
         check(ok, f"after the intro the meter and the axidps button are back ({names(shm)})")
-        ok = dll.run(5, lambda: saved_ui().get("introSeen") is True)
-        check(ok, f"ui.json says the intro was seen ({saved_ui().get('introSeen')})")
+        ok = dll.run(5, lambda: saved_ui().get("introVersion") == version)
+        check(ok, f"ui.json says the intro was seen: introVersion {version} ({saved_ui().get('introVersion')})")
         shots.append(("4-after.png", snapshot(shm)))
     finally:
-        if "game gone" in open(os.path.join(d, "host1.log"), errors="replace").read():
+        if "game gone" in open(os.path.join(d, "host1.log"), encoding="utf-8", errors="replace").read():
             print(f"     the host exited with 'game gone'; the harness heartbeat's longest gap was {dll.longest * 1000:.0f} ms")
         stop_host(host, shm_path)
     for name, snap in shots:
@@ -975,12 +1015,23 @@ def intro_check(a, d):
         stop_host(host, shm_path)
 
     with open(ui, "w") as f:
-        json.dump({"v": 1, "pos": {}, "open": {}}, f)
+        json.dump({"v": 1, "pos": {}, "open": {}, "introVersion": version}, f)
     host, shm_path, shm, dll = start(3)
     try:
         dll.run(30, lambda: shm.table()[3])
         shown = dll.run(6, lambda: "intro" in names(shm))
-        check(not shown, f"settings from before the intro don't show it ({names(shm)})")
+        check(not shown, f"settings that saw the current tour don't show it ({names(shm)})")
+    finally:
+        stop_host(host, shm_path)
+
+    # introSeen: true (before the tour had versions) counts as version 1: a newer tour shows once.
+    with open(ui, "w") as f:
+        json.dump({"v": 1, "pos": {}, "open": {}, "introSeen": True}, f)
+    host, shm_path, shm, dll = start(4)
+    try:
+        dll.run(30, lambda: shm.table()[3])
+        shown = dll.run(12, lambda: "intro" in names(shm))
+        check(shown and version > 1, f"settings that saw an older tour (introSeen) show the new one ({names(shm)})")
     finally:
         stop_host(host, shm_path)
 
@@ -1137,7 +1188,7 @@ def isolation_check(a, d):
         r.stop()
 
 
-CAP_NOTE = "16 windows are open; close one first"
+CAP_NOTE = "axidps can show 14 windows at once. Hide one first."
 
 
 def cap_check(a, d):
@@ -1145,8 +1196,7 @@ def cap_check(a, d):
     14 get a slot (the hub and Arrange have their own), the last one is refused and the hub says
     why; the hub still opens."""
     r = PluginRun(a, d, "cap", ["t.many", "t.more"],
-                  open_={"support": True, "defense": True, "axidps.fight/fight": True,
-                         "axidps.timeline/timeline": True, "axidps.healing/healing": True})
+                  open_={"support": True, "defense": True, "fight": True, "timeline": True, "healing": True})
     try:
         want = lambda: len([w for w in r.debug().get("windows", []) if w["window"].startswith(("t.many/", "t.more/"))]) == 8
         ok = r.run(30, lambda: want() and len(r.shm.table()[3]) >= 14)
@@ -1247,7 +1297,7 @@ def parity_shot(a, d, theme, compact):
     os.makedirs(run_dir, exist_ok=True)
     user_plugins = os.path.join(run_dir, "user-plugins")
     os.makedirs(user_plugins, exist_ok=True)
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-parity"
+    shm_path = shm_file("parity")
     ui, live = os.path.join(run_dir, "ui.json"), os.path.join(run_dir, "live.json")
     with open(ui, "w") as f:
         json.dump({"v": 1, "theme": theme, "compact": compact,
@@ -1329,7 +1379,7 @@ def parity(a, d, save_dir=None, check_dir=None):
 def main():
     global SCREEN_W, SCREEN_H
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default=os.path.join(ROOT, "apps/axidps-overlay/target/release/axidps-overlay"))
+    ap.add_argument("--host", default=os.path.join(ROOT, "apps/axidps-overlay/target/release/axidps-overlay" + (".exe" if WINDOWS else "")))
     ap.add_argument("--out", default=tempfile.mkdtemp(prefix="axidps-overlay-test-"))
     ap.add_argument("--page", default=os.path.join(ROOT, "apps/axidps-overlay/page/index.html"))
     ap.add_argument("--shot", action="store_true",
@@ -1346,6 +1396,8 @@ def main():
     ap.add_argument("--intro", action="store_true", help="only the first-run intro check")
     ap.add_argument("--headless", action="store_true",
                     help="run the host in a private headless Wayland compositor (cage)")
+    ap.add_argument("--gpu", action="store_true",
+                    help="the hardware renderer (no --software), as players run it; for a real GPU (Titan)")
     ap.add_argument("--parity-save", metavar="DIR",
                     help="only pixel parity: crop Fight, Timeline and Healing in every theme and compact mode to DIR")
     ap.add_argument("--parity-check", metavar="DIR", help="only pixel parity: compare the crops with DIR's")
@@ -1354,6 +1406,8 @@ def main():
     if not m or not (640 <= int(m[1]) <= 7680 and 480 <= int(m[2]) <= 4320):
         raise SystemExit("--screen takes WxH, like 2560x1440")
     SCREEN_W, SCREEN_H = int(m[1]), int(m[2])
+    if a.headless and WINDOWS:
+        raise SystemExit("--headless (cage) is Linux only")
     d = a.out
     os.makedirs(d, exist_ok=True)
     if a.parity_save or a.parity_check:
@@ -1376,7 +1430,7 @@ def main():
         dev_check(a, d)
         print(f"output in {d}")
         sys.exit(1 if FAILED else 0)
-    shm_path, ui, live = f"/dev/shm/axidps-overlay-test-{os.getpid()}", os.path.join(d, "ui.json"), os.path.join(d, "live.json")
+    shm_path, ui, live = shm_file(), os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     for f in (ui, ui + ".tmp"):
         if os.path.exists(f):
             os.unlink(f)
@@ -1419,13 +1473,19 @@ def main():
         names = [w["name"] for w in wins]
         check(sorted(names) == ["launcher", "meter"], f"the meter and the axidps button are open by default ({names})")
         btn = next((w for w in wins if w["name"] == "launcher"), None)
-        check(btn is not None and btn["atlas"][2:] == (32, 32) and btn["drag"][2] == 0 and btn["sy"] == 4
-              and btn["radius"] == 0 and btn["blur"] == 0,
-              f"the axidps button is a bare 32px glyph at the top, with no drag zone ({btn})")
+        # The button takes a slot like the game's menu icons: 30 px at normal interface size (the
+        # menu zone is 330 wide), right after the menu zone, so its x is that zone's width.
+        slot = round(30 * btn["sx"] / 330) if btn else 0
+        check(btn is not None and btn["atlas"][2:] == (slot, slot) and slot > 0 and btn["sy"] == 0
+              and btn["drag"][2] == 0 and btn["radius"] == 0 and btn["blur"] == 0,
+              f"the axidps button is a bare glyph in a menu-icon slot ({slot} px) at the top, with no drag zone ({btn})")
         m = wins[0] if wins else None
         check(m is not None and (m["sx"], m["sy"]) == (60, 220), "meter at its default position")
-        check(m is not None and m["drag"] == (0, 0, 0, 0),
-              f"the meter is locked in place: no drag zone outside edit mode ({m and m['drag']})")
+        # Outside edit mode a window drags by its title bar (Drag windows is on for a new install):
+        # a strip along the top of the window, not the whole of it.
+        dx, dy, dw, dh = m["drag"] if m else (0, 0, 0, 0)
+        check(m is not None and dw > 0 and 0 < dh < m["atlas"][3] and dx + dw <= m["atlas"][2] and dy + dh <= m["atlas"][3],
+              f"outside edit mode the meter drags by its title bar only ({m and m['drag']} in {m and m['atlas'][2:]})")
         check(m is not None and m["radius"] == 10 and m["blur"] == 1,
               f"the meter asks for Midnight's corners and soft blur ({m and (m['radius'], m['blur'])})")
         composite(shm, os.path.join(d, "1-default.png"))
@@ -1462,24 +1522,23 @@ def main():
         check(ok, "clicking the axidps button opens the hub")
         hub = win("hub")
         if hub:
-            check(hub["flags"] & 2 and hub["sx"] == (SCREEN_W - 760) // 2 and hub["blur"] >= 2,
+            check(hub["flags"] & 2 and abs(hub["sx"] - (SCREEN_W - hub["atlas"][2]) // 2) <= 1 and hub["blur"] >= 2,
                   f"the hub is a modal, centred, blurred window ({hub['sx']},{hub['sy']} flags {hub['flags']})")
-            # Windows tab, second row, third card: Timeline (the bundled plugins' windows follow the
-            # built-in tables in list order: Fight, Healing, Timeline).
-            click(hub, 640, 240)
-            ok = run(5, lambda: win("timeline") is not None)
-            check(ok, "a hub card opens the Timeline window")
+            # Windows page: the Hidden list's first row is Support; its switch opens the window.
+            click(hub, 881, 629)
+            ok = run(5, lambda: win("support") is not None)
+            check(ok, "a switch in the hub's Windows list opens the Support window")
             composite(shm, os.path.join(d, "1b-hub.png"))
             click(win("hub"), 95, 150)  # nav: Appearance
             run(1)
-            click(win("hub"), 700, 140)  # first row, fourth theme card: Ember
+            click(win("hub"), 637, 375)  # first row, fourth theme card: Ember
             run(5, lambda: saved_ui().get("theme") == "ember")
             check(saved_ui().get("theme") == "ember", f"a theme card picks a theme, saved in ui.json ({saved_ui().get('theme')})")
             composite(shm, os.path.join(d, "1c-appearance.png"))
-            click(win("hub"), 95, 184)  # nav: Settings
+            click(win("hub"), 95, 425)  # nav: Combat & logs
             run(1)
-            composite(shm, os.path.join(d, "1d-settings.png"))
-            click(win("hub"), 725, 385)  # Share healing with my squad (third Combat row): off
+            composite(shm, os.path.join(d, "1d-combat.png"))
+            click(win("hub"), 904, 232)  # Share healing and condi damage (third row): off
             run(5, lambda: saved_ui().get("core", {}).get("relay") is False)
             check(saved_ui().get("core", {}).get("relay") is False,
                   f"the relay toggle saves core.relay=false ({saved_ui().get('core')})")
@@ -1490,34 +1549,37 @@ def main():
             run(5, lambda: win("hub") is not None)
             hub = win("hub")
             if hub:
-                click(hub, 95, 449)  # Arrange windows
+                click(hub, 873, 27)  # the Arrange button in the hub's header
                 ok = run(5, lambda: shm.table()[2] % 2 == 1 and win("hub") is None)
-                check(ok, f"Arrange windows asks for edit mode and closes the hub (edit_seq {shm.table()[2]})")
+                check(ok, f"Arrange asks for edit mode and closes the hub (edit_seq {shm.table()[2]})")
 
         shm.put("<I", EDIT, 1)
         ok = run(5, lambda: any(w["name"] == "layout" for w in shm.table()[3]))
-        check(ok, "edit mode shows the Layout window")
+        check(ok, "edit mode shows the Moving windows bar")
         lay = next((w for w in shm.table()[3] if w["name"] == "layout"), None)
-        check(lay is not None and lay["flags"] == 1, "Layout window is interactive in edit mode")
+        check(lay is not None and lay["flags"] == 1, "the Moving windows bar is interactive in edit mode")
         if lay:
-            click(lay, 40, 155)  # the second toggle row: Support
-            ok = run(5, lambda: any(w["name"] == "support" for w in shm.table()[3]))
-            check(ok, "clicking a Layout toggle opens the Support window")
+            click(lay, 425, 20)  # More: the window list, one row per window (Meter, Support, Defense...)
+            run(1)
+            click(win("layout"), 29, 114)  # the third row: Defense
+            ok = run(5, lambda: any(w["name"] == "defense" for w in shm.table()[3]))
+            check(ok, "clicking a switch in the bar's More list opens the Defense window")
             check(any(w["name"] == "meter" for w in shm.table()[3]), "the meter stays open")
         composite(shm, os.path.join(d, "2-edit.png"), dim=True)
         lay = next((w for w in shm.table()[3] if w["name"] == "layout"), None)  # atlas moved
         if lay:
-            click(lay, lay["atlas"][2] - 36, lay["atlas"][3] - 24)  # Done
+            click(lay, lay["atlas"][2] - 36, 20)  # Done (in the bar's top row, which More grows below)
             ok = run(5, lambda: shm.table()[2] % 2 == 0 and shm.table()[2] > 0)
             check(ok, f"Done asks to leave edit mode (edit_seq {shm.table()[2]})")
         shm.put("<I", EDIT, 0)
         ok = run(5, lambda: not any(w["name"] == "layout" for w in shm.table()[3]))
-        check(ok, "leaving edit mode hides the Layout window")
+        check(ok, "leaving edit mode hides the Moving windows bar")
         composite(shm, os.path.join(d, "3-after.png"))
-        run(5, lambda: saved_ui().get("open", {}).get("support") is True)
+        run(5, lambda: saved_ui().get("open", {}).get("defense") is True)
         saved = saved_ui()
-        check(saved.get("open", {}).get("support") is True, "ui.json saved the open windows")
-        log = open(os.path.join(d, "host.log"), errors="replace").read()
+        check(saved.get("open", {}).get("support") is True and saved.get("open", {}).get("defense") is True,
+              f"ui.json saved the open windows ({saved.get('open')})")
+        log = open(os.path.join(d, "host.log"), encoding="utf-8", errors="replace").read()
         check("forged" not in json.dumps(saved_ui()),
               "forged untokened/wrong-token console messages did not reach ui.json")
         check(log.count("dropped untokened host message") == 1,
