@@ -40,6 +40,13 @@ SCREEN_W, SCREEN_H = 1600, 900
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FAILED = []
+# The shared memory is a plain mapped file: tmpfs on Linux, the temp folder on Windows (Titan).
+SHM_DIR = "/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir()
+WINDOWS = os.name == "nt"
+
+
+def shm_file(tag=""):
+    return os.path.join(SHM_DIR, f"axidps-overlay-test-{os.getpid()}" + (f"-{tag}" if tag else ""))
 
 
 def check(ok, what):
@@ -240,7 +247,8 @@ def start_host(a, d, shm_path, ui, live, user_plugins, extra=(), forge=False, lo
     """The host on private files, with the source tree's SDK and bundled plugins and the given
     player plugin folder (never ~/.config/axidps/plugins). --headless runs it in a private
     headless Wayland compositor (cage), for when the desktop's display server is busy."""
-    cmd = [a.host, "--software", "--shm", shm_path, "--ui", ui, "--live", live, *plugin_args(user_plugins),
+    # --gpu: the hardware renderer players get (Titan's Radeon), not the software one.
+    cmd = [a.host, *([] if getattr(a, "gpu", False) else ["--software"]), "--shm", shm_path, "--ui", ui, "--live", live, *plugin_args(user_plugins),
            *extra, a.page]
     env = dict(os.environ)
     if forge:
@@ -265,7 +273,10 @@ def stop_host(host, shm_path):
         host.kill()
         host.wait(5)
     if os.path.exists(shm_path):
-        os.unlink(shm_path)
+        try:
+            os.unlink(shm_path)
+        except OSError:  # Windows: still mapped by this script; removed at exit
+            atexit.register(lambda p=shm_path: os.path.exists(p) and os.unlink(p))
 
 
 def wait_shm(shm_path, sec=15):
@@ -415,7 +426,7 @@ def dev_check(a, d):
             f.write("0")
     # The plugin reached through a symlink, as a developer links their working folder.
     os.symlink(real, os.path.join(user_plugins, "test.dev"))
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-dev"
+    shm_path = shm_file("dev")
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
         json.dump({"v": 1, "dev": True, "devtools": True, "plugins": {"test.dev": {"enabled": True, "granted": []}},
@@ -539,7 +550,7 @@ def plugin_frame_check(a, d):
     for name, body in TEST_PLUGIN.items():
         with open(os.path.join(pdir, name), "w") as f:
             f.write(body)
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-plugin"
+    shm_path = shm_file("plugin")
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
         json.dump({"v": 1, "plugins": {"test.hello": {"enabled": True, "granted": ["fight"]}},
@@ -608,7 +619,7 @@ def migration_check(a, d):
     d = os.path.join(d, "migration")
     user_plugins = os.path.join(d, "user-plugins")
     os.makedirs(user_plugins, exist_ok=True)
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-migration"
+    shm_path = shm_file("migration")
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
         json.dump({"v": 1, "pos": {"fight": [700, 300]}, "open": {"fight": True, "healing": True}}, f)
@@ -646,7 +657,7 @@ def example_check(a, d):
     d = os.path.join(d, "example")
     user_plugins = os.path.join(d, "user-plugins")
     shutil.copytree(os.path.join(ROOT, "docs/plugins/example"), os.path.join(user_plugins, "example.your-dps"))
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-example"
+    shm_path = shm_file("example")
     ui, live = os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     with open(ui, "w") as f:
         json.dump({"v": 1, "plugins": {"example.your-dps": {"enabled": True, "granted": ["fight"]}}}, f)
@@ -756,7 +767,7 @@ class PluginRun:
     def __init__(self, a, d, name, enable, dev=False, open_=None):
         self.d = os.path.join(d, name)
         os.makedirs(self.d, exist_ok=True)
-        self.shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-{name}"
+        self.shm_path = shm_file(name)
         self.ui, self.live = os.path.join(self.d, "ui.json"), os.path.join(self.d, "live.json")
         plugin_ui(self.ui, enable, dev, open_)
         self.t = 30
@@ -920,7 +931,7 @@ def intro_check(a, d):
             return {}
 
     def start(n, in_world=True):
-        shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-intro{n}"
+        shm_path = shm_file(f"intro{n}")
         host = start_host(a, d, shm_path, ui, live, user_plugins, log=f"host{n}.log")
         shm = wait_shm(shm_path)
         dll = Dll(shm)
@@ -1247,7 +1258,7 @@ def parity_shot(a, d, theme, compact):
     os.makedirs(run_dir, exist_ok=True)
     user_plugins = os.path.join(run_dir, "user-plugins")
     os.makedirs(user_plugins, exist_ok=True)
-    shm_path = f"/dev/shm/axidps-overlay-test-{os.getpid()}-parity"
+    shm_path = shm_file("parity")
     ui, live = os.path.join(run_dir, "ui.json"), os.path.join(run_dir, "live.json")
     with open(ui, "w") as f:
         json.dump({"v": 1, "theme": theme, "compact": compact,
@@ -1329,7 +1340,7 @@ def parity(a, d, save_dir=None, check_dir=None):
 def main():
     global SCREEN_W, SCREEN_H
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default=os.path.join(ROOT, "apps/axidps-overlay/target/release/axidps-overlay"))
+    ap.add_argument("--host", default=os.path.join(ROOT, "apps/axidps-overlay/target/release/axidps-overlay" + (".exe" if WINDOWS else "")))
     ap.add_argument("--out", default=tempfile.mkdtemp(prefix="axidps-overlay-test-"))
     ap.add_argument("--page", default=os.path.join(ROOT, "apps/axidps-overlay/page/index.html"))
     ap.add_argument("--shot", action="store_true",
@@ -1346,6 +1357,8 @@ def main():
     ap.add_argument("--intro", action="store_true", help="only the first-run intro check")
     ap.add_argument("--headless", action="store_true",
                     help="run the host in a private headless Wayland compositor (cage)")
+    ap.add_argument("--gpu", action="store_true",
+                    help="the hardware renderer (no --software), as players run it; for a real GPU (Titan)")
     ap.add_argument("--parity-save", metavar="DIR",
                     help="only pixel parity: crop Fight, Timeline and Healing in every theme and compact mode to DIR")
     ap.add_argument("--parity-check", metavar="DIR", help="only pixel parity: compare the crops with DIR's")
@@ -1354,6 +1367,8 @@ def main():
     if not m or not (640 <= int(m[1]) <= 7680 and 480 <= int(m[2]) <= 4320):
         raise SystemExit("--screen takes WxH, like 2560x1440")
     SCREEN_W, SCREEN_H = int(m[1]), int(m[2])
+    if a.headless and WINDOWS:
+        raise SystemExit("--headless (cage) is Linux only")
     d = a.out
     os.makedirs(d, exist_ok=True)
     if a.parity_save or a.parity_check:
@@ -1376,7 +1391,7 @@ def main():
         dev_check(a, d)
         print(f"output in {d}")
         sys.exit(1 if FAILED else 0)
-    shm_path, ui, live = f"/dev/shm/axidps-overlay-test-{os.getpid()}", os.path.join(d, "ui.json"), os.path.join(d, "live.json")
+    shm_path, ui, live = shm_file(), os.path.join(d, "ui.json"), os.path.join(d, "live.json")
     for f in (ui, ui + ".tmp"):
         if os.path.exists(f):
             os.unlink(f)
