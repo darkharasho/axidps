@@ -1434,13 +1434,19 @@ def main():
         names = [w["name"] for w in wins]
         check(sorted(names) == ["launcher", "meter"], f"the meter and the axidps button are open by default ({names})")
         btn = next((w for w in wins if w["name"] == "launcher"), None)
-        check(btn is not None and btn["atlas"][2:] == (32, 32) and btn["drag"][2] == 0 and btn["sy"] == 4
-              and btn["radius"] == 0 and btn["blur"] == 0,
-              f"the axidps button is a bare 32px glyph at the top, with no drag zone ({btn})")
+        # The button takes a slot like the game's menu icons: 30 px at normal interface size (the
+        # menu zone is 330 wide), right after the menu zone, so its x is that zone's width.
+        slot = round(30 * btn["sx"] / 330) if btn else 0
+        check(btn is not None and btn["atlas"][2:] == (slot, slot) and slot > 0 and btn["sy"] == 0
+              and btn["drag"][2] == 0 and btn["radius"] == 0 and btn["blur"] == 0,
+              f"the axidps button is a bare glyph in a menu-icon slot ({slot} px) at the top, with no drag zone ({btn})")
         m = wins[0] if wins else None
         check(m is not None and (m["sx"], m["sy"]) == (60, 220), "meter at its default position")
-        check(m is not None and m["drag"] == (0, 0, 0, 0),
-              f"the meter is locked in place: no drag zone outside edit mode ({m and m['drag']})")
+        # Outside edit mode a window drags by its title bar (Drag windows is on for a new install):
+        # a strip along the top of the window, not the whole of it.
+        dx, dy, dw, dh = m["drag"] if m else (0, 0, 0, 0)
+        check(m is not None and dw > 0 and 0 < dh < m["atlas"][3] and dx + dw <= m["atlas"][2] and dy + dh <= m["atlas"][3],
+              f"outside edit mode the meter drags by its title bar only ({m and m['drag']} in {m and m['atlas'][2:]})")
         check(m is not None and m["radius"] == 10 and m["blur"] == 1,
               f"the meter asks for Midnight's corners and soft blur ({m and (m['radius'], m['blur'])})")
         composite(shm, os.path.join(d, "1-default.png"))
@@ -1477,24 +1483,23 @@ def main():
         check(ok, "clicking the axidps button opens the hub")
         hub = win("hub")
         if hub:
-            check(hub["flags"] & 2 and hub["sx"] == (SCREEN_W - 760) // 2 and hub["blur"] >= 2,
+            check(hub["flags"] & 2 and abs(hub["sx"] - (SCREEN_W - hub["atlas"][2]) // 2) <= 1 and hub["blur"] >= 2,
                   f"the hub is a modal, centred, blurred window ({hub['sx']},{hub['sy']} flags {hub['flags']})")
-            # Windows tab, second row, third card: Timeline (the bundled plugins' windows follow the
-            # built-in tables in list order: Fight, Healing, Timeline).
-            click(hub, 640, 240)
-            ok = run(5, lambda: win("timeline") is not None)
-            check(ok, "a hub card opens the Timeline window")
+            # Windows page: the Hidden list's first row is Support; its switch opens the window.
+            click(hub, 881, 629)
+            ok = run(5, lambda: win("support") is not None)
+            check(ok, "a switch in the hub's Windows list opens the Support window")
             composite(shm, os.path.join(d, "1b-hub.png"))
             click(win("hub"), 95, 150)  # nav: Appearance
             run(1)
-            click(win("hub"), 700, 140)  # first row, fourth theme card: Ember
+            click(win("hub"), 637, 375)  # first row, fourth theme card: Ember
             run(5, lambda: saved_ui().get("theme") == "ember")
             check(saved_ui().get("theme") == "ember", f"a theme card picks a theme, saved in ui.json ({saved_ui().get('theme')})")
             composite(shm, os.path.join(d, "1c-appearance.png"))
-            click(win("hub"), 95, 184)  # nav: Settings
+            click(win("hub"), 95, 425)  # nav: Combat & logs
             run(1)
-            composite(shm, os.path.join(d, "1d-settings.png"))
-            click(win("hub"), 725, 385)  # Share healing with my squad (third Combat row): off
+            composite(shm, os.path.join(d, "1d-combat.png"))
+            click(win("hub"), 904, 232)  # Share healing and condi damage (third row): off
             run(5, lambda: saved_ui().get("core", {}).get("relay") is False)
             check(saved_ui().get("core", {}).get("relay") is False,
                   f"the relay toggle saves core.relay=false ({saved_ui().get('core')})")
@@ -1505,33 +1510,36 @@ def main():
             run(5, lambda: win("hub") is not None)
             hub = win("hub")
             if hub:
-                click(hub, 95, 449)  # Arrange windows
+                click(hub, 873, 27)  # the Arrange button in the hub's header
                 ok = run(5, lambda: shm.table()[2] % 2 == 1 and win("hub") is None)
-                check(ok, f"Arrange windows asks for edit mode and closes the hub (edit_seq {shm.table()[2]})")
+                check(ok, f"Arrange asks for edit mode and closes the hub (edit_seq {shm.table()[2]})")
 
         shm.put("<I", EDIT, 1)
         ok = run(5, lambda: any(w["name"] == "layout" for w in shm.table()[3]))
-        check(ok, "edit mode shows the Layout window")
+        check(ok, "edit mode shows the Moving windows bar")
         lay = next((w for w in shm.table()[3] if w["name"] == "layout"), None)
-        check(lay is not None and lay["flags"] == 1, "Layout window is interactive in edit mode")
+        check(lay is not None and lay["flags"] == 1, "the Moving windows bar is interactive in edit mode")
         if lay:
-            click(lay, 40, 155)  # the second toggle row: Support
-            ok = run(5, lambda: any(w["name"] == "support" for w in shm.table()[3]))
-            check(ok, "clicking a Layout toggle opens the Support window")
+            click(lay, 425, 20)  # More: the window list, one row per window (Meter, Support, Defense...)
+            run(1)
+            click(win("layout"), 29, 114)  # the third row: Defense
+            ok = run(5, lambda: any(w["name"] == "defense" for w in shm.table()[3]))
+            check(ok, "clicking a switch in the bar's More list opens the Defense window")
             check(any(w["name"] == "meter" for w in shm.table()[3]), "the meter stays open")
         composite(shm, os.path.join(d, "2-edit.png"), dim=True)
         lay = next((w for w in shm.table()[3] if w["name"] == "layout"), None)  # atlas moved
         if lay:
-            click(lay, lay["atlas"][2] - 36, lay["atlas"][3] - 24)  # Done
+            click(lay, lay["atlas"][2] - 36, 20)  # Done (in the bar's top row, which More grows below)
             ok = run(5, lambda: shm.table()[2] % 2 == 0 and shm.table()[2] > 0)
             check(ok, f"Done asks to leave edit mode (edit_seq {shm.table()[2]})")
         shm.put("<I", EDIT, 0)
         ok = run(5, lambda: not any(w["name"] == "layout" for w in shm.table()[3]))
-        check(ok, "leaving edit mode hides the Layout window")
+        check(ok, "leaving edit mode hides the Moving windows bar")
         composite(shm, os.path.join(d, "3-after.png"))
-        run(5, lambda: saved_ui().get("open", {}).get("support") is True)
+        run(5, lambda: saved_ui().get("open", {}).get("defense") is True)
         saved = saved_ui()
-        check(saved.get("open", {}).get("support") is True, "ui.json saved the open windows")
+        check(saved.get("open", {}).get("support") is True and saved.get("open", {}).get("defense") is True,
+              f"ui.json saved the open windows ({saved.get('open')})")
         log = open(os.path.join(d, "host.log"), encoding="utf-8", errors="replace").read()
         check("forged" not in json.dumps(saved_ui()),
               "forged untokened/wrong-token console messages did not reach ui.json")
