@@ -330,6 +330,7 @@ const ui = {
   combat: false,       // the player is in combat (the game feed): the first-run intro waits
   inWorld: false,      // the player is in the world (the game feed)
   cleared: false,      // Clear fight (hub): blank until the next fight starts
+  footMore: false,     // Which totals (hub): every stat listed, not just the window's own
   screen: [2560, 1440],
   hubMoved: null,      // where the hub was dragged to (this session; null = centred), and when
   hubMovedAt: 0,
@@ -2054,7 +2055,7 @@ function tableWindow(def) {
       const empty = w.body.querySelector(".empty");
       empty.style.display = shown.length || fullOn(w) ? "none" : "block";
       empty.textContent = emptyText();
-      w.body.querySelector(".sum").textContent = ps.length ? footText(w, ps, (p, key) => p[key], () => def.sum(ps, cols)) : "";
+      w.body.querySelector(".sum").textContent = ps.length ? footText(w, ps, (p, key) => axidpsCustom.statValue(p, key, 0, true), () => def.sum(ps, cols)) : "";
       w.body.querySelector(".scroll").textContent = ps.length > rows
         ? `${w.offset + 1}-${Math.min(ps.length, w.offset + rows)} of ${ps.length} (wheel)` : "";
       if (def.note) {
@@ -4523,10 +4524,18 @@ function widthAct(x, how) {
 // A window with player rows (a table, or a custom table or bars): rank numbers, blank rows and
 // footer totals apply to it.
 const rowsWin = w => !!(w.def.table || (w.def.custom && w.def.spec && (w.def.spec.look === "table" || w.def.spec.look === "bars")));
-// The stats its footer can total: the tracked ones (not boons).
-function footChoices(w) {
+// A stat a footer can total: a tracked one (not a pair or a boon).
+const footable = k => !!STATS[k] && !STATS[k].pair && !/^boon/.test(STATS[k].kind || "");
+// The footer totals offered first: players and the window's own stats.
+function footOwn(w) {
   const keys = w.def.custom ? w.def.spec.stats.map(s => s.key) : colsOf(w);
-  return [FOOT_PLAYERS].concat([...new Set(keys)].filter(k => STATS[k] && !STATS[k].pair && !/^boon/.test(STATS[k].kind || "")));
+  return [FOOT_PLAYERS].concat([...new Set(keys)].filter(footable));
+}
+// Every total its footer can show, in order: its own, then any other stat (a total needn't be a
+// column, so the footer can carry what the rows leave out).
+function footChoices(w) {
+  const own = footOwn(w);
+  return own.concat(Object.keys(STATS).filter(k => footable(k) && !own.includes(k)));
 }
 // The footer parts a window shows now (its pick, else its own text's: players and its stats).
 const footNow = w => winSet(w).footKeys || null;
@@ -4562,8 +4571,13 @@ function displayParts(x) {
     out.main += toggleHtml('data-ws="share"', "Damage % share", "Adds each player's share, as 1.2M (9%).", shareOn(x));
   if (hasFoot && footOn(x) && rowsWin(x) && !(x.def.custom && x.def.spec.rows === "boons")) {
     const pick = footNow(x);
-    out.adv += `<div class="opt chips"><div>Which totals<small>${pick ? "Pick up to 4." : "Its usual totals until you pick."}</small></div><div class="chipset">` +
-      footChoices(x).map(k => chip(`data-fk="${esc(k)}"`, k === FOOT_PLAYERS ? "Players" : STATS[k].name || STATS[k].label, !!pick && pick.includes(k))).join("") +
+    // Its own stats and any picked one; the rest under More stats.
+    const own = footOwn(x), all = footChoices(x);
+    const shown = ui.footMore ? all : all.filter(k => own.includes(k) || (!!pick && pick.includes(k)));
+    out.adv += `<div class="opt chips"><div>Which totals<small>${pick ? "Pick up to 4. A total needn't be a column." : "Its usual totals until you pick."}</small></div><div class="chipset">` +
+      shown.map(k => chip(`data-fk="${esc(k)}"`, k === FOOT_PLAYERS ? "Players" : STATS[k].name || STATS[k].label, !!pick && pick.includes(k))).join("") +
+      (shown.length < all.length || ui.footMore ? chip('data-fkmore="1"', ui.footMore ? "Fewer" : "More stats", false,
+        ui.footMore ? "only this window's stats" : "totals for stats the window doesn't show", false) : "") +
       (pick ? chip('data-fk=""', "Usual", false, "back to its usual totals", false) : "") + `</div></div>`;
   }
   const c = compactOf(x), own = !!winSet(x).compact;
@@ -6469,6 +6483,7 @@ const hub = defineWindow({
         }
         return;
       }
+      if (t.closest("[data-fkmore]")) { ui.footMore = !ui.footMore; renderAll(); return; }
       const fk = t.closest("[data-fk]");
       if (fk) {
         const k = fk.dataset.fk, cur = footNow(x) || [];

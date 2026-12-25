@@ -125,7 +125,8 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   of your own with the same columns.
 - **Advanced**: **Show fight state** (the footer light and fight time, or the title bar text; see
   [Fight state](#titles)), **Which totals** the footer shows (a check marks each one picked, up
-  to 4), and **Compact title bar**, **Compact footer** and **Compact rows**, which follow
+  to 4; **More stats** lists stats the window has no column for, so the footer can total what
+  the rows leave out), and **Compact title bar**, **Compact footer** and **Compact rows**, which follow
   Compact on Appearance until you change one here.
 - A plugin's window has **Title bar**, **See-through background** and **Grows**, and a link to the
   plugin's page for what the plugin itself does.
