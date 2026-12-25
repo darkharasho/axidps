@@ -803,10 +803,13 @@ impl Processor {
     /// settings keep (a player, or an NPC or gadget whose setting is on; unknown agents count).
     fn counts_hit(&self, src: u32, dst: u32) -> bool {
         let (s, d) = (self.owner_of(src), self.owner_of(dst));
+        // An agent the game never introduced isn't anything we fight: its strikes (empty
+        // defiance-bar hits on the squad, every 10-20 s) would hold a fight open for good.
         let kept = |id: u32| match self.registry.agent(id).map(|a| a.kind) {
             Some(AgentKind::Gadget) => self.counting.wvw_gadgets,
             Some(AgentKind::Npc) => self.counting.wvw_npcs,
-            _ => true,
+            Some(AgentKind::Player) => true,
+            Some(AgentKind::Unknown) | None => false,
         };
         let (ss, ds) = (self.squad(s), self.squad(d));
         (ss && !ds && kept(d)) || (ds && !ss && kept(s))
@@ -2310,6 +2313,37 @@ mod tests {
         assert_eq!(fight.end_reason.unwrap().as_str(), "no_enemies");
         assert!(fight.events.iter().all(|&(t, _)| t <= 12_000));
         assert!(!p.recording() || p.fight_start_ms() > Some(12_000));
+    }
+
+    /// 2026-12-20 (Larvy): a WvW fight stayed "in combat" for minutes after the squad wiped and
+    /// waypointed. The only hits left were empty defiance-bar strikes (result 10, value 0) on
+    /// squad members from an agent the game never introduced, every 10-20 s; an unknown agent
+    /// counted like a guard, so the enemies never "stopped". Only known guards, siege and players
+    /// keep a fight going.
+    #[test]
+    fn hits_from_unknown_agents_dont_keep_the_fight_going() {
+        let mut p = wvw_min(0, 9, 1);
+        p.set_counting(Counting::SETTINGS_DEFAULT);
+        p.set_enemy_gap_ms(20_000);
+        p.push(0, &combat(1, true));
+        let mut out = None;
+        for t in (1000..=12_000).step_by(1000) {
+            out = out.or(p.push(t, &strike(1, 100)));
+        }
+        for t in (14_000..=60_000).step_by(10_000) {
+            let breakbar = Event::Strike {
+                src: 11_201,
+                dst: 2,
+                skill: 23_276,
+                value: 0,
+                overstack: 0,
+                result: 10,
+            };
+            out = out.or(p.push(t, &breakbar));
+        }
+        let (fight, _) = ended(out);
+        assert_eq!(fight.end_reason, Some(EndReason::NoEnemies));
+        assert_eq!(fight.end_ms, 12_000);
     }
 
     /// With guards counted, fighting them is part of the fight and keeps it going.
