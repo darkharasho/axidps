@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.11 — December 25, 2026
+
+WvW fights end when the enemies stop again, and footer totals can show any stat.
+
+## New
+
+- **Footer totals for any stat.** In a window's settings under Advanced, **Which totals** now has **More stats**, so the footer can total stats the window has no column for, like downs, kills and deaths in a damage table. A total you picked stays listed after its column is removed. (#210)
+
+## Fixed
+
+- **WvW fights that never ended.** After a squad wiped and ran back, the meter could stay "in combat" for minutes, and fights didn't end when the enemies stopped. Empty hits from something the game never named kept counting as fighting. Now only players, and guards or siege if you count them, keep a fight going. (#211)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.10 — December 24, 2026
 
 Pets and minions now count for their owner's cleanses and strips.
