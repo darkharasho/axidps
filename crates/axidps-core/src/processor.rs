@@ -800,14 +800,15 @@ impl Processor {
     }
 
     /// A hit from `src` on `dst` counts: it's between the squad and something the counting
-    /// settings keep (a player, or an NPC or gadget whose setting is on; unknown agents count).
+    /// settings keep (a player, or an NPC or gadget whose setting is on; never a critter or an
+    /// unknown agent).
     fn counts_hit(&self, src: u32, dst: u32) -> bool {
         let (s, d) = (self.owner_of(src), self.owner_of(dst));
         // An agent the game never introduced isn't anything we fight: its strikes (empty
         // defiance-bar hits on the squad, every 10-20 s) would hold a fight open for good.
         let kept = |id: u32| match self.registry.agent(id).map(|a| a.kind) {
             Some(AgentKind::Gadget) => self.counting.wvw_gadgets,
-            Some(AgentKind::Npc) => self.counting.wvw_npcs,
+            Some(AgentKind::Npc) => self.counting.wvw_npcs && !self.registry.is_critter(id),
             Some(AgentKind::Player) => true,
             Some(AgentKind::Unknown) | None => false,
         };
@@ -2353,6 +2354,19 @@ mod tests {
         p.set_enemy_gap_ms(20_000);
         assert!(enemies_then_guard(&mut p, 40_000).is_none());
         assert_eq!(p.fight_start_ms(), Some(0));
+    }
+
+    /// With guards counted, a critter (1 max health) still isn't one: hitting it keeps no fight
+    /// going.
+    #[test]
+    fn critters_dont_keep_the_fight_going() {
+        let mut p = wvw_min(0, 9, 1);
+        p.set_enemy_gap_ms(20_000);
+        p.push(0, &other(200, AgentKind::Npc, 3));
+        p.push(0, &Event::Health { id: 200, pct_x100: 10_000, max: 1 });
+        let (fight, _) = ended(enemies_then_guard(&mut p, 40_000));
+        assert_eq!(fight.end_ms, 12_000);
+        assert_eq!(fight.end_reason, Some(EndReason::NoEnemies));
     }
 
     /// 0 turns it off: the squad still in combat keeps the fight going, as before.

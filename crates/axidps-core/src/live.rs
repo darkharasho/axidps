@@ -829,7 +829,7 @@ impl LiveStats {
         self.counting = c;
     }
 
-    /// The counting settings leave `ev` out: a strike or condition tick on a WvW gadget or
+    /// The meter leaves `ev` out: a strike or condition tick on a critter, or on a WvW gadget or
     /// NPC that is switched off.
     fn skips(&self, reg: &Registry, ev: &Event) -> bool {
         match *ev {
@@ -849,8 +849,18 @@ impl LiveStats {
         }
     }
 
-    /// Damage to `dst` is left out by the counting settings (see [`LiveStats::skips`]).
+    /// Damage to `dst` is left out: a critter, or by the counting settings (see
+    /// [`LiveStats::skips`]).
     fn skips_target(&self, reg: &Registry, dst: u32) -> bool {
+        // Boss targets and what players own always go by their own rules below.
+        if reg.is_critter(dst)
+            && self.owner(dst) == dst
+            && !self
+                .boss
+                .is_some_and(|e| self.is_boss_target(reg, e, dst, true))
+        {
+            return true;
+        }
         if let Some(e) = self.boss {
             // A boss log counts damage to the boss only, once the squad has hit it. Damage
             // counted before that first hit stays counted. Only NPCs and gadgets that aren't
@@ -3531,6 +3541,32 @@ mod tests {
             wvw_npcs: false,
         });
         assert!(!l.skips(&r, &strike(1, 60, 500, 0)));
+    }
+
+    /// 2026-12-26 (Larvy): a phantasm hit a mosquito for 380,522, a third of the player's damage.
+    /// Critters have 1 max health and next to no armor, so damage to them never counts, with
+    /// every setting on and outside WvW too.
+    #[test]
+    fn damage_to_critters_never_counts() {
+        let mut r = world();
+        let mut l = LiveStats::new();
+        l.set_counting(Counting::default());
+        let hit = strike(1, NPC, 380_522, 1);
+        let tick = Event::BuffDamage { src: 1, dst: NPC, buff: 736, value: 900, barrier: 0, stacks: 1 };
+        for wvw in [false, true] {
+            l.wvw = wvw;
+            r.apply(0, &Event::Health { id: NPC, pct_x100: 10_000, max: 15_000 });
+            assert!(!l.skips(&r, &hit), "a guard counts");
+            r.apply(0, &Event::Health { id: NPC, pct_x100: 10_000, max: 1 });
+            assert!(l.skips(&r, &hit));
+            assert!(l.skips(&r, &tick));
+        }
+        // A player is never a critter, whatever health was read.
+        r.apply(0, &Event::Health { id: ENEMY, pct_x100: 10_000, max: 1 });
+        assert!(!l.skips(&r, &strike(1, ENEMY, 500, 0)));
+        // Nor is what a player owns.
+        l.set_master(NPC, ENEMY);
+        assert!(!l.skips(&r, &hit));
     }
 
     /// In WvW and PvP, downs and kills count on enemy players only, as the logs count them:
