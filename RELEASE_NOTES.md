@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.13 — December 26, 2026
+
+See how many times each Marketplace item has been downloaded.
+
+## New
+
+- **Download counts in the Marketplace.** Every plugin, cursor pack and theme shows its download count under its button, and beside the trust label on its own page. Updates count as downloads too, and the counts refresh once a day. (#200)
+
+## Fixed
+
+- **Plugin pages cut off in the hub.** A plugin's page in the hub could open too wide, so text didn't wrap and buttons on the right were hidden. (#181)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.12 — December 26, 2026
 
 Hitting a critter no longer blows up your damage.
