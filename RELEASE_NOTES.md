@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.12 — December 26, 2026
+
+Hitting a critter no longer blows up your damage.
+
+## Fixed
+
+- **Huge hits on critters.** With **WvW guards and NPCs** on, a hit on a mosquito could add hundreds of thousands to your damage. In one fight a single hit counted for 380k, a third of the player's total. Damage to critters no longer counts in the meter, on any map, and hitting one doesn't keep a WvW fight going. Guards, lords and other NPCs count as before. Fights saved before this update keep their old numbers. (#213)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.11 — December 25, 2026
 
 WvW fights end when the enemies stop again, and footer totals can show any stat.
