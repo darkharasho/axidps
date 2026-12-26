@@ -228,16 +228,22 @@ impl CombatFeed {
                 dst,
                 buff,
             ),
+            // `sender`: the sharer who relayed this copy (each sharer relays the heals it gives
+            // and receives, so one heal can come once per sharer); `downed`: the target as the
+            // sender saw it.
             Event::RelayHeal {
+                sender,
                 src,
                 dst,
                 skill,
                 value,
                 barrier,
+                downed,
                 ..
             } => (
                 json!({"type": "heal", "src": src, "dst": dst, "skill": skill,
-                       "value": value, "barrier": barrier, "relayed": true}),
+                       "value": value, "barrier": barrier, "relayed": true,
+                       "sender": sender, "downed": downed}),
                 src,
                 dst,
                 skill,
@@ -594,6 +600,9 @@ mod tests {
         );
         let e = &f.events[0].row;
         assert_eq!((e["type"].as_str(), e["relayed"].as_bool()), (Some("heal"), Some(true)));
+        // Who relayed this copy, and whether they saw the target downed: every sharer relays the
+        // heals it gives and receives, so a heal can come once per sharer.
+        assert_eq!((e["sender"].as_u64(), e["downed"].as_bool()), (Some(4), Some(false)));
     }
 
     #[test]

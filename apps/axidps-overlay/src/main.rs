@@ -14,6 +14,7 @@
 mod addons;
 mod atlas;
 mod files;
+mod gc;
 use axidps_plugins::manifest::Manifest;
 mod github;
 mod gw2api;
@@ -1032,6 +1033,15 @@ impl WebViewDelegate for Delegate {
     }
 }
 
+/// The garbage collection page's webview (gc.rs): nothing to hear from it but a crash.
+struct GcDelegate;
+
+impl WebViewDelegate for GcDelegate {
+    fn notify_crashed(&self, _webview: WebView, reason: String, _backtrace: Option<String>) {
+        println!("gc page crashed: {}", axidps_plugins::logline::clean(&reason));
+    }
+}
+
 /// Servo-wide events: the developer-tools server (`--devtools`, developer mode).
 struct HostDelegate {
     state: Arc<scheme::PluginState>,
@@ -1094,6 +1104,8 @@ struct Running {
     servo: Servo,
     ctx: Ctx,
     webview: WebView,
+    /// The hidden privileged page the host collects garbage through (gc.rs).
+    gc_view: WebView,
     delegate: Rc<Delegate>,
     /// Frames read back without waiting on the GPU (made on the first frame).
     readback: RefCell<Option<Readback>>,
@@ -1274,6 +1286,11 @@ struct App {
     /// fails, or by AXIDPS_SYNC_READBACK=1.
     sync_readback: bool,
     last_report: Instant,
+    /// `AXIDPS_MEM_REPORT=<folder>`: write Servo's memory report there as `mem-<n>.json` every
+    /// 30 s (tools/overlay-soak.py reads them). Off unless set.
+    mem_report: Option<(PathBuf, u32, Instant)>,
+    /// A full garbage collection this often (gc.rs), and when the last one was asked for.
+    gc: Option<(Duration, Instant)>,
     /// Saved layout and page settings.
     ui_path: PathBuf,
     /// The page has been given its saved state.
@@ -1549,6 +1566,9 @@ impl App {
                 scheme::PluginScheme::new(self.plugins.state.clone(), self.sdk.clone()),
             )
             .map_err(|e| anyhow!("register {}: {e:?}", scheme::SCHEME))?;
+        protocols
+            .register(gc::SCHEME, gc::GcScheme)
+            .map_err(|e| anyhow!("register {}: {e:?}", gc::SCHEME))?;
         let servo = ServoBuilder::default()
             .preferences(prefs)
             .protocol_registry(protocols)
@@ -1562,14 +1582,21 @@ impl App {
             state: self.plugins.state.clone(),
             ..Default::default()
         });
-        let webview = WebViewBuilder::new(&servo, rc)
+        let webview = WebViewBuilder::new(&servo, rc.clone())
             .url(self.url.clone())
             .delegate(delegate.clone())
             .build();
+        // Hidden at once: a shown webview would be drawn over the overlay's frame.
+        let gc_view = WebViewBuilder::new(&servo, rc)
+            .url(Url::parse(gc::URL)?)
+            .delegate(Rc::new(GcDelegate))
+            .build();
+        gc_view.hide();
         Ok(Running {
             servo,
             ctx,
             webview,
+            gc_view,
             delegate,
             readback: RefCell::new(None),
         })
@@ -1593,7 +1620,10 @@ impl App {
         }
         self.active = active;
         if !active {
-            println!("game gone; exiting");
+            println!(
+                "game gone; exiting (heartbeat {hb}, unchanged for {:.1} s)",
+                self.dll_hb.1.elapsed().as_secs_f32()
+            );
             // systemd (or the app's supervisor) restarts us.
             exit_now(0)
         }
@@ -2454,6 +2484,36 @@ impl App {
         }
 
         st.servo.spin_event_loop();
+        if let Some((dir, n, at)) = self.mem_report.as_mut()
+            && at.elapsed() >= Duration::from_secs(30)
+        {
+            *at = Instant::now();
+            *n += 1;
+            let path = dir.join(format!("mem-{n}.json"));
+            type Report = servo::profile_traits::mem::MemoryReportResult;
+            let cb = servo_base::generic_channel::GenericCallback::new(
+                move |r: Result<Report, _>| match r.map(|r| serde_json::to_vec(&r)) {
+                    Ok(Ok(b)) => {
+                        let _ = std::fs::write(&path, b);
+                    }
+                    _ => println!("memory report {} failed", path.display()),
+                },
+            );
+            match cb {
+                Ok(cb) => st.servo.create_memory_report(cb),
+                Err(e) => println!("memory report: {e:?}"),
+            }
+        }
+        if let Some((every, at)) = self.gc.as_mut()
+            && at.elapsed() >= *every
+        {
+            *at = Instant::now();
+            st.gc_view.evaluate_javascript(gc::COLLECT, |r| {
+                if let Err(e) = r {
+                    println!("gc: {e:?}");
+                }
+            });
+        }
         let mut rb = st.readback.borrow_mut();
         if !self.active {
             if let Some(r) = rb.as_mut() {
@@ -2856,6 +2916,9 @@ fn main() -> anyhow::Result<()> {
         stats: Stats::default(),
         sync_readback: std::env::var_os("AXIDPS_SYNC_READBACK").is_some_and(|v| v == "1"),
         last_report: Instant::now(),
+        mem_report: std::env::var_os("AXIDPS_MEM_REPORT")
+            .map(|d| (PathBuf::from(d), 0, Instant::now())),
+        gc: gc::every().map(|d| (d, Instant::now())),
         ui_path: ui,
         restored: false,
         told: None,

@@ -44,11 +44,12 @@ Each player row:
 | `down_contrib` | Down contribution: damage that led to enemy downs. |
 | `deaths`, `downed` | Times died and times downed. |
 | `taken` | Damage taken. |
-| `strips`, `cleanses`, `cleanses_self` | Boons stripped from enemies; conditions cleansed from squad mates; conditions cleansed from oneself. Each counts one per removal, however many stacks it took, as Elite Insights and axilog do; a pet's removals are not its master's. |
-| `strips_npc`, `cleanses_npc` | The strips and cleanses the player's pets and minions made, counted the same way and credited to the master apart from `strips` and `cleanses` (the arcdps meter's "from npcs"). |
+| `strips`, `cleanses`, `cleanses_self` | Boons stripped from enemies; conditions cleansed from squad mates; conditions cleansed from oneself. Each counts one per removal, however many stacks it took, as Elite Insights and axilog do. A pet's or minion's removals count for its master (Elite Insights 3.32 and later); a pet cleansing its master is the master's self-cleanse. |
+| `strips_npc`, `cleanses_npc` | The strips and cleanses the player's pets and minions made, counted the same way (the arcdps meter's "from npcs"). They overlap `strips`, `cleanses` and `cleanses_self`, which already include them; only a pet cleansing itself is here alone. |
 | `cc` | Crowd control the player landed on others (stuns, knockdowns, pulls, fears and the like), one per hit. |
 | `breakbar` | Defiance bar (breakbar) damage the player did, with one decimal. |
 | `blocked`, `evaded`, `missed`, `invulned`, `interrupted` | Strikes on the player, from anyone, that were blocked, evaded, missed (the attacker was blinded) or hit invulnerability, and times the player was interrupted, as Elite Insights counts defenses. |
+| `mitigated` | Strikes on the player that were blocked, evaded or hit invulnerability: `blocked` + `evaded` + `invulned`. |
 | `healing`, `barrier`, `hps` | Healing and barrier given, and both per second. |
 | `bps` | Barrier given per second. |
 | `healing_in`, `barrier_in` | Healing and barrier received. |
@@ -91,7 +92,11 @@ handler get batches, so a plugin's other windows don't pay for them.
 Each event has `seq` (numbers every event in order, starting again at 1 when axidps core
 restarts), `t` (core time in ms: only differences mean anything), `type`, `src` and `dst`
 (agent ids; `0` = none), and by type (`condi` and `heal` also have `relayed: true` when a squad
-mate sent them over the relay):
+mate sent them over the relay). A relayed `heal` also has `sender`, the agent id of the squad mate
+who sent that copy, and `downed`, whether they saw `dst` downed when it landed. Each sharing squad
+mate relays the heals they give and the heals they receive, so one heal can arrive several times:
+locally and once per sharer it involves. To count each heal once, take the healer's own copy
+(`sender` is `src`, or `src`'s `master`). axidps 1.7.9 or later.
 
 | `type` | Fields | |
 | --- | --- | --- |

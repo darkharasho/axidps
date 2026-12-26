@@ -125,7 +125,8 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   of your own with the same columns.
 - **Advanced**: **Show fight state** (the footer light and fight time, or the title bar text; see
   [Fight state](#titles)), **Which totals** the footer shows (a check marks each one picked, up
-  to 4), and **Compact title bar**, **Compact footer** and **Compact rows**, which follow
+  to 4; **More stats** lists stats the window has no column for, so the footer can total what
+  the rows leave out), and **Compact title bar**, **Compact footer** and **Compact rows**, which follow
   Compact on Appearance until you change one here.
 - A plugin's window has **Title bar**, **See-through background** and **Grows**, and a link to the
   plugin's page for what the plugin itself does.
@@ -330,7 +331,7 @@ shared by all profiles. The **Profiles** page lists them.
 | Setting | What it does |
 | --- | --- |
 | WvW siege, gates and walls | Damage to gadgets in WvW and Armistice Bastion shows in the meter. Off: a fight with only gadgets in it saves no log, and siege fire doesn't count as fighting. Off by default. |
-| WvW guards and NPCs | Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log, and fighting guards doesn't count as fighting. Off by default. |
+| WvW guards and NPCs | Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log, and fighting guards doesn't count as fighting. Off by default. Critters (rabbits, mosquitoes and the like) never count, here or on any other map. |
 | Share healing and condi damage | See [Healing and sharing](healing.md). On by default. |
 | Keep a fight going (Fights) | 0 to 30 s (default 5). After the squad leaves combat, a fight waits this long for it to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
 | Enemies for a log (WvW fights) | Off, or 1 to 50 (default off). On a WvW map, a fight in which your squad fought fewer enemy players than this saves no log; the meter still shows it. See [Logs](logs.md#when-a-fight-starts-and-ends). |

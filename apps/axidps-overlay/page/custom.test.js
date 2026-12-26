@@ -4,10 +4,13 @@ const C = require("./custom.js");
 const { filterWho, computeRows, statValue, normalizeSpec, normalizeAll, migrateTables, specFromBuiltin, blankSpec } = C;
 
 test("catalog shape", () => {
-  // 28 fight stats, 5 pairs, 13 boons x 4 measures, and the boons windows' 4 measures.
-  assert.strictEqual(Object.keys(C.STATS).length, 28 + 5 + 52 + 4);
-  assert.strictEqual(C.BASE_KEYS.length, 25 + 52);
-  assert.strictEqual(C.FIGHT_KEYS.length, 25);
+  // 29 fight stats, 5 pairs, 13 boons x 4 measures, and the boons windows' 4 measures.
+  assert.strictEqual(Object.keys(C.STATS).length, 29 + 5 + 52 + 4);
+  assert.strictEqual(C.BASE_KEYS.length, 26 + 52);
+  assert.strictEqual(C.FIGHT_KEYS.length, 26);
+  assert.strictEqual(C.STATS.mitigated.name, "Mitigation");
+  assert.strictEqual(C.STATS.mitigated.head, "Mit");
+  assert.strictEqual(C.STATS.mitigated.count, true);
   assert.strictEqual(C.STATS.strips_npc.head, "PStr");
   assert.strictEqual(C.STATS.cleanses_npc.name, "Pet and minion cleanses");
   assert.ok(!C.BASE_KEYS.includes("dps") && !C.BASE_KEYS.includes("hps"));
@@ -1216,4 +1219,21 @@ test("columns: moved and resized only in Arrange, in every table, kept per windo
   assert.match(ui, /setWin\(w, \{order: order\.join\(\) === usual\.join\(\) \? undefined : order\}\)/);
   assert.match(ui, /setWin\(w, \{order: undefined, widths: undefined\}\)/);
   assert.match(ui, /data-ws="resetcols"/);
+});
+
+test("mitigation falls back to the sum on old saves", () => {
+  assert.strictEqual(statValue({ blocked: 2, evaded: 3, invulned: 1 }, "mitigated", 10, true), 6);
+  assert.strictEqual(statValue({ mitigated: 9, blocked: 1 }, "mitigated", 10, true), 9);
+  assert.strictEqual(C.baseValue({ blocked: 2, evaded: 3, invulned: 1, missed: 5 }, "mitigated"), 6);
+  assert.strictEqual(C.baseValue({}, "mitigated"), 0);
+});
+test("history keeps mitigation for old saves", () => {
+  const h = createHistory();
+  fightTo(h, 30000, ms => [{ name: "A", blocked: ms / 1000, evaded: ms / 1000, invulned: 0 }]);
+  assert.strictEqual(byName(h.view("last:10"), "A").mitigated, 20);
+});
+test("total row adds up mitigation from old saves", () => {
+  const spec = normalizeSpec({ rows: "total", stats: [{ key: "mitigated" }] }, "c1");
+  const r = computeRows(spec, { players: [{ name: "a", blocked: 2, evaded: 1 }, { name: "b", invulned: 4 }], seconds: 1, live: true }, String, 10);
+  assert.strictEqual(statValue(r.rows[0].p, "mitigated", 1, true), 7);
 });

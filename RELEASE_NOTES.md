@@ -3,6 +3,122 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.12 — December 26, 2026
+
+Hitting a critter no longer blows up your damage.
+
+## Fixed
+
+- **Huge hits on critters.** With **WvW guards and NPCs** on, a hit on a mosquito could add hundreds of thousands to your damage. In one fight a single hit counted for 380k, a third of the player's total. Damage to critters no longer counts in the meter, on any map, and hitting one doesn't keep a WvW fight going. Guards, lords and other NPCs count as before. Fights saved before this update keep their old numbers. (#213)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.11 — December 25, 2026
+
+WvW fights end when the enemies stop again, and footer totals can show any stat.
+
+## New
+
+- **Footer totals for any stat.** In a window's settings under Advanced, **Which totals** now has **More stats**, so the footer can total stats the window has no column for, like downs, kills and deaths in a damage table. A total you picked stays listed after its column is removed. (#210)
+
+## Fixed
+
+- **WvW fights that never ended.** After a squad wiped and ran back, the meter could stay "in combat" for minutes, and fights didn't end when the enemies stopped. Empty hits from something the game never named kept counting as fighting. Now only players, and guards or siege if you count them, keep a fight going. (#211)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.10 — December 24, 2026
+
+Pets and minions now count for their owner's cleanses and strips.
+
+## Changed
+
+- **Pet and minion cleanses and strips.** Cleanses and boon strips done by pets, spirits and other minions now count for the player who owns them, the same as Elite Insights 3.32 and later. A Druid's Frost Spirit and bear add to the Druid's cleanses, and a pet cleansing its owner counts as the owner's self-cleanse. The live meter and saved fights count them the same way. **Pet cl** and **Pet str** still show the arcdps meter's "from npcs" numbers, which are now mostly included in **Cleanses** and **Strips**, so don't add them together. (#207, #208)
+- **For plugin authors:** `cleanses`, `cleanses_self` and `strips` in the fight feeds now include pets' and minions' removals; `cleanses_npc` and `strips_npc` overlap them.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.9 — December 23, 2026
+
+A Mitigation column for support players, and what plugins need to count downed healing.
+
+## New
+
+- **Mitigation column.** Add **Mitigation** to any table from its column picker: strikes on the player that were blocked, evaded or hit invulnerability, added up in one number. It works for past fights too. (#206)
+- **For plugin authors.** Relayed `heal` events in the combat feed now carry `sender` (who relayed that copy) and `downed` (whether they saw the target downed). Each heal-sharing squad mate relays the heals they give and receive, so take the healer's own copy to count a heal once. (#206)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.8 — December 22, 2026
+
+AxiDPS shows up in game right away again for players with leftover Nexus files.
+
+## Fixed
+
+- **Overlay took minutes to appear.** If your game folder still had `addons\ArcDPS.dll` from an old Nexus install, AxiDPS waited three minutes at every launch for Nexus to load it before starting the overlay, and the tray could warn that AxiDPS wasn't loaded. It now waits only when Nexus is actually running, so the overlay is there in seconds. (#205)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.7 — December 20, 2026
+
+In WvW and PvP, the meter's downs and kills match arcdps again.
+
+## Fixed
+
+- **Too many kills in WvW and PvP.** The meter counted every enemy clone, pet, minion and guard that died as a kill, so kills ran far above arcdps and could even top downs. Downs and kills now count enemy players only, as your logs already did. (#204)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.6 — December 20, 2026
+
+AxiDPS uses much less memory in long sessions with plugins on.
+
+## Fixed
+
+- **Memory keeps climbing with plugins on.** Plugins that redraw every second or read combat events left old data behind that was never cleared, so AxiDPS could grow past 1.2 GB in half an hour of fights. It now clears it every minute and stays around the same size all session: about half as much after 30 minutes. Plugins don't need to change anything. (#203)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.5 — December 20, 2026
+
+Healing from squadmates on the arcdps healing addon holds up on a shaky connection, and the relay lets you back in straight away after a crash.
+
+## Fixed
+
+- **Healing from arcdps healing addon users.** When your connection kept stalling, AxiDPS took up to 45 seconds to notice, and the heals arcdps healing addon users sent in that time were lost. Your logs could show them with only a small part of their healing. It now notices within seconds while heals are coming in and reconnects. (#202)
+- **Back on the relay after a crash.** If AxiDPS or the game closed without saying goodbye, the relay could refuse you as "already in the room" for several minutes after you came back. It now lets you straight back in once the old connection has gone quiet. This fix is on the relay itself, so it already works on any version.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.4 — December 18, 2026
+
+A small update that helps track down the character outline flickering when you zoom all the way out.
+
+## Changed
+
+- **Outline flicker, zoomed out.** With the camera zoomed all the way out, parts of your character's outline can blink off. AxiDPS now notes in its debug log which pieces of your character weren't outlined and how far away the camera was, so the next update can fix it. Nothing changes on screen yet. (#201)
+- **Healing sharing guide.** The guide now explains how the relay counts players per day and per month: it keeps a hash of your account name that changes each day and month, never the name itself. (#199)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.3 — December 15, 2026
 
 Choose which game modes save logs, and give each mode its own log folder.

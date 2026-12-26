@@ -144,3 +144,26 @@ an icon that isn't there yet, add it with `tools/lucide-icons <name> …`.
 - SVG filters differ between Chrome and Servo. Bake those images to PNG.
 - Only the in-game check tests input, the DLL's drawing and real plugins with their
   permissions.
+
+## Memory soak
+
+To see how the overlay's memory behaves over a long session, without the game:
+
+```sh
+python3 tools/overlay-soak.py --minutes 30 --out /tmp/soak-mine --setup mine
+python3 tools/overlay-soak.py --minutes 30 --out /tmp/soak-bare --setup bare
+```
+
+It runs the real host headless (needs `cage`, and a release build of the host) on private files,
+and plays fights through the live and combat feeds: 3 minutes of fight at 400 combat events a
+second, then a minute out of combat, over and over. `--setup mine` copies your saved layout and
+installed plugins first; `--setup bare` has neither. Nothing in `~/.config/axidps` is written.
+
+It writes `samples.csv` (the host's memory every 30 s) and Servo's own memory report beside it
+(`AXIDPS_MEM_REPORT`), and prints what grew, by page and kind (JS heap, DOM, layout). The host
+runs with software GL here, so graphics memory reads higher than in game; the JS side is the
+same.
+
+The host asks Servo for a full garbage collection every minute (`src/gc.rs`); Servo has no idle
+collection of its own, and a plugin that rebuilds its HTML or reads the combat feed piles up
+garbage without it. `--env AXIDPS_GC_SECS=0` turns that off, to compare.

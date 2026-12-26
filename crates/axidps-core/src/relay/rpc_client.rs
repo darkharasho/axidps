@@ -31,13 +31,40 @@ pub use super::sharing::Link;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
-/// HTTP/2 ping this often; a ping unanswered for [`PING_DEAD`] ends the connection.
-const PING_EVERY: Duration = Duration::from_secs(30);
-const PING_DEAD: Duration = Duration::from_secs(15);
 /// Budget for small-DATA-frame overhead; see [`session`].
 const DATA_FRAME_BUDGET: usize = 1 << 20;
 /// How long to stay away after the server says our account is connected elsewhere.
 pub const CLASH_WAIT: Duration = Duration::from_secs(30 * 60);
+
+/// How the connection is watched. A stalled connection loses every heal sent while it lasts
+/// (the server keeps nothing for us), so it must be noticed quickly. One night a player's
+/// connection stalled about once a minute; with a 30 s ping and 15 s grace it was dead most of
+/// the time and only a few percent of addon users' heals arrived (2026-12-20).
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    /// HTTP/2 ping this often while heals are coming in. The server (gRPC defaults) counts a
+    /// ping as abuse only when it has sent nothing since the last one, so pinging this fast
+    /// is allowed exactly while it sends.
+    pub busy_ping: Duration,
+    /// Ping this often when nothing came since the last ping: slow, to stay under the server's
+    /// limit for pings without data.
+    pub idle_ping: Duration,
+    /// A ping unanswered this long ends the connection.
+    pub dead: Duration,
+    /// How long to stay away after the server says our account is connected elsewhere.
+    pub clash_wait: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            busy_ping: Duration::from_secs(5),
+            idle_ping: Duration::from_secs(30),
+            dead: Duration::from_secs(5),
+            clash_wait: CLASH_WAIT,
+        }
+    }
+}
 /// Events waiting to be sent; more are dropped (only while the stream is stuck or down).
 const OUT_QUEUE: usize = 1024;
 const USER_AGENT: &str = concat!("axidps-core/", env!("CARGO_PKG_VERSION"));
@@ -74,15 +101,16 @@ struct Ends {
     out: mpsc::Sender<Forwarded>,
     link: Arc<AtomicU8>,
     sessions: Arc<AtomicU64>,
+    timing: Timing,
 }
 
 impl HealingStats {
     /// Starts the thread for `url` (`https://host[:port]`, or `http://host:port` for tests).
     pub fn start(url: String) -> HealingStats {
-        Self::start_with(url, CLASH_WAIT)
+        Self::start_with(url, Timing::default())
     }
 
-    pub fn start_with(url: String, clash_wait: Duration) -> HealingStats {
+    pub fn start_with(url: String, timing: Timing) -> HealingStats {
         let (want, want_rx) = watch::channel(None);
         let (peers, peers_rx) = watch::channel(Peers::new());
         let (events, events_rx) = tokio::sync::mpsc::channel(OUT_QUEUE);
@@ -96,6 +124,7 @@ impl HealingStats {
             out,
             link: Arc::clone(&link),
             sessions: Arc::clone(&sessions),
+            timing,
         };
         // Without a thread (or a runtime) it simply stays silent.
         let _ = thread::Builder::new()
@@ -108,7 +137,7 @@ impl HealingStats {
                     eprintln!("healing stats: no runtime");
                     return;
                 };
-                rt.block_on(run(url, clash_wait, ends));
+                rt.block_on(run(url, ends));
             });
         HealingStats {
             want,
@@ -189,8 +218,9 @@ impl From<h2::Error> for Fail {
     }
 }
 
-async fn run(url: String, clash_wait: Duration, mut ends: Ends) {
+async fn run(url: String, mut ends: Ends) {
     let link = Arc::clone(&ends.link);
+    let clash_wait = ends.timing.clash_wait;
     let mut backoff = BACKOFF_MIN;
     loop {
         link.store(LINK_IDLE, Ordering::Relaxed);
@@ -375,10 +405,39 @@ async fn stream(
     tokio::pin!(response);
     let mut body: Option<h2::RecvStream> = None;
     let mut frames = Deframer::default();
-    let mut ping = tokio::time::interval(PING_EVERY);
-    ping.tick().await;
+    let timing = ends.timing;
+    // Pings: one at a time, read alongside everything else so a slow answer never holds up
+    // the heals behind it. `got_data`: something came since the last ping went out.
+    let mut got_data = false;
+    let mut last_ping = tokio::time::Instant::now();
+    let mut waiting: Option<tokio::time::Instant> = None;
     loop {
+        let next_ping = last_ping
+            + if got_data {
+                timing.busy_ping
+            } else {
+                timing.idle_ping
+            };
         tokio::select! {
+            () = tokio::time::sleep_until(next_ping), if waiting.is_none() && pinger.is_some() => {
+                if let Some(p) = pinger.as_mut() {
+                    p.send_ping(h2::Ping::opaque())?;
+                }
+                let now = tokio::time::Instant::now();
+                last_ping = now;
+                got_data = false;
+                waiting = Some(now + timing.dead);
+            }
+            pong = std::future::poll_fn(|cx| match pinger.as_mut() {
+                Some(p) => p.poll_pong(cx),
+                None => std::task::Poll::Pending,
+            }), if waiting.is_some() => {
+                pong?;
+                waiting = None;
+            }
+            () = tokio::time::sleep_until(waiting.unwrap_or(next_ping)), if waiting.is_some() => {
+                return Err(Fail::Other("no answer to ping".into()));
+            }
             r = &mut response, if body.is_none() => {
                 let (parts, b) = r?.into_parts();
                 if parts.status != http::StatusCode::OK {
@@ -398,6 +457,7 @@ async fn stream(
                         .unwrap_or_else(|| Fail::Other("server ended the stream".into())));
                 };
                 let d = d?;
+                got_data = true;
                 let _ = body.as_mut().unwrap().flow_control().release_capacity(d.len());
                 frames.push(&d);
                 while let Some(m) = frames.next_frame() {
@@ -438,13 +498,6 @@ async fn stream(
                         me = w;
                     }
                     _ => return Ok(End::Unwanted),
-                }
-            }
-            _ = ping.tick() => {
-                if let Some(p) = pinger.as_mut() {
-                    tokio::time::timeout(PING_DEAD, p.ping(h2::Ping::opaque()))
-                        .await
-                        .map_err(|_| Fail::Other("no answer to ping".into()))??;
                 }
             }
         }
@@ -713,13 +766,112 @@ mod tests {
         let s = fake(Script::Refuse("account name collision"));
         let c = HealingStats::start_with(
             format!("http://127.0.0.1:{}", s.port),
-            Duration::from_secs(60),
+            Timing {
+                clash_wait: Duration::from_secs(60),
+                ..Timing::default()
+            },
         );
         c.set(me(42));
         s.got.recv_timeout(Duration::from_secs(5)).unwrap();
         // An ordinary failure would retry after 1 s; a clash waits much longer.
         assert!(s.got.recv_timeout(Duration::from_millis(1500)).is_err());
         assert_eq!(c.link(), Link::Reconnecting);
+    }
+
+    /// A TCP proxy to `port` that can freeze the connections open so far: they stay open but
+    /// nothing more passes either way, as when a player's connection stalls. Later connections
+    /// pass normally.
+    struct Proxy {
+        port: u16,
+        frozen: Arc<AtomicU64>,
+        opened: Arc<AtomicU64>,
+    }
+
+    impl Proxy {
+        fn freeze(&self) {
+            self.frozen
+                .store(self.opened.load(Ordering::SeqCst), Ordering::SeqCst);
+        }
+    }
+
+    fn proxy(to: u16) -> Proxy {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let frozen = Arc::new(AtomicU64::new(0));
+        let opened = Arc::new(AtomicU64::new(0));
+        let (ptx, prx) = mpsc::channel();
+        let (f, o) = (Arc::clone(&frozen), Arc::clone(&opened));
+        thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                ptx.send(l.local_addr().unwrap().port()).unwrap();
+                loop {
+                    let (a, _) = l.accept().await.unwrap();
+                    let b = TcpStream::connect(("127.0.0.1", to)).await.unwrap();
+                    let n = o.fetch_add(1, Ordering::SeqCst) + 1;
+                    let (ar, aw) = a.into_split();
+                    let (br, bw) = b.into_split();
+                    for (mut r, mut w) in [
+                        (
+                            Box::new(ar) as Box<dyn AsyncRead + Unpin + Send>,
+                            Box::new(bw) as Box<dyn AsyncWrite + Unpin + Send>,
+                        ),
+                        (Box::new(br) as _, Box::new(aw) as _),
+                    ] {
+                        let f = Arc::clone(&f);
+                        tokio::spawn(async move {
+                            let mut buf = [0u8; 4096];
+                            while let Ok(k) = r.read(&mut buf).await {
+                                if k == 0 {
+                                    return;
+                                }
+                                // Frozen: hold the bytes forever, keep the socket open.
+                                while f.load(Ordering::SeqCst) >= n {
+                                    tokio::time::sleep(Duration::from_millis(20)).await;
+                                }
+                                if w.write_all(&buf[..k]).await.is_err() {
+                                    return;
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+        });
+        Proxy {
+            port: prx.recv().unwrap(),
+            frozen,
+            opened,
+        }
+    }
+
+    #[test]
+    fn a_stalled_connection_is_replaced_quickly() {
+        let s = fake(Script::Forward);
+        let p = proxy(s.port);
+        let c = HealingStats::start_with(
+            format!("http://127.0.0.1:{}", p.port),
+            Timing {
+                busy_ping: Duration::from_millis(100),
+                idle_ping: Duration::from_millis(300),
+                dead: Duration::from_millis(200),
+                clash_wait: CLASH_WAIT,
+            },
+        );
+        c.set(me(42));
+        wait_for(|| c.try_recv().pop());
+        assert_eq!(c.sessions(), 1);
+        // The connection stalls: no data, no pong, but no close either.
+        p.freeze();
+        let froze = Instant::now();
+        // Noticed within a ping and its grace, then reconnected after the 1 s backoff.
+        wait_for(|| (c.sessions() == 2).then_some(()));
+        assert!(froze.elapsed() < Duration::from_secs(3), "took {:?}", froze.elapsed());
+        // The new connection works.
+        wait_for(|| c.try_recv().pop());
     }
 
     #[test]
