@@ -6,7 +6,7 @@
 .github/workflows/prune-caches.yml
 .github/workflows/wiki.yml
 .github/workflows/axi-compat.yml
-.github/workflows/titan.yml
+tools/titan-checks.ps1
 .github/private-ref
 .gitignore
 .gitattributes
