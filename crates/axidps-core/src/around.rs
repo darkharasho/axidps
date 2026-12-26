@@ -26,6 +26,8 @@ pub struct Around {
     next_seq: u64,
     generation: u64,
     fight_start: Option<u64>,
+    /// `Processor::engaged` when last seen: the feed's `fight.active`.
+    engaged: bool,
     /// The `(map_id, shard)` last seen: the registry resets only when it changes.
     map: Option<(u32, u32)>,
     /// Players here who hit an enemy player, or were hit by one, in the last fight.
@@ -267,6 +269,10 @@ impl Around {
                 _ => {}
             }
         }
+        if p.engaged() != self.engaged {
+            self.engaged = !self.engaged;
+            self.generation += 1;
+        }
         let start = p.fight_start_ms();
         if start != self.fight_start {
             // Only the end of a fight lands here (a start was stored above).
@@ -410,7 +416,7 @@ impl Around {
             "you": {"team": you},
             "teams": teams,
             "players": players,
-            "fight": {"active": p.fight_start_ms().is_some()},
+            "fight": {"active": p.engaged()},
         });
         if truncated {
             v["truncated"] = json!(true);

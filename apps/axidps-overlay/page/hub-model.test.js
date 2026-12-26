@@ -830,10 +830,16 @@ test("search finds column header alignment and each window's own size settings",
   assert.deepStrictEqual(H.searchSettings("column headers", all)[0], H.SETTINGS.find(e => e.anchor === "head-align"));
   assert.strictEqual(H.searchSettings("header", all)[0].page, "appearance");
   assert.deepStrictEqual(H.searchSettings("grow up", all).map(e => [e.label, e.where, e.page, e.anchor]),
-    [["Rows grow", "Windows · Meter", "win:meter", "grow"], ["Rows grow", "Windows · Fights", "win:fights", "grow"]]);
+    [["Grows", "Windows · Meter", "win:meter", "grow"], ["Grows", "Windows · Fights", "win:fights", "grow"]]);
   assert.deepStrictEqual(H.searchSettings("height", all).map(e => [e.page, e.anchor]), [["win:fights", "height"]]);
   // Two windows and five of their settings (an unknown one is left out).
   assert.strictEqual(all.length, H.SETTINGS.length + 2 + 5);
+});
+
+test("search finds every window's title bar and see-through background", () => {
+  const all = H.searchEntries({windows: [{id: "timeline", name: "Timeline", sets: ["grow", "look"]}]});
+  assert.ok(H.searchSettings("see-through", all).some(e => e.label === "Title bar" && e.page === "win:timeline" && e.anchor === "look"));
+  assert.deepStrictEqual(H.searchSettings("grow up", all).map(e => [e.label, e.page]), [["Grows", "win:timeline"]]);
 });
 
 test("settings search finds a custom table's Percentages option (colour red to green)", () => {
@@ -933,21 +939,21 @@ test("pluginRows carries the Marketplace's fields", () => {
 
 // A Marketplace theme card: the pack's first theme drawn as a small meter, scoped to the card.
 const Th = require("./themes.js");
-const card = extra => Object.assign({id: "kappa.forge", title: "Forge", author: "kappa", noCode: true,
+const card = extra => Object.assign({id: "morph.forge", title: "Forge", author: "morph", noCode: true,
   trustLabel: "No code: themes only", themes: [Object.assign({}, Th.BUILTIN[0], {id: "forge", label: "Forge"})]}, extra);
 const bar = (c, f) => `linear-gradient(to right, ${c} ${f}%, transparent ${f}%)`;
 
 test("theme card: name, author, how many themes, and the action", () => {
   const html = H.marketThemeCard(card(), {compile: Th.compile, bar, action: "<button>GET</button>"});
   assert.match(html, /^<div class="mkcard"/);
-  assert.match(html, /data-s="kappa\.forge"/);
+  assert.match(html, /data-s="morph\.forge"/);
   assert.match(html, /<b>Forge<\/b>/);
-  assert.match(html, /kappa · 1 theme</);
+  assert.match(html, /morph · 1 theme</);
   assert.match(html, /<button>GET<\/button>/);
   // The theme's colours, set on the card's own sample only.
   assert.match(html, /class="mkpv" style="--bg:#12151b;/);
   const two = H.marketThemeCard(card({themes: [card().themes[0], Object.assign({}, card().themes[0], {id: "b"})]}), {compile: Th.compile, bar});
-  assert.match(two, /kappa · 2 themes</);
+  assert.match(two, /morph · 2 themes</);
 });
 
 test("theme card escapes the pack's name, author and theme labels", () => {
@@ -969,9 +975,9 @@ test("theme card: a pack font the page doesn't have falls back to IBM Plex Sans"
   assert.match(style, /--tfont:&quot;IBM Plex Sans&quot;/);
   assert.ok(!/Grenze/.test(html));
   // Installed and on, the pack's own font (its scoped family) is used.
-  const fams = {"Grenze-Bold": "axp-kappa.forge-Grenze-Bold"};
+  const fams = {"Grenze-Bold": "axp-morph.forge-Grenze-Bold"};
   const mine = H.marketThemeCard(card({themes: [t]}), {compile: Th.compile, bar, fontFamilies: fams});
-  assert.match(mine, /--font:&quot;axp-kappa\.forge-Grenze-Bold&quot;/);
+  assert.match(mine, /--font:&quot;axp-morph\.forge-Grenze-Bold&quot;/);
 });
 
 test("theme card: a theme file compile can't use still draws (as Midnight), with no throw", () => {
@@ -986,7 +992,7 @@ test("theme card: a theme file compile can't use still draws (as Midnight), with
 // pack's card doesn't (its page has the badge).
 test("theme card: code shows its trust label; No code doesn't", () => {
   const code = H.marketThemeCard(card({noCode: false, trustLabel: "Unverified"}), {compile: Th.compile, bar});
-  assert.match(code, /<small>kappa · 1 theme · <span class="mktrust">Unverified<\/span><\/small>/);
+  assert.match(code, /<small>morph · 1 theme · <span class="mktrust">Unverified<\/span><\/small>/);
   const esc = H.marketThemeCard(card({noCode: false, trustLabel: "<i>x</i>"}), {compile: Th.compile, bar});
   assert.ok(!esc.includes("<i>x</i>"));
   assert.doesNotMatch(H.marketThemeCard(card(), {compile: Th.compile, bar}), /mktrust/);

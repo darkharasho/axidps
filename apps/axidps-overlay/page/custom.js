@@ -28,6 +28,9 @@ const axidpsCustom = (() => {
     missed: {label: "Miss", tip: "strikes on the player that missed (the attacker was blinded)", w: 54, count: true},
     invulned: {label: "Invuln", tip: "strikes on the player that hit invulnerability", w: 50, count: true},
     interrupted: {label: "Intr'd", tip: "times the player was interrupted", w: 52, count: true},
+    // sum: saves from before the core sent it have only the parts (baseValue adds them up).
+    mitigated: {label: "Mit", tip: "strikes on the player that were blocked, evaded or hit invulnerability", w: 46, count: true,
+      sum: ["blocked", "evaded", "invulned"]},
     healing: {label: "Heal", tip: "healing given (others: only what they gave you)", w: 56, heal: true},
     barrier: {label: "Barr", tip: "barrier given (others: only what they gave you)", w: 54, heal: true},
     hps: {label: "HPS", tip: "healing and barrier given per second (others: only to you)", w: 50, heal: true, rate: ["healing", "barrier"]},
@@ -55,7 +58,7 @@ const axidpsCustom = (() => {
     cleanses_npc: "Pet and minion cleanses", strips: "Boon strips", strips_npc: "Pet and minion strips",
     cc: "Crowd control", breakbar: "Breakbar damage",
     blocked: "Strikes blocked", evaded: "Strikes evaded", missed: "Strikes missed (blind)",
-    invulned: "Strikes invulned", interrupted: "Times interrupted",
+    invulned: "Strikes invulned", interrupted: "Times interrupted", mitigated: "Mitigation",
     healing: "Healing", barrier: "Barrier", hps: "Healing per second", bps: "Barrier per second", healing_in: "Healing received",
     barrier_in: "Barrier received", dmg_dps: "Damage (DPS)",
     dmg_pct: "Damage (% share)", dmg_dps_pct: "Damage (DPS, % share)", heal_hps: "Healing and barrier (HPS)",
@@ -63,7 +66,7 @@ const axidpsCustom = (() => {
   // Column headers: short codes where the label is wider than the numbers under it.
   const HEADS = {power: "Pwr", condi: "Cnd", taken: "Tkn", cleanses: "Cln", cleanses_self: "SCln",
     cleanses_npc: "PCln", strips: "Strp", strips_npc: "PStr", healing_in: "Hl in", barrier_in: "Br in", downed: "Dnd", breakbar: "Brk",
-    blocked: "Blk", evaded: "Evd", invulned: "Inv", interrupted: "Intr"};
+    blocked: "Blk", evaded: "Evd", invulned: "Inv", interrupted: "Intr", mitigated: "Mit"};
   for (const k of Object.keys(STATS)) Object.assign(STATS[k], {name: NAMES[k], head: HEADS[k] || STATS[k].label});
   // The fight stats' summed keys (charts and the old tables use these).
   const FIGHT_KEYS = Object.keys(STATS).filter(k => !STATS[k].rate);
@@ -361,12 +364,22 @@ const axidpsCustom = (() => {
   // A player's value for a catalog key. Totals for base keys; rates are per second; boons as a
   // rate of the span (boonRate).
   // live (fight span): dps/hps come from the feed. Otherwise rate keys summed over seconds.
+  // A player's summed value for a base key, or for a `sum` stat its parts' total when the feed
+  // (an older save) lacks it.
+  function baseValue(p, key) {
+    const v = p[key];
+    if (typeof v === "number") return v;
+    const st = STATS[key];
+    if (st && st.sum) return st.sum.reduce((a, k) => a + (Number(p[k]) || 0), 0);
+    return Number(v) || 0;
+  }
+
   function statValue(p, key, seconds, live) {
     const st = STATS[key];
     if (!st) return 0;
     if (st.kind === "boon") return boonRate(key, boonMs(p, key), seconds * 1000);
     if (st.pair) return st.pair.total.reduce((a, k) => a + statValue(p, k, seconds, live), 0);
-    if (!st.rate) return Number(p[key]) || 0;
+    if (!st.rate) return baseValue(p, key);
     if (live) return Number(p[key]) || 0;
     if (!(seconds > 0)) return 0;
     return st.rate.reduce((a, k) => a + (Number(p[k]) || 0), 0) / seconds;
@@ -377,7 +390,7 @@ const axidpsCustom = (() => {
     // Condition damage is estimated in part if anyone's is.
     const t = {name: "Total", account: "", prof: 0, heal_full: list.length > 0 && list.every(p => p.heal_full),
       condi_est: list.reduce((a, p) => a + (Number(p.condi_est) || 0), 0)};
-    for (const k of Object.keys(STATS)) if (!isBoon(k)) t[k] = list.reduce((a, p) => a + (Number(p[k]) || 0), 0);
+    for (const k of Object.keys(STATS)) if (!isBoon(k)) t[k] = list.reduce((a, p) => a + baseValue(p, k), 0);
     return t;
   }
 
@@ -547,7 +560,7 @@ const axidpsCustom = (() => {
         const id = {};
         for (const n of IDENT) id[n] = p[n];
         const v = new Float64Array(NF);
-        for (let i = 0; i < NF; i++) v[i] = Number(p[BASE_KEYS[i]]) || 0;
+        for (let i = 0; i < NF; i++) v[i] = baseValue(p, BASE_KEYS[i]);
         let b = null;
         if (hasBoons(p)) {
           b = new Float32Array(NB);
@@ -841,7 +854,7 @@ const axidpsCustom = (() => {
 
   return {copyState, dropState, STATS, BASE_KEYS, FIGHT_KEYS, BOON_MEASURE_KEYS, CHART_KEYS, MAX_CUSTOM, MAX_STATS, NAME_MAX, SPANS, LOOKS, SQUAD_BOONS,
     MIN_COL, MAX_COL, ICON_COL, colId, shortName,
-    filterWho, statValue, computeRows, pageRows, normalizeSpec, normalizeAll, normalizeNames, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
+    filterWho, statValue, baseValue, computeRows, pageRows, normalizeSpec, normalizeAll, normalizeNames, migrateTables, specFromBuiltin, blankSpec, createHistory, applyKey,
     boonRate, formatBoon, boonBar, pctFrac, pctInk, PCT_CONTRAST, headText, headWidth, colWidth};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = axidpsCustom;

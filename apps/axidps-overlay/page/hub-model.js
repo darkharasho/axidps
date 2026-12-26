@@ -636,6 +636,10 @@ const axidpsHub = (() => {
     ["WvW guards and NPCs", "combat", "wvw_npcs", "count npc golems"],
     ["Share healing and condi damage", "combat", "relay", "squad heals condition arcdps healing stats addon"],
     ["Log folder", "combat", "logdir", "logs elite insights evtc uploader open choose paste where axibridge"],
+    ["Save WvW logs", "combat", "log_wvw", "logs zevtc record off wvw mode"],
+    ["Save PvE logs", "combat", "log_pve", "logs zevtc record off pve boss raid strike fractal mode"],
+    ["Save PvP logs", "combat", "log_pvp", "logs zevtc record off pvp spvp match mode"],
+    ["Folder per game mode", "combat", "log_mode_folders", "logs folders separate sort organize wvw pve pvp subfolder"],
     ["Keep a fight going", "combat", "regroup", "regroup wait split log end pause squad leaves combat"],
     ["Enemies for a log", "combat", "min-enemies", "minimum fewest enemy players wvw skirmish small fight save zevtc arcdps"],
     ["End when enemies stop", "combat", "enemy-gap", "split log end fight wvw enemy players squad still in combat arcdps"],
@@ -662,7 +666,9 @@ const axidpsHub = (() => {
     wvw: ["Only in WvW", "wvw", "world vs world borderlands eternal armistice bastion hide pve map"],
     width: ["Width", "width", "size wider narrower resize fixed"],
     height: ["Height", "height", "size taller shorter resize fixed"],
-    grow: ["Rows grow", "grow", "up down upward downward bottom top anchor edge empty rows"],
+    rows: ["Rows before scroll", "rows", "rows players scroll max maximum limit how many height taller shorter"],
+    grow: ["Grows", "grow", "rows grow up down upward downward bottom top anchor edge empty rows"],
+    look: ["Title bar", "look", "see-through transparent clear background hide title bar header"],
     pcts: ["Percentages", "pcts", "colour color red green tint percent uptime boons arcdps"],
     columns: ["Columns", "columns", "column order reorder move rearrange resize width rank # name header drag arrange reset"],
   };
@@ -769,7 +775,7 @@ const axidpsHub = (() => {
   const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c =>
     ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
   const themesLib = () => typeof axidpsThemes !== "undefined" ? axidpsThemes : require("./themes.js");
-  const SAMPLE_ROWS = [["Kappa", 1.24, 1], ["Break", 1.02, .82], ["Axi", .95, .76], ["Shadoww", .81, .65], ["Larvy", .64, .52]];
+  const SAMPLE_ROWS = [["Morph", 1.24, 1], ["Break", 1.02, .82], ["Axi", .95, .76], ["Shadoww", .81, .65], ["Larvy", .64, .52]];
   const SAMPLE_COLOURS = ["#72c1d9", "#ffd166", "#b679d5", "#f68a87", "#52a76f"];
   // o: names (default on), title (the fight state in the title bar), align ("left" | "center" |
   // "right"), rows (Row bars: "fill" | "line" | "row"; default the theme's), compact, label (the

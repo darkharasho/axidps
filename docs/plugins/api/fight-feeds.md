@@ -15,9 +15,9 @@ late; with `fight-live` it gets them as they happen (see
 | `t` | When it was written (Unix time, ms). |
 | `state` | `"idle"` (no fight yet), `"fight"` (in combat) or `"last"` (the last fight, ended). |
 | `cleared` | `true` after the player used Clear fight in the hub; `players` is then empty until the next fight. |
-| `fight` | `{duration_ms, map, name}`: the fight's length so far, the map id (`0` when idle) and, on a WvW map, a name from where it happened (`"EBG: Stonemist Castle"`, the objective nearest the player), else `null`. Idle has no `name`. |
+| `fight` | `{duration_ms, map, name}`: the fight's length so far, the map id (`0` when idle) and a name: in a boss log the encounter's (`"Vale Guardian"`, `"Samarog CM"`), on a WvW map one from where it happened (`"EBG: Stonemist Castle"`, the objective nearest the player), else `null`. Idle has no `name`. |
 | `past` | `null` for the live fight. When the player looks back at an ended fight (the hub's fight picker), the id of that fight; `state`, `fight`, `players`, `timeline`, `healing` and `detail` are then that fight's, read back from the `.axlog` core saves beside its log (`<time>.axlog`, the `VIEW` section: the numbers as the live meter showed them at the fight's end). Older fights keep their `.axilog`, or are read with axilog. |
-| `fights` | The fights in the logs axidps saved, newest first (up to 30): `{id, name, end, duration_ms, map}`, `end` in Unix ms. `id` is the log's time stamp as digits (`20261128194623`). |
+| `fights` | The fights in the logs axidps saved, newest first (up to 30): `{id, name, end, duration_ms, map, result}`, `end` in Unix ms. `id` is the log's time stamp as digits (`20261128194623`). `result` is always present: `"kill"` or `"fail"` for a boss log with a known outcome, else `null`. |
 | `loading` | The id of a picked fight whose log core is still reading (the live numbers show meanwhile), else `null`. |
 | `live` | The live state (`"idle"`, `"fight"` or `"last"`), also while `past` shows an older fight. |
 | `live_fight` | When the live state is `"last"` and that fight is in `fights`, its id, else `null`. |
@@ -26,6 +26,7 @@ late; with `fight-live` it gets them as they happen (see
 | `healing` | `{out, in}`: your healing given by target and received by source, largest first. Each entry is `{name, prof, elite, me, healing, barrier}`. `null` when idle. |
 | `detail` | The breakdown of the player open in the built-in Details window, or `null` when it is closed: `{account, name, prof, spec, bucket_ms, out, in, skills_out, skills_in, states, out_condi, heal_full, heal_out, heal_in, heals, heals_in, heal_targets, heal_sources, strip_series, cleanse_series, strips, cleanses, casts, skill, boon}`. `out`/`in` are that player's damage dealt and taken per second, `out_condi` the condition part of `out`; `skills_out`/`skills_in` list up to 60 skills each as `{id, name, damage, hits, condi}` (`condi`: a condition), largest first, with any of `min`, `max` (the smallest and largest hit), `crit`, `glance`, `block`, `evade`, `interrupt`, `absorb`, `miss` (strikes by result) and `barrier` (damage that hit barrier) that are above zero; `states` lists `[ms into the fight, "down" \| "dead" \| "up"]`. `heal_out`/`heal_in` are healing plus barrier given and received per second; `heals`/`heals_in` list skills as `{id, name, healing, barrier, hits}`, `heal_targets`/`heal_sources` players as `{name, account, prof, healing, barrier}`; for anyone but you and players sharing their heals (`heal_full` false) these hold only what passed between them and you. `strips`/`cleanses` list the boons stripped and conditions cleansed from others as `{id, name, count}` (removals, not stacks), and `strip_series`/`cleanse_series` count them per second. `casts` lists the player's cast starts as `[ms into the fight, skill id]`, oldest first; `skill` is the skill selected in the Details window as `{id, out, heal}` (its damage dealt and healing given per second), or `null`; when the selection is a squad boon, `boon` is `{id, up}`: the player's uptime of it per second in milliseconds (stack-milliseconds for Might and Stability), else `null`. |
 | `held_detail`, `held_ms` | While a new fight records (`state` `"fight"`): `held_detail` is the open player's `detail` from the last ended fight (`null` if they weren't in it), and `held_ms` that fight's length. The built-in windows keep showing the last fight until a new one has numbers of its own, and Details uses these then. Both are `null` otherwise. axidps 1.1.0 and later. |
+| `pins`, `held_pins` | The breakdowns of the pinned Details windows (up to 4), in the order they were pinned, each shaped like `detail` with its own `skill` and `boon`, or `null` for a player not in the fight. `held_pins` is their `held_detail`: from the last ended fight while a new one records, else `null`. axidps 1.7.0 and later. |
 | `relay` | Who shares over the relay, or `null` when core runs without it: `{state, peers}`. `state` is your own connection: `"connected"`, `"reconnecting"` (connecting, or retrying after a lost connection), `"idle"` (sharing is on but you are not in a squad or party) or `"off"` (the setting is off). `peers` lists, by account as `{account, fresh}`, every other squad member connected to the relay in your group, as the relay reports it (with a relay that does not report it, the members whose relayed data reached you, forgotten after 10 minutes of silence). In a group axidps stays connected between fights, so the list shows everyone running it with sharing on, fighting or not. `fresh` is `true` when data came from them in the last 5 seconds (sharing now), `false` when they are online but sending nothing. A new group starts the list again. |
 | `game_updated` | `true` when Guild Wars 2 changed in a way this AxiDPS version cannot read yet (a game update), so no fight can start until AxiDPS updates. The built-in windows then say so instead of "No fight yet.". `false` otherwise. axidps 1.3.15 and later. |
 
@@ -43,11 +44,12 @@ Each player row:
 | `down_contrib` | Down contribution: damage that led to enemy downs. |
 | `deaths`, `downed` | Times died and times downed. |
 | `taken` | Damage taken. |
-| `strips`, `cleanses`, `cleanses_self` | Boons stripped from enemies; conditions cleansed from squad mates; conditions cleansed from oneself. Each counts one per removal, however many stacks it took, as Elite Insights and axilog do; a pet's removals are not its master's. |
-| `strips_npc`, `cleanses_npc` | The strips and cleanses the player's pets and minions made, counted the same way and credited to the master apart from `strips` and `cleanses` (the arcdps meter's "from npcs"). |
+| `strips`, `cleanses`, `cleanses_self` | Boons stripped from enemies; conditions cleansed from squad mates; conditions cleansed from oneself. Each counts one per removal, however many stacks it took, as Elite Insights and axilog do. A pet's or minion's removals count for its master (Elite Insights 3.32 and later); a pet cleansing its master is the master's self-cleanse. |
+| `strips_npc`, `cleanses_npc` | The strips and cleanses the player's pets and minions made, counted the same way (the arcdps meter's "from npcs"). They overlap `strips`, `cleanses` and `cleanses_self`, which already include them; only a pet cleansing itself is here alone. |
 | `cc` | Crowd control the player landed on others (stuns, knockdowns, pulls, fears and the like), one per hit. |
 | `breakbar` | Defiance bar (breakbar) damage the player did, with one decimal. |
 | `blocked`, `evaded`, `missed`, `invulned`, `interrupted` | Strikes on the player, from anyone, that were blocked, evaded, missed (the attacker was blinded) or hit invulnerability, and times the player was interrupted, as Elite Insights counts defenses. |
+| `mitigated` | Strikes on the player that were blocked, evaded or hit invulnerability: `blocked` + `evaded` + `invulned`. |
 | `healing`, `barrier`, `hps` | Healing and barrier given, and both per second. |
 | `bps` | Barrier given per second. |
 | `healing_in`, `barrier_in` | Healing and barrier received. |
@@ -58,7 +60,8 @@ Each player row:
 
 The `combat` event's value: combat events as they happen, a batch at a time, about twice a
 second. Only plugins whose manifest names `combat` get it. axidps core keeps the feed only while
-such a plugin runs, so the first batch comes a few seconds after the plugin loads.
+such a plugin runs, so the first batch comes a few seconds after the plugin loads. Only windows with an `on("combat")`
+handler get batches, so a plugin's other windows don't pay for them.
 
 ```json
 {
@@ -89,7 +92,11 @@ such a plugin runs, so the first batch comes a few seconds after the plugin load
 Each event has `seq` (numbers every event in order, starting again at 1 when axidps core
 restarts), `t` (core time in ms: only differences mean anything), `type`, `src` and `dst`
 (agent ids; `0` = none), and by type (`condi` and `heal` also have `relayed: true` when a squad
-mate sent them over the relay):
+mate sent them over the relay). A relayed `heal` also has `sender`, the agent id of the squad mate
+who sent that copy, and `downed`, whether they saw `dst` downed when it landed. Each sharing squad
+mate relays the heals they give and the heals they receive, so one heal can arrive several times:
+locally and once per sharer it involves. To count each heal once, take the healer's own copy
+(`sender` is `src`, or `src`'s `master`). axidps 1.7.9 or later.
 
 | `type` | Fields | |
 | --- | --- | --- |
@@ -139,7 +146,7 @@ changes, also between fights, since players arrive and leave then.
 | `you` | `{team}`: your team id, or `null` before it is known. |
 | `teams` | One entry per team among the rows, plus yours: `{team, colour, name}`. `colour` is `"red"`, `"blue"`, `"green"` or `null` (no colour, for example outside WvW); `name` is `"Red"`, `"Blue"` or `"Green"`, else `"Team N"`. |
 | `players` | One row per player in range now or who fought this fight, you included. Pets, minions, clones and NPCs are never rows. Sorted by team, then spec, then `squad`. |
-| `fight` | `{active}`: whether a fight is running. Between fights, `fought`, `damage`, `downs` and `deaths` show the last fight and reset when the next one starts. |
+| `fight` | `{active}`: whether your squad is fighting now. In WvW that means it hit, or was hit by, an enemy player in the last 5 seconds. Guard and siege fire count only if the player turned on **WvW guards and NPCs** or **WvW siege, gates and walls** (both off by default). Elsewhere it is whether a fight is running. Between fights, `fought`, `damage`, `downs` and `deaths` show the last fight and reset when the next one starts. |
 | `truncated` | `true` when there were more than 400 rows and the rest were left out. Absent otherwise. |
 
 Each row has these fields:

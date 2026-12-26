@@ -41,6 +41,23 @@ pub struct Summary {
     pub duration_ms: u64,
     pub map: u32,
     pub name: Option<String>,
+    /// A boss log's result: "kill" or "fail" (`None` when it isn't a boss log, or its end
+    /// says neither).
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de_result")]
+    pub result: FightResult,
+}
+
+/// [`Summary::result`]'s type. An alias, so serde doesn't take the `'static` for a borrow.
+pub type FightResult = Option<&'static str>;
+
+/// One of the `result` strings back as itself; anything else as `None`.
+pub(crate) fn result_str(s: &str) -> Option<&'static str> {
+    ["kill", "fail"].into_iter().find(|r| *r == s)
+}
+
+fn de_result<'de, D: serde::Deserializer<'de>>(d: D) -> Result<FightResult, D::Error> {
+    let s: Option<String> = serde::Deserialize::deserialize(d)?;
+    Ok(s.as_deref().and_then(result_str))
 }
 
 /// One log, analyzed: the feed pieces, ready to send.
@@ -129,9 +146,7 @@ impl LogView {
     /// account's breakdown, with `detail_skill`'s damage and healing per bucket, or a boon's
     /// uptime; null when the account isn't in the log).
     pub fn feed(&self, detail: Option<&str>, detail_skill: Option<u32>) -> Value {
-        let d = detail
-            .and_then(|a| self.details.get(a))
-            .map_or(Value::Null, |d| d.value(detail_skill));
+        let d = detail.map_or(Value::Null, |a| self.detail(a, detail_skill));
         json!({
             "fight": {"duration_ms": self.summary.duration_ms, "map": self.summary.map,
                 "name": self.summary.name},
@@ -140,6 +155,11 @@ impl LogView {
             "healing": self.healing,
             "detail": d,
         })
+    }
+
+    /// `account`'s breakdown with `skill`'s chart line; null when the account isn't in the log.
+    pub fn detail(&self, account: &str, skill: Option<u32>) -> Value {
+        self.details.get(account).map_or(Value::Null, |d| d.value(skill))
     }
 }
 
@@ -226,11 +246,31 @@ struct Heals {
     peers: BTreeMap<u64, (u64, u64)>,
 }
 
+/// Who a condition remove-all row counts as a cleanse OF OTHERS for, by
+/// axilog's rule (`support::apply`), or `None` when it isn't one. Since
+/// axilog 1.28 (Elite Insights 3.32+) a minion's removal is its master's,
+/// so the remover is the minion's master when its `dst_master_instid`
+/// resolves, else the remover itself. Self-cleanses (owner is the credited
+/// player) and recipients outside the real squad (`real_players`) don't
+/// count, matching `support.cleanses`.
+fn cleanse_credit(
+    e: &RawEvent,
+    registry: &InstidRegistry,
+    rep: &impl Fn(u64) -> u64,
+    real_players: &BTreeSet<u64>,
+) -> Option<u64> {
+    let remover = match e.dst_master_instid {
+        0 => rep(e.dst_agent),
+        m => registry.resolve_at(m, e.time).map_or_else(|| rep(e.dst_agent), rep),
+    };
+    (rep(e.src_agent) != remover && real_players.contains(&e.src_agent)).then_some(remover)
+}
+
 fn build(raw: &RawLog) -> LogView {
     let enc = resolve(raw);
     let m = analyze(&enc, raw);
     let summary = {
-        let mut s = Scan::new(&raw.agents);
+        let mut s = Scan::new(&raw.agents, raw.header.boss_id);
         for e in &raw.events {
             s.event(e);
         }
@@ -425,7 +465,7 @@ fn build(raw: &RawLog) -> LogView {
     // Strips (axilog's list) and cleanses of others (axilog's rule), per buff and bucket.
     let mut strips: Vec<BTreeMap<u32, u64>> = (0..whos.len()).map(|_| BTreeMap::new()).collect();
     let mut cleanses: Vec<BTreeMap<u32, u64>> = (0..whos.len()).map(|_| BTreeMap::new()).collect();
-    for (who, list) in support::outgoing_boon_strips(raw, &enemies, &addr_to_rep) {
+    for (who, list) in support::outgoing_boon_strips(raw, &enemies, &addr_to_rep, &registry) {
         let Some(&k) = shown.get(&who) else { continue };
         for (t, buff, _) in list {
             *strips[k].entry(buff).or_default() += 1;
@@ -451,10 +491,8 @@ fn build(raw: &RawLog) -> LogView {
             e.is_statechange == 0 && e.is_activation == 0 && e.is_buffremove == buff_remove::ALL
         };
         if remove_all && CONDITION_SKILL_IDS.contains(&e.skillid) {
-            let (owner, remover) = (e.src_agent, e.dst_agent);
-            if rep(owner) != rep(remover)
-                && real_players.contains(&owner)
-                && let Some(&k) = shown.get(&rep(remover))
+            if let Some(who) = cleanse_credit(e, &registry, &rep, &real_players)
+                && let Some(&k) = shown.get(&who)
             {
                 *cleanses[k].entry(e.skillid).or_default() += 1;
                 if let Some(i) = bucket(e.time) {
@@ -557,6 +595,7 @@ fn build(raw: &RawLog) -> LogView {
             "evaded": p.defenses.evaded_count,
             "missed": p.defenses.missed_count,
             "invulned": p.defenses.invulned_count,
+            "mitigated": p.defenses.blocked_count + p.defenses.evaded_count + p.defenses.invulned_count,
             "interrupted": p.defenses.interrupted_count,
             "healing": g.healing,
             "barrier": g.barrier,
@@ -833,10 +872,12 @@ struct Scan {
     commander: Option<u64>,
     /// Positions of the squad and the POV.
     pos: HashMap<u64, Vec<[f32; 2]>>,
+    /// The header boss id.
+    boss_id: u16,
 }
 
 impl Scan {
-    fn new(agents: &[RawAgent]) -> Scan {
+    fn new(agents: &[RawAgent], boss_id: u16) -> Scan {
         let squad = agents
             .iter()
             .filter(|a| a.is_player())
@@ -855,6 +896,7 @@ impl Scan {
             end_unix: None,
             commander: None,
             pos: HashMap::new(),
+            boss_id,
         }
     }
 
@@ -912,7 +954,11 @@ impl Scan {
         if pts.is_empty() {
             pts = gather(&|a| self.pov == Some(a));
         }
-        let name = crate::fight_name::name(map, crate::fight_name::median(&mut pts));
+        // A boss log is named after its encounter; a WvW or map log after where it was.
+        let name = match crate::encounters::by_id(self.boss_id) {
+            Some(e) => Some(e.name.to_string()),
+            None => crate::fight_name::name(map, crate::fight_name::median(&mut pts)),
+        };
         let end_unix_ms = match (self.end_unix, self.start_unix) {
             (Some(s), _) if s > 0 => s * 1000,
             (_, Some(s)) if s > 0 => s * 1000 + duration_ms,
@@ -923,6 +969,7 @@ impl Scan {
             duration_ms,
             map,
             name,
+            result: None,
         }
     }
 }
@@ -982,20 +1029,51 @@ pub fn read_axilog(path: &Path) -> io::Result<LogView> {
 }
 
 /// The list's summary from an `.axlog`'s `META`; `None` unless it has both wall times.
-fn meta_summary(m: &axlog_format::Meta) -> Option<Summary> {
+/// `boss_id` is the log's header boss id, when known.
+fn meta_summary(m: &axlog_format::Meta, boss_id: Option<u16>) -> Option<Summary> {
     let (start, end) = (m.start_unix_ms?, m.end_unix_ms?);
     Some(Summary {
         end_unix_ms: end,
         duration_ms: end.saturating_sub(start),
         map: m.map_id.unwrap_or(0),
         name: m.fight_name.clone(),
+        result: fight_result(m.end_reason.as_deref(), boss_id),
     })
 }
 
-/// The summary in an `.axlog`'s `META`.
+/// A boss log's result from its end reason (a processor `EndReason` string) and header boss
+/// id: "kill" for a success, "fail" for a wipe or reset. A WvW or map log has none, nor does
+/// a reward-ended encounter that wasn't won (its reward only comes once a week or day, so a
+/// repeat kill can end as a reset).
+fn fight_result(end_reason: Option<&str>, boss_id: Option<u16>) -> FightResult {
+    if boss_id.is_some_and(is_map_log) {
+        return None;
+    }
+    let reward = boss_id
+        .and_then(crate::encounters::by_id)
+        .is_some_and(|e| e.end == crate::encounters::End::Reward);
+    match end_reason? {
+        "success" => Some("kill"),
+        "wipe" | "reset" if !reward => Some("fail"),
+        _ => None,
+    }
+}
+
+/// A WvW or map log's header boss id (not an encounter's).
+fn is_map_log(boss_id: u16) -> bool {
+    boss_id == axidps_evtc::BOSS_ID_WVW || boss_id == axidps_evtc::BOSS_ID_INSTANCE
+}
+
+/// The header boss id in an `.axlog`'s `HEAD`.
+fn axlog_boss_id(r: &mut io::BufReader<std::fs::File>) -> Option<u16> {
+    let head = axlog_format::read_section_from(r, axlog_format::file::HEAD_ID).ok()??;
+    axlog_format::tables::decode_head(&head).ok().map(|(h, _)| h.boss_id)
+}
+
+/// The summary in an `.axlog`'s `META` (and its result from `HEAD`'s boss id).
 fn axlog_summary(r: &mut io::BufReader<std::fs::File>) -> io::Result<Summary> {
     let meta = axlog_format::read_meta_from(r).map_err(invalid)?;
-    meta_summary(&meta).ok_or_else(|| invalid("no wall times in META"))
+    meta_summary(&meta, axlog_boss_id(r)).ok_or_else(|| invalid("no wall times in META"))
 }
 
 /// The view saved in the `.axlog` at `path` (its `VIEW`), with the summary from its `META` when
@@ -1083,7 +1161,7 @@ fn scan_evtc(mut r: impl Read) -> io::Result<Scan> {
     r.read_exact(&mut count)?;
     let skills = u64::from(u32::from_le_bytes(count)) * SKILL_SIZE as u64;
     io::copy(&mut (&mut r).take(skills), &mut io::sink())?;
-    let mut scan = Scan::new(&agents);
+    let mut scan = Scan::new(&agents, h.boss_id);
     drop(agents);
     const BATCH: usize = 4096;
     buf.resize(BATCH * EVENT_SIZE_REV1, 0);
@@ -1116,6 +1194,60 @@ mod tests {
     use crate::replay::{Step, apply};
     use crate::rules::WvwRules;
     use axidps_protocol::v2::{AgentKind, AgentState, Event, MotionKind, NameField};
+
+    /// A remove-all row: `remover` took `skill` off `owner`, with the
+    /// remover's master instid set when it's a minion. Era-agnostic: only
+    /// the credit rule is under test.
+    fn raw_event() -> RawEvent {
+        RawEvent {
+            time: 0, src_agent: 0, dst_agent: 0, value: 0, buff_dmg: 0, overstack: 0,
+            skillid: 0, src_instid: 0, dst_instid: 0, src_master_instid: 0,
+            dst_master_instid: 0, iff: 0, buff: 0, result: 0, is_activation: 0,
+            is_buffremove: 0, is_ninety: 0, is_fifty: 0, is_moving: 0, is_statechange: 0,
+            is_flanking: 0, is_shields: 0, is_offcycle: 0, pad: 0,
+        }
+    }
+
+    fn removal(owner: u64, remover: u64, master_instid: u16) -> RawEvent {
+        RawEvent {
+            time: 100,
+            src_agent: owner,
+            dst_agent: remover,
+            dst_master_instid: master_instid,
+            skillid: CONDITION_SKILL_IDS[0],
+            ..raw_event()
+        }
+    }
+
+    /// Player 1 registered at instid 11, so a minion with master 11 is theirs.
+    fn registry_with_player_1() -> InstidRegistry {
+        let seed = RawEvent { src_agent: 1, src_instid: 11, dst_agent: 9, ..raw_event() };
+        InstidRegistry::build(&RawLog {
+            header: axilog_core::evtc::RawHeader { build: "20260114".into(), revision: 1, boss_id: 1 },
+            agents: vec![],
+            skills: vec![],
+            events: vec![seed],
+            guid_map: vec![],
+        })
+    }
+
+    /// axilog 1.28 (EI 3.32+): a minion's cleanse is its master's. The log
+    /// view's own cleanse list must credit the same player axilog's
+    /// `support.cleanses` does, or the two disagree on screen.
+    #[test]
+    fn a_minion_cleanse_credits_its_master() {
+        let reg = registry_with_player_1();
+        let real: BTreeSet<u64> = [1, 2].into_iter().collect();
+        let rep = |a: u64| a;
+        // Pet (300) of player 1 cleanses player 2: player 1's cleanse.
+        assert_eq!(cleanse_credit(&removal(2, 300, 11), &reg, &rep, &real), Some(1));
+        // Pet of player 1 cleanses player 1: a self-cleanse, not "of others".
+        assert_eq!(cleanse_credit(&removal(1, 300, 11), &reg, &rep, &real), None);
+        // A player cleansing another player, unchanged.
+        assert_eq!(cleanse_credit(&removal(2, 1, 0), &reg, &rep, &real), Some(1));
+        // Recipient isn't a real squad player: not counted.
+        assert_eq!(cleanse_credit(&removal(5, 1, 0), &reg, &rep, &real), None);
+    }
 
     const ENEMY: u32 = 2;
     const NPC: u32 = 3;
@@ -1426,6 +1558,85 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A log with an encounter's id in its header and no META is named after the encounter.
+    #[test]
+    fn header_boss_id_names_a_nameless_log() {
+        let (_, mut raw) = fight();
+        raw[13..15].copy_from_slice(&16199u16.to_le_bytes());
+        assert_eq!(decode_header(&raw).unwrap().boss_id, 16199);
+        let dir = scratch("boss-name");
+        let path = dir.join("20261118-200601_axidps.zevtc");
+        std::fs::write(&path, axidps_evtc::zevtc("x", &raw)).unwrap();
+        let s = summary_of(&path).unwrap();
+        assert_eq!(s.name.as_deref(), Some("Standard Kitty Golem"));
+        assert_eq!(LogView::open(&path).unwrap().summary(), s);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn ended(reason: &str) -> axlog_format::Meta {
+        axlog_format::Meta {
+            end_reason: Some(reason.into()),
+            ..meta_at(Some(1_000), Some(2_000))
+        }
+    }
+
+    #[test]
+    fn meta_end_reason_gives_the_result() {
+        let result = |r: &str| meta_summary(&ended(r), None).unwrap().result;
+        assert_eq!(result("success"), Some("kill"));
+        assert_eq!(result("wipe"), Some("fail"));
+        assert_eq!(result("reset"), Some("fail"));
+        assert_eq!(result("inactive"), None);
+        assert_eq!(meta_summary(&meta_at(Some(1), Some(2)), None).unwrap().result, None);
+        // A boss log's header id is its encounter's; a WvW or map log has no result.
+        let with = |r: &str, id| meta_summary(&ended(r), Some(id)).unwrap().result;
+        assert_eq!(with("success", 16199), Some("kill"));
+        assert_eq!(with("wipe", 16199), Some("fail"));
+        assert_eq!(with("wipe", 1), None);
+        assert_eq!(with("success", 2), None);
+    }
+
+    /// An encounter that ends by its reward only has one for the week's (or day's) first
+    /// kill: a repeat that ends otherwise isn't called a fail.
+    #[test]
+    fn reward_encounter_without_success_has_no_result() {
+        for id in [17154, 21333] {
+            assert_eq!(
+                crate::encounters::by_id(id).map(|e| e.end),
+                Some(crate::encounters::End::Reward)
+            );
+            let with = |r: &str| meta_summary(&ended(r), Some(id)).unwrap().result;
+            assert_eq!(with("reset"), None);
+            assert_eq!(with("wipe"), None);
+            assert_eq!(with("success"), Some("kill"));
+        }
+    }
+
+    /// The `.axlog`'s HEAD gives META's end reason its encounter.
+    #[test]
+    fn axlog_head_boss_id_reaches_the_result() {
+        let (_, mut raw, _) = fight_with(None);
+        raw[13..15].copy_from_slice(&17154u16.to_le_bytes());
+        let dir = scratch("head-result");
+        let zevtc = dir.join("20261118-200601_axidps.zevtc");
+        let write = |reason: &str| {
+            crate::axlog_out::write_axlog_file(
+                &crate::axlog_out::axlog_path(&zevtc),
+                &raw,
+                ended(reason),
+                None,
+                None,
+                &Default::default(),
+            )
+            .unwrap();
+        };
+        write("reset");
+        assert_eq!(summary_of(&zevtc).unwrap().result, None);
+        write("success");
+        assert_eq!(summary_of(&zevtc).unwrap().result, Some("kill"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A scratch folder for one test.
     fn scratch(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("axidps-axlog-read-{}-{tag}", std::process::id()));
@@ -1467,6 +1678,7 @@ mod tests {
                 duration_ms: 61_500,
                 map: 38,
                 name: Some("From META".into()),
+                result: None,
             }
         );
         // Without both times META can't answer; the next source (none here) does.

@@ -32,6 +32,71 @@ pub struct WvwRules {
     /// player, at that hit, even while squad members are still in combat with guards or
     /// siege; 0 leaves it to the squad leaving combat.
     pub enemy_gap_ms: u64,
+    /// Which game modes save logs: a fight in a mode switched off still shows in the meter.
+    pub save: LogModes,
+}
+
+/// The kind of play a fight was in, by its map: it picks whether its log is saved
+/// ([`LogModes`]) and, with folders per mode, which folder it goes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameMode {
+    /// WvW maps, Armistice Bastion included.
+    Wvw,
+    /// Everything that is neither: boss fights, open world, the Heart of the Mists lobby.
+    Pve,
+    /// A PvP match.
+    Pvp,
+}
+
+impl GameMode {
+    pub const ALL: [GameMode; 3] = [GameMode::Wvw, GameMode::Pve, GameMode::Pvp];
+
+    /// The game mode of a fight on a map of `(map_type, map_id)` (`None`: no map seen, PvE).
+    pub fn of_map(map: Option<(u32, u32)>) -> GameMode {
+        match map {
+            Some((t, _)) if crate::live::counts_as_wvw(t) => GameMode::Wvw,
+            Some((t, id)) if crate::names::is_pvp_match(t, id) => GameMode::Pvp,
+            _ => GameMode::Pve,
+        }
+    }
+
+    /// The name of this mode's folder when logs are kept in a folder per mode.
+    pub fn folder(self) -> &'static str {
+        match self {
+            GameMode::Wvw => "WvW",
+            GameMode::Pve => "PvE",
+            GameMode::Pvp => "PvP",
+        }
+    }
+}
+
+/// Which game modes save logs; all of them by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogModes {
+    pub wvw: bool,
+    pub pve: bool,
+    pub pvp: bool,
+}
+
+impl Default for LogModes {
+    fn default() -> Self {
+        Self {
+            wvw: true,
+            pve: true,
+            pvp: true,
+        }
+    }
+}
+
+impl LogModes {
+    /// Whether a fight in `mode` saves its log.
+    pub fn saves(self, mode: GameMode) -> bool {
+        match mode {
+            GameMode::Wvw => self.wvw,
+            GameMode::Pve => self.pve,
+            GameMode::Pvp => self.pvp,
+        }
+    }
 }
 
 impl Default for WvwRules {
@@ -45,6 +110,7 @@ impl Default for WvwRules {
             regroup_ms: 5_000,
             min_enemies: 0,
             enemy_gap_ms: 30_000,
+            save: LogModes::default(),
         }
     }
 }
@@ -76,6 +142,23 @@ pub fn enemy_gap_ms_from_ui_json(v: &serde_json::Value) -> u64 {
         Some(s) if s.is_finite() => (s.clamp(0.0, 120.0).round() as u64) * 1000,
         _ => WvwRules::default().enemy_gap_ms,
     }
+}
+
+/// Which game modes save logs, from the overlay's ui.json (`{"core": {"log_wvw": false}}`,
+/// likewise `log_pve` and `log_pvp`): a missing or non-boolean key is on.
+pub fn log_modes_from_ui_json(v: &serde_json::Value) -> LogModes {
+    let on = |k: &str| v["core"][k].as_bool().unwrap_or(true);
+    LogModes {
+        wvw: on("log_wvw"),
+        pve: on("log_pve"),
+        pvp: on("log_pvp"),
+    }
+}
+
+/// Whether logs go in a folder per game mode, from the overlay's ui.json
+/// (`{"core": {"log_mode_folders": true}}`): off unless `true`.
+pub fn mode_folders_from_ui_json(v: &serde_json::Value) -> bool {
+    v["core"]["log_mode_folders"].as_bool() == Some(true)
 }
 
 #[cfg(test)]
@@ -120,6 +203,34 @@ mod tests {
         assert_eq!(ms(json!(-3)), 0);
         assert_eq!(ms(json!("7")), 30_000);
         assert_eq!(ms(json!(14.6)), 15_000);
+    }
+
+    #[test]
+    fn log_modes_default_on_and_read_each_key() {
+        use serde_json::json;
+        assert_eq!(log_modes_from_ui_json(&json!({})), LogModes::default());
+        assert_eq!(
+            log_modes_from_ui_json(&json!({"core": {"log_pve": false, "log_pvp": "no"}})),
+            LogModes {
+                wvw: true,
+                pve: false,
+                pvp: true
+            }
+        );
+        assert!(!mode_folders_from_ui_json(&json!({})));
+        assert!(!mode_folders_from_ui_json(&json!({"core": {"log_mode_folders": 1}})));
+        assert!(mode_folders_from_ui_json(&json!({"core": {"log_mode_folders": true}})));
+    }
+
+    #[test]
+    fn game_mode_of_map() {
+        // A WvW map, Armistice Bastion, a PvP match, the Heart of the Mists, a raid, no map.
+        assert_eq!(GameMode::of_map(Some((9, 38))), GameMode::Wvw);
+        assert_eq!(GameMode::of_map(Some((18, 1315))), GameMode::Wvw);
+        assert_eq!(GameMode::of_map(Some((2, 549))), GameMode::Pvp);
+        assert_eq!(GameMode::of_map(Some((2, 350))), GameMode::Pve);
+        assert_eq!(GameMode::of_map(Some((4, 1062))), GameMode::Pve);
+        assert_eq!(GameMode::of_map(None), GameMode::Pve);
     }
 
     /// Logs carry the condition model's estimates for other players by default, as EVTC logs

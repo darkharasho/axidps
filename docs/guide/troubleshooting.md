@@ -45,6 +45,14 @@ when it stops; check the log for why.
 "No fight yet." means core is running and no fight has started since. "Cleared. The next fight
 starts fresh." follows **Clear this fight**.
 
+## Windows say "Guild Wars 2 just updated."
+
+A game update moved the parts of the game AxiDPS reads, so it can't tell who you are or when a
+fight starts: no fights and no logs until AxiDPS is updated. Idle windows say "Guild Wars 2 just
+updated. AxiDPS needs an update for fights and logs." and the status line says "needs an update".
+Nothing is broken on your side. The AxiDPS update for the patch installs itself when it's out
+(see [Updates](install.md#updates)); restart the game after it does.
+
 ## The launcher can't find Guild Wars 2
 
 It asks: "axidps couldn't find Guild Wars 2. Pick the folder that contains Gw2-64.exe." Pick the
@@ -86,8 +94,9 @@ enemies stop**. See [Logs](logs.md#when-a-fight-starts-and-ends).
 
 ## No logs at all
 
-- A fight is kept only if it lasted 10 s and at least 5 squad members were in it. Shorter or
-  smaller fights are discarded on purpose. In WvW, with **Enemies for a log** set on the hub's
+- A fight is kept only if it lasted 10 s and, for a map log, at least 5 squad members were in it.
+  Shorter or smaller fights are discarded on purpose. Boss logs are kept at any squad size, solo
+  too, and PvP matches likewise. In WvW, with **Enemies for a log** set on the hub's
   Combat & logs page, a fight against fewer enemy players is discarded too. See
   [Logs](logs.md#when-a-fight-starts-and-ends).
 - **Linux:** check the Steam launch option `WINEDLLOVERRIDES="d3d11=n,b" %command%`. Without it

@@ -49,6 +49,28 @@ Each log is named after the local time the fight ended, with `_axidps` at the en
 `20261128-203015_axidps.zevtc`. A name already taken gets `_2`, `_3` and so on. A log only
 appears once it is complete, so a folder watcher never picks up half a file.
 
+### A folder per game mode
+
+Turn on **Folder per game mode** on the hub's Combat & logs page to keep WvW, PvE and PvP logs
+apart. Each fight then saves in a folder named after its game mode, inside the log folder:
+
+| File | Folder (inside `Documents\Guild Wars 2\axidps\logs`) |
+| --- | --- |
+| `.zevtc` | `WvW\zevtc`, `PvE\zevtc`, `PvP\zevtc` |
+| `.axlog` | `WvW\axlog`, `PvE\axlog`, `PvP\axlog` |
+
+A folder you chose gets `WvW`, `PvE` and `PvP` folders with both files in each. Armistice Bastion
+counts as WvW, and the Heart of the Mists lobby as PvE. Logs saved before you turned it on stay
+where they are, and every one of them still shows among past fights. Point your uploader at the
+log folder itself and have it look in subfolders (AxiBridge does), or at one mode's folder.
+
+### Which logs are saved
+
+**Save WvW logs**, **Save PvE logs** and **Save PvP logs** on the hub's Combat & logs page pick
+which game modes save logs. All three are on by default. With one off, fights in that mode still
+show in the meter while they last and after they end, but save no log and aren't listed among
+past fights.
+
 ## When a fight starts and ends
 
 A fight starts when a squad member (you count as one) enters combat, or when a squad member
@@ -63,16 +85,16 @@ It ends when:
 - on a WvW map, 30 s pass by default with no hit between your squad and an enemy player, or
   anything else counted on the hub's Combat & logs page (**End when enemies stop**, Off or 5 to
   120 s). Squad members still in combat don't hold the fight open, so back-to-back fights get a
-  log each. The log ends at the last such hit, and the next one starts a new fight. With
-  **WvW guards and NPCs** on (the default), hitting guards counts too; turn it off to split
-  fights at the enemy players only;
+  log each. The log ends at the last such hit, and the next one starts a new fight. By default
+  only enemy players count; turn on **WvW guards and NPCs** and hitting guards counts too;
 - you change maps;
 - axidps stops (for an update, or when the launcher quits): it finishes the fight in progress
   first.
 
-A fight is kept only if it lasted at least **10 s** and at least **5 squad members** were seen
-in it. Shorter fights, and fights with fewer squad members, are discarded. PvP matches are kept
-with any number (see [PvP matches](#pvp-matches)).
+A fight is kept only if it lasted at least **10 s**. Outside boss fights it also needs at least
+**5 squad members** seen in it, and fights with fewer are discarded. Boss logs (see
+[Boss logs](#boss-logs)) and PvP matches (see [PvP matches](#pvp-matches)) are kept with any
+number, so a solo run counts.
 
 On a WvW map you can also ask for a number of enemies (**Enemies for a log** on the hub's Combat &
 Logs page, 1 to 50; off by default), as arcdps's WvW option does: a fight in which your squad
@@ -83,27 +105,87 @@ came back. The meter still shows such a fight while it lasts and after it ends; 
 isn't listed among past fights. Outside WvW the setting does nothing.
 
 The options on the hub's Combat & logs page (**WvW siege, gates and walls**,
-**WvW guards and NPCs**) change what the meter shows, not what a saved log holds. They do decide
-whether a WvW fight is saved at all: with one switched off, a fight in which your squad only
-hit (and was only hit by) those targets saves no log. Hitting a gate with gadgets off, or
+**WvW guards and NPCs**, both off by default) change what the meter shows, not what a saved log
+holds. They also decide what counts as fighting right now, which is what plugins wait for before
+showing enemy specializations or notices. They do decide whether a WvW fight is saved at all:
+with one switched off, a fight in which your squad only hit (and was only hit by) those targets
+saves no log. Hitting a gate with gadgets off, or
 guards with NPCs off, leaves nothing behind; a fight with an enemy player in it is kept whole,
 gates and guards included.
 
 ## WvW, PvE and PvP
 
-axidps is built for WvW. On a WvW map its logs are WvW logs, as arcdps writes them.
+On a WvW map, logs are WvW logs, as arcdps writes them. On any other PvE map AxiDPS records
+squad combat by the rules above, and for the bosses it knows it writes one log per encounter.
 
-On any other map axidps still records, by the rules above, but it doesn't detect bosses yet:
+### Boss logs
 
-- A log covers a stretch of squad combat, not one boss encounter, and isn't named or filed by
-  boss.
-- Its header marks it as a map log, not a boss, so Elite Insights reads it as a general log:
-  no encounter mechanics, phases or success.
-- The 5-squad-member rule still applies, so solo golem runs and most fractal groups are
-  discarded.
+When a listed boss enters combat, or your squad hits it, AxiDPS starts a boss log. A map log
+that was recording is closed first, so the boss gets a log of its own. A boss log:
 
-For raid, strike and fractal logs, keep arcdps for now. Boss encounter logs are planned for a
-later release.
+- carries the encounter's id in its header, so Elite Insights and dps.report name it, work out
+  its phases and mechanics, and judge success;
+- is named after the encounter in the fight list, with " CM" added when the boss's health says
+  it was a challenge mode;
+- is kept at any squad size, even solo (the 10 s minimum still applies);
+- shows " · Kill" or " · Fail" at the end of its line in the fight list, after the time and
+  duration. For encounters the game judges by a weekly or daily reward, a pull that isn't a
+  kill shows no label. Plugins can read the same outcome as `result` (see
+  [Fight feeds](../plugins/api/fight-feeds.md)).
+
+A boss log ends when:
+
+- the boss dies: 3 s later, as a kill. Encounters the game judges by a reward (Spirit Race,
+  Bandit Trio, Soulless Horror, the Shattered Observatory bosses and others) are won when the
+  reward arrives, not at a death. A few bosses are beaten without dying (Ai, Kanaxai,
+  Cerus and Deimos, Eparch and Minister Li): the kill is the moment the game marks the boss
+  beaten, counted once the boss has stopped fighting for a few seconds. The log ends 3 s after
+  the kill, or after the boss's last attack if that came later;
+- your squad is out of combat for 10 s: a wipe, ending when the squad last left combat;
+- the boss leaves combat or despawns after your squad has left combat: also a wipe, ending when
+  the squad last left;
+- the boss leaves combat or despawns for 5 s while your squad is still fighting: a reset. Some
+  bosses fight alongside others (Gree, Reeg and Ereg with Greer, the Icebrood Construct with
+  Fraenir); while one of those is still in combat the boss hasn't reset;
+- you pull another boss once this one is dead or gone (a won fight, or a repeat kill that gets
+  no reward): the log ends there and the next boss gets its own;
+- 180 s pass with nothing happening;
+- you change maps, or AxiDPS stops, as for any fight.
+
+A log you started yourself (the log hotkey, or a plugin's log control) on a boss map is cut when
+a boss is pulled, with end reason "encounter", and the boss gets its own log from there.
+
+Non-boss PvE fights stay map logs and still need 5 squad members. Folder and file names are the
+same as before.
+
+### The meter on a boss
+
+While a boss log records, once your squad has hit the boss, the meter shows the boss view:
+damage to other targets (adds, golems, anything else) isn't counted, except the bosses that
+fight alongside it (as above, from Elite Insights' main phase), and neither are the
+columns built from strikes, like crowd control, downs and kills. Damage you take still counts.
+Before the first hit on the boss, everything counts, since some encounters never get hit.
+
+### What's covered
+
+- Raids, wings 1 to 8.
+- Strikes, Kaineng Overlook included.
+- Challenge mode fractal bosses, Ai and Kanaxai included, and the Lonely Tower bosses (Cerus
+  and Deimos, and Eparch).
+- The ten training golems in the Special Forces Training Area.
+
+### What's left out
+
+- **Conjured Amalgamate and Harvest Temple.** Their boss is a gadget, and its id isn't the same
+  from pull to pull.
+- **Convergences, and full-instance logs** (Deepstone, Captain Mai Trin, whole raid wings).
+  Elite Insights reads these by instance, with no boss id to write.
+- **Open world and story bosses.**
+
+These are recorded as map logs, as before.
+
+Boss ids and encounter rules come from Elite Insights
+([baaron4/GW2-Elite-Insights-Parser](https://github.com/baaron4/GW2-Elite-Insights-Parser), MIT).
 
 ## PvP matches
 

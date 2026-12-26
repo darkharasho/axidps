@@ -330,6 +330,7 @@ const ui = {
   combat: false,       // the player is in combat (the game feed): the first-run intro waits
   inWorld: false,      // the player is in the world (the game feed)
   cleared: false,      // Clear fight (hub): blank until the next fight starts
+  footMore: false,     // Which totals (hub): every stat listed, not just the window's own
   screen: [2560, 1440],
   hubMoved: null,      // where the hub was dragged to (this session; null = centred), and when
   hubMovedAt: 0,
@@ -366,7 +367,7 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
   // dragFree: on for a new install (testers kept trying to drag by the title bar); restore keeps
   // an existing install's choice, and one saved before it was on by default stays off.
   win: {}, dragFree: true, dragDetails: false, mapHide: true, pvpHide: false, trailClear: true, detailAt: "beside", noticeAt: "top", clickKeys: "", profiles: [], profile: "", profileHome: "", profileAuto: false,
-  clashOk: [], introVersion: axidpsIntro.VERSION};
+  clashOk: [], introVersion: axidpsIntro.VERSION, pins: []};
 // ---- each window's own display settings (Windows tab) ----
 // saved.win: {<window key>: {rank: false (no rank numbers), foot: false (no footer), footKeys:
 // [footer parts: "players" or stat keys], full: true (blank rows up to the row count), compact:
@@ -393,6 +394,9 @@ function compactOf(w) {
 const rankOn = w => winSet(w).rank !== false;
 const footOn = w => winSet(w).foot !== false;
 const fullOn = w => winSet(w).full === true;
+// Rows a table shows before it scrolls: its own (Rows before scroll, built-in tables), else
+// Players per table. A custom window has its own (How many rows, spec.limit).
+const rowsOf = w => winSet(w).rows || maxRows();
 // Damage % share (tables with a Dmg column): `1.2M (9%)`, as arcdps's damage %.
 const SHARE_W = 40;
 const shareOn = w => !!(w && w.def && w.def.table && winSet(w).share === true && colsOf(w).includes("damage"));
@@ -577,14 +581,14 @@ function profileAuto() {
 // def: {id, key (saved under; default id), title, open (default), editOnly, ed (interactive in edit mode),
 //       bare (no title bar), session (always starts closed), modal (dims the game, takes all
 //       input; a click outside or Esc closes it), fixed (always at its default spot),
-//       tools: [{id, tip, label}], cfg: defaults, at([sw, sh], el) -> default [x, y],
+//       tools: [{id, tip, label or icon (a Lucide name)}], cfg: defaults, at([sw, sh], el) -> default [x, y],
 //       mount(w), render(w), tool(w, id), closed() (called as it is closed)}
 function defineWindow(def) {
   const el = document.createElement("div");
   el.className = "win" + (def.ed ? " ed" : "") + (def.bare ? " bare" : "") + (def.modal ? " modal" : "") + (def.group ? " group" : "");
   el.dataset.id = def.id;
   const tools = (def.tools || []).map(t =>
-    `<button data-tool="${t.id}" data-tip="${esc(t.tip)}">${esc(t.label)}</button>`).join("");
+    `<button data-tool="${t.id}" data-tip="${esc(t.tip)}">${t.icon ? icon(t.icon, 12, "dim") : esc(t.label)}</button>`).join("");
   el.innerHTML = (def.bare ? "" : `<div class="bar"><b>${esc(def.title)}</b><span class="state"></span>` +
     `<div class="tools">${tools}</div></div>`) + `<div class="body"></div><div class="tip"></div>` +
     `<div class="edit"><b>${esc(def.blurb ? def.blurb[0] : def.title)}</b><small>drag to move</small></div>`;
@@ -809,9 +813,9 @@ function posOf(w) {
 }
 // Its height on screen: as laid out, else (closed) as last reported.
 const heightOf = w => w.el.offsetHeight || w.lastH || 0;
-// Rows grow up (its page's Rows grow: Up): windows whose height follows their rows (tables, bars,
-// Fights' list). A joined window grows up when every table in it does.
-const growable = w => !!w && (rowsWin(w) || w.id === "fights");
+// Grows up (its page's Grows: Up): any window the player places, plugin windows too. A joined
+// window grows up when every window in it does.
+const growable = w => !!w && !w.def.fixed && !w.def.session && !w.def.bare && !w.def.group && !w.def.editOnly;
 function growsUp(w) {
   if (!w || w.def.fixed || w.def.session) return false;
   if (w.def.group) {
@@ -922,6 +926,7 @@ function renderAll() {
       for (const [k] of COMPACT_PARTS) w.el.classList.toggle("c-" + k, c[k]);
       w.el.classList.toggle("norank", !rankOn(w));
       w.el.classList.toggle("nofoot", !footOn(w));
+      winLook(w);
     }
     if (open && w.def.render && !(liveOnly && w === hub && !hubLiveDue())) { w.def.render(w); fitWidth(w); paintIcons(w.el); }
   }
@@ -1076,6 +1081,8 @@ function wvwOn(w) {
 function freeDrag(w) {
   if (ui.editing || !w.bar || !w.bar.offsetHeight) return false;
   if (w.id === "details") return !!(saved.dragFree || saved.dragDetails);
+  // A pinned Details always drags by its title bar: it floats where the player puts it.
+  if (w.def.pinned) return true;
   return !!saved.dragFree && (w.def.group || movable().includes(w));
 }
 function barGrip(w, r) {
@@ -1787,8 +1794,8 @@ function colsOf(w) {
   return w.def.cols.concat((w.def.extra || []).filter(k => on.includes(k) && STATS[k]));
 }
 
-// A row's bar, `frac` percent long in its profession colour (theme rows style). A bars window's row
-// is one block, so Full and Whole row draw alike there. The theme's bar colour, finish, strength and
+// A row's bar, `frac` percent long in its profession colour (theme rows style). In a bars window
+// Whole row paints the strip and Full and Line the name, as in tables. The theme's bar colour, finish, strength and
 // your-row look draw Full and Whole row (themes.js rowBar); Line stays the plain line.
 // th, style: another theme and its row bars (a Marketplace sample, in that theme's look); me: your own row.
 function rowBar(col, frac, th = theme, style = rowStyle(), me = false) {
@@ -2030,7 +2037,7 @@ function tableWindow(def) {
         const d = typeof x === "string" ? String(x).localeCompare(String(y)) : (x || 0) - (y || 0);
         return c.sortAsc ? d : -d;
       });
-      const rows = maxRows();
+      const rows = rowsOf(w);
       w.offset = Math.max(0, Math.min(w.offset, ps.length - rows));
       const top = Math.max(1, ...ps.map(p => p[k] || 0).filter(v => typeof v === "number"));
       const shown = ps.slice(w.offset, w.offset + rows);
@@ -2048,7 +2055,7 @@ function tableWindow(def) {
       const empty = w.body.querySelector(".empty");
       empty.style.display = shown.length || fullOn(w) ? "none" : "block";
       empty.textContent = emptyText();
-      w.body.querySelector(".sum").textContent = ps.length ? footText(w, ps, (p, key) => p[key], () => def.sum(ps, cols)) : "";
+      w.body.querySelector(".sum").textContent = ps.length ? footText(w, ps, (p, key) => axidpsCustom.statValue(p, key, 0, true), () => def.sum(ps, cols)) : "";
       w.body.querySelector(".scroll").textContent = ps.length > rows
         ? `${w.offset + 1}-${Math.min(ps.length, w.offset + rows)} of ${ps.length} (wheel)` : "";
       if (def.note) {
@@ -2263,6 +2270,58 @@ function closeDetails() {
   saveNow();
   setOpen(w, false);
 }
+// Pinned Details: Pin on the Details title bar keeps that player's breakdown in a window of its
+// own, where the player drags it, and the next click opens a fresh Details as before. saved.pins
+// lists them ({id, account, skill, pos}; ui.json carries it, and core sends each one's breakdown in
+// the feed's `pins`, in this order). They last until closed or AxiDPS restarts. Their places are
+// kept here, not in saved.pos, so profiles (which switch saved.pos) leave them where they are.
+const MAX_PINS = 4;
+const pinOf = w => w && w.def.pinned ? (saved.pins || []).find(p => p.id === w.def.pinned) || null : null;
+const detailsWins = () => wins.filter(w => w.id === "details" || w.def.pinned);
+// A Details window's player (its account), its picked skill, and its breakdown in the feed.
+function detAcct(w) {
+  if (!w.def.pinned) return saved.detail || "";
+  const p = pinOf(w);
+  return p ? p.account : "";
+}
+function detSkill(w) {
+  if (!w.def.pinned) return saved.detail_skill || 0;
+  const p = pinOf(w);
+  return p ? p.skill || 0 : 0;
+}
+function detData(w) {
+  if (!ui.live || ui.cleared) return null;
+  const want = detAcct(w);
+  const i = w.def.pinned ? (saved.pins || []).findIndex(p => p.id === w.def.pinned) : -1;
+  const d = !w.def.pinned ? ui.live.detail : i >= 0 && Array.isArray(ui.live.pins) ? ui.live.pins[i] : null;
+  return d && d.account === want ? d : null;
+}
+// Pin the open Details: a pinned window takes its place (same spot, view and skill) and the
+// Details that follows clicks closes, ready for the next one.
+function pinDetails() {
+  const w = wins.find(v => v.id === "details");
+  if (!w || !isOpen(w) || !saved.detail) return;
+  saved.pins = (saved.pins || []).filter(p => wins.some(v => v.def.pinned === p.id));
+  if (saved.pins.length >= MAX_PINS) return;
+  ui.pinSeq = (ui.pinSeq || 0) + 1;
+  const id = "details:" + ui.pinSeq;
+  saved.pins.push({id, account: saved.detail, skill: saved.detail_skill || 0, pos: posOf(w).slice(0, 2).map(Math.round)});
+  saved.cfg[id] = {view: w.cfg.view, by: w.cfg.by};
+  const pw = defineWindow(detailsDef(id));
+  pw.sort = w.sort;
+  closeDetails();
+  setOpen(pw, true);
+}
+// Close a pinned Details: it goes for good.
+function unpinDetails(w) {
+  saved.pins = (saved.pins || []).filter(p => p.id !== w.def.pinned);
+  delete saved.cfg[w.key];
+  setOpen(w, false);
+  removeWindow(w);
+  delete ui.session[w.id];
+  saveNow();
+  renderAll();
+}
 // Beside the window it was opened from: to its right if it fits on screen, else to its left;
 // level with its top, kept on screen. The middle of the screen when that window is gone.
 // The skill panel counts while hidden too, so the side is chosen as if it were open: hovering a
@@ -2355,8 +2414,7 @@ async function fetchIcons() {
     iconFails += 1;
     for (const id of ids) iconWanted.add(id);
   }
-  const w = wins.find(v => v.id === "details");
-  if (w && isOpen(w)) { w.drawnTable = ""; w.def.render(w); }
+  for (const w of detailsWins()) if (isOpen(w)) { w.drawnTable = ""; w.def.render(w); }
   if (iconWanted.size && iconFails < 3) iconTimer = setTimeout(fetchIcons, iconFails ? 5000 : 150);
 }
 const iconImg = id => {
@@ -2509,10 +2567,13 @@ function fightClick(e, w) {
   return false;
 }
 
-// The Fights window's own options (saved.win.fights): bar: false hides its title bar, clear: true
-// drops its background, as plugin windows can.
-function fightsLook(w) {
-  const o = winSet(w), cl = w.el.classList;
+// A window's own look (saved.win): bar: false hides its title bar, clear: true drops its
+// background, as plugin windows can (theirs are saved.pwin, set by the plugin host). A window
+// joined to others shows the joined window's bar and background.
+const lookable = w => !!w && !w.def.plugin && !w.def.fixed && !w.def.session && !w.def.bare && !w.def.group && !w.def.editOnly;
+function winLook(w) {
+  if (!lookable(w)) return;
+  const o = w.inGroup ? {} : winSet(w), cl = w.el.classList;
   cl.toggle("nobar", o.bar === false);
   cl.toggle("clear", o.clear === true);
   w.clear = o.clear === true;
@@ -2530,7 +2591,6 @@ defineWindow({
   },
   render(w) {
     if (w.sizeKey !== sizeKey(w)) w.def.mount(w);
-    fightsLook(w);
     const fixH = fixedH(w), box = w.body.querySelector(".fwin");
     // Its own width (300) until one is set; then the body's (fitWidth) and the box fills it.
     const bw = widthOf(w) ? "" : boxW(300, w) + "px";
@@ -2547,15 +2607,24 @@ defineWindow({
   },
 });
 
-const DETAIL_ROWS = 12;
-defineWindow({
-  id: "details", title: "Details", session: true, fixed: true,
+// The Details window (id "details", it follows clicks) and each pinned one ("details:<n>",
+// `pinned` its id in saved.pins): the same window, reading its own player (detAcct, detData).
+const detailsDef = pinned => ({
+  id: pinned || "details", title: "Details", session: true, fixed: true, pinned: pinned || "",
   cfg: {view: "damage", by: "skill"},
-  tools: [{id: "close", tip: "Close", label: "✕"}],
+  tools: pinned ? [{id: "close", tip: "Close", label: "✕"}]
+    : [{id: "pin", tip: "Pin: keep this player here; the next click opens a new Details", icon: "lucide:pin"},
+      {id: "close", tip: "Close", label: "✕"}],
   tool(w, id) {
-    if (id === "close") closeDetails();
+    if (id === "pin") pinDetails();
+    else if (id === "close") { if (pinned) unpinDetails(w); else closeDetails(); }
   },
-  at: besideSource,
+  // A pinned one sits where it was pinned or last dropped (kept on screen).
+  at: pinned ? ([sw, sh], el) => {
+    const p = (saved.pins || []).find(x => x.id === pinned), dw = el.offsetWidth || 600, dh = el.offsetHeight || 480;
+    const [x, y] = p && Array.isArray(p.pos) ? p.pos : [sw / 2 - dw / 2, sh / 2 - dh / 2];
+    return [Math.max(0, Math.min(Math.round(x), sw - dw)), Math.max(0, Math.min(Math.round(y), sh - dh))];
+  } : besideSource,
   mount(w) {
     w.body.style.width = "";
     w.body.innerHTML = `<div class="dmain" style="width:${boxW(620, w)}px"><div class="dhead"><span class="who"></span><div class="seg by">` +
@@ -2566,7 +2635,7 @@ defineWindow({
       `<div class="foot"><span class="sum"></span><span class="scroll"></span></div></div>` +
       `<div class="dside" style="width:${boxW(210, w)}px"><div class="din"><div class="dtop"></div><div class="dscroll"></div></div></div>`;
     w.body.querySelectorAll("[data-view]").forEach(b => b.onclick = () => {
-      w.cfg.view = b.dataset.view; w.offset = 0; w.drawn = ""; w.drawnTable = ""; w.pin = 0; w.hover = 0; pickSkill(0); save(); w.def.render(w);
+      w.cfg.view = b.dataset.view; w.offset = 0; w.drawn = ""; w.drawnTable = ""; w.pin = 0; w.hover = 0; pickSkill(w, 0); save(); w.def.render(w);
     });
     // The table is rebuilt whole when the view changes (colgroup, header and rows in one write, as
     // the player tables do): rewriting its parts one by one left the old view's rows on screen in
@@ -2589,8 +2658,8 @@ defineWindow({
       if (!tr) return;
       const id = Number(tr.dataset.panel || tr.dataset.skill);
       // A boon stays charted (clicking it again keeps it).
-      if (w.cfg.view === "boons") pickSkill(id);
-      else if (tr.dataset.skill) pickSkill(saved.detail_skill === id ? 0 : id);
+      if (w.cfg.view === "boons") pickSkill(w, id);
+      else if (tr.dataset.skill) pickSkill(w, detSkill(w) === id ? 0 : id);
       else w.pin = w.pin === id ? 0 : id;
       w.hover = 0;
       w.drawn = ""; w.drawnTable = ""; w.def.render(w);
@@ -2608,15 +2677,23 @@ defineWindow({
     table.onmouseleave = leave;
     side.onmouseleave = leave;
     w.body.querySelectorAll("[data-by]").forEach(b => b.onclick = () => {
-      w.cfg.by = b.dataset.by; w.offset = 0; w.drawnTable = ""; w.drawn = ""; w.pin = 0; w.hover = 0; pickSkill(0); save(); w.def.render(w);
+      w.cfg.by = b.dataset.by; w.offset = 0; w.drawnTable = ""; w.drawn = ""; w.pin = 0; w.hover = 0; pickSkill(w, 0); save(); w.def.render(w);
     });
     w.sizeKey = sizeKey(w);
   },
   render(w) {
     if (w.sizeKey !== sizeKey(w)) w.def.mount(w);
     fightState(w);
-    const want = saved.detail || "";
-    const d = ui.live && !ui.cleared && ui.live.detail && ui.live.detail.account === want ? ui.live.detail : null;
+    const want = detAcct(w);
+    const d = detData(w);
+    // Pin: only with a player open, and while fewer than MAX_PINS are pinned.
+    const pinBtn = w.tools && w.tools.querySelector('[data-tool="pin"]');
+    if (pinBtn) {
+      const full = (saved.pins || []).length >= MAX_PINS;
+      pinBtn.disabled = !want || full;
+      pinBtn.dataset.tip = full ? `Up to ${MAX_PINS} pinned at once: close one first`
+        : "Pin: keep this player here; the next click opens a new Details";
+    }
     const view = DETAIL_VIEWS.some(([k]) => k === w.cfg.view) ? w.cfg.view : "damage";
     const by = w.cfg.by === "player" ? "player" : "skill";
     w.body.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === view));
@@ -2646,17 +2723,17 @@ defineWindow({
         : (Number(a.keys && a.keys[so.col]) || 0) - (Number(b.keys && b.keys[so.col]) || 0);
       return so.asc ? d : -d;
     });
-    let pick = v.pick && rows.some(r => r.icon === saved.detail_skill) ? saved.detail_skill : 0;
+    let pick = v.pick && rows.some(r => r.icon === detSkill(w)) ? detSkill(w) : 0;
     // Boons always chart one: the first until another is clicked.
-    if (v.pick === "boon" && !pick && rows.length) { pick = rows[0].icon; pickSkill(pick); }
+    if (v.pick === "boon" && !pick && rows.length) { pick = rows[0].icon; pickSkill(w, pick); }
     const boonUp = v.pick === "boon" && d && d.boon && d.boon.id === pick ? d.boon.up || [] : null;
     if (v.pick === "boon") {
       // Uptime in % per second; Might and Stability as average stacks.
       const stacks = [740, 1122].includes(pick), bucket = (d && d.bucket_ms) || 1000;
       v.series = boonUp ? boonUp.map(ms => stacks ? ms / 1000 : Math.min(100, ms / bucket * 100)) : [];
     }
-    w.offset = Math.max(0, Math.min(w.offset, rows.length - DETAIL_ROWS));
-    const shown = rows.slice(w.offset, w.offset + DETAIL_ROWS);
+    w.offset = Math.max(0, Math.min(w.offset, rows.length - rowsOf(w)));
+    const shown = rows.slice(w.offset, w.offset + rowsOf(w));
     const top = Math.max(1, ...rows.map(r => r.v));
     const html = shown.map(r => {
       const frac = (Math.max(0, r.v) / top * 100).toFixed(1);
@@ -2688,8 +2765,8 @@ defineWindow({
       : pickRow
       ? `${pickRow.name}: ${nCasts ? `${int(nCasts)} cast${nCasts === 1 ? "" : "s"}` : "no casts (it comes from another skill or a trait)"}`
       : v.sum + (v.pick ? " · click a skill for its casts" : "");
-    w.body.querySelector(".scroll").textContent = v.rows.length > DETAIL_ROWS
-      ? `${w.offset + 1}-${Math.min(v.rows.length, w.offset + DETAIL_ROWS)} of ${v.rows.length} (wheel)` : "";
+    w.body.querySelector(".scroll").textContent = v.rows.length > rowsOf(w)
+      ? `${w.offset + 1}-${Math.min(v.rows.length, w.offset + rowsOf(w))} of ${v.rows.length} (wheel)` : "";
     // The skill panel: the hovered row's, else the clicked one's.
     const shownId = w.hover || (v.pick ? pick : w.pin) || 0;
     const prow = shownId && rows.find(r => r.icon === shownId && r.panel);
@@ -2712,6 +2789,7 @@ defineWindow({
       pick && v.pick !== "boon" ? {id: pick, of: v.pick} : null);
   },
 });
+defineWindow(detailsDef(""));
 // The Details skill panel for row `r`: its header and its scrolling stats, split by a NUL.
 function skillPanel(r, d) {
   const s = r.stat || {}, p = r.panel;
@@ -2812,9 +2890,11 @@ function drawDetail(w, d, series, col, view, perSecond, pick) {
   }
 }
 // The skill the Details chart marks (saved: the core sends its numbers per second).
-function pickSkill(id) {
-  if ((saved.detail_skill || 0) === id) return;
-  saved.detail_skill = id;
+function pickSkill(w, id) {
+  if (detSkill(w) === id) return;
+  const p = pinOf(w);
+  if (p) p.skill = id;
+  else if (!w.def.pinned) saved.detail_skill = id;
   saveNow();
 }
 
@@ -3075,10 +3155,12 @@ function renderCustom(w) {
     let blanks = "";
     if (fullOn(w)) for (let i = shown.length; i < page; i++) blanks += `<div class="bl blank">${i === 0 ? esc(emptyText()) : "&nbsp;"}</div>`;
     w.body.querySelector(".cbars").innerHTML = shown.map((r, i) => {
+      // Whole row paints the strip; Full (Behind name) and Line paint the name, as in tables.
       const p = r.p, col = profCol(p.prof);
-      return `<div class="bl${p.me ? " me" : ""}" data-acct="${esc(p.account)}" data-tip="${esc(p.account)}" style="border-left-color:${col};--pc:${col};` +
-        `background:${rowBar(col, frac(r), theme, rowStyle(), p.me)}"><span class="n">` +
+      const bar = rowBar(col, frac(r), theme, rowStyle(), p.me), whole = rowStyle() === "row";
+      return `<div class="bl${p.me ? " me" : ""}" data-acct="${esc(p.account)}" data-tip="${esc(p.account)}" style="border-left-color:${col};--pc:${col};${whole ? `background:${bar}` : ""}">` +
         `${rk ? `<span class="rk">${p.subgroup && spec.rows === "both" ? "" : r.rank || w.offset + i + 1}</span>` : ""}` +
+        `<span class="n"${whole ? "" : ` style="background:${bar}"`}>` +
         `${p.spec ? `<img class="spec" src="icons/${encodeURIComponent(p.spec)}.png" alt="">` : ""}` +
         `${esc(p.subgroup ? groupName(p, spec.nameMax) : axidpsCustom.shortName(p.name, spec.nameMax))}</span>` +
         `<span class="v${part(s, p) ? " part" : ""}">${esc(barText(spec.stats, r, p, view))}</span></div>`;
@@ -3643,10 +3725,19 @@ function syncToasts() {
 const BUILD = window.AXIDPS_BUILD || "dev";
 // Core settings (saved.core, read by axidps core from ui.json): [key, label, detail, default].
 const CORE_OPTS = [
-  ["wvw_gadgets", "WvW siege, gates and walls", "Off: a fight with only these in it saves no log.", true],
-  ["wvw_npcs", "WvW guards and NPCs", "Also the golems in Armistice Bastion.", true],
+  ["wvw_gadgets", "WvW siege, gates and walls", "Off: a fight with only these in it saves no log.", false],
+  ["wvw_npcs", "WvW guards and NPCs", "Also the golems in Armistice Bastion.", false],
   ["relay", "Share healing and condi damage", "Squad members running AxiDPS see each other's exact numbers. arcdps healing stats users see your healing, and you see theirs.", true],
 ];
+// Logs: which game modes save one, and a folder per mode (saved.core; core reads the same keys,
+// rules::log_modes_from_ui_json and rules::mode_folders_from_ui_json). Same shape as CORE_OPTS.
+const LOG_OPTS = [
+  ["log_wvw", "Save WvW logs", "", true],
+  ["log_pve", "Save PvE logs", "Boss fights, and squad fights outside WvW.", true],
+  ["log_pvp", "Save PvP logs", "One log per match.", true],
+  ["log_mode_folders", "Folder per game mode", "WvW, PvE and PvP logs each go in their own folder inside this one.", false],
+];
+const logOptRow = ([k, label, detail]) => G.row(label, G.tog(false), {attrs: `data-opt="${k}"`, anchor: k, sub: detail});
 // The log folder to show and open: the hub's own choice at once, else where core says it saves.
 function logDirAt() {
   return ((saved.core || {}).log_dir || "").trim() || ui.logDirCore || "";
@@ -3658,7 +3749,7 @@ function regroupS() {
   return (saved.core || {}).regroup_s === undefined || !Number.isFinite(v) ? 5 : Math.max(0, Math.min(30, Math.round(v)));
 }
 function coreOpt(k) {
-  const o = CORE_OPTS.find(x => x[0] === k), c = saved.core || {};
+  const o = CORE_OPTS.concat(LOG_OPTS).find(x => x[0] === k), c = saved.core || {};
   return c[k] === undefined ? o[3] : !!c[k];
 }
 
@@ -4377,14 +4468,18 @@ function widthField(x, v) {
   if (!t) return `<b class="field num" data-wdtext data-tip="click to type a width">${v || "auto"}</b>`;
   return `<b class="field num focus" data-wdtext>${esc(t.value.slice(0, t.caret))}<i class="caret"></i>${esc(t.value.slice(t.caret))}</b>`;
 }
-// Which way a window grows as rows come and go (saved.win up): Down keeps its top edge in place,
+// Which way a window grows as it changes size (saved.win up): Down keeps its top edge in place,
 // Up its bottom edge, as arcdps's grow upwards.
 const GROW = [["down", "Down"], ["up", "Up"]];
 function growHtml(x) {
-  if (!growable(x) || x.def.plugin) return "";
-  return G.row("Rows grow", G.seg(GROW, winSet(x).up === true ? "up" : "down", "data-grow"),
-    {sub: "Up keeps the bottom edge in place as rows come and go.", anchor: "grow"});
+  if (!growable(x)) return "";
+  return G.row("Grows", G.seg(GROW, winSet(x).up === true ? "up" : "down", "data-grow"),
+    {sub: "Up keeps the bottom edge in place as the window changes size.", anchor: "grow"});
 }
+// A window's title bar and background (plugin windows have theirs in their Window box).
+const lookHtml = x => lookable(x) ?
+  toggleHtml('data-ws="bar" data-anchor="look"', "Title bar", "Shows while you arrange windows either way.", winSet(x).bar !== false) +
+  toggleHtml('data-ws="clear"', "See-through background", "", winSet(x).clear === true) : "";
 // A window page's Size box: width, height and which way it grows.
 const sizeHtml = x => widthHtml(x) + heightHtml(x) + growHtml(x);
 // The height's number, typed as the width's.
@@ -4429,10 +4524,18 @@ function widthAct(x, how) {
 // A window with player rows (a table, or a custom table or bars): rank numbers, blank rows and
 // footer totals apply to it.
 const rowsWin = w => !!(w.def.table || (w.def.custom && w.def.spec && (w.def.spec.look === "table" || w.def.spec.look === "bars")));
-// The stats its footer can total: the tracked ones (not boons).
-function footChoices(w) {
+// A stat a footer can total: a tracked one (not a pair or a boon).
+const footable = k => !!STATS[k] && !STATS[k].pair && !/^boon/.test(STATS[k].kind || "");
+// The footer totals offered first: players and the window's own stats.
+function footOwn(w) {
   const keys = w.def.custom ? w.def.spec.stats.map(s => s.key) : colsOf(w);
-  return [FOOT_PLAYERS].concat([...new Set(keys)].filter(k => STATS[k] && !STATS[k].pair && !/^boon/.test(STATS[k].kind || "")));
+  return [FOOT_PLAYERS].concat([...new Set(keys)].filter(footable));
+}
+// Every total its footer can show, in order: its own, then any other stat (a total needn't be a
+// column, so the footer can carry what the rows leave out).
+function footChoices(w) {
+  const own = footOwn(w);
+  return own.concat(Object.keys(STATS).filter(k => footable(k) && !own.includes(k)));
 }
 // The footer parts a window shows now (its pick, else its own text's: players and its stats).
 const footNow = w => winSet(w).footKeys || null;
@@ -4445,6 +4548,10 @@ function displayParts(x) {
   const out = {main: "", adv: ""};
   if (x.def.bare || x.def.session) return out;
   if (rowsWin(x) && !(x.def.custom && x.def.spec.rows === "total")) {
+    // A custom window sets its rows with How many rows.
+    if (x.def.table) out.main += `<div class="opt" data-anchor="rows"><div>Rows before scroll<small>Auto follows Players per table.</small></div>` +
+      `<div class="step"><button data-ws="rows-" aria-label="Fewer">&minus;</button><b>${winSet(x).rows || "Auto"}</b>` +
+      `<button data-ws="rows+" aria-label="More">+</button></div></div>`;
     out.main += toggleHtml('data-ws="rank"', "Rank numbers", "", rankOn(x)) +
       toggleHtml('data-ws="full"', "Keep empty rows", "The window keeps its height as players leave.", fullOn(x));
   }
@@ -4464,8 +4571,13 @@ function displayParts(x) {
     out.main += toggleHtml('data-ws="share"', "Damage % share", "Adds each player's share, as 1.2M (9%).", shareOn(x));
   if (hasFoot && footOn(x) && rowsWin(x) && !(x.def.custom && x.def.spec.rows === "boons")) {
     const pick = footNow(x);
-    out.adv += `<div class="opt chips"><div>Which totals<small>${pick ? "Pick up to 4." : "Its usual totals until you pick."}</small></div><div class="chipset">` +
-      footChoices(x).map(k => chip(`data-fk="${esc(k)}"`, k === FOOT_PLAYERS ? "Players" : STATS[k].name || STATS[k].label, !!pick && pick.includes(k))).join("") +
+    // Its own stats and any picked one; the rest under More stats.
+    const own = footOwn(x), all = footChoices(x);
+    const shown = ui.footMore ? all : all.filter(k => own.includes(k) || (!!pick && pick.includes(k)));
+    out.adv += `<div class="opt chips"><div>Which totals<small>${pick ? "Pick up to 4. A total needn't be a column." : "Its usual totals until you pick."}</small></div><div class="chipset">` +
+      shown.map(k => chip(`data-fk="${esc(k)}"`, k === FOOT_PLAYERS ? "Players" : STATS[k].name || STATS[k].label, !!pick && pick.includes(k))).join("") +
+      (shown.length < all.length || ui.footMore ? chip('data-fkmore="1"', ui.footMore ? "Fewer" : "More stats", false,
+        ui.footMore ? "only this window's stats" : "totals for stats the window doesn't show", false) : "") +
       (pick ? chip('data-fk=""', "Usual", false, "back to its usual totals", false) : "") + `</div></div>`;
   }
   const c = compactOf(x), own = !!winSet(x).compact;
@@ -4638,7 +4750,7 @@ function renderWindows(w) {
   if (x.def.plugin) {
     // How it sits on screen here; what the plugin does is on the plugin's page.
     const sec = p ? pluginHost.panelModel(p, saved).filter(sc => sc.fullId === x.key) : [];
-    body += box("Window", sec.length ? plugPanel(sec.map(sc => Object.assign({}, sc, {fields: []}))) : "");
+    body += box("Window", (sec.length ? plugPanel(sec.map(sc => Object.assign({}, sc, {fields: []}))) : "") + growHtml(x));
     if (p) body += G.group("", [G.row(`${String(p.name || p.id)} settings`, "", {go: true, ind: true, lead: G.mini(t.colour, t.icon),
       attrs: `data-page="plugin:${esc(String(p.id))}"`, sub: "What it shows, hotkeys and permissions"})],
       "A window's page sets how it sits on screen. What a plugin does is set on the plugin's page.");
@@ -4647,11 +4759,11 @@ function renderWindows(w) {
   } else if (x.def.custom) {
     const cs = customSettings(x.def.spec, full, w.filterOpen === x.id,
       w.cardNote && w.cardNote.id === x.id ? w.cardNote.text : "", w.addCol === x.id);
-    body += box("Data", cs.data) + box("Columns", cs.cols) + box("Size", sizeHtml(x)) + box("Display", disp.main) +
+    body += box("Data", cs.data) + box("Columns", cs.cols) + box("Size", sizeHtml(x)) + box("Window", lookHtml(x)) + box("Display", disp.main) +
       G.disc(w, "adv:" + x.id, "Advanced", box("", (cs.look || "") + fight + disp.adv)) +
       `<div class="wacts"><button class="danger" data-cact="del">${icon("lucide:trash-2", 15, "bad")}Remove window…</button></div>`;
   } else {
-    body += box("Size", sizeHtml(x)) + box("Display", disp.main);
+    body += box("Size", sizeHtml(x)) + box("Window", lookHtml(x)) + box("Display", disp.main);
     if (x.def.table) {
       const extra = Array.isArray(x.cfg.cols) ? [] : (x.def.extra || []).filter(k => STATS[k]);
       body += (extra.length ? `<div class="gsp"></div><div class="gl gopt">` +
@@ -4659,10 +4771,6 @@ function renderWindows(w) {
           colsOf(x).includes(k))).join("") + `</div>` : "") +
         `<p class="gfoot">To choose which stats a built-in window shows, make an editable copy.</p>` + copyBtn +
         (builtinChanged(x) ? `<div class="wacts"><button data-cact="defaults" data-tip="its default stats, for the whole squad">Use the defaults</button></div>` : "");
-    } else if (x.id === "fights") {
-      const o = winSet(x);
-      body += box("Window", toggleHtml('data-ws="bar"', "Title bar", "Shows while you arrange windows either way.", o.bar !== false) +
-        toggleHtml('data-ws="clear"', "See-through background", "", o.clear === true));
     }
     body += G.disc(w, "adv:" + x.id, "Advanced", box("", fight + disp.adv));
   }
@@ -4893,12 +5001,19 @@ function renderOptions(w) {
     putHtml(el.querySelector(".oset"), sec.length ? plugPanel(sec, {winOpts: false}) : "");
   }
   // An installed plugin's page: its own parts around its Options pages (all of them, in their frames).
-  const mine = w.plug ? new Set(pages.filter(pg => String(pg.id) === w.plug).map(pg => "p:" + pg.fullId)) : null;
+  // (A page whose plugin is off has no frame, so it isn't shown.)
   const pp = w.plug ? pluginPageHtml(w, w.plug, pages) : {top: "", bot: ""};
+  // Its hub pages show on the View tab only; About has the rest.
+  const mine = w.plug ? new Set(pages.filter(pg => String(pg.id) === w.plug && pg.on && pp.tab !== "about").map(pg => "p:" + pg.fullId)) : null;
+  w.plugView = pp.tab === "view";
   putHtml(w.body.querySelector(".plugtop"), pp.top);
   putHtml(w.body.querySelector(".plugbot"), pp.bot);
   const optpage = w.body.querySelector('section[data-tab="options"] .optpage');
   optpage.classList.toggle("plugmode", !!mine);
+  // A plugin's View uses the page's whole width.
+  optpage.classList.toggle("plugwide", w.plugView);
+  // Several hub pages: each under its title. One: no title, the strip already names the plugin.
+  optpage.classList.toggle("plugone", !!(mine && mine.size === 1));
   // The theme editor fills the page's whole width and height: its two panes scroll on their own.
   optpage.parentElement.classList.toggle("tedmode", !mine && nav.sel === "theme");
   w.body.querySelectorAll('section[data-tab="options"] .opage').forEach(el => {
@@ -4966,6 +5081,9 @@ function pluginPageHtml(w, id, pages) {
   const meta = [who ? esc(who) : "", esc(r.have || r.version || "")].filter(Boolean).join(" · ");
   const mineHub = pages.filter(pg => String(pg.id) === id);
   const pop = mineHub.find(pg => pg.popout && pg.on);
+  // A plugin with its own hub page gets two tabs: View (just that page, as wide as the hub lets it
+  // be) and About (everything else). Its buttons move from the header to the strip with the tabs.
+  const tab = on && mineHub.some(pg => pg.on) ? ((w.ptab || {})[id] || "view") : null;
   const acts = r.busy ? `<button disabled>Working…</button>` :
     (r.reload ? `<button data-pact="reload" data-tip="reload its windows">Reload</button>` : "") +
     (PLUGIN_BUTTON[r.store] && r.store !== "update" ? `<button data-sact="${r.store}" class="primary">${esc(PLUGIN_BUTTON[r.store])}</button>` : "") +
@@ -4976,28 +5094,30 @@ function pluginPageHtml(w, id, pages) {
   let top = `<div class="phead plhead" data-p="${esc(id)}">${G.mini(tile.colour, tile.icon, 56)}` +
     `<div class="pht"><h2>${esc(r.title)}</h2>${blurb ? `<div class="plsum">${esc(blurb)}</div>` : ""}` +
     `<div class="pmeta">${r.dev ? DEV_PILL : ""}${meta}${meta ? " · " : ""}${trustHtml(r, p)}</div></div>` +
-    `<span class="sa">${acts}</span></div>` +
-    // A new version: its strip, with Update.
-    (r.store === "update" && !r.busy ? `<div class="upd" data-p="${esc(id)}">${icon("lucide:arrow-down-circle", 16, "accent")}` +
-      `<div class="grow">Version ${esc(r.version)} is ready.<small>${esc(r.note && r.note !== r.reason ? r.note : "Update when you like.")}</small></div>` +
-      `<button class="primary" data-sact="update">Update</button></div>` : "") +
+    (tab ? "" : `<span class="sa">${acts}</span>`) + `</div>`;
+  // A new version: its strip, with Update (on both tabs).
+  const upd = r.store === "update" && !r.busy ? `<div class="upd" data-p="${esc(id)}">${icon("lucide:arrow-down-circle", 16, "accent")}` +
+    `<div class="grow">Version ${esc(r.version)} is ready.<small>${esc(r.note && r.note !== r.reason ? r.note : "Update when you like.")}</small></div>` +
+    `<button class="primary" data-sact="update">Update</button></div>` : "";
+  top += upd +
     (r.note && r.note !== r.reason && r.store !== "update" ? `<p class="pnote${r.bad ? " bad" : ""}">${esc(r.note)}</p>` : "") +
     (!on && !r.reason ? `<p class="gfoot poff">${esc(blurb ? blurb + " " : "")}Turn it on to use its windows and settings.</p>` : "");
+  // Windows and settings go under the plugin's own hub pages (bot), so its content comes first.
+  let mid = "";
   if (on) {
     const wins_ = windowItems().filter(i => i.kind === "plugin" && (pluginOf(winById(i.id)) || {}).id === p.id);
-    if (wins_.length) top += G.group("Windows", wins_.map(i => G.row(i.name,
+    if (wins_.length) mid += G.group("Windows", wins_.map(i => G.row(i.name,
       (i.open ? `<span class="tog on" data-hide="${esc(i.id)}"><i></i></span>` : `<span class="tog" data-show="${esc(i.id)}"><i></i></span>`),
       {go: true, ind: true, lead: G.mini(tile.colour, tile.icon), sub: i.open ? "On screen" : "Hidden", attrs: `data-page="win:${esc(i.id)}"`})));
     // A cursor pack: its files are picked on the Cursors page, beside the player's own.
     const nCur = Array.isArray(p.cursors) ? p.cursors.length : 0;
-    if (nCur) top += G.group("Cursors", [G.row(`Adds ${nCur} cursor${nCur === 1 ? "" : "s"}`, "",
+    if (nCur) mid += G.group("Cursors", [G.row(`Adds ${nCur} cursor${nCur === 1 ? "" : "s"}`, "",
       {go: true, attrs: `data-page="plugin:axidps.cursors"`, sub: "Pick them on the Cursors page."})]);
     const hubIds = new Set(mineHub.map(pg => pg.fullId));
     const sec = pluginHost.panelModel(p, saved).filter(sc => sc.fields.length && !hubIds.has(sc.fullId));
-    top += box("Settings", sec.length ? plugPanel(sec, {winOpts: false}) : "");
-    if (mineHub.length) top += `<h4 class="gh"><span>${sec.length ? "More settings" : "Settings"}</span></h4>`;
+    mid += box("Settings", sec.length ? plugPanel(sec, {winOpts: false}) : "");
   }
-  let bot = "";
+  let bot = mid;
   if (on) {
     const hm = axidpsHub.hotkeyRows(pluginHost.bindings(), pluginHost.binding, pluginHost.canHotkeys === true, pluginHost.canOwnKeys === true);
     const g = hm.groups.find(x => x.plugin === p.id);
@@ -5029,7 +5149,13 @@ function pluginPageHtml(w, id, pages) {
   if (r.remove) bot += `<div class="wacts" data-p="${esc(id)}"><button class="danger" data-sact="uninstall">` +
     `${icon("lucide:trash-2", 15, "bad")}Remove plugin…</button></div>`;
   else if (p.bundled) bot += `<p class="gfoot pbund">Comes with AxiDPS. Turn it off if you don't use it.</p>`;
-  return {top, bot};
+  if (!tab) return {top, bot};
+  // (The toolbar above already names the plugin.)
+  const strip = `<div class="pstrip" data-p="${esc(id)}">` +
+    `<span class="seg ptabs">${[["view", "View"], ["about", "About"]].map(([k, l]) =>
+      `<button data-ptab="${k}"${k === tab ? ` class="on"` : ""}>${l}</button>`).join("")}</span>` +
+    `<span class="grow"></span><span class="sa">${acts}</span></div>`;
+  return tab === "view" ? {top: strip + upd, bot: "", tab} : {top: strip + top, bot, tab};
 }
 
 function plugActs(r) {
@@ -5732,7 +5858,7 @@ function hubFindEntries(w) {
     windows: windowItems().map(i => {
       const x = winById(i.id);
       return {id: i.id, name: i.name, note: i.note,
-        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && !x.def.plugin && "grow",
+        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && "grow", x.def.table && "rows", lookable(x) && "look",
           x.def.custom && x.def.spec.look === "table" && hasPcts(x.def.spec) && "pcts", colTable(x) && "columns"].filter(Boolean) : []};
     }),
     ownKeys: hm.groups[0] ? hm.groups[0].rows : [],
@@ -5764,6 +5890,9 @@ function hubFind(w, e) {
   // Get more cursors: the Marketplace on its Cursors section.
   if (e.sec) { saved.storeSection = e.sec; save(); }
   w.flash = e.anchor ? {anchor: e.anchor, at: Date.now()} : null;
+  // A row on a plugin's page (a setting, a hotkey, its notices) is on its About tab.
+  const pk = e.anchor ? axidpsHub.pageKind(e.page) : null;
+  if (pk && pk.kind === "plugin") w.ptab = Object.assign({}, w.ptab, {[pk.id]: "about"});
   if (e.page === w.nav.page) renderAll(); else hubGo(w, e.page);
   flashRow(w);
 }
@@ -6019,12 +6148,14 @@ const hub = defineWindow({
           sub: "The fight ends this long after the squad last fought an enemy. Off waits for the whole squad to leave combat."}),
       ]) +
       G.group("Logs", [
+        ...LOG_OPTS.slice(0, 3).map(logOptRow),
         G.row("Folder", `<span class="val mono logdir-state"></span>`, {anchor: "logdir"}),
         G.row("", `<button data-logdir="open" data-tip="show the log folder in your file manager">Open folder</button>` +
           `<button data-logdir="choose" data-tip="pick a folder for logs">Choose folder\u2026</button>` +
           `<button data-logdir="paste" data-tip="paste a folder's path you copied">Paste folder</button>` +
           `<button data-logdir="default">Use default</button>`),
-      ], "Log uploaders and Elite Insights need to look in the same folder.") +
+        logOptRow(LOG_OPTS[3]),
+      ], "A fight that saves no log still shows in the meter. Log uploaders and Elite Insights need to look in the same folder.") +
       `<p class="note logdir-msg"></p>` +
       G.group("Right now", [
         G.row("Clear this fight", `<button data-act="clear">Clear</button>`, {anchor: "clear-fight",
@@ -6333,6 +6464,8 @@ const hub = defineWindow({
         const k = ws.dataset.ws;
         if (k === "rank") setWin(x, {rank: rankOn(x) ? false : undefined});
         else if (k === "full") setWin(x, {full: fullOn(x) ? undefined : true});
+        else if (k === "rows+") setWin(x, {rows: Math.min(MAX_ROWS, rowsOf(x) + 1)});
+        else if (k === "rows-") setWin(x, {rows: winSet(x).rows === 1 || rowsOf(x) <= 1 ? undefined : rowsOf(x) - 1});
         else if (k === "foot") setWin(x, {foot: footOn(x) ? false : undefined});
         else if (k === "bar") setWin(x, {bar: winSet(x).bar === false ? undefined : false});
         else if (k === "clear") setWin(x, {clear: winSet(x).clear === true ? undefined : true});
@@ -6350,6 +6483,7 @@ const hub = defineWindow({
         }
         return;
       }
+      if (t.closest("[data-fkmore]")) { ui.footMore = !ui.footMore; renderAll(); return; }
       const fk = t.closest("[data-fk]");
       if (fk) {
         const k = fk.dataset.fk, cur = footNow(x) || [];
@@ -6554,6 +6688,9 @@ const hub = defineWindow({
       if (sh) { const x = winById(sh.dataset.show); if (x && !sh.disabled && !sh.closest(".dis")) setOpen(x, true); return; }
       const hd = e.target.closest("[data-hide]");
       if (hd) { const x = winById(hd.dataset.hide); if (x) setOpen(x, false); return; }
+      // A plugin page's View and About tabs, remembered per plugin while AxiDPS runs.
+      const pt = e.target.closest("[data-ptab]"), ptp = pt && pt.closest("[data-p]");
+      if (ptp) { w.ptab = Object.assign({}, w.ptab, {[ptp.dataset.p]: pt.dataset.ptab}); renderAll(); return; }
       const popid = e.target.closest("[data-popid]");
       if (popid) { popOut(popid.dataset.popid); return; }
       const pop = e.target.closest("[data-pop]"), pageEl = pop && pop.closest(".hpage");
@@ -7127,6 +7264,9 @@ window.axidps = {
     if (saved.open.details !== undefined || saved.pos.details) {
       delete saved.open.details; delete saved.pos.details; migrated = true;
     }
+    // Pinned Details last until AxiDPS closes: none come back, nor their views.
+    for (const k of Object.keys(saved.cfg)) if (k.startsWith("details:")) delete saved.cfg[k];
+    saved.pins = [];
     // The old fixed tables become custom windows once (saved.custom absent).
     if (saved.custom === undefined && axidpsCustom.migrateTables(saved)) migrated = true;
     saved.custom = axidpsCustom.normalizeAll(saved.custom);
@@ -7239,6 +7379,13 @@ window.axidps = {
   moved(name, x, y) {
     const w = wins.find(v => v.id === name);
     if (w === hub) return hubDropped(x, y);
+    if (w && w.def.pinned) {
+      // A pinned Details stays where it is dropped (it never joins other windows).
+      const p = pinOf(w);
+      if (p) p.pos = [Math.round(x), Math.round(y)];
+      save(); renderAll();
+      return;
+    }
     if (w && w.id === "details") {
       // Stays there while open; Where I last put it opens it there next time too.
       ui.detailMoved = [Math.round(x), Math.round(y)];
@@ -7731,7 +7878,7 @@ if (DEMO.includes("demo")) {
     "Scourge", "Vindicator"];
   const ps = names.map((n, i) => ({name: n, spec: SPECS[i % 9], account: n.split(" ")[0] + "." + (1000 + i),
     prof: 1 + i % 9, elite: 0, group: 1 + (i % 3), me: i === 3, power: 0, condi: 0, damage: 0, dps: 0,
-    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, cleanses_self: 0, strips_npc: 0, cleanses_npc: 0, down_contrib: 0, cc: 0, breakbar: 0, blocked: 0, evaded: 0, missed: 0, invulned: 0, interrupted: 0,
+    downs: 0, kills: 0, deaths: 0, downed: 0, taken: 0, strips: 0, cleanses: 0, cleanses_self: 0, strips_npc: 0, cleanses_npc: 0, down_contrib: 0, cc: 0, breakbar: 0, blocked: 0, evaded: 0, missed: 0, invulned: 0, interrupted: 0, mitigated: 0,
     healing: 0, barrier: 0, hps: 0, bps: 0, healing_in: 0, barrier_in: 0, heal_full: i === 3, boons: {}}));
   let ms = 0;
   const tl = {out: [], in: []};
@@ -7774,8 +7921,7 @@ if (DEMO.includes("demo")) {
     const k = tl.out.length - 1;
     tl.out[k] = (tl.out[k] || 0) + Math.round(60000 * (1 + Math.sin(k / 9)) * (0.6 + Math.random() * 0.8));
     tl.in[k] = (tl.in[k] || 0) + Math.round(40000 * (1 + Math.cos(k / 13)) * (0.6 + Math.random() * 0.8));
-    // The Details window's player (the core sends only the one asked for).
-    const dp = ps.find(p => p.account === saved.detail);
+    // The Details window's player and the pinned ones' (the core sends only those asked for).
     // Real skill ids, so the icons show; ids under 1000 and Torment are conditions.
     const sk = (list, scale) => list.map(([id, n], i) => {
       const condi = [736, 737, 723, 861, 19426].includes(id), hits = Math.max(1, Math.round(ms / 900 / (i + 1)));
@@ -7787,7 +7933,7 @@ if (DEMO.includes("demo")) {
       barrier: i % 3 ? 0 : Math.round(ms / (i + 2)), hits: Math.round(ms / 1500 / (i + 1))}));
     const peers = ps.slice(0, 8).map((p, i) => ({name: p.name, account: p.account, prof: p.prof, spec: p.spec,
       healing: Math.round(2 * ms / (i + 1.5)), barrier: Math.round(ms / (i + 3))}));
-    const detail = dp && {account: dp.account, name: dp.name, prof: dp.prof, spec: dp.spec, bucket_ms: 1000,
+    const detailOf = (acct, pick) => { const dp = ps.find(p => p.account === acct); return dp ? {account: dp.account, name: dp.name, prof: dp.prof, spec: dp.spec, bucket_ms: 1000,
       out: tl.out.map(v => Math.round((v || 0) / 9)), in: tl.in.map(v => Math.round((v || 0) / 14)),
       out_condi: tl.out.map(v => Math.round((v || 0) / 30)),
       skills_out: sk([[5690, "Earthquake"], [737, "Burning"], [5671, "Static Field"], [736, "Bleeding"], [5681, "Geyser"],
@@ -7804,14 +7950,16 @@ if (DEMO.includes("demo")) {
       cleanses: [{id: 736, name: "Bleeding", count: 55}, {id: 737, name: "Burning", count: 23}, {id: 721, name: "Crippled", count: 7}],
       casts: [5690, 5671, 5681, 5675, 5683, 5661, 5687, 9083, 9158].flatMap((id, j) =>
         tl.out.map((_, i) => i).filter(i => (i + j * 3) % (6 + j) === 0).map(i => [i * 1000 + 200, id])),
-      skill: saved.detail_skill ? {id: saved.detail_skill,
+      skill: pick ? {id: pick,
         out: tl.out.map((_, i) => (i % 6) < 2 ? Math.round(9000 + 4000 * Math.sin(i)) : 0),
         heal: tl.out.map((_, i) => (i % 5) < 2 ? 1500 : 0)} : null,
-      boon: axidpsCustom.SQUAD_BOONS.includes(saved.detail_skill) ? {id: saved.detail_skill,
-        up: tl.out.map((_, i) => [740, 1122].includes(saved.detail_skill)
+      boon: axidpsCustom.SQUAD_BOONS.includes(pick) ? {id: pick,
+        up: tl.out.map((_, i) => [740, 1122].includes(pick)
           ? Math.round(1000 * (12 + 10 * Math.sin(i / 7))) : (i % 40) < 28 ? 1000 : (i % 40) < 31 ? 500 : 0)} : null,
       strip_series: tl.out.map((_, i) => (i * 7) % 5 === 0 ? 3 : i % 4 === 0 ? 1 : 0),
-      cleanse_series: tl.out.map((_, i) => (i * 3) % 7 === 0 ? 4 : i % 5 === 0 ? 2 : 0)};
+      cleanse_series: tl.out.map((_, i) => (i * 3) % 7 === 0 ? 4 : i % 5 === 0 ? 2 : 0)} : null; };
+    const detail = detailOf(saved.detail, saved.detail_skill);
+    const pins = (saved.pins || []).map(p => detailOf(p.account, p.skill));
     const relay = {state: "connected", peers: ps.filter(p => !p.me).slice(0, 3)
       .map((p, i) => ({account: p.account, fresh: i !== 2 || ms % 20000 < 12000}))};
     // Past fights to look back at; a picked one is the live numbers scaled down.
@@ -7823,18 +7971,21 @@ if (DEMO.includes("demo")) {
       axidps.update({v: 1, t: Date.now(), state: "last", past: pf.id, live: "fight", live_fight: null, fights: DEMO_FIGHTS,
         fight: {duration_ms: pf.duration_ms, map: pf.map, name: pf.name}, players: ps.map(scale).sort((a, b) => b.damage - a.damage),
         timeline: {bucket_ms: 1000, out: tl.out.slice(0, pf.duration_ms / 1000).map(v => Math.round((v || 0) * 0.7)),
-          in: tl.in.slice(0, pf.duration_ms / 1000).map(v => v || 0)}, healing: heal, detail: detail || null, relay});
+          in: tl.in.slice(0, pf.duration_ms / 1000).map(v => v || 0)}, healing: heal, detail: detail || null, pins, relay});
       return;
     }
     axidps.update({v: 1, t: Date.now(), state: "fight", fight: {duration_ms: ms, map: 38, name: "EBG: Stonemist Castle"}, players: ps,
       timeline: {bucket_ms: 1000, out: tl.out.map(v => v || 0), in: tl.in.map(v => v || 0)}, healing: heal,
-      detail: detail || null, past: null, live: "fight", live_fight: null, fights: DEMO_FIGHTS,
+      detail: detail || null, pins, past: null, live: "fight", live_fight: null, fights: DEMO_FIGHTS,
       // Three squadmates sharing over the relay, one of them quiet now and then.
       relay});
   };
+  // Two boss logs at the end: one won, one lost (their lines end "· Kill" and "· Fail").
   const DEMO_FIGHTS = [["Blue BL: Garrison", 6, 272000, 96], ["Blue BL: Bauer's Estate", 14, 95000, 96],
-    ["EBG: Stonemist Castle", 31, 418000, 38], [null, 52, 41000, 1206]]
-    .map(([name, ago, duration_ms, map], i) => ({id: 20261129120000 - i * 100, name, end: Date.now() - ago * 60000, duration_ms, map}));
+    ["EBG: Stonemist Castle", 31, 418000, 38], [null, 52, 41000, 1206],
+    ["Standard Kitty Golem", 70, 184000, 1154, "kill"], ["Vale Guardian", 95, 236000, 1062, "fail"]]
+    .map(([name, ago, duration_ms, map, result], i) =>
+      ({id: 20261129120000 - i * 100, name, end: Date.now() - ago * 60000, duration_ms, map, result: result || null}));
   // ?demo&details: the Details window open on the fourth player.
   if (DEMO.includes("details")) { saved.detail = ps[3].account; ui.session.details = true; }
   // ?demo&intro: the first-run intro, from the start; intro=ms: held on that moment.

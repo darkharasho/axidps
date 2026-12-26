@@ -83,7 +83,7 @@ Lower down, the settings for all windows:
 
 | Setting | What it does |
 | --- | --- |
-| Players per table | Rows per table, 1 to 50 (default 15). Scroll the wheel over a table for the rest. |
+| Players per table | Rows per table, 1 to 50 (default 15), for tables, the Details window, and windows set to Auto. Scroll the wheel over a table for the rest. |
 | Gap between snapped windows | 0 to 32 px (default 6), in steps of 2. 0 puts snapped windows edge to edge. |
 | Join windows that touch | See [Moving windows](#moving-windows). Off by default. |
 | Hide with the world map | Windows go while the world map is open. The hub stays. |
@@ -106,11 +106,15 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   (**Fixed**, then − and +, or click the number to type one). **Use for all tables** gives every
   such window this width, so they line up. The Fights window takes a **Width** the same way, and a
   **Height**: with **Fixed**, its list of fights stays open and fills that height, so it can sit
-  beside other windows at their size. **Rows grow** (tables, bars and Fights): **Down** keeps the
-  window's top edge in place as rows come and go; **Up** keeps its bottom edge in place, so the
+  beside other windows at their size. **Grows** (every window, plugin windows too): **Down** keeps
+  the window's top edge in place as it changes size; **Up** keeps its bottom edge in place, so the
   window grows and shrinks upwards, as arcdps's grow upwards does. A joined window grows up when
-  every table in it does.
-- **Display**: **Rank numbers**, **Keep empty rows** (the window keeps its height as players
+  every window in it does.
+- **Window**: **Title bar** (it still shows while you arrange windows) and **See-through
+  background**. A joined window shows the joined window's title bar and background.
+- **Display**: **Rows before scroll** (built-in tables: how many players show before you scroll
+  the wheel for the rest; **Auto** follows **Players per table**; a custom window has **How many
+  rows** instead), **Rank numbers**, **Keep empty rows** (the window keeps its height as players
   leave), **Footer totals**, and on the Meter **Damage % share**: each damage cell adds its share
   of the damage of everyone the window lists, as arcdps's damage %: `1.2M (9%)`. With My subgroup
   only, it's the share of your subgroup. Off by default. Tables also have **Columns**: a built-in
@@ -121,10 +125,11 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   of your own with the same columns.
 - **Advanced**: **Show fight state** (the footer light and fight time, or the title bar text; see
   [Fight state](#titles)), **Which totals** the footer shows (a check marks each one picked, up
-  to 4), and **Compact title bar**, **Compact footer** and **Compact rows**, which follow
+  to 4; **More stats** lists stats the window has no column for, so the footer can total what
+  the rows leave out), and **Compact title bar**, **Compact footer** and **Compact rows**, which follow
   Compact on Appearance until you change one here.
-- A plugin's window has **Title bar** and **See-through background**, and a link to the plugin's
-  page for what the plugin itself does.
+- A plugin's window has **Title bar**, **See-through background** and **Grows**, and a link to the
+  plugin's page for what the plugin itself does.
 
 ## Moving windows
 
@@ -169,7 +174,7 @@ In the table windows:
 - Click a column header to sort by it; click again to reverse.
 - Columns move and resize while you arrange windows; see below.
 - Scroll the mouse wheel over a table to see more players. **Players per table** on the Windows
-  page sets how many rows show at once.
+  page sets how many rows show at once, and each table's **Rows before scroll** can set its own.
 - Hover a column header for what it counts, and a name for the player's account.
 - A dimmed number is incomplete: condition damage estimated for a player whose exact ticks
   nobody shares, or healing the game didn't report to you (see [Healing](healing.md)).
@@ -200,6 +205,11 @@ Condi, Taken, Healing, Heal in, Strips, Cleanses and Boons, each with a chart ov
 a table. Healing and Heal in switch between **By skill** and **By player**. Click a skill to mark
 its casts on the chart. Boons shows each boon's uptime, and what the player generated for
 themself, their subgroup and the squad.
+
+To compare players side by side, click the pin on the Details title bar. That player's Details
+stays open in a window of its own, which you can drag anywhere by its title bar. The next row you
+click opens a new Details as usual. You can pin up to 4 players at once. Close a pinned window
+with its ✕. Pinned windows close when AxiDPS restarts.
 
 The game logs a few skills under more than one ID with the same name (Guardian spear's
 Daybreaking Slash is one). Details shows them as one row, with every hit and cast counted.
@@ -320,13 +330,15 @@ shared by all profiles. The **Profiles** page lists them.
 
 | Setting | What it does |
 | --- | --- |
-| WvW siege, gates and walls | Damage to gadgets in WvW and Armistice Bastion shows in the meter. Off: a fight with only gadgets in it saves no log. On by default. |
-| WvW guards and NPCs | Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log. On by default. |
+| WvW siege, gates and walls | Damage to gadgets in WvW and Armistice Bastion shows in the meter. Off: a fight with only gadgets in it saves no log, and siege fire doesn't count as fighting. Off by default. |
+| WvW guards and NPCs | Guards, lords, supervisors and other NPCs in WvW, and the golems in Armistice Bastion. Off: a fight with only NPCs in it saves no log, and fighting guards doesn't count as fighting. Off by default. Critters (rabbits, mosquitoes and the like) never count, here or on any other map. |
 | Share healing and condi damage | See [Healing and sharing](healing.md). On by default. |
 | Keep a fight going (Fights) | 0 to 30 s (default 5). After the squad leaves combat, a fight waits this long for it to fight again before its log ends, so a short pause doesn't split it. 0 ends it at once, as arcdps does. |
 | Enemies for a log (WvW fights) | Off, or 1 to 50 (default off). On a WvW map, a fight in which your squad fought fewer enemy players than this saves no log; the meter still shows it. See [Logs](logs.md#when-a-fight-starts-and-ends). |
-| End when enemies stop (WvW fights) | Off, or 5 to 120 s (default 30). On a WvW map, a fight ends this long after your squad last hit, or was hit by, an enemy player, or anything else counted above, even while squad members are still in combat. Turn **WvW guards and NPCs** off and fighting guards between fights doesn't hold a fight open. Off waits for the whole squad to leave combat. See [Logs](logs.md#when-a-fight-starts-and-ends). |
+| End when enemies stop (WvW fights) | Off, or 5 to 120 s (default 30). On a WvW map, a fight ends this long after your squad last hit, or was hit by, an enemy player, or anything else counted above, even while squad members are still in combat. With **WvW guards and NPCs** off (the default), fighting guards between fights doesn't hold a fight open. Off waits for the whole squad to leave combat. See [Logs](logs.md#when-a-fight-starts-and-ends). |
+| Save WvW logs, Save PvE logs, Save PvP logs (Logs) | Which game modes save logs. All on by default. Off: fights there still show in the meter, but save no log. See [Logs](logs.md#which-logs-are-saved). |
 | Folder (Logs) | Where logs are saved. **Open folder** shows it in your file manager; **Choose folder…**, **Paste folder** or **Use default** change it. See [Logs](logs.md). |
+| Folder per game mode (Logs) | WvW, PvE and PvP logs each go in their own folder (`WvW`, `PvE`, `PvP`) inside the log folder. Off by default. See [Logs](logs.md#a-folder-per-game-mode). |
 | Clear this fight | Blanks every window until the next fight starts. |
 | Restart the session | Starts the "Whole session" span of every custom window over. |
 
@@ -439,6 +451,11 @@ they have nothing to set, so they live on the Cursors page and in Appearance. Fr
   access the plugin registry reviewed.
 - **View in Marketplace**, its version, and **Remove plugin…**, which uninstalls it with its
   windows and settings.
+
+A plugin that brings its own page into the hub opens on **View**: just that page, across the
+hub's whole page area. **About**,
+next to **View**, has everything listed above. The plugin's buttons and its switch sit on the
+right of the same strip.
 
 Some plugins have **Pop out** at the top: the hub shrinks to just that plugin's settings page,
 at the side of the screen and not dimmed, so you can watch the game change while you set it.

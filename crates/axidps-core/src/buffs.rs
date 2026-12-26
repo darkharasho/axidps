@@ -131,7 +131,7 @@ fn on_ms(from: u64, at: u64, applied: u64, end: u64) -> u16 {
 
 /// A remove with at most this much time left is the stack running out, not a cleanse (the EVTC
 /// own is_offcycle threshold on removes).
-const EXPIRY_SLACK_MS: u32 = 40;
+pub(crate) const EXPIRY_SLACK_MS: u32 = 40;
 
 /// Buff whose presence on the target marks an apply `is_offcycle`.
 const OFFCYCLE_MARKER: u32 = 0xf65c;

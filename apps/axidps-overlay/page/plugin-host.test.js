@@ -75,6 +75,9 @@ test("clampSize", () => {
   assert.deepStrictEqual(ph.clampSize(100.2, 50.5), [100.2, 50.5]);
   assert.deepStrictEqual(ph.clampSize(39.5, 23.9), [40, 24]);
   assert.deepStrictEqual(ph.clampSize(NaN, "x"), [240, 120]);
+  // A hub page: the hub scrolls it, so it may be much taller.
+  assert.deepStrictEqual(ph.clampSize(2000, 2400, true), [1000, 2400]);
+  assert.deepStrictEqual(ph.clampSize(500, 90000, true), [500, 8000]);
 });
 
 test("accept", () => {
@@ -543,6 +546,7 @@ test("a hidden squad frame catches up on the latest squad", () => {
 test("combat events go to combat frames once each, by seq, open or not", () => {
   const { h, state, ent } = feedHost();
   const c = ent("a.combat", ["combat"]), f = ent("a.fight", ["fight-live"]);
+  h.handle(c, { axidps: 1, type: "listen", event: "combat" });
   state.closed.add(c.w);
   const ev = seq => ({ seq, t: seq, type: "strike", src: 1, dst: 2 });
   h.combat({ run: 7, first: 1, last: 2, events: [ev(1), ev(2)], agents: { 1: { kind: "squad" } }, skills: {} });
@@ -566,6 +570,26 @@ test("combat events go to combat frames once each, by seq, open or not", () => {
   assert.strictEqual(c.posted[3].batch.missed, 0);
   h.combat(null);
   assert.strictEqual(c.posted.length, 4);
+});
+
+test("combat batches go only to windows with an on(\"combat\") handler", () => {
+  assert.ok(ph.accept({ axidps: 1, type: "listen", event: "combat" }));
+  assert.ok(!ph.accept({ axidps: 1, type: "listen", event: "fight" }));
+  const { h, ent } = feedHost();
+  const card = ent("a.dr", ["combat"]), last = ent("a.dr", ["combat"]);
+  h.handle(card, { axidps: 1, type: "listen", event: "combat" });
+  const ev = seq => ({ seq, t: seq, type: "strike", src: 1, dst: 2 });
+  h.combat({ run: 1, first: 1, last: 1, events: [ev(1)] });
+  assert.deepStrictEqual(kinds(card), ["combat"]);
+  assert.deepStrictEqual(kinds(last), [], "a window that never listens gets no batches");
+  // A reload starts over: the new document adds its handler again.
+  h.handle(card, { axidps: 1, type: "hello" });
+  card.posted.length = 0;
+  h.combat({ run: 1, first: 2, last: 2, events: [ev(2)] });
+  assert.deepStrictEqual(kinds(card), []);
+  h.handle(card, { axidps: 1, type: "listen", event: "combat" });
+  h.combat({ run: 1, first: 3, last: 3, events: [ev(3)] });
+  assert.deepStrictEqual(kinds(card), ["combat"]);
 });
 
 test("combat_feed is on in ui.json while a combat plugin runs", () => {
@@ -1620,9 +1644,10 @@ test("a hub frame resize sets only the height", () => withFrames(() => {
   const { h } = hubHost([p], { plugins: { "x.y": { enabled: true, granted: ["fight"] } }, pos: {}, open: {}, cfg: {} });
   h.setList([p]);
   const ent = h.entries[0];
+  // Taller than a window may be: the hub scrolls the page, so all of it shows.
   h.handle(ent, { type: "resize", w: 300, h: 2000 });
   assert.strictEqual(ent.frame.style.width, "100%");
-  assert.strictEqual(ent.frame.style.height, "1000px");
+  assert.strictEqual(ent.frame.style.height, "2000px");
 }));
 
 test("disabling a hub plugin drops its frame and its outline", () => withFrames(() => {
@@ -2256,6 +2281,21 @@ test("toast and sound: dropped while the player is in a fight", () => {
   assert.strictEqual(sent.length, 1);
 });
 
+test("toast: follows around.fight.active over the meter's state (guard and siege fire isn't fighting)", () => {
+  const { h, ent } = feedHost();
+  const toasts = [];
+  h.env.toast = t => toasts.push(t);
+  h.notifyAt = new Map();
+  const a = ent("a.a", []);
+  const msg = (type, o) => Object.assign({ axidps: 1, type }, o);
+  h.fight({ state: "fight", past: null, around: { fight: { active: true } } });
+  h.handle(a, msg("toast", { text: "held" }));
+  assert.strictEqual(toasts.length, 0);
+  h.fight({ state: "fight", past: null, around: { fight: { active: false } } });
+  h.handle(a, msg("toast", { text: "shown" }));
+  assert.deepStrictEqual(toasts.map(t => t.text), ["shown"]);
+});
+
 test("channels: only between plugins that both name the channel, rate-limited, shown on the card", () => {
   const { h, ent } = feedHost();
   h.channelAt = new Map();
@@ -2819,8 +2859,8 @@ test("window.toggle with a hub page's id opens the hub on the plugin's page", ()
 // R4: the browser preview (`axidps plugin preview`) lists plugins from /plugins.json and the pack
 // fonts from /_fonts.json; the page gets those as the host would send them (axidps.packFonts).
 test("fetchList: the preview's plugin list keeps themes, and its fonts go to packFonts", async () => {
-  const list = [plugin("kappa.forge", { windows: [], themes: [{ format: 1, id: "forge" }] })];
-  const fonts = [{ plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" }];
+  const list = [plugin("morph.forge", { windows: [], themes: [{ format: 1, id: "forge" }] })];
+  const fonts = [{ plugin: "morph.forge", family: "axp-morph.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" }];
   const got = [];
   const was = global.fetch;
   global.fetch = url => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/plugins.json" ? list : url === "/_fonts.json" ? fonts : null) });

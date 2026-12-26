@@ -127,6 +127,15 @@ test("combat batches reach handlers, and a late handler gets no old batch", () =
   sdk.on("combat", b => { late = b; });
   assert.strictEqual(late, null);
   assert.ok(sdk.events.includes("combat"));
+  // The first combat handler asks the page for batches; later ones don't ask again.
+  assert.deepStrictEqual(msgs(w, "listen").map(m => m.event), ["combat"]);
+});
+
+test("a window with no combat handler doesn't ask for combat batches", () => {
+  const w = fakeWin();
+  const sdk = makeSdk(w);
+  sdk.on("fight", () => {});
+  assert.deepStrictEqual(msgs(w, "listen"), []);
 });
 
 test("logs.fetch reads a log from the plugin's own _logs/", async () => {
@@ -780,13 +789,13 @@ test("a pack theme's fonts reach the frame from look, as @font-face rules (safe 
   w.document.head = { appendChild: el => styles.push(el) };
   let got = null;
   sdk.on("look", l => { got = l; });
-  const fonts = [{ family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" },
+  const fonts = [{ family: "axp-morph.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA" },
     { family: 'x"}body{', data: "data:font/ttf;base64,QQ==" }, { family: "bad", data: "https://evil/f.ttf" }];
-  w.fromPage(Object.assign({}, LOOK, { style: { fs: 12, font: '"axp-kappa.forge-Grenze-Bold", system-ui' }, fonts }));
+  w.fromPage(Object.assign({}, LOOK, { style: { fs: 12, font: '"axp-morph.forge-Grenze-Bold", system-ui' }, fonts }));
   assert.deepStrictEqual(got.fonts, fonts.slice(0, 2));
-  assert.strictEqual(vars["--font"], '"axp-kappa.forge-Grenze-Bold", system-ui');
+  assert.strictEqual(vars["--font"], '"axp-morph.forge-Grenze-Bold", system-ui');
   const css = styles.map(s => s.textContent).join("\n");
-  assert.match(css, /@font-face \{ font-family: "axp-kappa\.forge-Grenze-Bold"; src: url\(data:font\/woff2;base64,AAAA\) format\("woff2"\); \}/);
+  assert.match(css, /@font-face \{ font-family: "axp-morph\.forge-Grenze-Bold"; src: url\(data:font\/woff2;base64,AAAA\) format\("woff2"\); \}/);
   assert.match(css, /@font-face \{ font-family: "xbody"; src: url\(data:font\/ttf;base64,QQ==\) format\("truetype"\); \}/);
   assert.doesNotMatch(css, /evil/);
   // The next look replaces them (one style element).

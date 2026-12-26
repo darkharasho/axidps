@@ -223,6 +223,14 @@ impl Registry {
             .or_else(|| self.former.get(&id).map(|(_, a)| a))
     }
 
+    /// An ambient critter (mosquitoes, frogs, rabbits): an NPC with 1 max health. A hit on one
+    /// can land for hundreds of thousands, so the meter leaves them out. Unread health is no
+    /// critter.
+    pub fn is_critter(&self, id: u32) -> bool {
+        self.agent(id)
+            .is_some_and(|a| a.kind == AgentKind::Npc && matches!(a.health, Some((_, 1))))
+    }
+
     pub fn agents(&self) -> impl Iterator<Item = &AgentInfo> {
         self.agents.values()
     }

@@ -794,12 +794,14 @@
 
   // A frame's size, kept so a plugin can't break the atlas: 40-1000 x 24-1000. Fractions stay (an
   // autosized body's exact size), so a window is as tall as with the same content in the page.
-  function clampSize(w, h) {
-    const c = (v, lo, d) => {
+  // A hub page isn't in the atlas and the hub scrolls it, so it may be up to 8000 tall (all of a long
+  // page shows, with no scroll of its own).
+  function clampSize(w, h, hub) {
+    const c = (v, lo, hi, d) => {
       v = Number(v);
-      return Number.isFinite(v) ? Math.max(lo, Math.min(1000, v)) : d;
+      return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
     };
-    return [c(w, 40, DEFAULT_SIZE[0]), c(h, 24, DEFAULT_SIZE[1])];
+    return [c(w, 40, 1000, DEFAULT_SIZE[0]), c(h, 24, hub ? 8000 : 1000, DEFAULT_SIZE[1])];
   }
 
   function utf8Len(s) {
@@ -925,6 +927,7 @@
       }
       case "log": return (m.level === "warn" || m.level === "error") && typeof m.msg === "string";
       case "pong": return num(m.n);
+      case "listen": return m.event === "combat";
       case "toast": return typeof m.text === "string" && m.text.trim() !== "" && m.text.length <= MAX_TOAST
         && (m.kind === undefined || TOAST_KINDS.includes(m.kind));
       case "sound": return typeof m.name === "string" && m.name.length > 0 && m.name.length <= 120;
@@ -1908,7 +1911,9 @@
       }
     },
     // Core's combat feed, as the host read it: each event once, by `seq`, to every `combat`
-    // frame that answers (open or not: it is a stream, not a state to catch up on). A batch
+    // frame that answers and has an on("combat") handler (open or not: it is a stream, not a
+    // state to catch up on). A plugin's other windows (a Last death list) don't get batches they
+    // would only throw away: each one is a copy of up to thousands of events. A batch
     // with nothing new posts nothing; `missed` counts events that left core's window unseen.
     combat(file) {
       if (!file || typeof file !== "object" || !Array.isArray(file.events)) return;
@@ -1923,7 +1928,7 @@
       if (!events.length) return;
       const batch = {events, agents: file.agents || {}, skills: file.skills || {}, missed};
       for (const ent of this.entries) {
-        if (ent.hello && !ent.stalled && this.hasCombat(ent)) this.post(ent, "combat", {batch});
+        if (ent.hello && !ent.stalled && this.hasCombat(ent) && ent.listens && ent.listens.has("combat")) this.post(ent, "combat", {batch});
       }
     },
     // Whether a plugin may read your squad or party (the feed's `squad`).
@@ -2066,6 +2071,7 @@
           if (now - ent.helloAt < 250) return; // a frame repeating hello gets one answer
           ent.helloAt = now;
           ent.hello = true;
+          ent.listens = new Set(); // a new document adds its handlers again
           // The SDK says hello once per document: a (re)load, the frame's own included.
           ent.badge = errorBadge(ent.badge, {type: "load"});
           this.showBadge(ent);
@@ -2094,9 +2100,13 @@
           ent.buildStale = ent.gameStale = ent.wvwStale = false;
           break;
         }
+        case "listen":
+          // The frame added its first handler for an event only some frames use (combat).
+          (ent.listens || (ent.listens = new Set())).add(m.event);
+          break;
         case "resize": {
           // The latest size wins; it is applied now or, after a recent change, once resizeGate allows.
-          ent.wantSize = clampSize(m.w, m.h);
+          ent.wantSize = clampSize(m.w, m.h, !!ent.hub);
           if (ent.sizeTimer) return;
           const apply = () => {
             ent.sizeTimer = 0;
@@ -2503,8 +2513,11 @@
         if (this.world && Object.keys(this.world).length) this.syncWorld();
       }
       // `wvw` only when it changed: the feed is rewritten for fight numbers many times a second.
-      // Whether the player is in a fight now. A look back at an ended fight (`past`) says nothing about now.
-      if (sp.fight && !sp.fight.past) this.inCombat = sp.fight.state === "fight";
+      // Whether the squad is fighting now: `around.fight.active` (in WvW, enemy-player hits in the
+      // last few seconds, not guard or siege fire). Older cores lack it: the live meter's state,
+      // unless it shows a look back at an ended fight (`past`), which says nothing about now.
+      if (sp.players && sp.players.fight && typeof sp.players.fight.active === "boolean") this.inCombat = sp.players.fight.active;
+      else if (sp.fight && !sp.fight.past) this.inCombat = sp.fight.state === "fight";
       const wvwKey = JSON.stringify(sp.wvw), wvwNew = wvwKey !== this.lastWvwKey;
       this.lastWvwKey = wvwKey;
       if (this.entries.some(e => this.hasFight(e) && !this.liveFight(e))) this.lagFight(sp.fight, Date.now());

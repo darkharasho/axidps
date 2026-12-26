@@ -17,6 +17,7 @@ use crate::buffs::{
     STACK_RESET,
 };
 use crate::condi::GameMode;
+use crate::encounters::Encounter;
 use crate::live_condi::Estimator;
 use crate::processor::{FightOutcome, Processor};
 use crate::registry::Registry;
@@ -86,10 +87,18 @@ impl Default for Counting {
 }
 
 impl Counting {
-    /// From the overlay's ui.json (`{"core": {"wvw_gadgets": false, ...}}`); missing keys keep
-    /// their default.
+    /// What a player starts with (the hub's defaults): WvW counts enemy players only, so guard
+    /// and siege fire neither fills the meter nor counts as fighting. [`Counting::default`]
+    /// counts everything, for replays and tools.
+    pub const SETTINGS_DEFAULT: Counting = Counting {
+        wvw_gadgets: false,
+        wvw_npcs: false,
+    };
+
+    /// From the overlay's ui.json (`{"core": {"wvw_gadgets": true, ...}}`); missing keys keep
+    /// [`Counting::SETTINGS_DEFAULT`].
     pub fn from_ui_json(v: &Value) -> Self {
-        let d = Counting::default();
+        let d = Counting::SETTINGS_DEFAULT;
         let c = &v["core"];
         Counting {
             wvw_gadgets: c["wvw_gadgets"].as_bool().unwrap_or(d.wvw_gadgets),
@@ -287,9 +296,15 @@ enum Removal {
     Strip,
     Cleanse,
     SelfCleanse,
-    /// A pet's or minion's strip or cleanse, for its master.
-    StripNpc,
-    CleanseNpc,
+}
+
+/// How one remove-all row counts: an Elite Insights kind for the credited player (a pet's
+/// is its master's since Elite Insights 3.32 / axilog 1.28), or none, and whether a pet or
+/// minion made it, which also counts it in the arcdps meter's "from npcs" figure.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Counted {
+    kind: Option<Removal>,
+    npc: bool,
 }
 
 /// Boons (Elite Insights' list): removing one from a foe is a strip.
@@ -383,6 +398,8 @@ type HealSkills = BTreeMap<u32, (u64, u64, u32)>;
 const DETAIL_SKILLS: usize = 60;
 /// Casts kept per agent per fight for the details chart's cast marks.
 const MAX_CASTS: usize = 4000;
+/// Pinned Details windows the feed carries at most (each is a whole breakdown).
+pub const MAX_PINS: usize = 4;
 
 fn add_skill(m: &mut BTreeMap<u32, BySkill>, id: u32, skill: u32, dmg: u64) {
     m.entry(id).or_default().entry(skill).or_default().hit(dmg);
@@ -558,6 +575,8 @@ pub struct LiveStats {
     casts: BTreeMap<u32, Vec<(u64, u32)>>,
     /// The account whose breakdown the feed carries (`detail`): the overlay's details window.
     detail: Option<String>,
+    /// Pinned Details windows: each one's account and picked skill, carried as the feed's `pins`.
+    pins: Vec<(String, Option<u32>)>,
     /// The ended fight's rows and timeline, kept until the next fight starts.
     last_rows: Vec<Value>,
     last_timeline: Value,
@@ -640,13 +659,24 @@ pub struct LiveStats {
     /// The last ended fight's Details for every account, and its length: while a new fight has
     /// no numbers yet the overlay still shows that one, so the feed carries its Details too.
     held: Option<(u64, Arc<HashMap<String, crate::log_view::Detail>>)>,
-    /// The last `held_detail` made, by (account, skill).
-    held_cache: Option<((String, Option<u32>), Value)>,
+    /// The last `held_detail` and `held_pins` made, by (account, skill).
+    held_cache: Vec<((String, Option<u32>), Value)>,
     /// While the fight waits for the squad to come back and something came after the last exit:
     /// the fight's numbers as of that exit, to go back to if nobody comes back.
     rewind: Option<Rewind>,
     /// The last exit while the fight waits for the squad to come back: its clock stays there.
     waiting: Option<u64>,
+    /// The encounter of the boss log recording (`None` for a map log, and out of fights).
+    boss: Option<&'static Encounter>,
+    /// The squad (or a pet) has damaged one of `boss`'s targets this fight: only damage to the
+    /// targets counts from then on. Some encounters' targets are never damaged by the squad
+    /// (River of Souls, Escort, ...), so until then everything counts.
+    boss_hit: bool,
+    /// The boss log's name, kept from its end until the next fight.
+    boss_name: Option<String>,
+    /// The largest max health seen on one of `boss`'s targets this fight (for " CM"); kept
+    /// when the target despawns.
+    boss_max_hp: Option<u32>,
 }
 
 /// The per-fight numbers [`LiveStats`] goes back to when a fight that waited for the squad ends
@@ -744,6 +774,7 @@ impl LiveStats {
             est_skill_series: BTreeMap::new(),
             detail_skill: None,
             detail: None,
+            pins: Vec::new(),
             last_rows: Vec::new(),
             last_character: String::new(),
             last_timeline: Value::Null,
@@ -783,9 +814,13 @@ impl LiveStats {
             name_cache: None,
             frozen: None,
             held: None,
-            held_cache: None,
+            held_cache: Vec::new(),
             rewind: None,
             waiting: None,
+            boss: None,
+            boss_name: None,
+            boss_max_hp: None,
+            boss_hit: false,
         }
     }
 
@@ -794,10 +829,19 @@ impl LiveStats {
         self.counting = c;
     }
 
-    /// The counting settings leave `ev` out: a strike or condition tick on a WvW gadget or
+    /// The meter leaves `ev` out: a strike or condition tick on a critter, or on a WvW gadget or
     /// NPC that is switched off.
     fn skips(&self, reg: &Registry, ev: &Event) -> bool {
         match *ev {
+            // WvW and PvP downs and kills are enemy players' (as the logs count them): clones,
+            // pets and minions die all fight long without a downstate, guards aren't the point.
+            Event::Strike { dst, result, .. }
+                if (result == STRIKE_DOWN || result == STRIKE_KILL)
+                    && self.boss.is_none()
+                    && (self.wvw || reg.pvp_match()) =>
+            {
+                !reg.agent(dst).is_some_and(|a| a.kind == AgentKind::Player)
+            }
             Event::Strike { dst, .. }
             | Event::BuffDamage { dst, .. }
             | Event::RelayBuffDamage { dst, .. } => self.skips_target(reg, dst),
@@ -805,8 +849,30 @@ impl LiveStats {
         }
     }
 
-    /// Damage to `dst` is left out by the counting settings (see [`LiveStats::skips`]).
+    /// Damage to `dst` is left out: a critter, or by the counting settings (see
+    /// [`LiveStats::skips`]).
     fn skips_target(&self, reg: &Registry, dst: u32) -> bool {
+        // Boss targets and what players own always go by their own rules below.
+        if reg.is_critter(dst)
+            && self.owner(dst) == dst
+            && !self
+                .boss
+                .is_some_and(|e| self.is_boss_target(reg, e, dst, true))
+        {
+            return true;
+        }
+        if let Some(e) = self.boss {
+            // A boss log counts damage to the boss only, once the squad has hit it. Damage
+            // counted before that first hit stays counted. Only NPCs and gadgets that aren't
+            // targets are left out: hits on players (and what they own) still count as taken.
+            // The meter is the boss view (arcdps's target view), so the strike-derived columns
+            // (downs, kills, CC, breakbar) on adds are left out with their damage.
+            if !self.boss_hit || self.is_boss_target(reg, e, dst, true) {
+                return false;
+            }
+            let kind = reg.agent(self.owner(dst)).map(|a| a.kind);
+            return matches!(kind, Some(AgentKind::Npc | AgentKind::Gadget));
+        }
         let c = self.counting;
         if !self.wvw || (c.wvw_gadgets && c.wvw_npcs) {
             return false;
@@ -818,6 +884,45 @@ impl LiveStats {
             Some(AgentKind::Gadget) => !c.wvw_gadgets,
             Some(AgentKind::Npc) => !c.wvw_npcs,
             _ => false,
+        }
+    }
+
+    /// `id` (or its owner) is one of `e`'s targets, or, with `extra`, one of its extra
+    /// targets (the meter counts damage to those too).
+    fn is_boss_target(&self, reg: &Registry, e: &Encounter, id: u32, extra: bool) -> bool {
+        let kind = if e.gadget {
+            AgentKind::Gadget
+        } else {
+            AgentKind::Npc
+        };
+        reg.agent(self.owner(id)).is_some_and(|a| {
+            a.kind == kind
+                && if extra {
+                    e.is_meter_target(a.species)
+                } else {
+                    e.is_target(a.species)
+                }
+        })
+    }
+
+    /// Note the squad's (or its pets') first damage to a boss target this fight.
+    fn note_boss_hit(&mut self, reg: &Registry, ev: &Event) {
+        let Some(e) = self.boss else { return };
+        if self.boss_hit || self.state != LiveState::Fight {
+            return;
+        }
+        let (src, dst) = match *ev {
+            Event::Strike { src, dst, value, .. }
+            | Event::BuffDamage { src, dst, value, .. }
+            | Event::RelayBuffDamage { src, dst, value, .. }
+                if value > 0 =>
+            {
+                (src, dst)
+            }
+            _ => return,
+        };
+        if src != 0 && reg.is_side(self.owner(src)) && self.is_boss_target(reg, e, dst, true) {
+            self.boss_hit = true;
         }
     }
 
@@ -985,6 +1090,10 @@ impl LiveStats {
         self.name_cache = None;
         self.rewind = None;
         self.waiting = None;
+        self.boss = None;
+        self.boss_hit = false;
+        self.boss_name = None;
+        self.boss_max_hp = None;
         // The stacks held at the start are the fight's first rows.
         let initial = self.buff_stacks.initial(start_ms);
         self.feed_boons(start_ms, initial);
@@ -1007,7 +1116,7 @@ impl LiveStats {
         self.last_healing = Value::Null;
         self.last_character.clear();
         self.held = None;
-        self.held_cache = None;
+        self.held_cache.clear();
         self.generation += 1;
     }
 
@@ -1015,11 +1124,13 @@ impl LiveStats {
     pub fn clear(&mut self) {
         let (generation, counting) = (self.generation + 1, self.counting);
         let detail = self.detail.take();
+        let pins = std::mem::take(&mut self.pins);
         let relay = std::mem::take(&mut self.relay);
         *self = Self::new();
         self.generation = generation;
         self.counting = counting;
         self.detail = detail;
+        self.pins = pins;
         self.relay = relay;
     }
 
@@ -1034,6 +1145,9 @@ impl LiveStats {
             self.rewind_to(r);
         }
         self.waiting = None;
+        self.boss_name = self.boss.map(|e| e.label(self.boss_max_hp));
+        self.boss = None;
+        self.boss_hit = false;
         self.now_ms = end_ms.max(self.start_ms);
         self.tick_boons(reg);
         // Nothing more can cover a quiet sharer's last estimates.
@@ -1049,7 +1163,7 @@ impl LiveStats {
         self.last_healing = self.healing(reg);
         let view = self.freeze(reg);
         self.held = Some((view.summary.duration_ms, Arc::new(view.details.clone())));
-        self.held_cache = None;
+        self.held_cache.clear();
         self.frozen = Some(view);
         self.heal_out.clear();
         self.heal_in.clear();
@@ -1094,30 +1208,35 @@ impl LiveStats {
             return;
         }
         self.note_relay(t, ev);
-        // The remover as is: axilog does not fold a pet's removals into its master. Its
-        // master gets them apart, as the arcdps meter counts them with "from npcs" on.
+        // A pet's or minion's removals are its master's (Elite Insights 3.32+, axilog 1.28),
+        // and also count in the arcdps meter's "from npcs" figure.
         if let Some((remover, dst, buff)) = removed
             && remover != 0
-            && let Some(kind) = self.removal(remover, dst, buff)
+            && let Some(Counted { kind, npc }) = self.removal(remover, dst, buff)
         {
             let at = self.bucket(t);
             let remover = self.key(self.owner(remover));
             let a = self.acc.entry(remover).or_default();
+            if npc {
+                if BOONS.contains(&buff) {
+                    a.strips_npc += 1;
+                } else {
+                    a.cleanses_npc += 1;
+                }
+            }
             match kind {
-                Removal::Strip => a.strips += 1,
-                Removal::Cleanse => a.cleanses += 1,
-                Removal::SelfCleanse | Removal::StripNpc | Removal::CleanseNpc => {
-                    match kind {
-                        Removal::SelfCleanse => a.cleanses_self += 1,
-                        Removal::StripNpc => a.strips_npc += 1,
-                        _ => a.cleanses_npc += 1,
+                Some(Removal::Strip) => a.strips += 1,
+                Some(Removal::Cleanse) => a.cleanses += 1,
+                Some(Removal::SelfCleanse) | None => {
+                    if kind.is_some() {
+                        a.cleanses_self += 1;
                     }
                     self.generation += 1;
                     return;
                 }
             }
             let series = self.series.entry(remover).or_default();
-            let strip = kind == Removal::Strip;
+            let strip = kind == Some(Removal::Strip);
             add_at(
                 if strip {
                     &mut series.strips
@@ -1466,21 +1585,26 @@ impl LiveStats {
 
     /// What `remover` taking `buff` off `dst` with a remove-all row counts as, by axilog's Elite
     /// Insights rule.
-    fn removal(&self, remover: u32, dst: u32, buff: u32) -> Option<Removal> {
+    fn removal(&self, remover: u32, dst: u32, buff: u32) -> Option<Counted> {
         let master = self.owner(remover);
         if master != remover {
-            // A pet's or minion's: a boon off a foe, or a condition off itself, its master or
-            // a squad player.
+            // A pet's or minion's: a boon off a foe is its master's strip; a condition off
+            // its master is the master's self-cleanse, off a squad player the master's
+            // cleanse. Off itself it isn't an Elite Insights cleanse, but arcdps's "from npcs"
+            // still counts it.
             return if BOONS.contains(&buff) {
-                self.hostile(dst).then_some(Removal::StripNpc)
+                self.hostile(dst).then_some(Counted { kind: Some(Removal::Strip), npc: true })
             } else if !CONDITIONS.contains(&buff) {
                 None
+            } else if self.canon(dst) == self.canon(master) {
+                Some(Counted { kind: Some(Removal::SelfCleanse), npc: true })
+            } else if self.squad_player(dst) {
+                Some(Counted { kind: Some(Removal::Cleanse), npc: true })
             } else {
-                let own = dst == remover || self.canon(dst) == self.canon(master);
-                (own || self.squad_player(dst)).then_some(Removal::CleanseNpc)
+                (dst == remover).then_some(Counted { kind: None, npc: true })
             };
         }
-        if BOONS.contains(&buff) {
+        let kind = if BOONS.contains(&buff) {
             self.hostile(dst).then_some(Removal::Strip)
         } else if !CONDITIONS.contains(&buff) {
             None
@@ -1488,7 +1612,8 @@ impl LiveStats {
             Some(Removal::SelfCleanse)
         } else {
             self.squad_player(dst).then_some(Removal::Cleanse)
-        }
+        }?;
+        Some(Counted { kind: Some(kind), npc: false })
     }
 
     /// One id per account, so a rejoining player keeps its boons.
@@ -1870,6 +1995,13 @@ impl LiveStats {
                     self.roster_pov = Some(id);
                 }
                 self.begin(start, p.map_id().unwrap_or(0));
+                self.boss = p.encounter();
+                // Health the targets showed before the start counts too.
+                for a in reg.live_agents() {
+                    if let Some((_, max)) = a.health {
+                        self.note_boss_max_hp(reg, a.id, max);
+                    }
+                }
                 self.estimator = Some(Estimator::new(
                     p.buff_stacks(),
                     p.condi_known(),
@@ -1952,6 +2084,10 @@ impl LiveStats {
         if let Some(ev) = ev
             && let Some(t) = time
         {
+            self.note_boss_hit(p.registry(), &ev);
+            if let Event::Health { id, max, .. } = ev {
+                self.note_boss_max_hp(p.registry(), id, max);
+            }
             if self.skips(p.registry(), &ev) {
                 self.track_masters(&ev);
                 self.track_relay_combat(&ev);
@@ -2318,6 +2454,7 @@ impl LiveStats {
                     "evaded": n.evaded,
                     "missed": n.missed,
                     "invulned": n.invulned,
+                    "mitigated": n.blocked + n.evaded + n.invulned,
                     "interrupted": n.interrupted,
                     "healing": given.healing,
                     "barrier": given.barrier,
@@ -2346,7 +2483,16 @@ impl LiveStats {
         }
     }
 
-    /// Carry `skill`'s damage and healing per bucket in the breakdown (`None`: none selected).
+    /// Carry these pinned Details in the feed's `pins`: each one's account and picked skill
+    /// (at most [`MAX_PINS`]).
+    pub fn set_pins(&mut self, mut pins: Vec<(String, Option<u32>)>) {
+        pins.truncate(MAX_PINS);
+        if self.pins != pins {
+            self.pins = pins;
+            self.generation += 1;
+        }
+    }
+
     /// The relay's sharing state for the feed's `relay`.
     pub fn set_relay(&mut self, v: Value) {
         if self.relay != v {
@@ -2355,6 +2501,7 @@ impl LiveStats {
         }
     }
 
+    /// Carry `skill`'s damage and healing per bucket in the breakdown (`None`: none selected).
     pub fn set_detail_skill(&mut self, skill: Option<u32>) {
         if self.detail_skill != skill {
             self.detail_skill = skill;
@@ -2362,26 +2509,35 @@ impl LiveStats {
         }
     }
 
-    /// While a fight records: the selected account's Details in the last ended fight, and that
-    /// fight's length (the overlay shows that fight until the new one has numbers); else nulls.
-    fn held_value(&mut self) -> (Value, Value) {
-        let (Some((ms, details)), Some(account), LiveState::Fight) =
-            (&self.held, self.detail.as_deref(), self.state)
-        else {
-            return (Value::Null, Value::Null);
+    /// While a fight records: the selected account's Details in the last ended fight, the pinned
+    /// ones' (`held_pins`, in order), and that fight's length (the overlay shows that fight until
+    /// the new one has numbers); else nulls.
+    fn held_value(&mut self) -> (Value, Value, Value) {
+        let (Some((ms, details)), LiveState::Fight) = (self.held.clone(), self.state) else {
+            self.held_cache.clear();
+            return (Value::Null, Value::Null, Value::Null);
         };
-        let Some(d) = details.get(account) else {
-            return (Value::Null, json!(ms));
-        };
-        let key = (account.to_owned(), self.detail_skill);
-        if let Some((k, v)) = &self.held_cache
-            && *k == key
-        {
-            return (v.clone(), json!(ms));
+        let mut want: Vec<(String, Option<u32>)> = self.pins.clone();
+        if let Some(a) = &self.detail {
+            want.insert(0, (a.clone(), self.detail_skill));
         }
-        let v = d.value(self.detail_skill);
-        self.held_cache = Some((key, v.clone()));
-        (v, json!(ms))
+        let mut made = Vec::with_capacity(want.len());
+        for key in want {
+            let v = match self.held_cache.iter().find(|(k, _)| *k == key) {
+                Some((_, v)) => v.clone(),
+                None => details.get(&key.0).map_or(Value::Null, |d| d.value(key.1)),
+            };
+            made.push((key, v));
+        }
+        let mut values = made.iter().map(|(_, v)| v.clone());
+        let detail = if self.detail.is_some() {
+            values.next().unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
+        let pins = Value::Array(values.collect());
+        self.held_cache = made;
+        (detail, pins, json!(ms))
     }
 
     /// The selected account's breakdown this fight (or the last): damage dealt and taken per
@@ -2395,6 +2551,20 @@ impl LiveStats {
             return Value::Null;
         }
         self.detail_for(reg, account, self.detail_skill)
+    }
+
+    /// The pinned accounts' breakdowns this fight (or the last), in order; null for one with
+    /// no numbers.
+    fn pins_value(&self, reg: &Registry) -> Value {
+        if self.state == LiveState::Idle {
+            return Value::Array(vec![Value::Null; self.pins.len()]);
+        }
+        Value::Array(
+            self.pins
+                .iter()
+                .map(|(a, skill)| self.detail_for(reg, a, *skill))
+                .collect(),
+        )
     }
 
     /// The fight that just ended, as our own record of it; taken once.
@@ -2497,6 +2667,7 @@ impl LiveStats {
                 duration_ms: self.duration_ms(),
                 map: self.map,
                 name: self.live_name(),
+                result: None,
             },
             rows: self.last_rows.clone(),
             timeline: self.last_timeline.clone(),
@@ -2765,13 +2936,25 @@ impl LiveStats {
         (self.detail.as_deref(), self.detail_skill)
     }
 
+    /// The pinned Details: each one's account and picked skill.
+    pub fn pins(&self) -> &[(String, Option<u32>)] {
+        &self.pins
+    }
+
     /// When the fight shown started (game ms; the ended one's while it shows).
     pub fn start_ms(&self) -> u64 {
         self.start_ms
     }
 
-    /// The fight's name from where the POV (else the squad) was during it.
+    /// The fight's name: a boss log's encounter, else where the POV (else the squad) was
+    /// during it.
     fn live_name(&mut self) -> Option<String> {
+        if let Some(e) = self.boss {
+            return Some(e.label(self.boss_max_hp));
+        }
+        if let Some(n) = &self.boss_name {
+            return Some(n.clone());
+        }
         let key = (self.track.len(), self.squad_track.len());
         if let Some((k, n)) = &self.name_cache
             && *k == key
@@ -2782,6 +2965,15 @@ impl LiveStats {
         let n = crate::fight_name::name(self.map, crate::fight_name::median(&mut pts));
         self.name_cache = Some((key, n.clone()));
         n
+    }
+
+    /// `id` showed max health `max`: kept if it is one of the boss's targets and the most yet.
+    fn note_boss_max_hp(&mut self, reg: &Registry, id: u32, max: u32) {
+        if let Some(e) = self.boss
+            && self.is_boss_target(reg, e, id, false)
+        {
+            self.boss_max_hp = self.boss_max_hp.max(Some(max));
+        }
     }
 
     fn own_snapshot(&mut self, reg: &Registry, unix_ms: u64) -> Value {
@@ -2804,7 +2996,7 @@ impl LiveStats {
         } else {
             self.map
         };
-        let (held_detail, held_ms) = self.held_value();
+        let (held_detail, held_pins, held_ms) = self.held_value();
         json!({
             "v": 1,
             "t": unix_ms,
@@ -2814,7 +3006,9 @@ impl LiveStats {
             "timeline": timeline,
             "healing": healing,
             "detail": self.detail_value(reg),
+            "pins": self.pins_value(reg),
             "held_detail": held_detail,
+            "held_pins": held_pins,
             "held_ms": held_ms,
             "relay": self.relay,
             "game_updated": self.game_updated,
@@ -2915,7 +3109,7 @@ pub fn write_feed(
     let mut json = stats.snapshot(p.registry(), unix_ms);
     if let Some(f) = past {
         let (detail, skill) = stats.detail();
-        f.apply(&mut json, stats.start_ms(), detail, skill);
+        f.apply(&mut json, stats.start_ms(), detail, skill, stats.pins());
     }
     if let Some(o) = json.as_object_mut() {
         o.insert("around".to_owned(), extras.around.value(p));
@@ -3296,10 +3490,15 @@ mod tests {
     #[test]
     fn counting_reads_the_overlay_ui_json() {
         let v: Value =
-            serde_json::from_str(r#"{"theme":"glass","core":{"wvw_npcs":false}}"#).unwrap();
+            serde_json::from_str(r#"{"theme":"glass","core":{"wvw_gadgets":true}}"#).unwrap();
         let c = Counting::from_ui_json(&v);
         assert!(c.wvw_gadgets && !c.wvw_npcs);
-        assert_eq!(Counting::from_ui_json(&Value::Null), Counting::default());
+        // 2026-12-12: both start off, so guard and siege fire doesn't count as fighting.
+        let off = Counting {
+            wvw_gadgets: false,
+            wvw_npcs: false,
+        };
+        assert_eq!(Counting::from_ui_json(&Value::Null), off);
     }
 
     #[test]
@@ -3342,6 +3541,57 @@ mod tests {
             wvw_npcs: false,
         });
         assert!(!l.skips(&r, &strike(1, 60, 500, 0)));
+    }
+
+    /// 2026-12-26 (Larvy): a phantasm hit a mosquito for 380,522, a third of the player's damage.
+    /// Critters have 1 max health and next to no armor, so damage to them never counts, with
+    /// every setting on and outside WvW too.
+    #[test]
+    fn damage_to_critters_never_counts() {
+        let mut r = world();
+        let mut l = LiveStats::new();
+        l.set_counting(Counting::default());
+        let hit = strike(1, NPC, 380_522, 1);
+        let tick = Event::BuffDamage { src: 1, dst: NPC, buff: 736, value: 900, barrier: 0, stacks: 1 };
+        for wvw in [false, true] {
+            l.wvw = wvw;
+            r.apply(0, &Event::Health { id: NPC, pct_x100: 10_000, max: 15_000 });
+            assert!(!l.skips(&r, &hit), "a guard counts");
+            r.apply(0, &Event::Health { id: NPC, pct_x100: 10_000, max: 1 });
+            assert!(l.skips(&r, &hit));
+            assert!(l.skips(&r, &tick));
+        }
+        // A player is never a critter, whatever health was read.
+        r.apply(0, &Event::Health { id: ENEMY, pct_x100: 10_000, max: 1 });
+        assert!(!l.skips(&r, &strike(1, ENEMY, 500, 0)));
+        // Nor is what a player owns.
+        l.set_master(NPC, ENEMY);
+        assert!(!l.skips(&r, &hit));
+    }
+
+    /// In WvW and PvP, downs and kills count on enemy players only, as the logs count them:
+    /// a clone, pet or minion dies without a downstate, and guards aren't the point.
+    #[test]
+    fn wvw_and_pvp_downs_and_kills_count_enemy_players_only() {
+        let mut r = world();
+        let mut l = LiveStats::new();
+        l.set_master(NPC, ENEMY); // the enemy player's pet
+        for result in [STRIKE_DOWN, STRIKE_KILL] {
+            assert!(!l.skips(&r, &strike(1, NPC, 0, result)), "PvE counts all");
+        }
+        l.wvw = true;
+        for counting in [Counting::default(), Counting::SETTINGS_DEFAULT] {
+            l.set_counting(counting);
+            for result in [STRIKE_DOWN, STRIKE_KILL] {
+                assert!(l.skips(&r, &strike(1, NPC, 0, result)), "a pet's death");
+                assert!(!l.skips(&r, &strike(1, ENEMY, 0, result)));
+            }
+            assert!(!l.skips(&r, &strike(1, NPC, 500, 0)), "pet damage stays");
+        }
+        l.wvw = false;
+        r.set_pvp_match(true);
+        assert!(l.skips(&r, &strike(1, NPC, 0, STRIKE_KILL)));
+        assert!(!l.skips(&r, &strike(1, ENEMY, 0, STRIKE_KILL)));
     }
 
     /// Crowd control landed (result 12) counts one per strike; breakbar damage (result 10) sums
@@ -3430,6 +3680,43 @@ mod tests {
         assert_eq!(q["dps"], 0.0);
         // Sorted by damage, highest first.
         assert_eq!(v["players"][0]["name"], "Char 1");
+    }
+
+    /// Pinned Details: each pinned account's breakdown with its own picked skill, in order, apart
+    /// from the details window's player; at most MAX_PINS.
+    #[test]
+    fn pins_carry_each_pinned_players_breakdown() {
+        let r = world();
+        let mut l = LiveStats::new();
+        l.begin(1000, 38);
+        feed(
+            &mut l,
+            &r,
+            &[
+                (1100, strike(1, NPC, 500, 0)),
+                (1200, strike(4, NPC, 300, 0)),
+            ],
+        );
+        l.advance(2000);
+        assert_eq!(l.snapshot(&r, 0)["pins"], json!([]));
+        let a1 = player(&l.snapshot(&r, 0), "Char 1").unwrap()["account"].as_str().unwrap().to_owned();
+        let a4 = player(&l.snapshot(&r, 0), "Char 4").unwrap()["account"].as_str().unwrap().to_owned();
+        l.set_detail(Some(a1.clone()));
+        l.set_pins(vec![(a4.clone(), Some(9)), (a1.clone(), None), (":Nobody.0001".into(), None)]);
+        let v = l.snapshot(&r, 0);
+        assert_eq!(v["detail"]["account"], a1.as_str());
+        let pins = v["pins"].as_array().unwrap();
+        assert_eq!(pins.len(), 3);
+        assert_eq!(pins[0]["account"], a4.as_str());
+        assert_eq!(pins[0]["skill"]["id"], 9);
+        assert_eq!(pins[1]["account"], a1.as_str());
+        assert!(pins[1]["skill"].is_null());
+        assert!(pins[2].is_null(), "an account with no numbers");
+        let g = l.generation;
+        l.set_pins(vec![(a4.clone(), Some(9)), (a1.clone(), None), (":Nobody.0001".into(), None)]);
+        assert_eq!(l.generation, g, "the same pins change nothing");
+        l.set_pins(vec![(a1.clone(), None); MAX_PINS + 2]);
+        assert_eq!(l.snapshot(&r, 0)["pins"].as_array().unwrap().len(), MAX_PINS);
     }
 
     /// The details window's player: damage per second and by skill both ways, and its downs,
@@ -3741,8 +4028,8 @@ mod tests {
     /// Strips and cleanses count as axilog's Elite Insights counters do: one per remove-all row
     /// (however many stacks it took), never the single removes that come with it. A strip takes a
     /// boon off a foe; a cleanse takes a condition off a squad player other than the remover, and
-    /// removing one's own condition is a self-cleanse, counted apart. The remover is credited as
-    /// is, not folded into its master.
+    /// removing one's own condition is a self-cleanse, counted apart. A pet's removal is its
+    /// master's (Elite Insights 3.32+, axilog 1.28).
     #[test]
     fn strips_and_cleanses_count_remove_all_rows() {
         const MIGHT: u32 = 740;
@@ -3779,7 +4066,8 @@ mod tests {
         evs.extend([
             // A remove-all of a boon with no stacks seen still counts: the row is the strip.
             (1202, all(ENEMY, 1, FURY)),
-            // Not strips: a non-boon, a boon off an ally, a boon removed by player 1's pet.
+            // Not strips: a non-boon, a boon off an ally. A boon off a foe by player 1's pet
+            // is player 1's strip.
             (1203, all(ENEMY, 1, OTHER)),
             (1204, all(4, 1, MIGHT)),
             (1205, all(ENEMY, PET, MIGHT)),
@@ -3798,14 +4086,15 @@ mod tests {
             let p = player(&v, name).unwrap();
             ["strips", "cleanses", "cleanses_self"].map(|k| p[k].as_u64())
         };
-        assert_eq!(counts("Char 1"), [Some(3), Some(1), Some(0)]);
+        assert_eq!(counts("Char 1"), [Some(4), Some(1), Some(0)]);
         assert_eq!(counts("Char 4"), [Some(0), Some(0), Some(1)]);
     }
 
-    /// Beside the Elite Insights counts, `strips_npc` and `cleanses_npc` credit a pet's or
-    /// minion's strips and cleanses to its master, as the arcdps meter does with "from npcs" on.
+    /// A pet's or minion's strips and cleanses are its master's, as Elite Insights 3.32+ and
+    /// axilog 1.28 count them: a pet cleansing its master is the master's self-cleanse. They
+    /// also stay in `strips_npc` / `cleanses_npc`, the arcdps meter's "from npcs" figure.
     #[test]
-    fn pet_strips_and_cleanses_count_for_the_master_apart() {
+    fn pet_strips_and_cleanses_count_for_the_master() {
         const MIGHT: u32 = 740;
         const BLEEDING: u32 = 736;
         let r = world();
@@ -3827,7 +4116,7 @@ mod tests {
                 // Not counted: a boon off an ally, a condition off a foe.
                 (1103, all(4, PET, MIGHT)),
                 (1104, all(ENEMY, PET, BLEEDING)),
-                // Player 1's own strip stays in `strips` only.
+                // Player 1's own strip is in `strips` only.
                 (1105, all(ENEMY, 1, MIGHT)),
             ],
         );
@@ -3841,7 +4130,7 @@ mod tests {
             "cleanses_self",
         ]
         .map(|k| p[k].as_u64());
-        assert_eq!(got, [Some(1), Some(1), Some(0), Some(2), Some(0)]);
+        assert_eq!(got, [Some(2), Some(1), Some(1), Some(2), Some(1)]);
     }
 
     /// A boon taken off a player with no known team is a strip (axilog: a player with no team
@@ -4238,6 +4527,8 @@ mod tests {
         let p = player(&v, "Char 1").unwrap();
         let got = ["blocked", "evaded", "missed", "invulned", "interrupted"].map(|k| p[k].as_u64());
         assert_eq!(got, [Some(2), Some(1), Some(1), Some(1), Some(1)]);
+        // Mitigation: blocked + evaded + invulned (not missed, not interrupted).
+        assert_eq!(p["mitigated"].as_u64(), Some(4));
         assert_eq!(p["taken"], 420);
     }
 
@@ -4346,6 +4637,8 @@ mod tests {
                 "healing",
                 "held_detail",
                 "held_ms",
+                "held_pins",
+                "pins",
                 "players",
                 "relay",
                 "state",
@@ -4386,6 +4679,7 @@ mod tests {
             "evaded",
             "missed",
             "invulned",
+            "mitigated",
             "interrupted",
             "healing",
             "barrier",
@@ -4451,6 +4745,7 @@ mod tests {
             "evaded",
             "missed",
             "invulned",
+            "mitigated",
             "interrupted",
             "healing",
             "barrier",
@@ -4459,7 +4754,7 @@ mod tests {
             "healing_in",
             "barrier_in",
         ];
-        assert_eq!(catalog.len(), 28);
+        assert_eq!(catalog.len(), 29);
         let mut want: Vec<String> = identity
             .iter()
             .chain(catalog.iter())
@@ -6032,5 +6327,256 @@ mod tests {
         assert!(!write_feed(&mut w, &mut l, &extras(&a), None, &p, soon, 0, false).unwrap());
         assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, soon, 0, true).unwrap());
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// The golem boss (an encounter on map 1154) and an add next to it.
+    const BOSS: u32 = 500;
+    const ADD: u32 = 600;
+
+    /// A PvE instance with squad players 1..=`n` (1 the POV), the golem boss and an add.
+    fn pve_world(p: &mut Processor, l: &mut LiveStats, n: u32) {
+        pve_world_with(p, l, n, 16199);
+    }
+
+    /// [`pve_world`] with a boss of species `boss`.
+    fn pve_world_with(p: &mut Processor, l: &mut LiveStats, n: u32, boss: u32) {
+        let map = Event::Map {
+            map_id: 1154,
+            map_type: 4,
+            shard: 0,
+            gw2_build: 1,
+        };
+        run(p, l, Step::Push(0, map));
+        let mut evs = Vec::new();
+        for id in 1..=n {
+            evs.extend(squad_events(id, 1));
+        }
+        evs.push(Event::Pov { id: 1 });
+        for (id, species) in [(BOSS, boss), (ADD, 1)] {
+            evs.push(Event::AgentAdd {
+                id,
+                kind: AgentKind::Npc,
+                prof: 0,
+                elite: 0,
+                species,
+                team: 3,
+                subgroup: 0,
+                wvw_rank: 0,
+                wvw_rank_def: 0,
+            });
+        }
+        for e in evs {
+            run(p, l, Step::Push(0, e));
+        }
+    }
+
+    fn fight_name_of(p: &Processor, l: &mut LiveStats) -> Value {
+        l.snapshot(p.registry(), 0)["fight"]["name"].clone()
+    }
+
+    /// A boss log is named after its encounter, during the fight and once it is over.
+    #[test]
+    fn boss_log_is_named_after_its_encounter() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(fight_name_of(&p, &mut l), "Standard Kitty Golem");
+        let dead = Event::State {
+            id: BOSS,
+            state: AgentState::Dead,
+        };
+        run(&mut p, &mut l, Step::Push(3000, dead));
+        run(&mut p, &mut l, Step::Tick(10_000));
+        assert!(!p.recording());
+        assert_eq!(fight_name_of(&p, &mut l), "Standard Kitty Golem");
+    }
+
+    /// A boss with its challenge mote's max health gets " CM".
+    #[test]
+    fn cm_boss_log_gets_cm() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world_with(&mut p, &mut l, 1, 17188); // Samarog, CM at 30 000 001
+        let hp = Event::Health {
+            id: BOSS,
+            pct_x100: 10_000,
+            max: 30_000_001,
+        };
+        run(&mut p, &mut l, Step::Push(500, hp));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert_eq!(p.encounter().map(|e| e.id), Some(17188));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(fight_name_of(&p, &mut l), "Samarog CM");
+    }
+
+    /// " CM" stays when the boss despawns before the log ends, live and in the frozen view.
+    #[test]
+    fn cm_label_survives_boss_despawn() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world_with(&mut p, &mut l, 1, 17188);
+        let hp = Event::Health {
+            id: BOSS,
+            pct_x100: 10_000,
+            max: 30_000_001,
+        };
+        run(&mut p, &mut l, Step::Push(500, hp));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        run(&mut p, &mut l, Step::Push(2000, Event::AgentRemove { id: BOSS }));
+        run(&mut p, &mut l, Step::Tick(2500));
+        assert!(p.registry().live_agents().all(|a| a.id != BOSS));
+        assert_eq!(fight_name_of(&p, &mut l), "Samarog CM");
+        l.end(3000, p.registry());
+        assert_eq!(fight_name_of(&p, &mut l), "Samarog CM");
+        let frozen = l.take_frozen().unwrap();
+        assert_eq!(frozen.summary().name.as_deref(), Some("Samarog CM"));
+    }
+
+    fn damage_of(p: &Processor, l: &mut LiveStats, name: &str) -> Value {
+        let v = l.snapshot(p.registry(), 0);
+        player(&v, name).unwrap()["damage"].clone()
+    }
+
+    /// In a boss log a pet's hits on the boss count for its owner; hits on adds don't.
+    #[test]
+    fn boss_damage_counts_pets_not_adds() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        let pet = Event::AgentMaster { id: PET, master: 1 };
+        run(&mut p, &mut l, Step::Push(0, pet));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+        run(&mut p, &mut l, Step::Push(1100, strike(PET, BOSS, 40, 0)));
+        run(&mut p, &mut l, Step::Push(1200, strike(1, ADD, 1000, 0)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 140);
+    }
+
+    /// Trash before the boss is its own map log; the boss pull starts the meter over.
+    #[test]
+    fn trash_then_boss_restarts_the_meter() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 6);
+        let enter = Event::Combat {
+            id: 1,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(0, enter));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, ADD, 1000, 0)));
+        assert!(p.recording() && p.encounter().is_none());
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 1000);
+        run(&mut p, &mut l, Step::Push(5000, strike(1, BOSS, 100, 0)));
+        assert!(p.encounter().is_some());
+        run(&mut p, &mut l, Step::Tick(6000));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 100);
+    }
+
+    /// A PvE map log (no boss) counts damage to anything, as before.
+    #[test]
+    fn map_logs_count_everything() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        let enter = Event::Combat {
+            id: 1,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(1000, enter));
+        run(&mut p, &mut l, Step::Push(1500, strike(1, ADD, 1000, 0)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert!(p.recording() && p.encounter().is_none());
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 1000);
+    }
+
+    /// Until the squad first hits a boss target (some encounters' targets are never hit),
+    /// everything counts; from then on only the targets do, and what was counted stays.
+    #[test]
+    fn boss_meter_counts_all_until_the_first_boss_hit() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        let enter = Event::Combat {
+            id: BOSS,
+            in_combat: true,
+        };
+        run(&mut p, &mut l, Step::Push(1000, enter));
+        assert_eq!(p.encounter().map(|e| e.id), Some(16199));
+        run(&mut p, &mut l, Step::Push(1100, strike(1, ADD, 1000, 0)));
+        run(&mut p, &mut l, Step::Tick(1200));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 1000);
+        run(&mut p, &mut l, Step::Push(1300, strike(1, BOSS, 100, 0)));
+        run(&mut p, &mut l, Step::Push(1400, strike(1, ADD, 500, 0)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 1100);
+    }
+
+    /// Damage to an extra target (Fraenir's Icebrood Construct) counts in the boss view.
+    #[test]
+    fn boss_meter_counts_extra_targets() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world_with(&mut p, &mut l, 1, 22492);
+        let construct = Event::AgentAdd {
+            id: 700,
+            kind: AgentKind::Npc,
+            prof: 0,
+            elite: 0,
+            species: 22436,
+            team: 3,
+            subgroup: 0,
+            wvw_rank: 0,
+            wvw_rank_def: 0,
+        };
+        run(&mut p, &mut l, Step::Push(0, construct));
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert_eq!(p.encounter().map(|e| e.id), Some(22492));
+        run(&mut p, &mut l, Step::Push(1100, strike(1, 700, 200, 0)));
+        run(&mut p, &mut l, Step::Push(1200, strike(1, ADD, 1000, 0)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        assert_eq!(damage_of(&p, &mut l, "Char 1"), 300);
+    }
+
+    /// In a boss log the boss's hits and condition ticks on the squad still count as taken.
+    #[test]
+    fn boss_damage_on_the_squad_still_counts_as_taken() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        assert!(p.encounter().is_some());
+        run(&mut p, &mut l, Step::Push(1100, strike(BOSS, 1, 300, 0)));
+        let tick = Event::BuffDamage {
+            src: BOSS,
+            dst: 1,
+            buff: 736,
+            value: 50,
+            barrier: 0,
+            stacks: 1,
+        };
+        run(&mut p, &mut l, Step::Push(1200, tick));
+        run(&mut p, &mut l, Step::Tick(2000));
+        let v = l.snapshot(p.registry(), 0);
+        let c1 = player(&v, "Char 1").unwrap();
+        assert_eq!(c1["taken"], 350);
+        assert_eq!(c1["damage"], 100);
+    }
+
+    /// A boss log's meter is the boss view: CC on adds isn't counted once the boss was hit.
+    #[test]
+    fn boss_log_ignores_cc_on_adds() {
+        let mut p = processor();
+        let mut l = LiveStats::new();
+        pve_world(&mut p, &mut l, 1);
+        run(&mut p, &mut l, Step::Push(1000, strike(1, BOSS, 100, 0)));
+        run(&mut p, &mut l, Step::Push(1100, strike(1, ADD, 0, STRIKE_CC)));
+        run(&mut p, &mut l, Step::Push(1200, strike(1, BOSS, 0, STRIKE_CC)));
+        run(&mut p, &mut l, Step::Tick(2000));
+        let v = l.snapshot(p.registry(), 0);
+        assert_eq!(player(&v, "Char 1").unwrap()["cc"], 1);
     }
 }

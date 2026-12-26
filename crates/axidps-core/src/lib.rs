@@ -11,6 +11,7 @@ pub mod combat_feed;
 pub mod condi;
 pub mod content;
 pub mod effects;
+pub mod encounters;
 pub mod extension;
 pub mod fight_facts;
 pub mod fight_name;

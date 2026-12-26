@@ -72,7 +72,7 @@
     overflow: hidden; text-overflow: ellipsis; }
   body.title-right .win:not(.bare) > .bar > .state { order: -1; }
   /* Hidden window names: no title bar, except Details (its close button) and while moving windows. */
-  body.notitle:not(.editing) .win:not(.bare):not(.modal):not([data-id="details"]) > .bar { display: none; }
+  body.notitle:not(.editing) .win:not(.bare):not(.modal):not([data-id^="details"]) > .bar { display: none; }
   /* The fight state in a footer (Options): the fight time and a light at its right end. */
   .foot.hasfst { justify-content: flex-start; gap: 10px; }
   .foot.hasfst > span:first-child { margin-right: auto; }
@@ -237,7 +237,8 @@
   /* Keep every row (Windows tab): blank rows up to the row count; the first says why it's empty. */
   tr.blank td { color: var(--dim); text-align: center; }
   .bl.blank { color: var(--dim); justify-content: center; border-left-color: transparent; }
-  .bl .rk { color: var(--faint); font-size: calc(11px * var(--ts, 1)); margin-right: 6px; font-variant-numeric: tabular-nums; }
+  /* The rank sits beside the name, outside its bar: the row's 8 px gap less 6, plus the name's 4 px inset, keeps the text where it was. */
+  .bl .rk { color: var(--faint); font-size: calc(11px * var(--ts, 1)); margin-right: -6px; font-variant-numeric: tabular-nums; flex: none; }
   .win.nofoot > .body > .foot { display: none; }
   /* Room under a table's last row, footer or not. */
   .win:not(.bare) > .body > table { margin-bottom: calc(6px * var(--ts, 1)); }
@@ -1012,7 +1013,7 @@
   .cbars { padding: 3px 0; }
   .bl { height: var(--rh); display: flex; align-items: center; gap: 8px; padding: 0 8px; border-left: 3px solid #888;
     font-variant-numeric: tabular-nums; }
-  .bl .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bl .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
   .bl .n img { width: calc(14px * var(--ts, 1)); height: calc(14px * var(--ts, 1)); vertical-align: -3px; margin-right: 5px; }
   .bl .v { white-space: nowrap; }
   .bl .v.part { color: var(--faint); }
@@ -1050,23 +1051,23 @@
   .dhead .who b { color: var(--title); }
   .dhead .who small { color: var(--faint); }
   .dhead .seg { width: calc(170px * var(--ts, 1)); }
-  .win[data-id="details"] .seg.views { margin: 0 12px 6px; }
-  .win[data-id="details"] .seg.views button { padding: 3px 0; }
+  .win[data-id^="details"] .seg.views { margin: 0 12px 6px; }
+  .win[data-id^="details"] .seg.views button { padding: 3px 0; }
   /* Skill and buff icons in the Details window (an empty slot until the icon is known). */
-  .win[data-id="details"] .sk { display: inline-block; width: calc(16px * var(--ts, 1)); height: calc(16px * var(--ts, 1)); margin-right: 6px; vertical-align: -3px;
+  .win[data-id^="details"] .sk { display: inline-block; width: calc(16px * var(--ts, 1)); height: calc(16px * var(--ts, 1)); margin-right: 6px; vertical-align: -3px;
     border-radius: 2px; object-fit: contain; }
-  .win[data-id="details"] canvas.chart { display: block; }
-  .win[data-id="details"] tr.p td:first-child { color: var(--text); font-size: inherit; }
-  .win[data-id="details"] th[data-col] { cursor: pointer; }
-  .win[data-id="details"] tr[data-skill] { cursor: pointer; }
-  .win[data-id="details"] tr.sel td { background: var(--accent-soft) !important; }
-  .win[data-id="details"] tr.sel td:first-child { color: var(--title); }
+  .win[data-id^="details"] canvas.chart { display: block; }
+  .win[data-id^="details"] tr.p td:first-child { color: var(--text); font-size: inherit; }
+  .win[data-id^="details"] th[data-col] { cursor: pointer; }
+  .win[data-id^="details"] tr[data-skill] { cursor: pointer; }
+  .win[data-id^="details"] tr.sel td { background: var(--accent-soft) !important; }
+  .win[data-id^="details"] tr.sel td:first-child { color: var(--title); }
   /* The skill panel: a column to the right of the Details window, as tall as it; the stats scroll. */
-  .win[data-id="details"] .body { display: flex; }
+  .win[data-id^="details"] .body { display: flex; }
   .dside { display: none; position: relative; border-left: 1px solid var(--line); flex: none; }
   .dside.on { display: block; }
   /* Opened to the left of its source window: the skill panel sits on the far (left) side. */
-  .win.dleft[data-id="details"] .body { flex-direction: row-reverse; }
+  .win.dleft[data-id^="details"] .body { flex-direction: row-reverse; }
   .win.dleft .dside { border-left: 0; border-right: 1px solid var(--line); }
   .dside .din { position: absolute; inset: 0; display: flex; flex-direction: column; }
   .dside .dtop { padding: 8px 10px 6px; border-bottom: 1px solid var(--line); text-align: left; }
@@ -1460,6 +1461,24 @@
   .hub .mini.ptl.deep { background: #26344f; }
   .hub .gla .deep { color: var(--h-acc); }
   .hub .plugbot > .gh:first-child { margin-top: 22px; }
+  /* A plugin with its own hub page: a strip with View and About and its buttons; View is just its
+     page(s), as wide as the hub lets them be. */
+  .hub .pstrip { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+  .hub .pstrip .ptabs { flex: none; }
+  .hub .pstrip .grow { flex: 1; }
+  .hub .pstrip .sa { display: flex; align-items: center; gap: 10px; flex: none; }
+  .hub .pstrip .sa button { padding: 0 12px; font-size: var(--h-fs-btn); }
+  .hub .pstrip + .upd { margin: 0 0 14px; }
+  .hub .optpage.plugwide { max-width: none; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage + .hpage { margin-top: 22px; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .ohead { display: block; margin: 0 4px 7px; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .ohead > :not(.otop),
+  .win:not(.popped) .hub .optpage.plugmode .hpage .otop > :not(h3) { display: none; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .otop h3 { font-size: var(--h-fs-gh); font-weight: 600; color: var(--h-dim);
+    text-transform: none; letter-spacing: 0; }
+  .win:not(.popped) .hub .optpage.plugone .hpage .ohead { display: none; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .oset { margin: 0 0 10px; }
+  .win:not(.popped) .hub .optpage.plugmode .hpage .hframe { margin: 0; }
   .si.on.off .sl { color: var(--h-on-acc); }
 
   /* ---- the Marketplace (Plugins, Cursors, Themes), as the design mockup draws the store ---- */

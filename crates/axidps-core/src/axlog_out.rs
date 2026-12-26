@@ -30,14 +30,15 @@ pub fn axlog_path(zevtc: &Path) -> PathBuf {
 }
 
 /// Where axidps keeps the `.axlog` of the `.zevtc` at `zevtc`:
-/// - in `Guild Wars 2/axidps/logs/zevtc`: the `axlog` folder beside it;
+/// - in `Guild Wars 2/axidps/logs/zevtc` or a game mode's `logs/WvW/zevtc`: the `axlog`
+///   folder beside it;
 /// - in arcdps's folder (`Guild Wars 2/addons/arcdps/arcdps.cbtlogs`, where 1.2.2–1.2.4 saved
 ///   the `.zevtc`): `Guild Wars 2/axidps/logs`;
 /// - else beside the `.zevtc` ([`axlog_path`]).
 ///
 /// Only axidps's names (`_axidps`, `_axidps_<n>`) are moved: an arcdps log has no `.axlog`.
 pub fn axlog_home(zevtc: &Path) -> PathBuf {
-    use crate::output::{AXLOG_SUBDIR, ZEVTC_SUBDIR, is_own_log_dir, own_log_dir_beside};
+    use crate::output::{AXLOG_SUBDIR, ZEVTC_SUBDIR, own_log_dir_beside, splits_by_kind};
     let beside = axlog_path(zevtc);
     let ours = zevtc
         .file_stem()
@@ -49,7 +50,7 @@ pub fn axlog_home(zevtc: &Path) -> PathBuf {
     let name = beside.file_name().unwrap_or_default();
     if let Some(own) = parent
         .parent()
-        .filter(|own| parent.file_name().is_some_and(|n| n == ZEVTC_SUBDIR) && is_own_log_dir(own))
+        .filter(|own| parent.file_name().is_some_and(|n| n == ZEVTC_SUBDIR) && splits_by_kind(own))
     {
         return own.join(AXLOG_SUBDIR).join(name);
     }

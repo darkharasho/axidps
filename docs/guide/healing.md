@@ -80,6 +80,11 @@ your client which other accounts are connected in the room.
 The relay server's code isn't in this repository. What it receives is what is listed above:
 your account name, the room hash, and the batches.
 
+The relay counts how many different players use it each day and each month. For that it keeps
+a keyed hash of your account name, one for the day and one for the month, never the name itself.
+The hashes can't be turned back into names, and a new day or month gives new ones, so the count
+can't follow anyone over time.
+
 ### arcdps healing stats users
 
 Squadmates who run arcdps with the healing stats addon, with its sharing turned on, send their

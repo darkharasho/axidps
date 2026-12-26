@@ -42,6 +42,8 @@ pub struct Entry {
     pub duration_ms: u64,
     pub map: u32,
     pub name: Option<String>,
+    /// A boss log's "kill" or "fail" ([`Summary::result`]).
+    pub result: log_view::FightResult,
     /// For a log written this session: when its fight started (game ms), so the live numbers
     /// of that ended fight can be matched to it.
     pub start_ms: Option<u64>,
@@ -57,13 +59,14 @@ impl Entry {
             duration_ms: s.duration_ms,
             map: s.map,
             name: s.name,
+            result: s.result,
             start_ms: None,
         })
     }
 
     fn value(&self) -> Value {
         json!({"id": self.id, "name": self.name, "end": self.end_unix_ms,
-            "duration_ms": self.duration_ms, "map": self.map})
+            "duration_ms": self.duration_ms, "map": self.map, "result": self.result})
     }
 }
 
@@ -233,6 +236,7 @@ impl Index {
                     duration_ms: e.get("duration_ms")?.as_u64()?,
                     map: u32::try_from(e.get("map")?.as_u64()?).ok()?,
                     name: e.get("name").and_then(Value::as_str).map(str::to_owned),
+                    result: e.get("result").and_then(Value::as_str).and_then(log_view::result_str),
                     start_ms: None,
                 })
             })
@@ -247,7 +251,8 @@ impl Index {
             .filter_map(|e| {
                 Some(
                     json!({"file": e.path.file_name()?.to_str()?, "end": e.end_unix_ms,
-                    "duration_ms": e.duration_ms, "map": e.map, "name": e.name}),
+                    "duration_ms": e.duration_ms, "map": e.map, "name": e.name,
+                    "result": e.result}),
                 )
             })
             .collect();
@@ -260,8 +265,8 @@ impl Index {
 type Loaded = Result<Arc<LogView>, String>;
 
 /// The fight the overlay shows: what it asked for, and the parsed logs kept for it.
-/// Feed pieces made for (fight, detail account, detail skill).
-type Made = ((u64, Option<String>, Option<u32>), Value);
+/// Feed pieces made for (fight, detail account, detail skill, pinned Details).
+type Made = ((u64, Option<String>, Option<u32>, Vec<(String, Option<u32>)>), Value);
 
 #[derive(Default)]
 pub struct PastFights {
@@ -269,7 +274,7 @@ pub struct PastFights {
     asked: Option<u64>,
     loaded: VecDeque<(u64, Arc<LogView>)>,
     loading: Option<(u64, Receiver<Loaded>)>,
-    /// The last feed pieces made, by (fight, detail account, detail skill).
+    /// The last feed pieces made, by (fight, detail account, detail skill, pinned Details).
     cache: Option<Made>,
     /// The live state seen last (a new fight goes back to the live numbers).
     was_fighting: bool,
@@ -370,13 +375,14 @@ impl PastFights {
 
     /// Add `fights`, `live`, `live_fight`, `past` and `loading` to the live snapshot `v`, and
     /// when a past fight is shown, put its numbers in place of the live ones. `start_ms`: when
-    /// the live numbers' fight started (game ms).
+    /// the live numbers' fight started (game ms). `pins`: the pinned Details (account, skill).
     pub fn apply(
         &mut self,
         v: &mut Value,
         start_ms: u64,
         detail: Option<&str>,
         skill: Option<u32>,
+        pins: &[(String, Option<u32>)],
     ) {
         let entries = self.listed();
         let live = v.get("state").cloned().unwrap_or(Value::Null);
@@ -389,16 +395,17 @@ impl PastFights {
             .and_then(|id| self.loaded.iter().find(|(i, _)| *i == id).cloned());
         let loading = self.asked.filter(|_| shown.is_none());
         if let Some((id, view)) = shown {
-            let key = (id, detail.map(str::to_owned), skill);
+            let key = (id, detail.map(str::to_owned), skill, pins.to_vec());
             let parts = match &self.cache {
                 Some((k, p)) if *k == key => p.clone(),
                 _ => {
-                    let p = view.feed(detail, skill);
+                    let mut p = view.feed(detail, skill);
+                    p["pins"] = Value::Array(pins.iter().map(|(a, s)| view.detail(a, *s)).collect());
                     self.cache = Some((key, p.clone()));
                     p
                 }
             };
-            for k in ["fight", "players", "timeline", "healing", "detail"] {
+            for k in ["fight", "players", "timeline", "healing", "detail", "pins"] {
                 v[k] = parts.get(k).cloned().unwrap_or(Value::Null);
             }
             v["state"] = json!("last");
@@ -440,6 +447,7 @@ mod tests {
             duration_ms: 1000,
             map: 38,
             name: Some("EBG".into()),
+            result: None,
             start_ms: None,
         }
     }
@@ -466,7 +474,7 @@ mod tests {
         });
         let mut p = PastFights::new(ix);
         let mut v = json!({"state": "last", "players": [1]});
-        p.apply(&mut v, 700, None, None);
+        p.apply(&mut v, 700, None, None, &[]);
         assert_eq!(v["fights"][0]["id"], 9);
         assert_eq!(v["live"], "last");
         assert_eq!(v["live_fight"], 9);
@@ -474,12 +482,12 @@ mod tests {
         assert_eq!(v["players"], json!([1]), "live numbers untouched");
         // Asked for but not parsed yet: still the live numbers, marked loading.
         p.set_asked(Some(5));
-        p.apply(&mut v, 700, None, None);
+        p.apply(&mut v, 700, None, None, &[]);
         assert_eq!(v["loading"], 5);
         assert_eq!(v["past"], Value::Null);
         // A new fight drops the ask.
         p.poll(true);
-        p.apply(&mut v, 700, None, None);
+        p.apply(&mut v, 700, None, None, &[]);
         assert_eq!(v["loading"], Value::Null);
     }
 
@@ -492,7 +500,7 @@ mod tests {
         let mut p = PastFights::new(ix);
         let ids = |p: &mut PastFights| {
             let mut v = json!({});
-            p.apply(&mut v, 0, None, None);
+            p.apply(&mut v, 0, None, None, &[]);
             v["fights"].as_array().unwrap().iter().map(|f| f["id"].as_u64().unwrap()).collect::<Vec<_>>()
         };
         assert_eq!(ids(&mut p), [9, 5, 3], "no game yet: all");
@@ -516,6 +524,29 @@ mod tests {
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].id, 20261128194623);
         assert_eq!(back[0].name.as_deref(), Some("EBG"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A boss log's result is listed in the feed and kept in the cache file.
+    #[test]
+    fn a_fights_result_is_listed_and_cached() {
+        let dir = std::env::temp_dir().join(format!("axidps-past-result-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let cache = dir.join("fights.json");
+        let ix = Index::new(Some(cache.clone()));
+        ix.insert(Entry {
+            path: dir.join("20261128-194623_axidps.zevtc"),
+            result: Some("kill"),
+            ..entry(20261128194623)
+        });
+        let back = Index::new(Some(cache)).load_cache();
+        assert_eq!(back[0].result, Some("kill"));
+        ix.insert(entry(3));
+        let mut p = PastFights::new(ix);
+        let mut v = json!({});
+        p.apply(&mut v, 0, None, None, &[]);
+        assert_eq!(v["fights"][0]["result"], "kill");
+        assert_eq!(v["fights"][1]["result"], Value::Null);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -583,7 +614,7 @@ mod tests {
         loop {
             pf.poll(false);
             v = json!({"state": "idle", "fight": {}, "players": [], "timeline": {}, "healing": {}, "detail": null});
-            pf.apply(&mut v, 0, None, None);
+            pf.apply(&mut v, 0, None, None, &[]);
             if v["past"] == json!(id) || t.elapsed().as_secs() > 30 {
                 break;
             }
@@ -602,7 +633,7 @@ mod tests {
         // A fight starting drops the ask.
         pf.poll(true);
         let mut w = json!({"state": "fight", "fight": {}});
-        pf.apply(&mut w, 0, None, None);
+        pf.apply(&mut w, 0, None, None, &[]);
         assert!(w.get("past").is_none_or(|p| p.is_null()), "{w}");
     }
 }

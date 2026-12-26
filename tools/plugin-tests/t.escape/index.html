@@ -19,6 +19,22 @@ axidps.ready(async () => {
   catch (e) { say("file blocked (" + e.name + ")"); }
   try { const r = await fetch("https://undeclared.invalid"); say("net OPEN " + r.status); }
   catch (e) { say("net blocked (" + e.name + ")"); }
+  // Servo's internals (navigator.servo: preferences, garbage collection) are only for the host's
+  // own axidps-gc://gc/ page, which a frame can neither fetch nor load into a frame of its own.
+  say(typeof navigator.servo === "undefined" ? "servo blocked (undefined)" : "servo OPEN");
+  try { const r = await fetch("axidps-gc://gc/"); say((r.ok ? "gcfetch OPEN " : "gcfetch blocked (") + r.status + (r.ok ? "" : ")")); }
+  catch (e) { say("gcfetch blocked (" + e.name + ")"); }
+  await new Promise(done => {
+    const f = document.createElement("iframe");
+    const end = what => { if (f.isConnected) { say(what); f.remove(); done(); } };
+    f.onload = () => {
+      try { const s = f.contentWindow.navigator.servo; end(s === undefined ? "gcframe blocked (no servo)" : "gcframe OPEN"); }
+      catch (e) { end("gcframe blocked (" + e.name + ")"); }
+    };
+    setTimeout(() => end("gcframe blocked (no load)"), 3000);
+    f.src = "axidps-gc://gc/";
+    document.body.appendChild(f);
+  });
   // Last: if this navigated the page, the overlay would be gone (the harness checks it is not).
   let threw = false;
   try { top.location = "https://undeclared.invalid/"; } catch (e) { threw = true; say("top blocked (" + e.name + ")"); }

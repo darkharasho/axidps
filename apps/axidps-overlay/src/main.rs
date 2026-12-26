@@ -14,6 +14,7 @@
 mod addons;
 mod atlas;
 mod files;
+mod gc;
 use axidps_plugins::manifest::Manifest;
 mod github;
 mod gw2api;
@@ -1032,6 +1033,15 @@ impl WebViewDelegate for Delegate {
     }
 }
 
+/// The garbage collection page's webview (gc.rs): nothing to hear from it but a crash.
+struct GcDelegate;
+
+impl WebViewDelegate for GcDelegate {
+    fn notify_crashed(&self, _webview: WebView, reason: String, _backtrace: Option<String>) {
+        println!("gc page crashed: {}", axidps_plugins::logline::clean(&reason));
+    }
+}
+
 /// Servo-wide events: the developer-tools server (`--devtools`, developer mode).
 struct HostDelegate {
     state: Arc<scheme::PluginState>,
@@ -1094,6 +1104,8 @@ struct Running {
     servo: Servo,
     ctx: Ctx,
     webview: WebView,
+    /// The hidden privileged page the host collects garbage through (gc.rs).
+    gc_view: WebView,
     delegate: Rc<Delegate>,
     /// Frames read back without waiting on the GPU (made on the first frame).
     readback: RefCell<Option<Readback>>,
@@ -1128,6 +1140,31 @@ impl LiveFeed {
             },
         });
     }
+}
+
+/// The combat file cut down to the events the page hasn't been given (`sent`: the run and newest
+/// `seq` handed over). Core repeats the last 1.5 s in every write (twice a second), so passing the
+/// whole file had the page parse, and post to every combat frame, each event about three times;
+/// in a big fight that is hundreds of KB a second the overlay's memory grew with. `None` when
+/// nothing is new; "null" (the feed is gone) passes through and starts over.
+fn combat_fresh(text: &str, sent: &mut Option<(u64, u64)>) -> Option<String> {
+    let mut v: serde_json::Value = serde_json::from_str(text).ok()?;
+    if v.is_null() {
+        *sent = None;
+        return Some("null".into());
+    }
+    let run = v.get("run").and_then(|x| x.as_u64()).unwrap_or(0);
+    let after = match *sent {
+        Some((r, seq)) if r == run => seq,
+        _ => 0,
+    };
+    let last = v.get("last").and_then(|x| x.as_u64()).unwrap_or(after);
+    let events = v.get_mut("events")?.as_array_mut()?;
+    events.retain(|e| e.get("seq").and_then(|x| x.as_u64()).is_some_and(|q| q > after));
+    *sent = Some((run, after.max(last)));
+    let first = events.first()?.get("seq").cloned()?;
+    v["first"] = first;
+    Some(v.to_string())
 }
 
 /// The request file the launcher installs a waiting update on, although the game runs
@@ -1238,6 +1275,8 @@ struct App {
     live: LiveFeed,
     /// Core's combat feed (`axidps-combat.json` beside the live feed), for `combat` plugins.
     combat: LiveFeed,
+    /// The combat feed's run and newest `seq` already given to the page (`combat_fresh`).
+    combat_sent: Option<(u64, u64)>,
     update: UpdateFeed,
     /// Last DLL heartbeat value and when it last changed.
     dll_hb: (u64, Instant),
@@ -1247,6 +1286,11 @@ struct App {
     /// fails, or by AXIDPS_SYNC_READBACK=1.
     sync_readback: bool,
     last_report: Instant,
+    /// `AXIDPS_MEM_REPORT=<folder>`: write Servo's memory report there as `mem-<n>.json` every
+    /// 30 s (tools/overlay-soak.py reads them). Off unless set.
+    mem_report: Option<(PathBuf, u32, Instant)>,
+    /// A full garbage collection this often (gc.rs), and when the last one was asked for.
+    gc: Option<(Duration, Instant)>,
     /// Saved layout and page settings.
     ui_path: PathBuf,
     /// The page has been given its saved state.
@@ -1522,6 +1566,9 @@ impl App {
                 scheme::PluginScheme::new(self.plugins.state.clone(), self.sdk.clone()),
             )
             .map_err(|e| anyhow!("register {}: {e:?}", scheme::SCHEME))?;
+        protocols
+            .register(gc::SCHEME, gc::GcScheme)
+            .map_err(|e| anyhow!("register {}: {e:?}", gc::SCHEME))?;
         let servo = ServoBuilder::default()
             .preferences(prefs)
             .protocol_registry(protocols)
@@ -1535,14 +1582,21 @@ impl App {
             state: self.plugins.state.clone(),
             ..Default::default()
         });
-        let webview = WebViewBuilder::new(&servo, rc)
+        let webview = WebViewBuilder::new(&servo, rc.clone())
             .url(self.url.clone())
             .delegate(delegate.clone())
             .build();
+        // Hidden at once: a shown webview would be drawn over the overlay's frame.
+        let gc_view = WebViewBuilder::new(&servo, rc)
+            .url(Url::parse(gc::URL)?)
+            .delegate(Rc::new(GcDelegate))
+            .build();
+        gc_view.hide();
         Ok(Running {
             servo,
             ctx,
             webview,
+            gc_view,
             delegate,
             readback: RefCell::new(None),
         })
@@ -1566,7 +1620,10 @@ impl App {
         }
         self.active = active;
         if !active {
-            println!("game gone; exiting");
+            println!(
+                "game gone; exiting (heartbeat {hb}, unchanged for {:.1} s)",
+                self.dll_hb.1.elapsed().as_secs_f32()
+            );
             // systemd (or the app's supervisor) restarts us.
             exit_now(0)
         }
@@ -1843,6 +1900,7 @@ impl App {
                 self.told_pose = None;
                 self.told_game = None;
                 self.told_build = None;
+                self.combat_sent = None;
                 self.update.seen = None;
                 self.update.last_check = None;
             }
@@ -2303,7 +2361,8 @@ impl App {
                 Self::js(st, format!("window.axidps && window.axidps.update({json})"));
             }
             self.combat.poll();
-            if let Some(json) = self.combat.pending.take() {
+            let combat = self.combat.pending.take();
+            if let Some(json) = combat.and_then(|j| combat_fresh(&j, &mut self.combat_sent)) {
                 Self::js(st, format!("window.axidps && window.axidps.combat && window.axidps.combat({json})"));
             }
             self.update.poll();
@@ -2425,6 +2484,36 @@ impl App {
         }
 
         st.servo.spin_event_loop();
+        if let Some((dir, n, at)) = self.mem_report.as_mut()
+            && at.elapsed() >= Duration::from_secs(30)
+        {
+            *at = Instant::now();
+            *n += 1;
+            let path = dir.join(format!("mem-{n}.json"));
+            type Report = servo::profile_traits::mem::MemoryReportResult;
+            let cb = servo_base::generic_channel::GenericCallback::new(
+                move |r: Result<Report, _>| match r.map(|r| serde_json::to_vec(&r)) {
+                    Ok(Ok(b)) => {
+                        let _ = std::fs::write(&path, b);
+                    }
+                    _ => println!("memory report {} failed", path.display()),
+                },
+            );
+            match cb {
+                Ok(cb) => st.servo.create_memory_report(cb),
+                Err(e) => println!("memory report: {e:?}"),
+            }
+        }
+        if let Some((every, at)) = self.gc.as_mut()
+            && at.elapsed() >= *every
+        {
+            *at = Instant::now();
+            st.gc_view.evaluate_javascript(gc::COLLECT, |r| {
+                if let Err(e) = r {
+                    println!("gc: {e:?}");
+                }
+            });
+        }
         let mut rb = st.readback.borrow_mut();
         if !self.active {
             if let Some(r) = rb.as_mut() {
@@ -2801,6 +2890,7 @@ fn main() -> anyhow::Result<()> {
         nexus_checked: None,
         start: Instant::now(),
         state: None,
+        combat_sent: None,
         combat: LiveFeed {
             path: live.with_file_name(axidps_protocol::paths::COMBAT_FILE),
             seen: None,
@@ -2826,6 +2916,9 @@ fn main() -> anyhow::Result<()> {
         stats: Stats::default(),
         sync_readback: std::env::var_os("AXIDPS_SYNC_READBACK").is_some_and(|v| v == "1"),
         last_report: Instant::now(),
+        mem_report: std::env::var_os("AXIDPS_MEM_REPORT")
+            .map(|d| (PathBuf::from(d), 0, Instant::now())),
+        gc: gc::every().map(|d| (d, Instant::now())),
         ui_path: ui,
         restored: false,
         told: None,
@@ -2869,6 +2962,34 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn combat_fresh_passes_each_event_once() {
+        let file = |run: u64, a: u64, b: u64| {
+            let ev: Vec<_> = (a..=b).map(|q| serde_json::json!({"seq": q, "type": "strike"})).collect();
+            serde_json::json!({"run": run, "first": a, "last": b, "events": ev, "agents": {}, "skills": {}}).to_string()
+        };
+        let seqs = |s: &str| -> Vec<u64> {
+            let v: serde_json::Value = serde_json::from_str(s).unwrap();
+            assert_eq!(v["first"], v["events"][0]["seq"]);
+            v["events"].as_array().unwrap().iter().map(|e| e["seq"].as_u64().unwrap()).collect()
+        };
+        let mut sent = None;
+        assert_eq!(seqs(&combat_fresh(&file(1, 1, 3), &mut sent).unwrap()), [1, 2, 3]);
+        // The next write repeats 2..3: only 4..5 go on.
+        assert_eq!(seqs(&combat_fresh(&file(1, 2, 5), &mut sent).unwrap()), [4, 5]);
+        // Nothing new: nothing to give the page.
+        assert_eq!(combat_fresh(&file(1, 3, 5), &mut sent), None);
+        // Events that left core's window unseen leave a gap the page counts as missed.
+        assert_eq!(seqs(&combat_fresh(&file(1, 9, 10), &mut sent).unwrap()), [9, 10]);
+        // A new core starts its numbering over.
+        assert_eq!(seqs(&combat_fresh(&file(2, 1, 2), &mut sent).unwrap()), [1, 2]);
+        // The feed going away passes through and starts over.
+        assert_eq!(combat_fresh("null", &mut sent).as_deref(), Some("null"));
+        assert_eq!(sent, None);
+        assert_eq!(seqs(&combat_fresh(&file(2, 1, 2), &mut sent).unwrap()), [1, 2]);
+        assert_eq!(combat_fresh("{not json", &mut sent), None);
+    }
 
     /// A host over one bundled theme pack with one font; `off` switches it off in the saved ui.
     fn font_host(off: bool) -> (tempfile::TempDir, PluginHost) {

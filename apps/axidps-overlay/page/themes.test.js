@@ -164,9 +164,9 @@ test("edgeGlow and titleSeam with fewer colours", () => {
 
 test("pack fonts take their scoped family; unknown fonts fall back to IBM Plex Sans", () => {
   const base = byId("midnight");
-  const c = Th.compile({...base, font: "Grenze-Bold", titleFont: "Grenze-Bold"}, {"Grenze-Bold": "axp-kappa.forge-Grenze-Bold"});
-  assert.strictEqual(c.s.font, '"axp-kappa.forge-Grenze-Bold", ' + SYS);
-  assert.strictEqual(c.s.tfont, '"axp-kappa.forge-Grenze-Bold", ' + SYS);
+  const c = Th.compile({...base, font: "Grenze-Bold", titleFont: "Grenze-Bold"}, {"Grenze-Bold": "axp-morph.forge-Grenze-Bold"});
+  assert.strictEqual(c.s.font, '"axp-morph.forge-Grenze-Bold", ' + SYS);
+  assert.strictEqual(c.s.tfont, '"axp-morph.forge-Grenze-Bold", ' + SYS);
   assert.strictEqual(Th.compile({...base, font: "Nope"}).s.font, '"IBM Plex Sans", ' + SYS);
   assert.strictEqual(Th.compile({...base, titleFont: "Cinzel"}).s.tfont, "Cinzel, Georgia, serif");
 });
@@ -251,18 +251,18 @@ test("effect rules on windows and title bars keep the theme's background colour"
 
 const forgeFile = (extra) => Object.assign({}, byId("midnight"), {id: "forge", label: "Forge", font: "Grenze-Bold",
   colours: Object.assign({}, byId("midnight").colours, {bg: "#ff0000"})}, extra);
-const forgePack = (extra) => Object.assign({id: "kappa.forge", name: "Kappa's Forge", version: "1.0.0", windows: [],
+const forgePack = (extra) => Object.assign({id: "morph.forge", name: "Morph's Forge", version: "1.0.0", windows: [],
   themes: [forgeFile()]}, extra);
-const FORGE_FONTS = [{plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"}];
+const FORGE_FONTS = [{plugin: "morph.forge", family: "axp-morph.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"}];
 
 test("allThemes: built-ins first, then each pack's themes with its id and name", () => {
   const all = Th.allThemes([{id: "x.plain", name: "Plain", themes: []}, forgePack()], FORGE_FONTS);
-  assert.deepStrictEqual(all.map(e => e.theme.id), Th.BUILTIN.map(f => f.id).concat("kappa.forge/forge"));
+  assert.deepStrictEqual(all.map(e => e.theme.id), Th.BUILTIN.map(f => f.id).concat("morph.forge/forge"));
   assert.deepStrictEqual(all.slice(0, 9).map(e => e.pack), Array(9).fill(null));
-  assert.deepStrictEqual(all[9].pack, {id: "kappa.forge", name: "Kappa's Forge"});
+  assert.deepStrictEqual(all[9].pack, {id: "morph.forge", name: "Morph's Forge"});
   assert.strictEqual(all[9].theme.label, "Forge");
   assert.strictEqual(all[9].theme.t[0], "#ff0000");
-  assert.strictEqual(all[9].theme.s.font, '"axp-kappa.forge-Grenze-Bold", ' + SYS);
+  assert.strictEqual(all[9].theme.s.font, '"axp-morph.forge-Grenze-Bold", ' + SYS);
   // A pack with an error, a bad entry or no themes adds nothing; a bad file is skipped, not Midnight.
   const odd = Th.allThemes([null, {id: "a.b", error: "broken", themes: [forgeFile()]}, {id: "c.d", themes: "no"},
     {id: "e.f", themes: [{id: "Bad Id"}, forgeFile({id: "ok"})]}], []);
@@ -271,8 +271,8 @@ test("allThemes: built-ins first, then each pack's themes with its id and name",
 
 test("resolveTheme: a pack theme by its full id; built-ins by their own", () => {
   const packs = [forgePack()];
-  const t = Th.resolveTheme("kappa.forge/forge", packs, FORGE_FONTS);
-  assert.strictEqual(t.id, "kappa.forge/forge");
+  const t = Th.resolveTheme("morph.forge/forge", packs, FORGE_FONTS);
+  assert.strictEqual(t.id, "morph.forge/forge");
   assert.strictEqual(t.t[0], "#ff0000");
   assert.strictEqual(Th.resolveTheme("break", packs).id, "break");
   assert.strictEqual(Th.resolveTheme("nope", packs).id, "midnight");
@@ -281,14 +281,14 @@ test("resolveTheme: a pack theme by its full id; built-ins by their own", () => 
 
 // Review Focus 1: the pack goes (off, removed, failed) while its theme is in use.
 test("resolveTheme: a missing pack gives Midnight, the saved choice stays, and it comes back", () => {
-  const saved = {theme: "kappa.forge/forge"};
+  const saved = {theme: "morph.forge/forge"};
   const gone = Th.resolveTheme(saved.theme, []);
   assert.strictEqual(gone.id, "midnight");
-  assert.strictEqual(saved.theme, "kappa.forge/forge");
+  assert.strictEqual(saved.theme, "morph.forge/forge");
   // Switched off: the host sends it with no themes.
   assert.strictEqual(Th.resolveTheme(saved.theme, [forgePack({themes: []})]).id, "midnight");
-  assert.strictEqual(saved.theme, "kappa.forge/forge");
-  assert.strictEqual(Th.resolveTheme(saved.theme, [forgePack()], FORGE_FONTS).id, "kappa.forge/forge");
+  assert.strictEqual(saved.theme, "morph.forge/forge");
+  assert.strictEqual(Th.resolveTheme(saved.theme, [forgePack()], FORGE_FONTS).id, "morph.forge/forge");
   // ui.js leaves saved.theme alone: applyTheme resolves, restore keeps a pack id it can't see yet.
   const ui = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
   const apply = ui.slice(ui.indexOf("function applyTheme()"), ui.indexOf("function applyText()"));
@@ -302,30 +302,30 @@ test("rowBars is keyed by the theme's full id", () => {
   assert.match(ui, /const rowStyle = \(\) => saved\.rowBars\[theme\.id\] \|\| theme\.s\.rows;/);
   assert.match(ui, /saved\.rowBars = \{\.\.\.saved\.rowBars, \[theme\.id\]: b\.dataset\.v\}/);
   // and theme.id is the full id for a pack theme
-  assert.strictEqual(Th.resolveTheme("kappa.forge/forge", [forgePack()]).id, "kappa.forge/forge");
+  assert.strictEqual(Th.resolveTheme("morph.forge/forge", [forgePack()]).id, "morph.forge/forge");
 });
 
 test("fontFaceCss: one rule per font, family names kept to safe characters", () => {
   const css = Th.fontFaceCss([
-    {plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"},
-    {plugin: "kappa.forge", family: 'axp-kappa.forge-Evil"}body{x', data: "data:font/ttf;base64,QUJD"},
-    {plugin: "kappa.forge", family: "axp-kappa.forge-Bad", data: "data:text/css;base64,AAAA"},
-    {plugin: "kappa.forge", family: "axp-kappa.forge-Worse", data: "data:font/ttf;base64,AA)AA"},
+    {plugin: "morph.forge", family: "axp-morph.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"},
+    {plugin: "morph.forge", family: 'axp-morph.forge-Evil"}body{x', data: "data:font/ttf;base64,QUJD"},
+    {plugin: "morph.forge", family: "axp-morph.forge-Bad", data: "data:text/css;base64,AAAA"},
+    {plugin: "morph.forge", family: "axp-morph.forge-Worse", data: "data:font/ttf;base64,AA)AA"},
     null,
   ]);
   assert.strictEqual(css,
-    '@font-face { font-family: "axp-kappa.forge-Grenze-Bold"; src: url(data:font/woff2;base64,AAAA) format("woff2"); }\n' +
-    '@font-face { font-family: "axp-kappa.forge-Evilbodyx"; src: url(data:font/ttf;base64,QUJD) format("truetype"); }');
+    '@font-face { font-family: "axp-morph.forge-Grenze-Bold"; src: url(data:font/woff2;base64,AAAA) format("woff2"); }\n' +
+    '@font-face { font-family: "axp-morph.forge-Evilbodyx"; src: url(data:font/ttf;base64,QUJD) format("truetype"); }');
   assert.strictEqual(Th.fontFaceCss(undefined), "");
 });
 
 test("themeFonts: only the fonts the theme uses, for plugin frames' look", () => {
-  const fonts = FORGE_FONTS.concat({plugin: "kappa.forge", family: "axp-kappa.forge-Other", data: "data:font/ttf;base64,QQ=="},
+  const fonts = FORGE_FONTS.concat({plugin: "morph.forge", family: "axp-morph.forge-Other", data: "data:font/ttf;base64,QQ=="},
     {plugin: "x.y", family: "x.y Grenze-Bold", data: "data:font/ttf;base64,QQ=="});
-  const t = Th.resolveTheme("kappa.forge/forge", [forgePack()], fonts);
-  assert.deepStrictEqual(Th.themeFonts(t, fonts), [{family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"}]);
-  const t2 = Th.resolveTheme("kappa.forge/forge", [forgePack({themes: [forgeFile({font: "Lato", titleFont: "Other"})]})], fonts);
-  assert.deepStrictEqual(Th.themeFonts(t2, fonts).map(f => f.family), ["axp-kappa.forge-Other"]);
+  const t = Th.resolveTheme("morph.forge/forge", [forgePack()], fonts);
+  assert.deepStrictEqual(Th.themeFonts(t, fonts), [{family: "axp-morph.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"}]);
+  const t2 = Th.resolveTheme("morph.forge/forge", [forgePack({themes: [forgeFile({font: "Lato", titleFont: "Other"})]})], fonts);
+  assert.deepStrictEqual(Th.themeFonts(t2, fonts).map(f => f.family), ["axp-morph.forge-Other"]);
   assert.deepStrictEqual(Th.themeFonts(compiled("break"), fonts), []);
   // A pack can't use another pack's font.
   const t3 = Th.resolveTheme("x.z/forge", [{id: "x.z", name: "Z", themes: [forgeFile()]}], fonts);
@@ -336,9 +336,9 @@ const STACK_PLEX = '"IBM Plex Sans", ' + SYS;
 // The hub never takes a pack theme's colours or font: its rules pin their own (index.html), and
 // only the Appearance sample (.lookpv) and the Marketplace cards read the theme's (--th-*, --tfont).
 test("hub isolation: a pack theme's bg and font don't reach the hub", () => {
-  const t = Th.resolveTheme("kappa.forge/forge", [forgePack()], FORGE_FONTS);
+  const t = Th.resolveTheme("morph.forge/forge", [forgePack()], FORGE_FONTS);
   assert.strictEqual(t.t[0], "#ff0000");
-  assert.match(t.s.font, /axp-kappa\.forge-Grenze-Bold/);
+  assert.match(t.s.font, /axp-morph\.forge-Grenze-Bold/);
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const hub = /\.win\[data-id="hub"\] \{([^}]*)\}/.exec(html);
   assert.ok(hub, "the hub's own rule");
@@ -362,16 +362,16 @@ test("hub isolation: a pack theme's bg and font don't reach the hub", () => {
 // theme's fonts are a lookup after that: lookOf runs on every render (each feed tick).
 test("pack fonts are checked once per list; themeFonts is cached per (theme, list)", () => {
   let reads = 0;
-  const font = {plugin: "kappa.forge", family: "axp-kappa.forge-Grenze-Bold"};
+  const font = {plugin: "morph.forge", family: "axp-morph.forge-Grenze-Bold"};
   Object.defineProperty(font, "data", {enumerable: true, get() { reads++; return "data:font/woff2;base64,AAAA"; }});
   const list = [font];
-  const t = Th.resolveTheme("kappa.forge/forge", [forgePack()], list);
+  const t = Th.resolveTheme("morph.forge/forge", [forgePack()], list);
   const first = Th.themeFonts(t, list);
-  assert.deepStrictEqual(first, [{family: "axp-kappa.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"}]);
+  assert.deepStrictEqual(first, [{family: "axp-morph.forge-Grenze-Bold", data: "data:font/woff2;base64,AAAA"}]);
   const n = reads;
   assert.ok(n > 0);
   assert.strictEqual(Th.themeFonts(t, list), first, "the same array: no work the second time");
-  Th.fontFaceCss(list); Th.packFamilies("kappa.forge", list); Th.resolveTheme("kappa.forge/forge", [forgePack()], list);
+  Th.fontFaceCss(list); Th.packFamilies("morph.forge", list); Th.resolveTheme("morph.forge/forge", [forgePack()], list);
   assert.strictEqual(reads, n, "the list isn't read again: it was checked once");
   // A new list (each packFonts call) is checked afresh.
   const list2 = list.slice();
@@ -506,7 +506,7 @@ test("allThemes: My themes come after the packs as my/<id>, failing contrast or 
   const mine = [{file: myFile(), problems: []}, {file: hard, problems: ["contrast: text on bg is 1.0:1, needs 7:1"]},
     {file: {id: "Bad Id"}, problems: []}, null, {problems: []}];
   const all = Th.allThemes([forgePack()], FORGE_FONTS, mine);
-  assert.deepStrictEqual(all.map(e => e.theme.id), Th.BUILTIN.map(f => f.id).concat("kappa.forge/forge", "my/mine", "my/hard"));
+  assert.deepStrictEqual(all.map(e => e.theme.id), Th.BUILTIN.map(f => f.id).concat("morph.forge/forge", "my/mine", "my/hard"));
   const my = all.filter(e => e.mine);
   assert.deepStrictEqual(my.map(e => e.pack), [{id: "my", name: "My themes"}, {id: "my", name: "My themes"}]);
   assert.deepStrictEqual(my[1].problems, ["contrast: text on bg is 1.0:1, needs 7:1"]);
@@ -542,12 +542,12 @@ test("ui.js keeps a saved my/<id> and resolves with My themes", () => {
     Th.BUILTIN.map(f => ({id: f.id})));
   assert.strictEqual(savedThemeId("my/mine"), "my/mine");
   assert.strictEqual(savedThemeId("my/Bad"), "midnight");
-  assert.strictEqual(savedThemeId("kappa.forge/forge"), "kappa.forge/forge");
+  assert.strictEqual(savedThemeId("morph.forge/forge"), "morph.forge/forge");
   assert.match(ui, /theme = axidpsThemes\.resolveTheme\(saved\.theme, pluginHost\.list, packFontList, myThemeList\)/);
 });
 
 test("deleting the theme in use: it falls back to Midnight and other saved ids are untouched", () => {
   assert.strictEqual(Th.resolveTheme("my/gone", [], undefined, []).id, "midnight");
   assert.strictEqual(Th.resolveTheme("break", [], undefined, []).id, "break");
-  assert.strictEqual(Th.resolveTheme("kappa.forge/forge", [], undefined, []).id, "midnight");
+  assert.strictEqual(Th.resolveTheme("morph.forge/forge", [], undefined, []).id, "midnight");
 });

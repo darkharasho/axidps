@@ -6,6 +6,7 @@
 .github/workflows/prune-caches.yml
 .github/workflows/wiki.yml
 .github/workflows/axi-compat.yml
+tools/titan-checks.ps1
 .github/private-ref
 .gitignore
 .gitattributes
@@ -29,6 +30,7 @@ crates/axidps-mock-producer
 apps/axidps-overlay
 tools/plugin-tests
 tools/overlay-fake-dll.py
+tools/overlay-soak.py
 tools/hub-shots
 tools/lucide-icons
 tools/npc-names.py

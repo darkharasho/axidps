@@ -3,6 +3,324 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.12 — December 26, 2026
+
+Hitting a critter no longer blows up your damage.
+
+## Fixed
+
+- **Huge hits on critters.** With **WvW guards and NPCs** on, a hit on a mosquito could add hundreds of thousands to your damage. In one fight a single hit counted for 380k, a third of the player's total. Damage to critters no longer counts in the meter, on any map, and hitting one doesn't keep a WvW fight going. Guards, lords and other NPCs count as before. Fights saved before this update keep their old numbers. (#213)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.11 — December 25, 2026
+
+WvW fights end when the enemies stop again, and footer totals can show any stat.
+
+## New
+
+- **Footer totals for any stat.** In a window's settings under Advanced, **Which totals** now has **More stats**, so the footer can total stats the window has no column for, like downs, kills and deaths in a damage table. A total you picked stays listed after its column is removed. (#210)
+
+## Fixed
+
+- **WvW fights that never ended.** After a squad wiped and ran back, the meter could stay "in combat" for minutes, and fights didn't end when the enemies stopped. Empty hits from something the game never named kept counting as fighting. Now only players, and guards or siege if you count them, keep a fight going. (#211)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.10 — December 24, 2026
+
+Pets and minions now count for their owner's cleanses and strips.
+
+## Changed
+
+- **Pet and minion cleanses and strips.** Cleanses and boon strips done by pets, spirits and other minions now count for the player who owns them, the same as Elite Insights 3.32 and later. A Druid's Frost Spirit and bear add to the Druid's cleanses, and a pet cleansing its owner counts as the owner's self-cleanse. The live meter and saved fights count them the same way. **Pet cl** and **Pet str** still show the arcdps meter's "from npcs" numbers, which are now mostly included in **Cleanses** and **Strips**, so don't add them together. (#207, #208)
+- **For plugin authors:** `cleanses`, `cleanses_self` and `strips` in the fight feeds now include pets' and minions' removals; `cleanses_npc` and `strips_npc` overlap them.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.9 — December 23, 2026
+
+A Mitigation column for support players, and what plugins need to count downed healing.
+
+## New
+
+- **Mitigation column.** Add **Mitigation** to any table from its column picker: strikes on the player that were blocked, evaded or hit invulnerability, added up in one number. It works for past fights too. (#206)
+- **For plugin authors.** Relayed `heal` events in the combat feed now carry `sender` (who relayed that copy) and `downed` (whether they saw the target downed). Each heal-sharing squad mate relays the heals they give and receive, so take the healer's own copy to count a heal once. (#206)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.8 — December 22, 2026
+
+AxiDPS shows up in game right away again for players with leftover Nexus files.
+
+## Fixed
+
+- **Overlay took minutes to appear.** If your game folder still had `addons\ArcDPS.dll` from an old Nexus install, AxiDPS waited three minutes at every launch for Nexus to load it before starting the overlay, and the tray could warn that AxiDPS wasn't loaded. It now waits only when Nexus is actually running, so the overlay is there in seconds. (#205)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.7 — December 20, 2026
+
+In WvW and PvP, the meter's downs and kills match arcdps again.
+
+## Fixed
+
+- **Too many kills in WvW and PvP.** The meter counted every enemy clone, pet, minion and guard that died as a kill, so kills ran far above arcdps and could even top downs. Downs and kills now count enemy players only, as your logs already did. (#204)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.6 — December 20, 2026
+
+AxiDPS uses much less memory in long sessions with plugins on.
+
+## Fixed
+
+- **Memory keeps climbing with plugins on.** Plugins that redraw every second or read combat events left old data behind that was never cleared, so AxiDPS could grow past 1.2 GB in half an hour of fights. It now clears it every minute and stays around the same size all session: about half as much after 30 minutes. Plugins don't need to change anything. (#203)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.5 — December 20, 2026
+
+Healing from squadmates on the arcdps healing addon holds up on a shaky connection, and the relay lets you back in straight away after a crash.
+
+## Fixed
+
+- **Healing from arcdps healing addon users.** When your connection kept stalling, AxiDPS took up to 45 seconds to notice, and the heals arcdps healing addon users sent in that time were lost. Your logs could show them with only a small part of their healing. It now notices within seconds while heals are coming in and reconnects. (#202)
+- **Back on the relay after a crash.** If AxiDPS or the game closed without saying goodbye, the relay could refuse you as "already in the room" for several minutes after you came back. It now lets you straight back in once the old connection has gone quiet. This fix is on the relay itself, so it already works on any version.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.4 — December 18, 2026
+
+A small update that helps track down the character outline flickering when you zoom all the way out.
+
+## Changed
+
+- **Outline flicker, zoomed out.** With the camera zoomed all the way out, parts of your character's outline can blink off. AxiDPS now notes in its debug log which pieces of your character weren't outlined and how far away the camera was, so the next update can fix it. Nothing changes on screen yet. (#201)
+- **Healing sharing guide.** The guide now explains how the relay counts players per day and per month: it keeps a hash of your account name that changes each day and month, never the name itself. (#199)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.3 — December 15, 2026
+
+Choose which game modes save logs, and give each mode its own log folder.
+
+## New
+
+- **Save logs per game mode.** **Combat & Logs → Logs** has **Save WvW logs**, **Save PvE logs** and **Save PvP logs**. Turn one off and fights in that mode save no log, but they still show in the meter. All three are on by default. (#198)
+- **A folder per game mode.** Turn on **Folder per game mode** in the same place, and WvW, PvE and PvP logs each go in their own folder (`WvW`, `PvE`, `PvP`) inside your log folder. It's off by default, so log uploaders keep finding your logs where they are now. If you turn it on, point your uploader and Elite Insights at the new folders. Past fights stay listed either way. (#198)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.2 — December 15, 2026
+
+Plugin pages in the hub are steadier: the sidebar stays put and long pages show in full.
+
+## Fixed
+
+- **The sidebar stays open on plugin pages.** **View** no longer folds the hub's sidebar to icons. It stays open, and the plugin's page fills the rest of the hub.
+- **Long plugin pages show in full.** A plugin page taller than the hub was cut off at the bottom. Now the whole page shows, and the hub scrolls it with one scroll bar.
+- **For plugin authors.** A hub page's frame is now about 750 px wide at the hub's full size, and its height can be up to 8000 px. The hub scrolls it, so leave out your own scroll bar under `body.axidps-page`.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.1 — December 14, 2026
+
+Plugin pages in the hub get much more room.
+
+## New
+
+- **View and About for plugin pages.** A plugin that shows its own page in the hub, such as a marker pack browser, now opens on **View**: just the plugin, with the hub's sidebar folded to icons so the page is much wider. Point at the sidebar to unfold it. **About** has the plugin's details, windows, settings, hotkeys and notifications. Searching settings for one of a plugin's rows opens About.
+- **For plugin authors.** A hub page's frame is now about 940 px wide at the hub's full size, and the hub scrolls the page. Leave out your own fixed width and scroll bar under `body.axidps-page`.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.7.0 — December 12, 2026
+
+You can now keep several players' Details open at once by pinning them.
+
+## New
+
+- **Pin a player in Details.** Click the pin on a Details window's title bar to keep that player there. The next player you click opens in a new Details window, so you can compare up to 4 pinned players side by side. Pinned windows drag by their title bar and close with their ✕. (#197)
+- **For plugin authors.** Fight feeds now carry `pins` (and `held_pins`), each pinned player's breakdown in the same shape as `detail`. (#197)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.9 — December 12, 2026
+
+AxiDPS uses much less memory in fights when combat plugins like Death Recap are on, and you can choose how many rows each table shows before it scrolls.
+
+## New
+
+- **Rows before scroll, for each table.** Choose how many players a table shows before the mouse wheel scrolls it. Find it under **Windows**, then the window, then **Display**. **Auto** follows **Players per table**. The Details window now follows **Players per table** too, instead of always showing 12. (#195)
+
+## Fixed
+
+- **Memory climbing in fights.** With a combat plugin such as Death Recap on, AxiDPS's memory could climb past 1 GB during long fights. AxiDPS now passes each combat event to plugins only once, and only to the plugin windows that use them. (#196)
+- **For plugin authors.** Combat batches now go only to windows with an `on("combat")` handler. The SDK sets this up for you; see the protocol page if you don't use the SDK. (#196)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.8 — December 12, 2026
+
+Every window now has the same window settings: which way it grows, its title bar and a see-through background.
+
+## New
+
+- **Grows up or down, for every window.** **Rows grow** is now **Grows**, and every window you can move has it: Timeline, Fight, chart and number windows, your own windows and plugin windows. Pick **Up** to keep a window's bottom edge in place as it changes size. Find it on the window's page in the hub. (#194)
+- **Title bar and see-through background, for every window.** Before, only Fights and plugin windows had these. Now every window has them, in the **Window** box on its page. The title bar still shows while you arrange windows. (#194)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.7 — December 12, 2026
+
+Team Breakdown and plugin notices now know when the fight is really over, and the WvW meter counts only enemy players by default.
+
+## Changed
+
+- **WvW guards and siege off by default.** **WvW guards and NPCs** and **WvW siege, gates and walls** now start off, so the meter shows damage to and from enemy players only. Turn them on in **Options** if you want guard, gate, wall and siege damage counted. If you already changed either setting, your choice is kept. (#193)
+
+## Fixed
+
+- **Out of combat too long.** In WvW, Team Breakdown kept saying specializations would show "when the fight ends" long after the fighting had stopped, and plugin notices stayed held back. AxiDPS now counts you as fighting only while the squad has hit or been hit by enemy players in the last 5 seconds (or guards and siege, if you turned those settings on). (#193)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.6 — December 12, 2026
+
+A fix for players who start the game from Gw2Launcher.
+
+## Fixed
+
+- **Gw2Launcher.** When the game was started from Gw2Launcher (or another multi-account launcher), AxiDPS didn't start with it and showed "AxiDPS isn't loaded in Guild Wars 2". AxiDPS now finds its settings folder however the game is started. If you copied the axidps folder into Gw2Launcher's account folder to work around this, you can delete that copy. (#192)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.5 — December 11, 2026
+
+A fix for healing that went missing in other players' logs.
+
+## Fixed
+
+- **Healing in other players' logs.** In busy fights AxiDPS kept losing its connection to the healing stats server, so players who log with arcdps and the healing addon saw only about half of your healing. The connection now holds, and your healing reaches their logs in full. (#191)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.4 — December 11, 2026
+
+A small touch-up to the sample rows.
+
+## Changed
+
+- **Sample rows.** The example rows in the Appearance preview and the theme editor use new sample names. (#190)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.3 — December 10, 2026
+
+A fix for stray outline dots in fights.
+
+## Fixed
+
+- **Teal dots around your character.** In fights, some skill effects drew small sparkles around you and the outline ringed each one in teal. Only your body, gear and cape are outlined now. (#189)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.2 — December 10, 2026
+
+A fix for WvW plugins that show your supply.
+
+## Fixed
+
+- **Your supply in WvW plugins.** Plugins that read your carried supply saw nothing until you picked up or spent some, because entering a WvW map mixed your supply up with everyone else's nearby. Your supply now shows as soon as the map loads. (#188)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.1 — December 10, 2026
+
+Boss logs for six more PvE encounters.
+
+## New
+
+- **More boss logs.** Ai (Sunqua Peak), Kanaxai (Silent Surf challenge mode), Cerus and Deimos, Eparch (Lonely Tower) and Kaineng Overlook now get boss logs of their own, with Kill or Fail in the fight list. These fights are won when the boss gives up rather than dies, so the log waits a few seconds after that moment to make sure the fight is over before it ends. Conjured Amalgamate and Harvest Temple still get ordinary map logs. (#184)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.6.0 — December 10, 2026
+
+Boss logs in PvE: one log per encounter, ready for Elite Insights and dps.report.
+
+## New
+
+- **Boss logs.** In raids, strikes, challenge mode fractals and the training area, pulling a boss starts a log of its own and ends it on the kill, wipe or reset. The log carries the boss, so Elite Insights and dps.report read the encounter and whether you won. Boss logs save at any squad size, even solo. A few bosses aren't covered yet (Conjured Amalgamate, Harvest Temple, Ai, Kanaxai, Cerus, Deimos, Eparch, Kaineng Overlook); they still get ordinary map logs. See the logs guide on dps.axi.link. (#182)
+- **Boss damage on the meter.** While a boss log records, the meter counts your damage to the boss only, as arcdps does, once your squad has hit it. Damage you take is counted as before. (#182)
+- **Boss names, kills and fails.** Boss logs show the encounter's name in the fight list, with " · Kill" or " · Fail" at the end of the line. For plugin authors: past fights carry a new `result` field. (#182)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
+Version v1.5.3 — December 10, 2026
+
+Profiles that switch by game mode, and two look fixes.
+
+## New
+
+- **Profiles by game mode.** Each profile on the Profiles page has WvW, PvP and PvE buttons. Tie a profile to a mode and it switches in when you enter that mode; leaving brings back the profile you had. A profile tied to a character and a mode switches in only for that character in that mode. **Hide in PvP matches** is now a "PvP" profile with every window closed, made for you if it was on. Search settings for "Switch profile by game mode". (#180)
+
+## Fixed
+
+- **Behind name row bars in bars windows.** In windows with the bars look (like a PvP team window), the bar filled the whole row whatever Row bars said, so a theme set to **Behind name** looked like **Whole row**. Behind name and Line now draw on the name only, as in tables. Thanks BreakN. (#183)
+- **Dots around your character.** In fights, some skill effects linked to your character got the character outline, leaving rings of dots around you. Effects no longer get outlined; capes still do.
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.5.2 — December 9, 2026
 
 Your team's WvW upgrades now reach plugins.

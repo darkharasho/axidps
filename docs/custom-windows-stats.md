@@ -11,16 +11,16 @@ Each stat is one number per player. A window can list players, show a single tot
 | `power` | Strike damage dealt | players, total | fight outcome, also shown by the built-in windows |
 | `condi` | Condition damage dealt | players, total | fight outcome, also shown by the built-in windows |
 | `down_contrib` | Down contribution: damage that led to enemy downs | players, total | fight outcome, also shown by the built-in windows |
-| `downs` | Enemies downed | players, total | fight outcome, also shown by the built-in windows |
-| `kills` | Enemies killed | players, total | fight outcome, also shown by the built-in windows |
+| `downs` | Enemies downed (in WvW and PvP, enemy players only) | players, total | fight outcome, also shown by the built-in windows |
+| `kills` | Enemies killed (in WvW and PvP, enemy players only) | players, total | fight outcome, also shown by the built-in windows |
 | `deaths` | Deaths | players, total | fight outcome, also shown by the built-in windows |
 | `downed` | Times downed | players, total | fight outcome, also shown by the built-in windows |
 | `taken` | Damage taken | players, total | fight outcome, also shown by the built-in windows |
-| `cleanses` | Conditions cleansed from squad mates: one per removal, however many stacks it took, as Elite Insights and axilog count | players, total | fight outcome, also shown by the built-in windows |
+| `cleanses` | Conditions cleansed from squad mates: one per removal, however many stacks it took, as Elite Insights and axilog count. Cleanses by the player's pets and minions count too, as in Elite Insights 3.32 and later | players, total | fight outcome, also shown by the built-in windows |
 | `cleanses_self` | Conditions cleansed from oneself, counted the same way and kept apart from `cleanses` | players, total | fight outcome, as Elite Insights reports it |
-| `cleanses_npc` | Conditions cleansed by the player's pets and minions (off themselves, their master or squad mates). Not in `cleanses`; add the two for what the arcdps meter shows with "from npcs" on | players, total | fight outcome, as the arcdps meter reports it |
-| `strips` | Boons stripped from enemies: one per removal, however many stacks it took, as Elite Insights and axilog count. A player with no known team counts as an enemy | players, total | fight outcome, also shown by the built-in windows |
-| `strips_npc` | Boons stripped from enemies by the player's pets and minions. Not in `strips`; add the two for what the arcdps meter shows with "from npcs" on | players, total | fight outcome, as the arcdps meter reports it |
+| `cleanses_npc` | Conditions cleansed by the player's pets and minions (off themselves, their master or squad mates), the arcdps meter's "from npcs" figure. Most of these are already in `cleanses` or `cleanses_self`, so don't add them together | players, total | fight outcome, as the arcdps meter reports it |
+| `strips` | Boons stripped from enemies: one per removal, however many stacks it took, as Elite Insights and axilog count, strips by the player's pets and minions included (Elite Insights 3.32 and later). A player with no known team counts as an enemy | players, total | fight outcome, also shown by the built-in windows |
+| `strips_npc` | Boons stripped from enemies by the player's pets and minions, the arcdps meter's "from npcs" figure. These are already in `strips`, so don't add them together | players, total | fight outcome, as the arcdps meter reports it |
 | `cc` | Crowd control landed on others (stuns, knockdowns, pulls, fears and the like), one per hit | players, total | fight outcome, as Elite Insights counts applied crowd control |
 | `breakbar` | Defiance bar (breakbar) damage | players, total | fight outcome, as the arcdps meter reports it |
 | `blocked` | Strikes on the player that were blocked | players, total | fight outcome, as Elite Insights counts defenses |
@@ -28,6 +28,7 @@ Each stat is one number per player. A window can list players, show a single tot
 | `missed` | Strikes on the player that missed because the attacker was blinded | players, total | fight outcome, as Elite Insights counts defenses |
 | `invulned` | Strikes on the player that hit invulnerability. Live, condition ticks aren't counted; in a past fight's log they are, as Elite Insights does | players, total | fight outcome, as Elite Insights counts defenses |
 | `interrupted` | Times the player was interrupted | players, total | fight outcome, as Elite Insights counts defenses |
+| `mitigated` | Mitigation: strikes on the player that were blocked, evaded or hit invulnerability (`blocked` + `evaded` + `invulned`) | players, total | fight outcome, as Elite Insights counts defenses |
 | `healing` | Healing given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `barrier` | Barrier given (for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
 | `hps` | Healing and barrier given per second (per second only; for others, only what they gave you) | players, total | fight outcome, also shown by the built-in windows |
