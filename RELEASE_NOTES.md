@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.14 — December 26, 2026
+
+The game starts again for players whose Windows isn't on the C: drive.
+
+## Fixed
+
+- **"3D output initialization failed" at start.** With Windows installed on a drive other than C:, Guild Wars 2 wouldn't start once AxiDPS was installed. AxiDPS now finds Windows on any drive. If it still can't load what it needs, its log says which file it tried and why. (#214)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.13 — December 26, 2026
 
 See how many times each Marketplace item has been downloaded.
