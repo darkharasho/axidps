@@ -45,6 +45,7 @@ pub fn path_beside(live: &Path) -> PathBuf {
 #[derive(Debug, Clone, PartialEq)]
 struct Kept {
     seq: u64,
+    /// When it joined the window (core time).
     t: u64,
     row: Value,
     agents: [u32; 2],
@@ -313,23 +314,27 @@ impl CombatFeed {
         if let Step::Push(t, ev) = step
             && let Some((row, agents, skill)) = Self::row(p.registry(), ev)
         {
-            self.keep(*t, row, agents, skill);
+            self.keep(*t, *t, row, agents, skill);
         }
         for s in thrown {
             let row = json!({"type": "siege", "src": s.owner, "dst": s.site, "siege": s.siege});
-            self.keep(s.t, row, [s.owner, s.site], 0);
+            let (Step::Push(now, _) | Step::Tick(now)) = *step else {
+                continue;
+            };
+            self.keep(now, s.t, row, [s.owner, s.site], 0);
         }
     }
 
-    /// Number an event and add it to the window; what no longer fits leaves.
-    fn keep(&mut self, t: u64, mut row: Value, agents: [u32; 2], skill: u32) {
+    /// Number an event of time `t` and add it to the window as of `now`; what no longer fits
+    /// leaves. A siege throw is known up to 3 s after it happened, and still gets its turn.
+    fn keep(&mut self, now: u64, t: u64, mut row: Value, agents: [u32; 2], skill: u32) {
         let seq = self.next_seq;
         self.next_seq += 1;
         row["seq"] = json!(seq);
         row["t"] = json!(t);
         self.events.push_back(Kept {
             seq,
-            t,
+            t: now,
             row,
             agents,
             skill,
@@ -341,7 +346,7 @@ impl CombatFeed {
         while self
             .events
             .front()
-            .is_some_and(|e| e.t.saturating_add(WINDOW_MS) < t)
+            .is_some_and(|e| e.t.saturating_add(WINDOW_MS) < now)
         {
             self.events.pop_front();
         }
@@ -806,5 +811,19 @@ mod tests {
         assert!(types_and_pairs(&f).iter().all(|(t, _)| t != "siege"));
         ballista(&mut p, &mut f, 31_000, 51, 4);
         assert_eq!(types_and_pairs(&f), [("siege".to_owned(), [4, 51])]);
+    }
+
+    /// A throw waits for its owner's team, up to 3 s: longer than events stay in the window.
+    #[test]
+    fn a_throw_settled_late_stays_long_enough_to_be_written() {
+        let mut f = feed();
+        let mut p = wvw_world(&mut f);
+        push(&mut p, &mut f, 10_000, player(6, AgentKind::Player, 0, 0));
+        ballista(&mut p, &mut f, 20_000, 50, 6);
+        push(&mut p, &mut f, 22_500, Event::Team { id: 6, team: 1 });
+        push(&mut p, &mut f, 22_600, strike(1, NPC));
+        let kinds: Vec<_> = types_and_pairs(&f).into_iter().map(|(t, _)| t).collect();
+        assert_eq!(kinds, ["siege", "strike"]);
+        assert_eq!(f.events[0].row["t"], 20_000);
     }
 }

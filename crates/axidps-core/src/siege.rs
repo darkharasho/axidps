@@ -15,11 +15,12 @@ use crate::processor::Processor;
 use crate::registry::Registry;
 use crate::replay::Step;
 
-/// The share of its health a build site starts with (x100): 10%.
+/// The share of its health a build site starts with (x100): 10%. Less is a new one already under
+/// fire; more is one being built.
 const FRESH_PCT: u16 = 1000;
 /// The owner was near you at least this long before the site: a site and its owner coming into
 /// range together were there already.
-const PRESENT_MS: u64 = 2_000;
+const PRESENT_MS: u64 = 5_000;
 /// Sites seen this soon after entering a map are the map's own, not throws.
 const SETTLE_MS: u64 = 15_000;
 /// A new site's name, health, owner and team arrive within this of it, or it is given up.
@@ -222,7 +223,7 @@ impl SiegeWatch {
         let Some(siege) = siege_of(&site.character) else {
             return Judged::NotSiege;
         };
-        let (Some(owner), Some(health)) = (site.master, g.health) else {
+        let Some(owner) = site.master else {
             return Judged::Wait;
         };
         let team = |id: Option<u32>| {
@@ -231,7 +232,8 @@ impl SiegeWatch {
                 .filter(|&t| t != 0)
         };
         let teams = team(reg.pov()).zip(team(Some(owner)));
-        if teams.is_none() && !late {
+        // Late, it is no throw, but it is remembered: it was already here.
+        if (teams.is_none() || g.health.is_none()) && !late {
             return Judged::Wait;
         }
         let present = self
@@ -242,7 +244,7 @@ impl SiegeWatch {
             seen: (id, owner, siege),
             throw: !late
                 && !g.old
-                && health == FRESH_PCT
+                && g.health.is_some_and(|h| h <= FRESH_PCT)
                 && present
                 && teams.is_some_and(|(mine, theirs)| mine == theirs),
         }
@@ -585,5 +587,34 @@ mod tests {
         w.people(60_000);
         assert!(w.throw(51, BALLISTA, 4, 70_000).is_empty(), "settling");
         assert_eq!(w.throw(SITE, BALLISTA, 4, 76_000).len(), 1);
+    }
+
+    /// Recorded: a ram placed under fire was first read at 9.19% to 9.95%.
+    #[test]
+    fn a_site_hit_before_it_was_read_is_still_a_throw() {
+        let mut w = world();
+        let mut s = site(SITE, BALLISTA, 4);
+        s[0] = health(SITE, 919);
+        assert_eq!(w.push(20_000, &s).len(), 1);
+    }
+
+    /// Recorded: standing sites came into view 2 to 4 s after their owners.
+    #[test]
+    fn an_owner_seen_a_few_seconds_before_the_site_did_not_just_throw() {
+        for (lead, n) in [(2_011, 0), (4_022, 0), (6_046, 1)] {
+            let mut w = world();
+            w.push(30_000 - lead, &[player(7, 1)]);
+            assert_eq!(w.throw(SITE, BALLISTA, 7, 30_000).len(), n, "{lead} ms");
+        }
+    }
+
+    /// The DLL's re-send of what stands on the map leaves out health.
+    #[test]
+    fn a_site_whose_health_never_came_is_remembered() {
+        let mut w = world();
+        assert!(w.push(20_000, &site(SITE, BALLISTA, 4)[1..]).is_empty());
+        w.step(Step::Tick(24_000));
+        w.push(30_000, &[Event::AgentRemove { id: SITE }]);
+        assert!(w.throw(SITE, BALLISTA, 4, 60_000).is_empty());
     }
 }
