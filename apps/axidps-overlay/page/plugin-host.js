@@ -1630,7 +1630,9 @@
       if (ent.hub || !ent.frame) return;
       const s = frameSize(ent.nat || ent.size, this.fixedOf(ent));
       if (ent.hello) this.postFrame(ent);
-      if (s[0] === ent.size[0] && s[1] === ent.size[1] && ent.frame.style.width === s[0] + "px") return;
+      // Against ent.size, never the style read back: CSSOM rounds a fractional width, so that would
+      // never match and every render would rewrite it (and re-render a window beside its asker).
+      if (s[0] === ent.size[0] && s[1] === ent.size[1]) return;
       ent.size = s;
       ent.frame.style.width = s[0] + "px"; ent.frame.style.height = s[1] + "px";
       // Beside its asker, its spot depends on its size (kept on screen): place it again.

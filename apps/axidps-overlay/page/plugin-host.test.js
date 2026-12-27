@@ -3211,3 +3211,20 @@ test("a manifest window's rows reaches its window definition", () => withFrames(
   assert.strictEqual(sizedHost({ rows: true }).defined[0].rows, true);
   assert.strictEqual(sizedHost().defined[0].rows, false);
 }));
+
+test("refit leaves a fractional size alone: no rewrite, no re-render, beside its asker too", () => withFrames(() => {
+  const { h, ent } = sizedHost();
+  // CSSOM reads a width back at ~6 significant digits, as browsers and Servo do.
+  let w = "", writes = 0;
+  Object.defineProperty(ent.frame.style, "width", { get: () => w,
+    set: v => { writes++; w = parseFloat(v).toPrecision(6).replace(/\.?0+$/, "") + "px"; } });
+  ent.sizeGate = () => 0;
+  h.handle(ent, { type: "resize", w: 123.41666666666667, h: 40 });
+  let renders = 0;
+  h.besideOf = () => ({});
+  h.env.renderAll = () => { if (++renders > 5) throw new Error("renderAll loop"); h.sync(); };
+  writes = 0;
+  h.sync();
+  assert.strictEqual(renders, 0);
+  assert.strictEqual(writes, 0);
+}));
