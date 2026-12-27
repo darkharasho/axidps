@@ -20,8 +20,8 @@ const axidpsWinOpts = (() => {
     share: v => v === true ? true : undefined, // damage with its % share of the rows counted (tables with Dmg)
     up: v => v === true ? true : undefined, // rows grow up: the window keeps its bottom edge in place
     wvw: v => typeof v === "boolean" ? v : undefined, // Only in WvW (inWvw); false switches off a plugin window's manifest default
-    rows: v => Number.isFinite(v) ? Math.max(1, Math.min(MAX_ROWS, Math.round(v))) : undefined, // rows before scroll (built-in tables)
-    h: v => Number.isFinite(v) ? Math.max(MIN_H, Math.min(MAX_H, Math.round(v))) : undefined, // fixed height, px (Fights)
+    rows: v => Number.isFinite(v) ? Math.max(1, Math.min(MAX_ROWS, Math.round(v))) : undefined, // rows before scroll (built-in tables, plugin windows with rows)
+    h: v => Number.isFinite(v) ? Math.max(MIN_H, Math.min(MAX_H, Math.round(v))) : undefined, // fixed height, px (Fights, plugin windows)
     footKeys: v => Array.isArray(v) ? v.filter(x => typeof x === "string").slice(0, 6) : undefined,
     // A table's columns as dragged in Arrange: their order ("rank", "name" and the stat columns'
     // ids) and widths (px at Normal text, built-in tables; a custom table keeps its in its spec).

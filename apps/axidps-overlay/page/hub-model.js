@@ -841,7 +841,12 @@ const axidpsHub = (() => {
       `<div class="ctl">${o.action || ""}</div></div></div>`;
   }
 
-  return {TABS, tabFor, addonRows, addonName, heroStep, themeSampleHtml, scopedSample, marketThemeCard, downloads,
+  // The windows "Use for all tables" (Line up the others) gives a width: every window that takes
+  // one but Fights, whose Auto is its own width. wins: [{key, id, widthable}].
+  function lineUpTargets(wins) {
+    return (Array.isArray(wins) ? wins : []).filter(w => w && w.widthable && w.id !== "fights").map(w => w.key);
+  }
+  return {lineUpTargets, TABS, tabFor, addonRows, addonName, heroStep, themeSampleHtml, scopedSample, marketThemeCard, downloads,
     TOP_PAGES, GENERAL_PAGES, PAGE_TITLE, SETTINGS, WINDOW_SETTINGS, PAGE_TILE, GLYPH_LUCIDE, pluginTile, pageKind, themePageTitle, sidebarFor, homePage, pageFallback, PACK_PAGE, packTarget, pageFor, pluginSummary, sidebar,
     navStart, navGo, navBack, navForward, searchEntries, searchSettings, gw2Keys, gw2Ask, hotkeyRows, keyLabel, hubKeyNote, hubSize, hubFit, hubAt, windowList, showBlock, notice, clashNotes, clashOffAsk, groupHead, scrollThumb, scrollForThumb,
     pageScroll, moveItem, textMatch, dropSlot, selected, pluginRows, sortRows, heroPick, optionNav, popSize, popAt, popPlace, popPage, openSpot, NOTICE_AT, noticeSpot,

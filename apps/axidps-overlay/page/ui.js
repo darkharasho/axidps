@@ -952,11 +952,23 @@ function lookOf() {
     textScale: textScale(), prof: theme.s.prof};
 }
 const sentToPlugins = {look: "", edit: false, live: undefined, cleared: false};
+// A plugin window's fixed width and height (plugin-host fixedSize; 0 for Auto).
+function fixedSize(fullId) {
+  const w = wins.find(v => v.key === fullId);
+  return w ? {w: widthOf(w), h: fixedH(w)} : {w: 0, h: 0};
+}
+// A plugin window's own rows and compact (plugin-host winLook), for windows with rows; else null.
+function winLook(fullId) {
+  const w = wins.find(v => v.key === fullId);
+  return w && pluginRows(w) ? {rows: rowsOf(w), compact: compactOf(w).rows} : null;
+}
 // Forward what changed since the last render to the frames.
 function toPlugins() {
   // Compared without the fonts' data (it can be a megabyte): their names and packFontGen stand for it.
   const s = sentToPlugins, l = lookOf(), fonts = l.fonts;
-  const look = JSON.stringify(Object.assign({}, l, {fonts: fonts.map(f => f.family)})) + "|" + packFontGen;
+  // Each rows window's own rows and compact count too: changing one sends the look again.
+  const own = wins.filter(pluginRows).map(w => [w.key, winLook(w.key)]);
+  const look = JSON.stringify(Object.assign({}, l, {fonts: fonts.map(f => f.family)})) + "|" + packFontGen + "|" + JSON.stringify(own);
   if (look !== s.look) {
     s.look = look;
     pluginHost.look(Object.assign(JSON.parse(JSON.stringify(Object.assign({}, l, {fonts: []}))),
@@ -1720,14 +1732,18 @@ function fightState(w) {
 }
 // A window's width override (Windows tab), on the windows whose rows can stretch: tables, bars,
 // big numbers and Fights. Their own width otherwise.
-const widthable = w => !!(w.def.table || (w.def.custom && w.def.spec && w.def.spec.look !== "chart") || w.id === "fights");
+// A plugin window (not a pop-up) takes a width and a height too: the host sizes its frame.
+const sizedPlugin = w => !!w && !!w.def.plugin && !w.def.popup;
+// A plugin window that draws player rows (manifest "rows": true): Rows before scroll and Compact rows.
+const pluginRows = w => sizedPlugin(w) && w.def.rows === true;
+const widthable = w => !!(w.def.table || (w.def.custom && w.def.spec && w.def.spec.look !== "chart") || w.id === "fights" || sizedPlugin(w));
 const MIN_W = 140, MAX_W = 1200;
 function widthOf(w) {
   const v = saved.width && saved.width[w.key];
   return widthable(w) && Number.isFinite(v) ? Math.max(MIN_W, Math.min(MAX_W, Math.round(v))) : 0;
 }
 // A window's fixed height (saved.win h; only Fights takes one), px, or 0 for its own.
-const heightable = w => !!w && w.id === "fights";
+const heightable = w => !!w && (w.id === "fights" || sizedPlugin(w));
 const MIN_H = axidpsWinOpts.MIN_H, MAX_H = axidpsWinOpts.MAX_H;
 function fixedH(w) {
   const v = winSet(w).h;
@@ -4409,7 +4425,8 @@ function heightHtml(x) {
   const v = fixedH(x);
   const seg = `<div class="seg"><button data-ht="auto"${v ? "" : ' class="on"'}>Auto</button><button data-ht="fix"${v ? ' class="on"' : ""}>Fixed</button></div>`;
   const step = v ? `<div class="step"><button data-ht="-10">&minus;</button>${heightField(x, v)}<button data-ht="10">+</button></div>` : "";
-  return G.row("Height", seg + step, {sub: v ? "The list of fights stays open and fills it." : "Auto opens the list of fights when you ask.", anchor: "height"});
+  const sub = x.id !== "fights" ? "Auto fits what it shows." : v ? "The list of fights stays open and fills it." : "Auto opens the list of fights when you ask.";
+  return G.row("Height", seg + step, {sub, anchor: "height"});
 }
 const PF_TEXT = "pf:";
 // The Profiles page: one row per profile (name, Use, WvW/PvP/PvE, this character, Remove) and New profile.
@@ -4517,7 +4534,9 @@ function widthAct(x, how) {
   const cur = widthOf(x) || Math.round(x.body.getBoundingClientRect().width) || 300;
   if (how === "auto") delete saved.width[x.key];
   else if (how === "fix") saved.width[x.key] = Math.max(MIN_W, Math.min(MAX_W, cur));
-  else if (how === "all") { for (const v of wins) if (widthable(v) && !heightable(v)) saved.width[v.key] = cur; }
+  else if (how === "all") {
+    for (const k of axidpsHub.lineUpTargets(wins.map(v => ({key: v.key, id: v.id, widthable: widthable(v)})))) saved.width[k] = cur;
+  }
   else saved.width[x.key] = Math.max(MIN_W, Math.min(MAX_W, cur + Number(how)));
   save(); renderAll();
 }
@@ -4547,11 +4566,10 @@ const chip = (attrs, label, on, tip, check = true) => `<button class="chip${on ?
 function displayParts(x) {
   const out = {main: "", adv: ""};
   if (x.def.bare || x.def.session) return out;
+  if (pluginRows(x)) out.main += rowsStep(x);
   if (rowsWin(x) && !(x.def.custom && x.def.spec.rows === "total")) {
     // A custom window sets its rows with How many rows.
-    if (x.def.table) out.main += `<div class="opt" data-anchor="rows"><div>Rows before scroll<small>Auto follows Players per table.</small></div>` +
-      `<div class="step"><button data-ws="rows-" aria-label="Fewer">&minus;</button><b>${winSet(x).rows || "Auto"}</b>` +
-      `<button data-ws="rows+" aria-label="More">+</button></div></div>`;
+    if (x.def.table) out.main += rowsStep(x);
     out.main += toggleHtml('data-ws="rank"', "Rank numbers", "", rankOn(x)) +
       toggleHtml('data-ws="full"', "Keep empty rows", "The window keeps its height as players leave.", fullOn(x));
   }
@@ -4581,7 +4599,7 @@ function displayParts(x) {
       (pick ? chip('data-fk=""', "Usual", false, "back to its usual totals", false) : "") + `</div></div>`;
   }
   const c = compactOf(x), own = !!winSet(x).compact;
-  const parts = COMPACT_PARTS.filter(([k]) => k === "head" || (k === "foot" ? hasFoot : !x.def.plugin));
+  const parts = COMPACT_PARTS.filter(([k]) => k === "head" || (k === "foot" ? hasFoot : !x.def.plugin || pluginRows(x)));
   // Compact, part by part: toggles, as Compact on Appearance until one is changed here.
   out.adv += parts.map(([k, label], i) => toggleHtml(`data-cp="${k}"`, "Compact " + label.toLowerCase(),
     i === 0 && !own ? "Follows Compact on Appearance until you change it here." : "", c[k])).join("") +
@@ -4589,6 +4607,10 @@ function displayParts(x) {
       `<button data-cp="" data-tip="follow Compact on Appearance again">Like appearance</button></div>` : "");
   return out;
 }
+// Rows before scroll (built-in tables and plugin windows with rows): − and +, Auto at the start.
+const rowsStep = x => `<div class="opt" data-anchor="rows"><div>Rows before scroll<small>Auto follows Players per table.</small></div>` +
+  `<div class="step"><button data-ws="rows-" aria-label="Fewer">&minus;</button><b>${winSet(x).rows || "Auto"}</b>` +
+  `<button data-ws="rows+" aria-label="More">+</button></div></div>`;
 const displayHtml = x => { const d = displayParts(x); return d.main + d.adv; };
 // A plugin's tile: its manifest's icon and accent if it chose them, else hub-model's pick.
 // icon: its window glyph or store listing icon.
@@ -4750,12 +4772,13 @@ function renderWindows(w) {
   if (x.def.plugin) {
     // How it sits on screen here; what the plugin does is on the plugin's page.
     const sec = p ? pluginHost.panelModel(p, saved).filter(sc => sc.fullId === x.key) : [];
-    body += box("Window", (sec.length ? plugPanel(sec.map(sc => Object.assign({}, sc, {fields: []}))) : "") + growHtml(x));
+    // Laid out as a built-in window's: Size, Window, Display, then the plugin's own page and Advanced.
+    body += box("Size", sizeHtml(x)) +
+      box("Window", sec.length ? plugPanel(sec.map(sc => Object.assign({}, sc, {fields: []}))) : "") + box("Display", disp.main);
     if (p) body += G.group("", [G.row(`${String(p.name || p.id)} settings`, "", {go: true, ind: true, lead: G.mini(t.colour, t.icon),
       attrs: `data-page="plugin:${esc(String(p.id))}"`, sub: "What it shows, hotkeys and permissions"})],
       "A window's page sets how it sits on screen. What a plugin does is set on the plugin's page.");
-    const adv = widthHtml(x) + disp.main + disp.adv;
-    if (adv) body += G.disc(w, "adv:" + x.id, "Advanced", box("", adv));
+    if (disp.adv) body += G.disc(w, "adv:" + x.id, "Advanced", box("", disp.adv));
   } else if (x.def.custom) {
     const cs = customSettings(x.def.spec, full, w.filterOpen === x.id,
       w.cardNote && w.cardNote.id === x.id ? w.cardNote.text : "", w.addCol === x.id);
@@ -5867,7 +5890,7 @@ function hubFindEntries(w) {
     windows: windowItems().map(i => {
       const x = winById(i.id);
       return {id: i.id, name: i.name, note: i.note,
-        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && "grow", x.def.table && "rows", lookable(x) && "look",
+        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && "grow", (x.def.table || pluginRows(x)) && "rows", (lookable(x) || sizedPlugin(x)) && "look",
           x.def.custom && x.def.spec.look === "table" && hasPcts(x.def.spec) && "pcts", colTable(x) && "columns"].filter(Boolean) : []};
     }),
     ownKeys: hm.groups[0] ? hm.groups[0].rows : [],
@@ -7561,7 +7584,7 @@ window.axidps = {
   },
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
-  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm, removed: packRemoved,
+  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, fixedSize, winLook, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm, removed: packRemoved,
   openStore: sec => { saved.storeSection = sec; save(); hubGo(hub, "store"); },
   hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast, notice: hubToast, typing: pluginTyping,
   openPage: openPluginHubPage, packFonts: f => window.axidps.packFonts(f)});
