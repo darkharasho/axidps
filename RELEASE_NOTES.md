@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.18 — December 27, 2026
+
+AxiDPS now works with more than one Guild Wars 2 install.
+
+## Fixed
+
+- **Standalone and Steam side by side.** If you had two installs of the game, playing one could remove AxiDPS from the other, and it wouldn't start there again. AxiDPS now stays in every install you've played with it open, updates them all, and puts them all back as they were if you uninstall it. If it has already gone missing from one, or you're adding a second install: start the game from that install, open AxiDPS from the Start menu, wait about 30 seconds, then close the game. It's there from the next start. (#218)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.17 — December 26, 2026
 
 AxiDPS can now tell plugins who on your side is throwing siege in WvW.
