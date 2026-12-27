@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.15 — December 26, 2026
+
+No more false "AxiDPS isn't loaded" warning on Windows.
+
+## Fixed
+
+- **False "AxiDPS isn't loaded in Guild Wars 2" warning.** On Windows, the warning could pop up while the game was closing, or while the overlay was turned off, even though AxiDPS was working. Once AxiDPS has loaded, neither sets it off any more. (#215)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.14 — December 26, 2026
 
 The game starts again for players whose Windows isn't on the C: drive.
