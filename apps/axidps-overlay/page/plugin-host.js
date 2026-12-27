@@ -26,7 +26,7 @@
     game: "Knows your map, game mode, character name and instance",
     wvw: "Knows who owns each WvW objective on your map and when it flipped, your team's tactics and your supply",
     gw2api: "Uses your GW2 API key, through a limited key that lasts an hour",
-    combat: "Reads combat events involving your squad (hits, heals, boons, casts)",
+    combat: "Reads combat events involving your squad (hits, heals, boons, casts) and siege your side places",
     logs: "Reads the fight logs axidps saves",
     files: "Downloads and keeps files on your PC (up to 1 GB)",
     build: "Sees your gear and build",

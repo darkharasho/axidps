@@ -26,9 +26,9 @@ const SETTLE_MS: u64 = 15_000;
 const PENDING_MS: u64 = 3_000;
 /// A site out of range this long is forgotten: its id may be another site's by then.
 const FORGET_MS: u64 = 600_000;
-/// The poll sends a new agent's health just before the agent. Older than this, it is from the
-/// id's previous life.
-const HEALTH_LEAD_MS: u64 = 1_000;
+/// The poll sends a new gadget's health up to about a second before the gadget (it reads health
+/// four times a second, identities once). Older than this, it is from the id's previous life.
+const HEALTH_LEAD_MS: u64 = 2_500;
 
 /// One piece of siege just thrown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,14 +73,14 @@ type Seen = (u32, u32, &'static str);
 
 #[derive(Debug, Default)]
 pub struct SiegeWatch {
-    /// The current map, and when throws count from.
-    map: Option<(u32, u64)>,
+    /// The current map and its instance (shard), and when throws count from.
+    map: Option<((u32, u32), u64)>,
     gadgets: HashMap<u32, Gadget>,
     /// Ids in `gadgets` still to be judged.
     pending: Vec<u32>,
     /// Players in range, and since when.
     players: HashMap<u32, u64>,
-    /// The last health sent for an id: `(time, pct_x100)`.
+    /// The first health sent for an id in the last `HEALTH_LEAD_MS` or so: `(time, pct_x100)`.
     health: HashMap<u32, (u64, u16)>,
     /// Sites judged on this map, and when each left range (`None` = still here).
     seen: HashMap<Seen, Option<u64>>,
@@ -111,9 +111,11 @@ impl SiegeWatch {
     fn event(&mut self, t: u64, ev: &Event, live: bool) {
         match *ev {
             // The DLL re-sends the same map every 10 s: only a different one starts over.
-            Event::Map { map_id, .. } if self.map.is_none_or(|(m, _)| m != map_id) => {
+            Event::Map { map_id, shard, .. }
+                if self.map.is_none_or(|(m, _)| m != (map_id, shard)) =>
+            {
                 *self = Self {
-                    map: Some((map_id, if live { t + SETTLE_MS } else { 0 })),
+                    map: Some(((map_id, shard), if live { t + SETTLE_MS } else { 0 })),
                     ..Self::default()
                 };
             }
@@ -152,7 +154,10 @@ impl SiegeWatch {
                 self.pending.push(id);
             }
             Event::Health { id, pct_x100, .. } => {
-                self.health.insert(id, (t, pct_x100));
+                let first = self.health.entry(id).or_insert((t, pct_x100));
+                if first.0 + HEALTH_LEAD_MS < t {
+                    *first = (t, pct_x100);
+                }
                 if let Some(g) = self.gadgets.get_mut(&id) {
                     g.health.get_or_insert(pct_x100);
                 }
@@ -551,5 +556,34 @@ mod tests {
             let got = w.throw(SITE + i, &format!("{n} Build Site"), 4, 20_000);
             assert!(got.is_empty(), "{n}");
         }
+    }
+
+    /// The poll reads health four times a second and names agents once a second, so a site's
+    /// health comes a second or so before the site (seen in recordings: 1003 to 1009 ms), and
+    /// building may have begun in between.
+    #[test]
+    fn health_sent_well_before_the_site_counts() {
+        let mut w = world();
+        let s = site(SITE, BALLISTA, 4);
+        w.push(20_000, &s[..2]);
+        w.push(20_750, &[health(SITE, 1400)]);
+        assert_eq!(w.push(21_009, &s[2..]).len(), 1);
+        // Another life's health, long before, says nothing about this one.
+        w.push(30_000, &[health(51, 1000)]);
+        assert!(w.push(40_000, &site(51, BALLISTA, 4)[1..]).is_empty());
+    }
+
+    #[test]
+    fn another_instance_of_the_map_starts_over() {
+        let mut w = world();
+        w.throw(SITE, BALLISTA, 4, 20_000);
+        let mut other = map(38);
+        if let Event::Map { shard, .. } = &mut other {
+            *shard = 2;
+        }
+        w.push(60_000, &[other]);
+        w.people(60_000);
+        assert!(w.throw(51, BALLISTA, 4, 70_000).is_empty(), "settling");
+        assert_eq!(w.throw(SITE, BALLISTA, 4, 76_000).len(), 1);
     }
 }

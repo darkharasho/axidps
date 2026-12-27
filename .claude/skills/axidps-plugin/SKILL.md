@@ -205,7 +205,8 @@ this is only a map:
   `last_flipped` for older ones). Lists only objectives the game has mentioned since the map
   loaded.
 - `combat`: batches of raw events (strikes, condi, heals, buffs, casts, states, and `target`
-  when your target changes); `logs`: the saved logs and a way to read their bytes.
+  when your target changes, and `siege` when your squad or an ally places WvW siege, 1.7.17+);
+  `logs`: the saved logs and a way to read their bytes.
 
 Feeds join on `account`: position rows carry no names, so look each one up in the latest
 `squad` feed's `members` (keep the latest value of each feed in a variable and redraw from

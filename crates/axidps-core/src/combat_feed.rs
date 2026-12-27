@@ -8,8 +8,9 @@
 //!
 //! Privacy: an event is kept only if it involves your squad or party (as source or target,
 //! pets and minions counting as their master), or involves no player outside it. Two players
-//! outside your squad hitting, healing or buffing each other are never in the feed. Nothing
-//! here carries a position, and players outside your squad carry no name or account.
+//! outside your squad hitting, healing or buffing each other are never in the feed. One
+//! exception: WvW siege placed by an ally outside the squad ([`crate::siege`]), never an enemy's.
+//! Nothing here carries a position, and players outside your squad carry no name or account.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
@@ -25,6 +26,7 @@ use crate::names;
 use crate::processor::Processor;
 use crate::registry::Registry;
 use crate::replay::Step;
+use crate::siege::SiegeWatch;
 
 /// Events older than this (core time) leave the window.
 const WINDOW_MS: u64 = 1500;
@@ -62,6 +64,7 @@ pub struct CombatFeed {
     written: bool,
     /// Tells this core's numbering from an earlier one's: readers start over when it changes.
     run: u64,
+    siege: SiegeWatch,
 }
 
 /// The player an agent counts as: its master if it has one.
@@ -138,6 +141,7 @@ impl CombatFeed {
             last: None,
             written: false,
             run,
+            siege: SiegeWatch::default(),
         }
     }
 
@@ -301,22 +305,31 @@ impl CombatFeed {
     /// Call after `replay::apply(p, step)`. Only live events count (not the history replayed
     /// when core attaches).
     pub fn after_step(&mut self, p: &Processor, step: &Step) {
+        // Followed while off too, or sites already standing would look new once it is on.
+        let thrown = self.siege.after_step(p, step);
         if !self.on {
             return;
         }
-        let Step::Push(t, ev) = step else {
-            return;
-        };
-        let Some((mut row, agents, skill)) = Self::row(p.registry(), ev) else {
-            return;
-        };
+        if let Step::Push(t, ev) = step
+            && let Some((row, agents, skill)) = Self::row(p.registry(), ev)
+        {
+            self.keep(*t, row, agents, skill);
+        }
+        for s in thrown {
+            let row = json!({"type": "siege", "src": s.owner, "dst": s.site, "siege": s.siege});
+            self.keep(s.t, row, [s.owner, s.site], 0);
+        }
+    }
+
+    /// Number an event and add it to the window; what no longer fits leaves.
+    fn keep(&mut self, t: u64, mut row: Value, agents: [u32; 2], skill: u32) {
         let seq = self.next_seq;
         self.next_seq += 1;
         row["seq"] = json!(seq);
         row["t"] = json!(t);
         self.events.push_back(Kept {
             seq,
-            t: *t,
+            t,
             row,
             agents,
             skill,
@@ -328,7 +341,7 @@ impl CombatFeed {
         while self
             .events
             .front()
-            .is_some_and(|e| e.t.saturating_add(WINDOW_MS) < *t)
+            .is_some_and(|e| e.t.saturating_add(WINDOW_MS) < t)
         {
             self.events.pop_front();
         }
@@ -698,5 +711,100 @@ mod tests {
         f.set_on(false);
         assert!(!f.path().exists());
         let _ = std::fs::remove_dir(f.path().parent().unwrap());
+    }
+
+    /// A ballista `owner` places at `t`, as the DLL's poll sends it.
+    fn ballista(p: &mut Processor, f: &mut CombatFeed, t: u64, site: u32, owner: u32) {
+        let gadget = player(site, AgentKind::Gadget, 0, 0);
+        push(
+            p,
+            f,
+            t,
+            Event::Health {
+                id: site,
+                pct_x100: 1000,
+                max: 149_400,
+            },
+        );
+        let master = Event::AgentMaster {
+            id: site,
+            master: owner,
+        };
+        push(p, f, t, master);
+        push(p, f, t, gadget);
+        for e in name_events(site, NameField::Character, "Ballista Build Site") {
+            push(p, f, t, e);
+        }
+    }
+
+    /// `world` on a WvW map, with ally 5 outside the squad.
+    fn wvw_world(f: &mut CombatFeed) -> Processor {
+        let mut p = world(f);
+        let map = Event::Map {
+            map_id: 38,
+            map_type: 10,
+            shard: 1,
+            gw2_build: 1,
+        };
+        push(&mut p, f, 0, map);
+        for id in [1, 4] {
+            push(&mut p, f, 0, add(id, 1));
+            for e in name_events(id, NameField::Account, &format!(":Alpha.{id:04}")) {
+                push(&mut p, f, 0, e);
+            }
+            for e in name_events(id, NameField::Character, &format!("Char {id}")) {
+                push(&mut p, f, 0, e);
+            }
+        }
+        push(&mut p, f, 0, Event::Pov { id: 1 });
+        push(&mut p, f, 0, player(5, AgentKind::Player, 1, 0));
+        for e in name_events(5, NameField::Character, "Some Ally") {
+            push(&mut p, f, 0, e);
+        }
+        push(&mut p, f, 0, player(ENEMY, AgentKind::Player, 2, 0));
+        p
+    }
+
+    #[test]
+    fn a_siege_throw_names_squad_mates_and_never_other_allies_or_enemies() {
+        let mut f = feed();
+        let mut p = wvw_world(&mut f);
+        ballista(&mut p, &mut f, 20_000, 50, 4);
+        ballista(&mut p, &mut f, 20_100, 51, 5);
+        ballista(&mut p, &mut f, 20_200, 52, ENEMY);
+        let v = f.value(&p, 0);
+        let siege: Vec<&Value> = v["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["type"] == "siege")
+            .collect();
+        assert_eq!(siege.len(), 2, "{siege:?}");
+        assert_eq!(
+            (&siege[0]["src"], &siege[0]["dst"], &siege[0]["siege"]),
+            (&json!(4), &json!(50), &json!("ballista"))
+        );
+        assert_eq!(siege[0]["t"], 20_000);
+        assert_eq!(v["agents"]["4"]["name"], "Char 4");
+        assert_eq!(siege[1]["src"], 5);
+        let ally = &v["agents"]["5"];
+        assert_eq!(ally["kind"], "player");
+        assert!(ally.get("name").is_none() && ally.get("account").is_none());
+        assert!(!v.to_string().contains("Some Ally"));
+        assert!(v["agents"].get("20").is_none());
+    }
+
+    #[test]
+    fn sites_seen_while_off_are_not_sent_when_switched_on() {
+        let mut f = feed();
+        let mut p = wvw_world(&mut f);
+        f.set_on(false);
+        ballista(&mut p, &mut f, 20_000, 50, 4);
+        f.set_on(true);
+        // The DLL sends everything again now and then.
+        ballista(&mut p, &mut f, 30_000, 50, 4);
+        assert!(types_and_pairs(&f).iter().all(|(t, _)| t != "siege"));
+        ballista(&mut p, &mut f, 31_000, 51, 4);
+        assert_eq!(types_and_pairs(&f), [("siege".to_owned(), [4, 51])]);
     }
 }
