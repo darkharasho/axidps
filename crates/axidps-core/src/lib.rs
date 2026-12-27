@@ -32,6 +32,7 @@ pub mod rules;
 pub mod saved_logs;
 pub mod server;
 mod skill_merge;
+pub mod siege;
 pub mod skill_names;
 pub mod squad;
 pub mod squad_markers;
