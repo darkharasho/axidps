@@ -2673,6 +2673,7 @@ impl LiveStats {
             timeline: self.last_timeline.clone(),
             healing: self.last_healing.clone(),
             details,
+            around: Value::Null,
         }
     }
 
@@ -3080,7 +3081,8 @@ impl Extras<'_> {
 }
 
 /// Write the live feed: the stats snapshot (with `past`'s fight list, and its fight in place of
-/// the live numbers while one is picked) plus `around`, `squad`, `logs` and `positions`, when
+/// the live numbers, in `around` too, while one is picked) plus `around`, `squad`, `logs` and
+/// `positions`, when
 /// any changed and a write is due (`last` ignores the interval, for a final write on exit).
 /// `Ok(true)` if it wrote.
 #[allow(clippy::too_many_arguments)]
@@ -3107,12 +3109,16 @@ pub fn write_feed(
         return Ok(false);
     }
     let mut json = stats.snapshot(p.registry(), unix_ms);
+    let mut around = extras.around.value(p);
     if let Some(f) = past {
         let (detail, skill) = stats.detail();
         f.apply(&mut json, stats.start_ms(), detail, skill, stats.pins());
+        if let Some((id, view)) = f.shown() {
+            crate::around::show_past(&mut around, id, &view.around);
+        }
     }
     if let Some(o) = json.as_object_mut() {
-        o.insert("around".to_owned(), extras.around.value(p));
+        o.insert("around".to_owned(), around);
         o.insert("squad".to_owned(), extras.squad.value(p));
         o.insert("logs".to_owned(), extras.logs.value());
         o.insert("positions".to_owned(), extras.positions.value(p));
@@ -6255,6 +6261,40 @@ mod tests {
         for k in ["v", "t", "state", "fight", "players", "timeline", "healing", "detail"] {
             assert!(v.get(k).is_some(), "missing {k}");
         }
+    }
+
+    /// Picking a past fight shows its fighters to plugins too (Team Breakdown); Live again shows
+    /// the live ones.
+    #[test]
+    fn around_follows_the_picked_fight() {
+        use crate::past_fights::{Index, PastFights};
+        let path = feed_path("past");
+        let mut w = LiveWriter::new(path.clone());
+        let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
+        feed_step(&mut p, &mut l, &mut a, add_player(5));
+        let mut view = l.freeze(p.registry());
+        view.set_around(json!({"you": {"team": 2}, "teams": [{"team": 7, "colour": null, "name": "Team 7"}],
+            "players": [{"team": 7, "prof": "Guardian", "spec": "Firebrand", "squad": false, "self": false,
+                "here": false, "fought": true, "damage": 900, "downs": 1, "deaths": 0}]}));
+        let mut past = PastFights::new(Index::new(None));
+        past.hold(9, view);
+        let t0 = Instant::now();
+        let mut feed = |past: &mut PastFights, l: &mut LiveStats, s: u64| -> Value {
+            let now = t0 + Duration::from_secs(s);
+            assert!(write_feed(&mut w, l, &extras(&a), Some(past), &p, now, 0, false).unwrap());
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
+        };
+        let fought = |v: &Value| {
+            v["around"]["players"].as_array().unwrap().iter().filter(|r| r["fought"] == true).count()
+        };
+        let live = feed(&mut past, &mut l, 0);
+        assert_eq!((fought(&live), live["around"].get("past")), (0, None));
+        past.set_asked(Some(9));
+        let v = feed(&mut past, &mut l, 5);
+        assert_eq!((fought(&v), &v["around"]["past"]), (1, &json!(9)));
+        past.set_asked(None);
+        assert_eq!(feed(&mut past, &mut l, 10)["around"], live["around"]);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

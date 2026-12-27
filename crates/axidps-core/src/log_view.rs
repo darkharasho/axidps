@@ -68,6 +68,10 @@ pub struct LogView {
     pub(crate) timeline: Value,
     pub(crate) healing: Value,
     pub(crate) details: HashMap<String, Detail>,
+    /// Who fought, by team (`Around::fight_record`), for the plugins' players feed; null in a log
+    /// saved before 1.7.16 or read from its events.
+    #[serde(default)]
+    pub(crate) around: Value,
 }
 
 /// One player's Details window, apart from the selected skill or boon.
@@ -136,6 +140,10 @@ impl LogView {
 
     pub fn set_end_unix_ms(&mut self, t: u64) {
         self.summary.end_unix_ms = t;
+    }
+
+    pub fn set_around(&mut self, v: Value) {
+        self.around = v;
     }
 
     pub fn summary(&self) -> Summary {
@@ -821,6 +829,7 @@ fn build(raw: &RawLog) -> LogView {
         timeline,
         healing,
         details,
+        around: Value::Null,
     }
 }
 
@@ -1731,6 +1740,7 @@ mod tests {
     fn open_reads_the_view_section() {
         let (_, raw, mut frozen) = fight_with(None);
         frozen.set_end_unix_ms(1_700_000_000_000);
+        frozen.set_around(json!({"players": [{"team": 5}]}));
         let dir = scratch("view");
         let zevtc = dir.join("20261118-200601_axidps.zevtc");
         let meta = meta_at(Some(1_700_000_000_000), Some(1_700_000_061_500));
@@ -1747,6 +1757,7 @@ mod tests {
         assert_eq!(v.rows, frozen.rows);
         assert_eq!(v.timeline, frozen.timeline);
         assert_eq!(v.healing, frozen.healing);
+        assert_eq!(v.around, frozen.around);
         // The summary is META's, so it matches the list.
         assert_eq!(v.summary(), summary_of(&zevtc).unwrap());
         assert_eq!(v.summary().end_unix_ms, 1_700_000_061_500);

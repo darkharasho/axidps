@@ -488,6 +488,7 @@ mod tests {
             timeline: serde_json::Value::Null,
             healing: serde_json::Value::Null,
             details: Default::default(),
+            around: serde_json::Value::Null,
         }
     }
 

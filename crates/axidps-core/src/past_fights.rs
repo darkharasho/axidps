@@ -373,6 +373,18 @@ impl PastFights {
         }
     }
 
+    /// The past fight shown: the one asked for, once its log is read.
+    pub fn shown(&self) -> Option<(u64, Arc<LogView>)> {
+        self.asked
+            .and_then(|id| self.loaded.iter().find(|(i, _)| *i == id).cloned())
+    }
+
+    /// Keep `view` as fight `id`'s, as if its log had been read.
+    #[cfg(test)]
+    pub(crate) fn hold(&mut self, id: u64, view: LogView) {
+        self.loaded.push_front((id, Arc::new(view)));
+    }
+
     /// Add `fights`, `live`, `live_fight`, `past` and `loading` to the live snapshot `v`, and
     /// when a past fight is shown, put its numbers in place of the live ones. `start_ms`: when
     /// the live numbers' fight started (game ms). `pins`: the pinned Details (account, skill).
@@ -390,9 +402,7 @@ impl PastFights {
             .iter()
             .find(|e| live == "last" && e.start_ms == Some(start_ms))
             .map(|e| e.id);
-        let shown = self
-            .asked
-            .and_then(|id| self.loaded.iter().find(|(i, _)| *i == id).cloned());
+        let shown = self.shown();
         let loading = self.asked.filter(|_| shown.is_none());
         if let Some((id, view)) = shown {
             let key = (id, detail.map(str::to_owned), skill, pins.to_vec());
