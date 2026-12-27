@@ -56,6 +56,9 @@ pub struct WindowDef {
     pub popup: bool,
     /// Starts set to Only in WvW: hidden off WvW maps until the player switches it off.
     pub wvw: bool,
+    /// It draws player rows: its window page has Rows before scroll and Compact rows, and its
+    /// `look` carries that window's own `rows` and `compact`.
+    pub rows: bool,
     pub place: Place,
     pub shown: Shown,
     /// The settings the hub shows for this window, checked and with defaults filled in.
@@ -674,6 +677,14 @@ fn parse_window(w: &Value, i: usize, out: &mut Vec<String>) -> Option<WindowDef>
             false
         }
     };
+    let rows = match o.get("rows") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => {
+            out.push(format!("{ctx}rows: must be true or false"));
+            false
+        }
+    };
     let place = match o.get("place") {
         None => Place::BesideMeter,
         Some(Value::String(s)) if s == "beside-meter" => Place::BesideMeter,
@@ -711,6 +722,7 @@ fn parse_window(w: &Value, i: usize, out: &mut Vec<String>) -> Option<WindowDef>
         popout,
         popup,
         wvw,
+        rows,
         place,
         shown,
         settings,
@@ -1437,6 +1449,14 @@ mod tests {
         let m = parse(&win_with(r#","popup":true"#), &tmp()).unwrap();
         assert!(m.windows[0].popup);
         assert!(!parse(&win_with(""), &tmp()).unwrap().windows[0].popup);
+    }
+
+    #[test]
+    fn rows_parses_and_must_be_bool() {
+        assert!(parse(&win_with(r#","rows":true"#), &tmp()).unwrap().windows[0].rows);
+        assert!(!parse(&win_with(""), &tmp()).unwrap().windows[0].rows);
+        let e = parse(&win_with(r#","rows":"yes""#), &tmp()).unwrap_err();
+        assert!(e.contains("windows[0].rows: must be true or false"), "{e}");
     }
 
     #[test]

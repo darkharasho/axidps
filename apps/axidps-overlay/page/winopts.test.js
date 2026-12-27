@@ -159,3 +159,10 @@ test("a table's Rows before scroll survives a restart, kept to 1-50", () => {
   assert.deepStrictEqual(W.normalize({meter: {rows: 8}, support: {rows: 0}, defense: {rows: 99.6}, healing: {rows: "5"}}),
     {meter: {rows: 8}, support: {rows: 1}, defense: {rows: 50}});
 });
+
+test("ui.js declares each top-level function once (a second one silently replaces the first)", () => {
+  const src = fs.readFileSync(path.join(__dirname, "ui.js"), "utf8");
+  const names = [...src.matchAll(/^(?:async\s+)?function\s+([\w$]+)\s*\(/gm)].map(m => m[1]);
+  const dup = names.filter((n, i) => names.indexOf(n) !== i);
+  assert.deepStrictEqual(dup, []);
+});

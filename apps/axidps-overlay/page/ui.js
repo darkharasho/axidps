@@ -958,7 +958,7 @@ function fixedSize(fullId) {
   return w ? {w: widthOf(w), h: fixedH(w)} : {w: 0, h: 0};
 }
 // A plugin window's own rows and compact (plugin-host winLook), for windows with rows; else null.
-function winLook(fullId) {
+function pluginWinLook(fullId) {
   const w = wins.find(v => v.key === fullId);
   return w && pluginRows(w) ? {rows: rowsOf(w), compact: compactOf(w).rows} : null;
 }
@@ -967,8 +967,8 @@ function toPlugins() {
   // Compared without the fonts' data (it can be a megabyte): their names and packFontGen stand for it.
   const s = sentToPlugins, l = lookOf(), fonts = l.fonts;
   // Each rows window's own rows and compact count too: changing one sends the look again.
-  const own = wins.filter(pluginRows).map(w => [w.key, winLook(w.key)]);
-  const look = JSON.stringify(Object.assign({}, l, {fonts: fonts.map(f => f.family)})) + "|" + packFontGen + "|" + JSON.stringify(own);
+  const rowLooks = wins.filter(pluginRows).map(w => [w.key, pluginWinLook(w.key)]);
+  const look = JSON.stringify(Object.assign({}, l, {fonts: fonts.map(f => f.family)})) + "|" + packFontGen + "|" + JSON.stringify(rowLooks);
   if (look !== s.look) {
     s.look = look;
     pluginHost.look(Object.assign(JSON.parse(JSON.stringify(Object.assign({}, l, {fonts: []}))),
@@ -4415,7 +4415,7 @@ function widthHtml(x) {
   const v = widthOf(x);
   const seg = `<div class="seg"><button data-wd="auto"${v ? "" : ' class="on"'}>Auto</button><button data-wd="fix"${v ? ' class="on"' : ""}>Fixed</button></div>`;
   const step = v ? `<div class="step"><button data-wd="-10">&minus;</button>${widthField(x, v)}<button data-wd="10">+</button></div>` : "";
-  return G.row("Width", seg + step, {sub: x.id === "fights" ? "Auto is its usual width." : "Auto fits the columns.", anchor: "width"}) +
+  return G.row("Width", seg + step, {sub: x.id === "fights" ? "Auto is its usual width." : sizedPlugin(x) ? "Auto fits what it shows." : "Auto fits the columns.", anchor: "width"}) +
     (v ? G.row("Line up the others", `<button data-wd="all" data-tip="this width for every table, bars and number window">Use for all tables</button>`) : "");
 }
 // The height of a window that can take one (Fights): Auto or Fixed, and the height (− and + by 10,
@@ -7584,7 +7584,7 @@ window.axidps = {
   },
 };
 pluginHost.init({hosted: HOSTED, test: TEST, defineWindow, removeWindow, wins, saved: () => saved, ui, toHost, besideMeter, worldSheet,
-  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, fixedSize, winLook, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm, removed: packRemoved,
+  posOf, save, saveNow, renderAll, scheduleReport, look: lookOf, fixedSize, winLook: pluginWinLook, feed: feedView, isOpen, setOpen: (w, on) => setOpen(w, on, "auto"), setPopup, popupState, besideWin, confirm: hubConfirm, removed: packRemoved,
   openStore: sec => { saved.storeSection = sec; save(); hubGo(hub, "store"); },
   hubPage: id => hubPageEl(hub.body, id).querySelector(".hframe"), toast: showToast, notice: hubToast, typing: pluginTyping,
   openPage: openPluginHubPage, packFonts: f => window.axidps.packFonts(f)});

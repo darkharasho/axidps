@@ -189,6 +189,7 @@ mod tests {
                 popout: false,
                 popup: false,
                 wvw: false,
+                rows: false,
                 place: Place::BesideMeter,
                 shown: crate::manifest::Shown::Overlay,
                 settings: Vec::new(),
