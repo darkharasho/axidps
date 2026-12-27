@@ -70,7 +70,7 @@ pub(crate) fn home() -> PathBuf {
 /// The game folder: the saved path, then AxiAM's, AxiOM's, the registry's, then the usual
 /// places. A newly found path is saved in the config.
 fn resolve_game(store: &Store) -> Option<PathBuf> {
-    let mut cfg = store.load_config();
+    let cfg = store.load_config();
     let home = home();
     let axiam = std::fs::read_to_string(gw2path::axiam_config_path(&home, cfg!(windows)))
         .ok()
@@ -86,18 +86,34 @@ fn resolve_game(store: &Store) -> Option<PathBuf> {
     candidates.extend(gw2path::candidates(&home, cfg!(windows)));
     let found = gw2path::resolve(cfg.gw2_path.as_deref(), axiam, &candidates)?;
     if cfg.gw2_path.as_deref() != Some(found.as_path()) {
-        cfg.gw2_path = Some(found.clone());
-        if let Err(e) = store.save_config(&cfg) {
-            eprintln!("axidps: cannot save the game folder: {e}");
-        }
+        use_folder(store, &found);
     }
     Some(found)
 }
 
+/// Saves `game` as the folder in use. What the launcher did to the folder used until now stays
+/// recorded beside it, so that one is still kept up to date, and restored on uninstall.
+fn use_folder(store: &Store, game: &Path) {
+    let mut cfg = store.load_config();
+    if let Some(old) = cfg.gw2_path.as_deref()
+        && !gw2path::same_dir(old, game)
+    {
+        let mut state = store.load_state();
+        state.switch_folder(old, game, !gw2path::is_game(old));
+        if let Err(e) = store.save_state(&state) {
+            eprintln!("axidps: cannot save state: {e}");
+        }
+    }
+    cfg.gw2_path = Some(game.to_path_buf());
+    if let Err(e) = store.save_config(&cfg) {
+        eprintln!("axidps: cannot save the game folder: {e}");
+    }
+}
+
 /// Switches to the folder the running game runs from, when that is a game folder other than
-/// `game` (a second install, a moved one, a stale saved path), and saves it. The old folder is
-/// put back as it was (our DLL out, a chain-loaded one back), since the saved state describes
-/// one folder. The DLL goes into the new folder once the game closes, so the next start has the
+/// `game` (a second install, a moved one, a stale saved path), and saves it. The old folder
+/// keeps our DLL: on Windows that is what starts the launcher, so without it the overlay would
+/// be gone from that install for good. The DLL goes into the new folder once the game closes, so the next start has the
 /// overlay. Stays put while any running game runs from `game` (two games, two folders). Returns
 /// whether `game` changed.
 fn follow_running_game(
@@ -117,28 +133,17 @@ fn follow_running_game(
         return false;
     }
     match game.as_deref() {
-        Some(old) => {
-            eprintln!(
-                "axidps: Guild Wars 2 runs from {}, not {}; using that folder from now on",
-                found.display(),
-                old.display()
-            );
-            if old.exists()
-                && let Err(e) = uninstall_in(old, store, false)
-            {
-                eprintln!("axidps: {e}");
-            }
-        }
+        Some(old) => eprintln!(
+            "axidps: Guild Wars 2 runs from {}, not {}; using that folder too",
+            found.display(),
+            old.display()
+        ),
         None => eprintln!(
             "axidps: Guild Wars 2 runs from {}; using that folder",
             found.display()
         ),
     }
-    let mut cfg = store.load_config();
-    cfg.gw2_path = Some(found.clone());
-    if let Err(e) = store.save_config(&cfg) {
-        eprintln!("axidps: cannot save the game folder: {e}");
-    }
+    use_folder(store, &found);
     *game = Some(found);
     true
 }
@@ -149,11 +154,7 @@ fn ask_user(store: &Store) -> Option<PathBuf> {
         return None;
     }
     let game = firstrun::ask_gw2_folder()?;
-    let mut cfg = store.load_config();
-    cfg.gw2_path = Some(game.clone());
-    if let Err(e) = store.save_config(&cfg) {
-        eprintln!("axidps: cannot save the game folder: {e}");
-    }
+    use_folder(store, &game);
     Some(game)
 }
 
@@ -220,6 +221,8 @@ struct Keeper<'a> {
     logged_kept_newer: bool,
     logged_granted_unwritable: bool,
     elevation_requested: bool,
+    /// Other folders whose trouble was logged.
+    logged_others: Vec<PathBuf>,
     /// Starts the elevated grant (`wait`: and waits for it); replaced in tests.
     elevate: fn(&Path, bool) -> io::Result<bool>,
 }
@@ -250,6 +253,7 @@ impl<'a> Keeper<'a> {
             logged_kept_newer: false,
             logged_granted_unwritable: false,
             elevation_requested: false,
+            logged_others: Vec::new(),
             elevate: platform_elevate,
         }
     }
@@ -307,6 +311,48 @@ impl<'a> Keeper<'a> {
             other => eprintln!("axidps: game folder {other:?}"),
         }
         Some(outcome)
+    }
+
+    /// One `ensure` for each of the other game folders, so an update reaches them too. Never asks
+    /// for administrator access: that waits until the game runs from there. A folder without the
+    /// game (uninstalled, a drive that isn't connected) is left alone.
+    fn ensure_others(&mut self) {
+        if !self.layout.dll.exists() {
+            return;
+        }
+        let mut state = self.store.load_state();
+        let before = state.clone();
+        for other in &mut state.others {
+            if !crate::gw2path::is_game(&other.path) {
+                continue;
+            }
+            let mut one = GameState {
+                moved_foreign: other.moved_foreign,
+                ..GameState::default()
+            };
+            let result = gamedir::ensure(&other.path, &self.layout.dll, self.version, &mut one);
+            other.moved_foreign = one.moved_foreign;
+            let trouble = match result {
+                Ok(Outcome::Unchanged) => continue,
+                Ok(Outcome::NeedsElevation) => "needs administrator access".to_string(),
+                Ok(Outcome::KeptNewer) => "has a newer axidps DLL; leaving it".to_string(),
+                Ok(done) => {
+                    eprintln!("axidps: {} {done:?}", other.path.display());
+                    continue;
+                }
+                Err(e) => format!("cannot be updated: {e}"),
+            };
+            if !self.logged_others.contains(&other.path) {
+                self.logged_others.push(other.path.clone());
+                eprintln!("axidps: {} {trouble}", other.path.display());
+            }
+        }
+        if state != before
+            && let Err(e) = self.store.save_state(&state)
+        {
+            self.save_failed = true;
+            eprintln!("axidps: cannot save state: {e}");
+        }
     }
 
     /// Whether a `NeedsElevation` should ask for administrator access. Not when the grant was
@@ -609,6 +655,9 @@ pub fn run(
                 // Not waited for: the loop keeps supervising while the UAC prompt is up.
                 keeper.request_elevation(dir, false);
             }
+            if !running {
+                keeper.ensure_others();
+            }
             // After `ensure`: the DLL it just installed may be the first that starts the
             // launcher.
             let now_lifetime = starter.keep(caps.starts_launcher(game.as_deref()));
@@ -687,6 +736,10 @@ fn finish_after_game(
     if let Some(dir) = game {
         keeper.ensure_before_quit(dir);
     }
+    if gw2_running() {
+        return false;
+    }
+    keeper.ensure_others();
     if gw2_running() {
         return false;
     }
@@ -801,6 +854,7 @@ fn install_game_in(
     if outcome == Some(Outcome::NeedsElevation) && keeper.request_elevation(game, true) {
         outcome = keeper.ensure_once(game);
     }
+    keeper.ensure_others();
     match InstallResult::from_outcome(outcome) {
         InstallResult::Ready if keeper.save_failed => InstallResult::SaveFailed,
         r => r,
@@ -817,13 +871,52 @@ fn uninstall_in(game: &Path, store: &Store, game_running: bool) -> Result<(), St
     if let Err(e) = store.save_state(&state) {
         eprintln!("axidps: cannot save state: {e}");
     }
-    result.map_err(|e| match e.kind() {
+    result.map_err(|e| uninstall_error(game, &e))
+}
+
+/// Puts every other game folder back as it was, and forgets the ones that worked. Returns what
+/// went wrong.
+fn uninstall_others(store: &Store, game_running: bool) -> Vec<String> {
+    let mut state = store.load_state();
+    if state.others.is_empty() {
+        return Vec::new();
+    }
+    if game_running {
+        return vec!["Guild Wars 2 is running; close it and try again".into()];
+    }
+    let mut errors = Vec::new();
+    state.others.retain_mut(|other| {
+        if !other.path.exists() {
+            return false;
+        }
+        let mut one = GameState {
+            moved_foreign: other.moved_foreign,
+            ..GameState::default()
+        };
+        let result = gamedir::uninstall(&other.path, &mut one);
+        other.moved_foreign = one.moved_foreign;
+        match result {
+            Ok(()) => false,
+            Err(e) => {
+                errors.push(uninstall_error(&other.path, &e));
+                true
+            }
+        }
+    });
+    if let Err(e) = store.save_state(&state) {
+        eprintln!("axidps: cannot save state: {e}");
+    }
+    errors
+}
+
+fn uninstall_error(game: &Path, e: &io::Error) -> String {
+    match e.kind() {
         io::ErrorKind::PermissionDenied => format!(
             "no permission to change {}; run axidps --install-game once to grant access, or run as administrator ({e})",
             game.display()
         ),
         _ => format!("cannot restore {}: {e}", game.display()),
-    })
+    }
 }
 
 /// Disables the path unit, stops the other launchers, then removes what starts them (units,
@@ -849,16 +942,20 @@ pub fn uninstall(store: &Store) -> ExitCode {
         crate::game::stop_other_launchers,
         autostart::remove,
     );
-    let Some(game) = resolve_game(store) else {
-        println!("Guild Wars 2 was not found; nothing to restore.");
-        return ExitCode::SUCCESS;
-    };
-    match uninstall_in(&game, store, gw2_running()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(msg) => {
-            eprintln!("axidps: {msg}");
-            ExitCode::FAILURE
-        }
+    let running = gw2_running();
+    let mut errors = Vec::new();
+    match resolve_game(store) {
+        Some(game) => errors.extend(uninstall_in(&game, store, running).err()),
+        None => println!("Guild Wars 2 was not found; nothing to restore."),
+    }
+    errors.extend(uninstall_others(store, running));
+    for msg in &errors {
+        eprintln!("axidps: {msg}");
+    }
+    if errors.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
 }
 
@@ -1411,30 +1508,91 @@ mod tests {
         assert_eq!(none, Some(e.game.clone()));
     }
 
-    #[test]
-    fn following_keeps_its_folder_while_that_game_runs_and_restores_the_old_one() {
-        let e = env();
-        fs::write(e.game.join("Gw2-64.exe"), b"exe").unwrap();
-        let second = e.game.parent().unwrap().join("gw2-copy");
+    /// `e` with the game in `e.game` and in a second folder, arcdps and AxiDPS in the first.
+    fn two_installs(e: &Env) -> PathBuf {
+        let second = e.game.parent().unwrap().join("gw2-steam");
         fs::create_dir_all(&second).unwrap();
-        fs::write(second.join("Gw2-64.exe"), b"exe").unwrap();
+        for dir in [&e.game, &second] {
+            fs::write(dir.join("Gw2-64.exe"), b"exe").unwrap();
+        }
+        fs::write(&e.layout.dll, OURS).unwrap();
+        fs::write(e.game.join("d3d11.dll"), b"arcdps").unwrap();
+        use_folder(&e.store, &e.game);
+        Keeper::new(&e.store, &e.layout, "0.2.0").ensure_once(&e.game);
+        second
+    }
+
+    #[test]
+    fn a_second_install_leaves_the_first_one_set_up() {
+        let e = env();
+        let second = two_installs(&e);
         let mut game = Some(e.game.clone());
         // Two games, one from each folder: stays.
         let both = [second.clone(), e.game.clone()];
         assert!(!follow_running_game(&e.store, &mut game, &both));
         assert_eq!(game.as_deref(), Some(e.game.as_path()));
-        // Ours in the old folder, arcdps moved aside: put back on switching.
-        fs::write(e.game.join("d3d11.dll"), OURS).unwrap();
-        fs::write(e.game.join("axidps_chain_d3d11.dll"), b"arcdps").unwrap();
-        let mut state = e.store.load_state();
-        state.moved_foreign = true;
-        e.store.save_state(&state).unwrap();
+
         assert!(follow_running_game(
             &e.store,
             &mut game,
             std::slice::from_ref(&second)
         ));
+        let mut keeper = Keeper::new(&e.store, &e.layout, "0.2.0");
+        assert_eq!(keeper.ensure_once(&second), Some(Outcome::Installed));
+        assert_eq!(fs::read(second.join("d3d11.dll")).unwrap(), OURS);
+        assert_eq!(fs::read(e.game.join("d3d11.dll")).unwrap(), OURS);
+        assert_eq!(
+            fs::read(e.game.join("axidps_chain_d3d11.dll")).unwrap(),
+            b"arcdps"
+        );
+
+        // And back: both still there, each with its own record.
+        assert!(follow_running_game(
+            &e.store,
+            &mut game,
+            std::slice::from_ref(&e.game)
+        ));
+        assert_eq!(fs::read(second.join("d3d11.dll")).unwrap(), OURS);
+        assert!(e.store.load_state().moved_foreign);
+        assert!(!e.store.load_state().others[0].moved_foreign);
+    }
+
+    #[test]
+    fn an_update_reaches_every_install() {
+        let e = env();
+        let second = two_installs(&e);
+        let mut game = Some(e.game.clone());
+        follow_running_game(&e.store, &mut game, std::slice::from_ref(&second));
+        let newer = b"MZ ours axidps-dll-version=0.3.0\0 tail";
+        fs::write(&e.layout.dll, newer).unwrap();
+        let mut keeper = Keeper::new(&e.store, &e.layout, "0.3.0");
+        keeper.ensure_others();
+        assert_eq!(fs::read(e.game.join("d3d11.dll")).unwrap(), newer);
+        // arcdps installed itself over ours there: moved aside, and recorded for that folder.
+        fs::write(e.game.join("d3d11.dll"), b"arcdps2").unwrap();
+        keeper.ensure_others();
+        assert_eq!(fs::read(e.game.join("d3d11.dll")).unwrap(), newer);
+        assert!(e.store.load_state().others[0].moved_foreign);
+        // The game was uninstalled there: nothing is written to what is left.
+        fs::remove_file(e.game.join("Gw2-64.exe")).unwrap();
+        fs::remove_file(e.game.join("d3d11.dll")).unwrap();
+        keeper.ensure_others();
+        assert!(!e.game.join("d3d11.dll").exists());
+    }
+
+    #[test]
+    fn uninstall_restores_every_install() {
+        let e = env();
+        let second = two_installs(&e);
+        let mut game = Some(e.game.clone());
+        follow_running_game(&e.store, &mut game, std::slice::from_ref(&second));
+        Keeper::new(&e.store, &e.layout, "0.2.0").ensure_once(&second);
+        assert_eq!(uninstall_others(&e.store, true).len(), 1);
+        assert_eq!(fs::read(e.game.join("d3d11.dll")).unwrap(), OURS);
+        uninstall_in(&second, &e.store, false).unwrap();
+        assert!(uninstall_others(&e.store, false).is_empty());
         assert_eq!(fs::read(e.game.join("d3d11.dll")).unwrap(), b"arcdps");
-        assert!(!e.store.load_state().moved_foreign);
+        assert!(!second.join("d3d11.dll").exists());
+        assert!(e.store.load_state().others.is_empty());
     }
 }

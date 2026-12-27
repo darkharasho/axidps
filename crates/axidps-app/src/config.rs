@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::gw2path::same_dir;
+
 /// User settings (`app.json`).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -13,7 +15,8 @@ pub struct AppConfig {
     pub gw2_path: Option<PathBuf>,
 }
 
-/// What the launcher has done to the game folder (`game-state.json`).
+/// What the launcher has done to the game folders (`game-state.json`). The fields beside
+/// `others` describe the folder in use (`gw2_path` in `app.json`).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GameState {
@@ -24,11 +27,51 @@ pub struct GameState {
     pub granted: bool,
     /// The folder the grant was for. Files written before it existed have only `granted`.
     pub granted_for: Option<PathBuf>,
+    /// The other game folders axidps is set up in (a Steam install beside a standalone one).
+    pub others: Vec<OtherFolder>,
+}
+
+/// What the launcher has done to a game folder that isn't the one in use.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OtherFolder {
+    pub path: PathBuf,
+    /// As [`GameState::moved_foreign`], for this folder.
+    pub moved_foreign: bool,
+    /// The user granted access to this folder.
+    pub granted: bool,
 }
 
 impl GameState {
+    /// Makes `to` the folder in use: what is known of `from` is kept in `others`, and what was
+    /// kept of `to` comes back. With `from_gone` (it no longer holds the game) and nothing kept
+    /// of `to`, `to` may be that same folder moved, so it also takes over `from`'s moved loader.
+    pub fn switch_folder(&mut self, from: &Path, to: &Path, from_gone: bool) {
+        let left = OtherFolder {
+            path: from.to_path_buf(),
+            moved_foreign: self.moved_foreign,
+            granted: self.granted_to(from),
+        };
+        let kept = self
+            .others
+            .iter()
+            .position(|o| same_dir(&o.path, to))
+            .map(|i| self.others.remove(i));
+        self.others.retain(|o| !same_dir(&o.path, from));
+        self.others.push(left);
+        self.moved_foreign = match &kept {
+            Some(k) => k.moved_foreign,
+            None => from_gone && self.moved_foreign,
+        };
+        if kept.is_some_and(|k| k.granted) {
+            self.record_grant(to);
+        } else if !self.granted_to(to) {
+            self.granted = false;
+            self.granted_for = None;
+        }
+    }
+
     /// Records a grant for `folder`.
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn record_grant(&mut self, folder: &Path) {
         self.granted = true;
         self.granted_for = Some(folder.to_path_buf());
@@ -139,6 +182,11 @@ mod tests {
             moved_foreign: true,
             granted: true,
             granted_for: Some(PathBuf::from("/games/gw2")),
+            others: vec![OtherFolder {
+                path: PathBuf::from("/games/steam"),
+                moved_foreign: true,
+                granted: false,
+            }],
         };
         store.save_state(&state).unwrap();
         assert_eq!(store.load_state(), state);
@@ -163,6 +211,36 @@ mod tests {
         assert!(old.granted_to(a));
         assert_eq!(old.granted_for.as_deref(), Some(a));
         assert!(!old.granted_to(b));
+    }
+
+    #[test]
+    fn each_folder_keeps_its_own_state() {
+        let (a, b) = (Path::new("/games/a"), Path::new("/games/b"));
+        let mut st = GameState {
+            moved_foreign: true,
+            ..GameState::default()
+        };
+        st.record_grant(a);
+        st.switch_folder(a, b, false);
+        assert!(!st.moved_foreign);
+        assert!(!st.granted);
+        assert!(!st.granted_to(b));
+        st.switch_folder(b, a, false);
+        assert!(st.moved_foreign);
+        assert!(st.granted_to(a));
+        assert_eq!(st.others.len(), 1);
+        assert_eq!(st.others[0].path, b);
+        assert!(!st.others[0].granted);
+    }
+
+    #[test]
+    fn a_moved_game_folder_keeps_its_moved_loader() {
+        let mut st = GameState {
+            moved_foreign: true,
+            ..GameState::default()
+        };
+        st.switch_folder(Path::new("/games/old"), Path::new("/games/new"), true);
+        assert!(st.moved_foreign);
     }
 
     #[test]

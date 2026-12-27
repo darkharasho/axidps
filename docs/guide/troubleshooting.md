@@ -27,8 +27,10 @@ On Windows a notification says so and the tray menu's first line shows it; the l
 - **NotLoadedByGame:** AxiDPS's DLL is there but the game didn't load it. Restart the game.
 
 If the game runs from another folder than the one AxiDPS set up (a second install, or one you
-moved), the launcher switches to that folder by itself (`Guild Wars 2 runs from <folder>, not
-<folder>; using that folder from now on`) and installs there when the game closes.
+moved), the launcher sets that folder up too (`Guild Wars 2 runs from <folder>, not <folder>;
+using that folder too`) when the game closes. On Windows, a second install has nothing to start
+AxiDPS the first time: open AxiDPS from the Start menu while that game runs, then close the
+game. After that, AxiDPS starts with either install.
 
 ## The AxiDPS overlay can't reach the game
 

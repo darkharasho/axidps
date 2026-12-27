@@ -70,6 +70,11 @@ pub fn running_game(dirs: &[PathBuf]) -> Option<PathBuf> {
     dirs.iter().find_map(|d| game_dir(d))
 }
 
+/// Whether `dir` is a game folder: it holds `Gw2-64.exe`.
+pub fn is_game(dir: &Path) -> bool {
+    has_gw2_exe(dir)
+}
+
 /// Whether `a` and `b` name the same folder: the same after resolving links, or (when either
 /// can't be resolved) the same text, ignoring letter case on Windows.
 pub fn same_dir(a: &Path, b: &Path) -> bool {

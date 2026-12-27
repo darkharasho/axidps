@@ -59,6 +59,12 @@ usual install places and every Steam library. If it finds none, it asks:
 
 Picking the `bin64` folder inside it works too. If you cancel, it keeps looking every 15 s.
 
+With two installs (say the standalone game and the Steam one), AxiDPS stays set up in each one
+you have played with it running, keeps them all up to date, and restores them all when you
+uninstall it. See
+[AxiDPS isn't loaded](troubleshooting.md#axidps-isnt-loaded-in-guild-wars-2) for adding the
+second one.
+
 ## What goes in the game folder
 
 The DLL goes in the game folder (beside `Gw2-64.exe`) as `d3d11.dll`. The game loads it like any
