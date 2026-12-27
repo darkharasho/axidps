@@ -108,6 +108,7 @@ locally and once per sharer it involves. To count each heal once, take the heale
 | `cast` | `skill` | `src` started casting `skill` (at `dst`, or `0`). |
 | `state` | `state` | `src` is now `"up"`, `"down"` or `"dead"` (`dst` is `0`). |
 | `target` | | Your current target changed: `src` is you, `dst` what the game's target frame shows now (`0`: nothing). axidps 1.0.7 or later. |
+| `siege` | `siege` | WvW: `src` just placed the siege build site `dst`, in a fight or not. `siege` is `"ram"`, `"catapult"`, `"arrow-cart"`, `"trebuchet"`, `"ballista"`, `"golem"` or `"shield"` (a shield generator). Sent once per site, for your squad and for allies outside it (who carry no name, as always), never for enemies. Sites already standing when you come near aren't sent. axidps 1.7.17 or later: check `(axidps.combatTypes \|\| []).includes("siege")`. |
 
 What the feed carries:
 
@@ -115,7 +116,8 @@ What the feed carries:
   their pets, minions and clones. Events between NPCs (a boss casting, adds healing each other)
   are in too.
 - Never an event between two players outside your squad, or between such a player and an NPC.
-  Two enemy players fighting each other are invisible here.
+  Two enemy players fighting each other are invisible here. The one exception is `siege`, which
+  also covers allies outside your squad.
 - `condi` and `heal` come only for what the game reports to you: your own condition damage and
   healing, given and taken, and what squad mates sharing over the relay send. Strikes, buffs,
   casts and states come for everyone near you.

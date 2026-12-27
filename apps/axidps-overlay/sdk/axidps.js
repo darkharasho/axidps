@@ -568,6 +568,8 @@ b, strong { font-weight: 600; }
       // The event types this axidps can send (`on` ignores any other): a plugin checks here for
       // an event added after its own minimum axidps, like "squad".
       events: TYPES.slice(),
+      // The `type`s a `combat` event can have, for the same check ("siege" came later).
+      combatTypes: ["strike", "condi", "heal", "buff", "buff_end", "cast", "state", "target", "siege"],
       // The logs axidps saved (the `logs` event lists them): `fetch(name)` resolves to the
       // file's bytes as an ArrayBuffer. Needs the `logs` permission.
       logs: {

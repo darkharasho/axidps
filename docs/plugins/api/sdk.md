@@ -257,6 +257,8 @@ The same helpers the built-in windows use:
 - `axidps.events`: the event types this axidps sends to `on` (any other type is ignored). Events
   added within api 1 are checked here, for example `(axidps.events || []).includes("squad")`; an
   axidps older than this list has none of the later ones.
+- `axidps.combatTypes`: the `type`s a [combat event](fight-feeds.md#the-combat-feed) can have, for
+  the same check: `(axidps.combatTypes || []).includes("siege")`. axidps 1.7.17 or later.
 
 ## Errors
 

@@ -829,3 +829,9 @@ test("class colours follow the theme: PROF in place, --prof-N set, defaults rest
   assert.strictEqual(vars["--prof-1"], "#72c1d9");
   assert.strictEqual(got.prof[1], "#72c1d9");
 });
+
+test("combatTypes names the combat events this axidps sends, siege throws included", () => {
+  const sdk = makeSdk(fakeWin());
+  assert.deepEqual(sdk.combatTypes,
+    ["strike", "condi", "heal", "buff", "buff_end", "cast", "state", "target", "siege"]);
+});
