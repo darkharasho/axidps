@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.16 — December 26, 2026
+
+Team Breakdown follows the fight you pick.
+
+## Fixed
+
+- **Team Breakdown and past fights.** Picking an older fight in the Fights window changed the meter, but Team Summary and Team Breakdown kept showing the latest fight. They now show the picked fight's allies and enemies, with their specializations, damage, downs and deaths. Fights saved before this update don't have those numbers, so they show "No fight yet" there. (#216)
+
+## For plugin authors
+
+- **Players feed.** While a past fight is picked, the `players` event carries that fight's fighters, and its id in `past`. Players in range now keep their rows, and `fight.active` still says whether the squad is fighting now. (#216)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.15 — December 26, 2026
 
 No more false "AxiDPS isn't loaded" warning on Windows.
