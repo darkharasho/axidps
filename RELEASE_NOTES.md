@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.17 — December 26, 2026
+
+AxiDPS can now tell plugins who on your side is throwing siege in WvW.
+
+## New
+
+- **Siege throws for plugins.** When someone on your side places siege in WvW, AxiDPS now knows who and which kind, in a fight or not. The first plugin to use it is Siege Watch, a live list of who's throwing siege, which is on its way to the Marketplace. Squad mates show by name, other allies stay unnamed, and enemy siege is never shown. (#217)
+
+## For plugin authors
+
+- **Combat feed.** A new `siege` event says who on your side placed a build site and which kind. Check `(axidps.combatTypes || []).includes("siege")` before relying on it. The combat permission's description now mentions siege too. (#217)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.16 — December 26, 2026
 
 Team Breakdown follows the fight you pick.
