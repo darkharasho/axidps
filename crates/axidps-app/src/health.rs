@@ -1,7 +1,9 @@
 //! Whether axidps works in the running game, so the player hears about it when it doesn't
 //! instead of finding no overlay: the DLL should be loaded (its game marker exists) within
 //! [`LOAD_GRACE`] of the game starting, and once loaded, the DLL and the overlay host should
-//! keep their heartbeats in the overlay file moving. Each problem is told once per game run.
+//! keep their heartbeats in the overlay file moving. The DLL's moves only while the game draws
+//! with the overlay on, so once it has moved, its silence is no problem: the game is closing, or
+//! the overlay is turned off. Each problem is told once per game run.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -107,15 +109,17 @@ pub struct Seen {
     pub host_hb: Option<u64>,
 }
 
-/// A heartbeat and when it last moved.
+/// A heartbeat and when it last moved. The first value seen is no move: the overlay file
+/// outlives the game, so it may be from the last run.
 #[derive(Debug, Default)]
-struct Beat(Option<(u64, Instant)>);
+struct Beat(Option<(u64, Option<Instant>)>);
 
 impl Beat {
     fn see(&mut self, value: Option<u64>, now: Instant) {
         match (value, self.0) {
             (Some(v), Some((old, _))) if v == old => {}
-            (Some(v), _) => self.0 = Some((v, now)),
+            (Some(v), Some(_)) => self.0 = Some((v, Some(now))),
+            (Some(v), None) => self.0 = Some((v, None)),
             (None, _) => {}
         }
     }
@@ -123,7 +127,7 @@ impl Beat {
     /// Moved within [`STILL`], and not just zero.
     fn live(&self, now: Instant) -> bool {
         self.0
-            .is_some_and(|(v, at)| v != 0 && now.duration_since(at) < STILL)
+            .is_some_and(|(v, at)| v != 0 && at.is_some_and(|at| now.duration_since(at) < STILL))
     }
 }
 
@@ -136,6 +140,8 @@ pub struct Health {
     apart_since: Option<Instant>,
     dll: Beat,
     host: Beat,
+    /// The DLL's heartbeat has moved in this game run, so the game did load it.
+    dll_beat: bool,
     current: Option<Problem>,
     told_not_loaded: bool,
     told_not_connected: bool,
@@ -158,7 +164,8 @@ impl Health {
         self.dll.see(seen.dll_hb, now);
         self.host.see(seen.host_hb, now);
         let dll_live = self.dll.live(now);
-        let loaded = seen.marker || dll_live;
+        self.dll_beat |= dll_live;
+        let loaded = seen.marker || self.dll_beat;
         if !loaded {
             self.loaded_since = None;
         } else if self.loaded_since.is_none() {
@@ -166,6 +173,10 @@ impl Health {
         }
         let problem = if !loaded {
             (now.duration_since(game_since) >= LOAD_GRACE).then(|| Problem::NotLoaded(cause()))
+        } else if self.dll_beat && !dll_live {
+            // Not drawing, so the host has nothing to do either.
+            self.apart_since = None;
+            None
         } else {
             // From whichever is later: loading, or losing the connection (an overlay host that
             // crashed is restarted in a few seconds).
@@ -338,6 +349,45 @@ mod tests {
         assert_eq!(
             look(&mut h, t0, 135, running(true, 136, 61)),
             Some(Problem::NotConnected)
+        );
+    }
+
+    #[test]
+    fn a_game_that_stops_drawing_is_no_problem() {
+        // On Windows there is no marker: closing the game stops the DLL's heartbeat while the
+        // process is still there, and so does turning the overlay off. With the marker (Wine)
+        // it is the same.
+        for marker in [false, true] {
+            let t0 = Instant::now();
+            let mut h = Health::default();
+            for s in (0..=300).step_by(15) {
+                assert_eq!(look(&mut h, t0, s, running(marker, s + 1, s + 1)), None);
+            }
+            for s in (315..=600).step_by(15) {
+                assert_eq!(look(&mut h, t0, s, running(marker, 301, 301)), None);
+                assert_eq!(h.current(), None);
+            }
+            // Drawing again, but the host never comes back: told a grace after that.
+            for s in (615..675).step_by(15) {
+                assert_eq!(look(&mut h, t0, s, running(marker, s + 1, 301)), None);
+            }
+            assert_eq!(
+                look(&mut h, t0, 675, running(marker, 676, 301)),
+                Some(Problem::NotConnected)
+            );
+        }
+    }
+
+    #[test]
+    fn a_heartbeat_left_from_the_last_run_is_not_a_loaded_dll() {
+        let t0 = Instant::now();
+        let mut h = Health::default();
+        for s in (0..90).step_by(15) {
+            assert_eq!(look(&mut h, t0, s, running(false, 500, 500)), None);
+        }
+        assert_eq!(
+            look(&mut h, t0, 90, running(false, 500, 500)),
+            Some(Problem::NotLoaded(Cause::Replaced))
         );
     }
 
