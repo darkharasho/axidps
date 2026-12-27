@@ -367,8 +367,25 @@ impl Around {
 
     /// The `around` object.
     pub fn value(&self, p: &Processor) -> Value {
-        let reg = p.registry();
+        let mut v = Self::object(p, p.registry(), self.rows(p.registry()));
+        v["fight"] = json!({"active": p.engaged()});
+        v
+    }
+
+    /// Who fought in the fight that just ended, kept with its log ([`show_past`] shows it).
+    /// Call before [`Around::after_step`] of the step that ended it, with the registry it ended
+    /// with: a map change has already emptied `p`'s.
+    pub fn fight_record(&self, p: &Processor, reg: &Registry) -> Value {
         let mut rows = self.rows(reg);
+        rows.retain(|r| r.fought);
+        for r in &mut rows {
+            r.here = false;
+        }
+        Self::object(p, reg, rows)
+    }
+
+    /// `rows` with their teams and yours.
+    fn object(p: &Processor, reg: &Registry, mut rows: Vec<Row>) -> Value {
         let truncated = rows.len() > MAX_ROWS;
         rows.truncate(MAX_ROWS);
 
@@ -416,13 +433,51 @@ impl Around {
             "you": {"team": you},
             "teams": teams,
             "players": players,
-            "fight": {"active": p.engaged()},
         });
         if truncated {
             v["truncated"] = json!(true);
         }
         v
     }
+}
+
+/// Show past fight `id` in the `around` object `v`: `rec`'s fighters ([`Around::fight_record`])
+/// in place of the live fight's. Whoever is here now keeps a row, without the live fight's
+/// numbers, and `fight` still says whether you are fighting now. `rec` is null for a log saved
+/// without it: no one fought then.
+pub fn show_past(v: &mut Value, id: u64, rec: &Value) {
+    let list = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
+    let mut rows = list(v, "players");
+    rows.retain(|r| r["here"] == true);
+    for r in &mut rows {
+        r["fought"] = json!(false);
+        for k in ["damage", "downs", "deaths"] {
+            r[k] = json!(0);
+        }
+    }
+    rows.extend(list(rec, "players"));
+    // As `Row` sorts.
+    rows.sort_by(|a, b| {
+        let team = |r: &Value| r["team"].as_u64();
+        let squad = |r: &Value| r["squad"].as_bool();
+        (team(a), a["spec"].as_str(), squad(a)).cmp(&(team(b), b["spec"].as_str(), squad(b)))
+    });
+    let mut teams = list(rec, "teams");
+    for t in list(v, "teams") {
+        if !teams.iter().any(|x| x["team"] == t["team"]) {
+            teams.push(t);
+        }
+    }
+    teams.sort_by_key(|t| t["team"].as_u64());
+    v["players"] = Value::Array(rows);
+    v["teams"] = Value::Array(teams);
+    if !rec["you"]["team"].is_null() {
+        v["you"] = rec["you"].clone();
+    }
+    if rec["truncated"] == true {
+        v["truncated"] = json!(true);
+    }
+    v["past"] = json!(id);
 }
 
 #[cfg(test)]
@@ -1074,5 +1129,68 @@ mod tests {
             },
         );
         assert!(players(&a.value(&p)).iter().all(|r| r["damage"] == 0));
+    }
+
+    #[test]
+    fn a_past_fight_shows_its_own_fighters() {
+        let (mut p, mut a) = world();
+        start_fight(&mut p, &mut a, 1000);
+        at(&mut p, &mut a, 1100, hit(1, 6, 0));
+        at(&mut p, &mut a, 1150, hit(6, 1, 0));
+        at(&mut p, &mut a, 1200, down(6));
+        let ended = a.value(&p);
+        let rec = a.fight_record(&p, p.registry());
+        assert_eq!(players(&rec).len(), 2, "only those who fought");
+        // The next fight is another one: 7 fights, 6 doesn't.
+        run(&mut p, &mut a, Step::Tick(100_000));
+        start_fight(&mut p, &mut a, 200_000);
+        at(&mut p, &mut a, 200_100, hit(7, 1, 0));
+        let live = a.value(&p);
+        let mut v = live.clone();
+        show_past(&mut v, 5, &rec);
+        assert_eq!(v["past"], 5);
+        assert_eq!(v["you"], live["you"]);
+        assert_eq!(v["teams"], live["teams"]);
+        assert_eq!(v["fight"], live["fight"], "says whether you fight now");
+        let nums = |v: &Value| -> Vec<Value> {
+            players(v)
+                .iter()
+                .filter(|r| r["fought"] == true)
+                .map(|r| json!([r["team"], r["spec"], r["squad"], r["damage"], r["downs"], r["deaths"]]))
+                .collect()
+        };
+        assert_eq!(nums(&v), nums(&ended));
+        // Who is around now is still there, without the live fight's numbers.
+        let here = |v: &Value| players(v).iter().filter(|r| r["here"] == true).count();
+        assert_eq!(here(&v), here(&live));
+        assert!(players(&v)
+            .iter()
+            .filter(|r| r["here"] == true)
+            .all(|r| r["fought"] == false && r["damage"] == 0 && r["downs"] == 0 && r["deaths"] == 0));
+        // A log saved without its fighters shows none, never another fight's.
+        let mut v = live.clone();
+        show_past(&mut v, 5, &Value::Null);
+        assert!(nums(&v).is_empty());
+        assert_eq!(v["you"], live["you"]);
+    }
+
+    /// Leaving the map ends the fight and empties the registry in the same step: the record is
+    /// made from the registry the fight ended with.
+    #[test]
+    fn a_fight_ended_by_a_map_change_keeps_its_fighters() {
+        let (mut p, mut a) = world();
+        start_fight(&mut p, &mut a, 1000);
+        at(&mut p, &mut a, 1100, hit(6, 1, 0));
+        let s = Step::Push(9000, map(95));
+        let Some(crate::processor::FightOutcome::Ended { registry, .. }) =
+            crate::replay::apply(&mut p, &s)
+        else {
+            panic!("the map change ends the fight")
+        };
+        let rec = a.fight_record(&p, &registry);
+        a.after_step(&p, &s);
+        assert_eq!(players(&rec).len(), 1);
+        assert_eq!(players(&rec)[0]["damage"], 500);
+        assert_eq!(rec["you"]["team"], 2);
     }
 }

@@ -651,6 +651,10 @@ impl App {
         if let Some(l) = self.live.as_mut() {
             l.stats.after_step(&self.processor, &s, outcome.as_ref());
             frozen = l.stats.take_frozen();
+            // Who fought, by team: before `around` moves on to the next fight or map.
+            if let (Some(v), Some(FightOutcome::Ended { registry, .. })) = (&mut frozen, &outcome) {
+                v.set_around(l.around.fight_record(&self.processor, registry));
+            }
             l.around.after_step(&self.processor, &s);
             l.squad.after_step(&self.processor, &s);
             l.positions.after_step(&self.processor, &s);
