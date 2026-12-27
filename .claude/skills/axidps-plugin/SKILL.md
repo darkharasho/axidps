@@ -152,7 +152,10 @@ Manifest rules that `axidps plugin check` enforces:
   tooltips, axidps 1.2.12+; `axidps.window.place(x, y)` moves
   it to game-screen pixels, e.g. over the game's own UI, axidps 1.0.25+), `wvw` (`true`: starts
   set to Only in WvW, hidden off WvW maps and Armistice Bastion; use it for WvW-only windows;
-  axidps 1.2.4+), `settings` (at most 16).
+  axidps 1.2.4+), `rows` (`true`: the window draws player rows; its page gets Rows before scroll
+  and Compact rows and its `look` carries that window's own `rows`/`compact`, so cap rows with
+  `look.rows`; axidps 1.7.19+), `settings` (at most 16). Every window but pop-ups also gets
+  Width/Height (Auto or Fixed) on its page; the body gets `axidps-fixw`/`axidps-fixh` then.
 - `cursors` (optional, at most 64): `.cur`/`.png` paths inside the folder; the Cursors page lists
   them under the plugin's name for the player to pick (a cursor pack). No permission needed. A
   plugin with `cursors` may have `"windows": []`. axidps 1.2.12+.
