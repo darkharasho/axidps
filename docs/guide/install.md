@@ -19,6 +19,9 @@ Download the latest release from the
    updates need no prompt.
 4. Start Guild Wars 2.
 
+The installer also adds AxiDPS to the Start menu. You rarely need it, because AxiDPS starts with
+the game.
+
 On Windows the launcher has a tray icon (AxiDPS) with **Check for updates**, **Open fight logs
 folder** (`Documents\Guild Wars 2\axidps\logs`, see [Logs](logs.md)), **Open app log** (see
 [The log](troubleshooting.md#the-log)) and **Quit**. While AxiDPS doesn't work in the running
