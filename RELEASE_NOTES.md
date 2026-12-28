@@ -3,6 +3,23 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.19 — December 28, 2026
+
+Set the size of plugin windows, and find AxiDPS in the Windows Start menu.
+
+## New
+
+- **Plugin window sizes.** Every plugin window except pop-ups now has **Width** and **Height** on its page in the hub: Auto fits the plugin's content, Fixed takes a size you set. **Use for all tables** includes plugin windows too. (#219)
+- **For plugin authors.** Add `"rows": true` to a manifest window that lists players, and its page gets **Rows before scroll** and **Compact rows**, like a built-in table's. The window's `look` event carries its own `rows` and `compact`. (#219)
+
+## Fixed
+
+- **AxiDPS in the Start menu (Windows).** Our notes told you to open AxiDPS from the Start menu, but the installer never put it there. It does now, and this update adds it for you. If you delete the shortcut, updates won't bring it back. (#220)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.18 — December 27, 2026
 
 AxiDPS now works with more than one Guild Wars 2 install.
