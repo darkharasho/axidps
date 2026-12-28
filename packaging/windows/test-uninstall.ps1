@@ -3,6 +3,8 @@
 #   - installed into a shared folder (/D=...\Games), only AxiDPS's files go and everything else
 #     in that folder stays;
 #   - installed into its own folder (named axidps), the folder goes.
+# And the Start menu shortcut: the install adds it, a silent update leaves it deleted if the
+# player deleted it, and the uninstaller removes it.
 # And the game check: while a Gw2-64.exe runs, a silent install refuses (exit 2) unless it has
 # /INGAME=1 (the launcher's Update now), and the uninstaller always refuses.
 # Needs makensis (NSIS >= 3.08) and rustc. Exits 1 if a check fails.
@@ -38,6 +40,8 @@ function Check([string]$name, [bool]$ok) {
     if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name"; $script:failed = $true }
 }
 
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'AxiDPS.lnk'
+
 # Installs into $dir, then runs the uninstaller in place (_?=) so it finishes before this
 # returns; run that way it cannot delete itself.
 function Round([string]$dir) {
@@ -68,6 +72,23 @@ try {
     # Only the in-place uninstaller is left (a normal uninstall runs from a temp copy).
     $left = @(Get-ChildItem -Force $own | Where-Object Name -ne 'uninstall.exe')
     Check 'own folder emptied' ($left.Count -eq 0)
+
+    $menu = "$work\drive\Menu\axidps"
+    $p = Start-Process $setup -ArgumentList '/S', '/LAUNCH=0', "/D=$menu" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "install into $menu failed ($($p.ExitCode))" }
+    $target = if (Test-Path $shortcut) { (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath }
+    # Compared by file: the temp folder can come back in its short (8.3) form.
+    Check 'Start menu shortcut opens AxiDPS' ($target -and (Test-Path $target) -and
+        (Get-Item $target).FullName -like '*\Menu\axidps\axidps.exe')
+    Remove-Item $shortcut -ErrorAction SilentlyContinue
+    $p = Start-Process $setup -ArgumentList '/S', '/LAUNCH=0', "/D=$menu" -Wait -PassThru
+    Check 'an update leaves a deleted shortcut deleted' ($p.ExitCode -eq 0 -and -not (Test-Path $shortcut))
+    # Uninstalling forgets that, so a new install adds it again, and its uninstall removes it.
+    $p = Start-Process "$menu\uninstall.exe" -ArgumentList '/S', "_?=$menu" -Wait -PassThru
+    $p = Start-Process $setup -ArgumentList '/S', '/LAUNCH=0', "/D=$menu" -Wait -PassThru
+    Check 'a new install adds the shortcut again' (Test-Path $shortcut)
+    $p = Start-Process "$menu\uninstall.exe" -ArgumentList '/S', "_?=$menu" -Wait -PassThru
+    Check 'uninstall removes the shortcut' ($p.ExitCode -eq 0 -and -not (Test-Path $shortcut))
 
     $game = Start-Process "$work\fakegame\Gw2-64.exe" -PassThru
     try {

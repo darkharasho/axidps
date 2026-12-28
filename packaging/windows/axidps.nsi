@@ -39,6 +39,7 @@ SetCompressor /SOLID lzma
 
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\axidps"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define SHORTCUT "$SMPROGRAMS\AxiDPS.lnk"
 
 !macro KillAll
   nsExec::Exec 'taskkill /F /IM axidps.exe'
@@ -220,6 +221,19 @@ Section "Install"
   WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+  ; The Start menu shortcut. The self-update (silent) also adds it once, for installs from before
+  ; there was one; after that it leaves it deleted if the player deleted it.
+  ReadRegDWORD $2 HKCU "Software\axidps" "StartMenu"
+  ${IfNot} ${Silent}
+  ${OrIf} $2 != 1
+  ${OrIf} ${FileExists} "${SHORTCUT}"
+    ClearErrors
+    CreateShortcut "${SHORTCUT}" "$INSTDIR\axidps.exe"
+    ${IfNot} ${Errors}
+      WriteRegDWORD HKCU "Software\axidps" "StartMenu" 1
+    ${EndIf}
+  ${EndIf}
+
   ; Start at login until the game can start the launcher: the launcher deletes this value once
   ; the DLL in the game folder starts it (and puts it back if that DLL is replaced by an older one).
   WriteRegStr HKCU "${RUN_KEY}" "axidps" '"$INSTDIR\axidps.exe"'
@@ -259,6 +273,7 @@ Section "Uninstall"
   ${EndIf}
   SetOutPath "$TEMP"
   !insertmacro RemoveOurFiles
+  Delete "${SHORTCUT}"
   DeleteRegValue HKCU "${RUN_KEY}" "axidps"
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "Software\axidps"

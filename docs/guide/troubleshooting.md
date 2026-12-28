@@ -30,7 +30,8 @@ If the game runs from another folder than the one AxiDPS set up (a second instal
 moved), the launcher sets that folder up too (`Guild Wars 2 runs from <folder>, not <folder>;
 using that folder too`) when the game closes. On Windows, a second install has nothing to start
 AxiDPS the first time: open AxiDPS from the Start menu while that game runs, then close the
-game. After that, AxiDPS starts with either install.
+game. After that, AxiDPS starts with either install. If AxiDPS isn't in the Start menu (v1.7.18
+and older didn't add it), press Win+R and run `%LOCALAPPDATA%\Programs\axidps\axidps.exe`.
 
 ## The AxiDPS overlay can't reach the game
 
