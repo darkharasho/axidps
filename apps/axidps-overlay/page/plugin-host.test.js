@@ -1462,7 +1462,7 @@ test("setWindowOpt saves pwin and applies the classes; the frame hears only whet
   // Only whether it is see-through, never the saved options themselves.
   assert.ok(!JSON.stringify(ent.posted).includes("pwin"));
   assert.deepStrictEqual(ent.posted.map(m => [m.type, Object.keys(m).sort().join()]),
-    [["frame", "axidps,clear,page,type"], ["frame", "axidps,clear,page,type"]]);
+    [["frame", "axidps,clear,fixH,fixW,page,type"], ["frame", "axidps,clear,fixH,fixW,page,type"]]);
 });
 
 test("add applies saved window options", () => {
@@ -3138,3 +3138,93 @@ test("savedPluginPrefs: notices, sounds, volume, mutes and hotkeys survive a res
   assert.deepStrictEqual(ph.savedPluginPrefs({pluginMute: {"a.b": "x", "c.d": {}}, hotkeys: {"a.b/go": 5}}), none);
   assert.strictEqual(ph.savedPluginPrefs({pluginVolume: 250}).pluginVolume, 100);
 });
+
+test("frameSize: a fixed axis wins, an auto one follows the plugin", () => {
+  assert.deepStrictEqual(ph.frameSize([300, 200], { w: 0, h: 0 }), [300, 200]);
+  assert.deepStrictEqual(ph.frameSize([300, 200], { w: 420, h: 0 }), [420, 200]);
+  assert.deepStrictEqual(ph.frameSize([300, 200], { w: 0, h: 150 }), [300, 150]);
+  assert.deepStrictEqual(ph.frameSize([300, 200], null), [300, 200]);
+});
+
+test("lookFor: a rows window gets its own rows and compact; others the global look", () => {
+  const l = { rows: 15, compact: false, theme: "midnight" };
+  assert.strictEqual(ph.lookFor(l, null), l);
+  assert.deepStrictEqual(ph.lookFor(l, { rows: 5, compact: true }), { rows: 5, compact: true, theme: "midnight" });
+  assert.deepStrictEqual(ph.lookFor(l, { rows: 5 }), { rows: 5, compact: false, theme: "midnight" });
+});
+
+// An overlay plugin window mounted into a fake window body, with env.fixedSize / winLook.
+function sizedHost(winExtra) {
+  const p = plugin("x.y", { windows: [Object.assign(win("w"), winExtra || {})] });
+  const r = hubHost([p], { plugins: { "x.y": { enabled: true, granted: ["fight"] } }, pos: {}, open: {}, cfg: {} });
+  const fix = { w: 0, h: 0 };
+  r.h.env.fixedSize = () => fix;
+  r.h.setList([p]);
+  const body = { children: [], appendChild(c) { this.children.push(c); c.parentNode = this; } };
+  r.defined[0].mount({ body });
+  return Object.assign(r, { fix, ent: r.h.entries[0] });
+}
+
+test("a fixed width or height wins over the plugin's own size, and Auto goes back to it", () => withFrames(() => {
+  const { h, ent, fix } = sizedHost();
+  h.handle(ent, { type: "resize", w: 300, h: 200 });
+  assert.deepStrictEqual([ent.frame.style.width, ent.frame.style.height], ["300px", "200px"]);
+  fix.w = 420;
+  h.sync();
+  assert.deepStrictEqual([ent.frame.style.width, ent.frame.style.height], ["420px", "200px"]);
+  // The plugin asks again: the fixed width still wins, its height applies.
+  ent.sizeGate = () => 0;
+  h.handle(ent, { type: "resize", w: 310, h: 220 });
+  assert.deepStrictEqual([ent.frame.style.width, ent.frame.style.height], ["420px", "220px"]);
+  fix.w = 0; fix.h = 120;
+  h.sync();
+  assert.deepStrictEqual([ent.frame.style.width, ent.frame.style.height], ["310px", "120px"]);
+}));
+
+test("the frame hears when its width or height is fixed", () => withFrames(() => {
+  const { h, ent, fix } = sizedHost();
+  const posts = [];
+  h.post = (e, type, data) => posts.push([type, data]);
+  ent.hello = true;
+  h.postFrame(ent);
+  assert.deepStrictEqual(posts.pop(), ["frame", { clear: false, page: false, fixW: false, fixH: false }]);
+  fix.w = 400;
+  h.sync();
+  assert.deepStrictEqual(posts.pop(), ["frame", { clear: false, page: false, fixW: true, fixH: false }]);
+}));
+
+test("a rows window's look carries its own rows; one without rows gets the global look", () => withFrames(() => {
+  const { h, ent } = sizedHost({ rows: true });
+  h.env.winLook = id => id === "x.y/w" ? { rows: 4, compact: true } : null;
+  const posts = [];
+  h.post = (e, type, data) => posts.push([e, type, data]);
+  ent.hello = true;
+  h.fed = () => true;
+  h.look({ rows: 15, compact: false });
+  assert.deepStrictEqual(posts.pop(), [ent, "look", { rows: 4, compact: true }]);
+  h.env.winLook = () => null;
+  h.look({ rows: 15, compact: false });
+  assert.deepStrictEqual(posts.pop(), [ent, "look", { rows: 15, compact: false }]);
+}));
+
+test("a manifest window's rows reaches its window definition", () => withFrames(() => {
+  assert.strictEqual(sizedHost({ rows: true }).defined[0].rows, true);
+  assert.strictEqual(sizedHost().defined[0].rows, false);
+}));
+
+test("refit leaves a fractional size alone: no rewrite, no re-render, beside its asker too", () => withFrames(() => {
+  const { h, ent } = sizedHost();
+  // CSSOM reads a width back at ~6 significant digits, as browsers and Servo do.
+  let w = "", writes = 0;
+  Object.defineProperty(ent.frame.style, "width", { get: () => w,
+    set: v => { writes++; w = parseFloat(v).toPrecision(6).replace(/\.?0+$/, "") + "px"; } });
+  ent.sizeGate = () => 0;
+  h.handle(ent, { type: "resize", w: 123.41666666666667, h: 40 });
+  let renders = 0;
+  h.besideOf = () => ({});
+  h.env.renderAll = () => { if (++renders > 5) throw new Error("renderAll loop"); h.sync(); };
+  writes = 0;
+  h.sync();
+  assert.strictEqual(renders, 0);
+  assert.strictEqual(writes, 0);
+}));

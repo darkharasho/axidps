@@ -134,6 +134,10 @@ body.axidps-clear { --text: #eef1f5; --title: #ffffff; --dim: #d3d8e0; --faint: 
   text-shadow: 0 0 2px #000, 0 1px 2px #000, 0 0 4px rgba(0,0,0,.6); }
 /* A page in the hub's Options: as wide as the page. */
 body.axidps-page { display: block; width: auto; }
+/* A window whose width is fixed on its page: the body fills it, so the content reflows. */
+body.axidps-fixw { display: block; width: auto; }
+/* A fixed height: what doesn't fit scrolls. */
+html.axidps-fixh, body.axidps-fixh { overflow-y: auto; }
 b, strong { font-weight: 600; }
 .axidps-tip { position: fixed; display: none; padding: 3px 8px; background: var(--tip); color: var(--text);
   border: 1px solid var(--line-hi); border-radius: var(--rs); white-space: nowrap; pointer-events: none;
@@ -208,6 +212,10 @@ b, strong { font-weight: 600; }
       if (!frameFlags || !doc || !doc.body) return;
       doc.body.classList.toggle("axidps-clear", frameFlags.clear);
       doc.body.classList.toggle("axidps-page", frameFlags.page);
+      doc.body.classList.toggle("axidps-fixw", frameFlags.fixW);
+      doc.body.classList.toggle("axidps-fixh", frameFlags.fixH);
+      const root = doc.documentElement;
+      if (root && root.classList) root.classList.toggle("axidps-fixh", frameFlags.fixH);
     }
     function applyLook(l) {
       if (!doc || !doc.documentElement) return;
@@ -280,12 +288,14 @@ b, strong { font-weight: 600; }
         }
         case "edit": emit("edit", !!m.on); break;
         case "frame": {
-          const f = {clear: m.clear === true, page: m.page === true};
+          const f = {clear: m.clear === true, page: m.page === true, fixW: m.fixW === true, fixH: m.fixH === true};
+          const fixed = !frameFlags || frameFlags.fixW !== f.fixW || frameFlags.fixH !== f.fixH;
           frameFlags = f;
           markBody();
           if (inPage !== f.page) { inPage = f.page; if (last.look) applyLook(last.look.v); }
           emit("frame", f);
-          if (f.page) { lastSize = ""; measure(); }
+          // The body's size changes with a hub page or a fixed width: tell the page at once.
+          if (f.page || fixed) { lastSize = ""; measure(); }
           break;
         }
         case "perf": emit("perf", m.perf); break;

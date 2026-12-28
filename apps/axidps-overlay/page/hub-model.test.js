@@ -1135,3 +1135,10 @@ test("downloads: the store's count, grouped, singular at one, none for a local p
   assert.strictEqual(H.downloads({popularity: 9, local: true}), null);
   assert.strictEqual(H.downloads(null), null);
 });
+
+test("lineUpTargets: every widthable window but Fights, plugins included", () => {
+  assert.deepStrictEqual(H.lineUpTargets([
+    { key: "meter", id: "meter", widthable: true }, { key: "fights", id: "fights", widthable: true },
+    { key: "darkharasho.conditions/conditions-1", id: "p3", widthable: true }, { key: "timeline", id: "timeline", widthable: false },
+  ]), ["meter", "darkharasho.conditions/conditions-1"]);
+});

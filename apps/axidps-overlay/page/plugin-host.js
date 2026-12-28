@@ -796,6 +796,20 @@
   // autosized body's exact size), so a window is as tall as with the same content in the page.
   // A hub page isn't in the atlas and the hub scrolls it, so it may be up to 8000 tall (all of a long
   // page shows, with no scroll of its own).
+  // The size a window's frame takes: each axis fixed on its window page (fix.w / fix.h, px; 0 for
+  // Auto) wins over what the plugin asked for (want).
+  function frameSize(want, fix) {
+    const f = fix && typeof fix === "object" ? fix : {};
+    return [f.w > 0 ? f.w : want[0], f.h > 0 ? f.h : want[1]];
+  }
+  // The look a frame gets: the page's, with its window's own rows and compact (a manifest window
+  // with "rows": true; ui.js winLook) in place of the global ones.
+  function lookFor(look, over) {
+    if (!over || typeof over !== "object") return look;
+    const o = {};
+    for (const k of ["rows", "compact"]) if (over[k] !== undefined) o[k] = over[k];
+    return Object.keys(o).length ? Object.assign({}, look, o) : look;
+  }
   function clampSize(w, h, hub) {
     const c = (v, lo, hi, d) => {
       v = Number(v);
@@ -1514,6 +1528,8 @@
         // unless it placed itself (window.place), shown by its plugin and passed through by
         // clicks (FLAG_PASS).
         ...(w.win.popup === true ? {popup: true, bare: true, fixed: true} : {}),
+        // It draws player rows (manifest "rows": true): its page has Rows before scroll and Compact rows.
+        rows: w.win.rows === true,
         at: w.win.popup === true ? (sz, el) => popupPlaced(ent.popPos, sz, el) : this.at(ent),
         beside: () => !!this.besideOf(ent),
         closed: () => this.letGo(ent),
@@ -1589,12 +1605,39 @@
     },
     // What the frame sits in: a see-through window (clear) or a hub page (page). The SDK marks its
     // body with them, so text stays readable straight over the game.
+    // fixW / fixH: its width or height is fixed on its window page, so the SDK stops fitting the
+    // body to the content that way.
     postFrame(ent) {
       const clear = !ent.hub && windowOpts(this.env.saved(), ent.fullId).clear === true;
-      const key = clear + "," + !!ent.hub;
+      const fix = this.fixedOf(ent);
+      const fixW = fix.w > 0, fixH = fix.h > 0;
+      const key = [clear, !!ent.hub, fixW, fixH].join(",");
       if (key === ent.frameSent) return;
       ent.frameSent = key;
-      this.post(ent, "frame", {clear, page: !!ent.hub});
+      this.post(ent, "frame", {clear, page: !!ent.hub, fixW, fixH});
+    },
+    // The window's fixed width and height (ui.js fixedSize; 0 for Auto). A hub page has none.
+    fixedOf(ent) {
+      const f = !ent.hub && this.env && typeof this.env.fixedSize === "function" ? this.env.fixedSize(ent.fullId) : null;
+      return {w: f && f.w > 0 ? f.w : 0, h: f && f.h > 0 ? f.h : 0};
+    },
+    // The look for this frame: the page's, with its window's own rows and compact.
+    lookOf(ent, l) {
+      return lookFor(l, this.env && typeof this.env.winLook === "function" ? this.env.winLook(ent.fullId) : null);
+    },
+    // Apply the window's size now: what the plugin last asked for (nat), with any fixed axis over it.
+    refit(ent) {
+      if (ent.hub || !ent.frame) return;
+      const s = frameSize(ent.nat || ent.size, this.fixedOf(ent));
+      if (ent.hello) this.postFrame(ent);
+      // Against ent.size, never the style read back: CSSOM rounds a fractional width, so that would
+      // never match and every render would rewrite it (and re-render a window beside its asker).
+      if (s[0] === ent.size[0] && s[1] === ent.size[1]) return;
+      ent.size = s;
+      ent.frame.style.width = s[0] + "px"; ent.frame.style.height = s[1] + "px";
+      // Beside its asker, its spot depends on its size (kept on screen): place it again.
+      if (this.besideOf(ent)) this.env.renderAll();
+      this.env.scheduleReport();
     },
     mount(ent, win) {
       const f = document.createElement("iframe");
@@ -2078,7 +2121,7 @@
           this.post(ent, "ready", {plugin: ent.plugin.id, window: ent.win.id, api: API,
             permissions: (ent.plugin.permissions || []).slice()});
           this.post(ent, "settings", {value: this.settingsOf(ent)});
-          this.post(ent, "look", env.look());
+          this.post(ent, "look", this.lookOf(ent, env.look()));
           this.post(ent, "edit", {on: !!env.ui.editing});
           this.postFrame(ent);
           // A pop-up's document starts hidden: a reload never leaves an old card up.
@@ -2110,7 +2153,9 @@
           if (ent.sizeTimer) return;
           const apply = () => {
             ent.sizeTimer = 0;
-            const s = ent.wantSize;
+            // What the plugin asked for is kept (nat); a fixed width or height wins over it.
+            if (ent.wantSize && !ent.hub) ent.nat = ent.wantSize;
+            const s = ent.wantSize && !ent.hub ? frameSize(ent.wantSize, this.fixedOf(ent)) : ent.wantSize;
             if (!s || (s[0] === ent.size[0] && s[1] === ent.size[1])) return;
             const wait = ent.sizeGate(Date.now());
             if (wait > 0) { ent.sizeTimer = setTimeout(apply, wait); return; }
@@ -2476,7 +2521,7 @@
     },
     catchUp(ent) {
       if (!this.fed(ent)) return;
-      if (ent.lookStale) this.post(ent, "look", this.env.look());
+      if (ent.lookStale) this.post(ent, "look", this.lookOf(ent, this.env.look()));
       if ((ent.feedStale && this.hasFight(ent)) || (ent.playersStale && this.hasPlayers(ent))
           || (ent.squadStale && this.hasSquad(ent))) {
         const sp = this.split(this.env.feed());
@@ -2497,6 +2542,7 @@
       for (const ent of this.entries) {
         if (ent.lookStale || ent.feedStale || ent.perfStale || ent.playersStale || ent.squadStale || ent.positionStale
           || ent.buildStale || ent.gameStale || ent.wvwStale) this.catchUp(ent);
+        this.refit(ent);
       }
     },
     // Page state the frames follow (ui.js calls these when it changes).
@@ -2570,7 +2616,7 @@
     look(l) {
       for (const ent of this.entries) {
         if (!ent.hello) continue;
-        if (this.fed(ent)) this.post(ent, "look", l); else ent.lookStale = true;
+        if (this.fed(ent)) this.post(ent, "look", this.lookOf(ent, l)); else ent.lookStale = true;
       }
     },
     edit(on) {
@@ -2602,7 +2648,7 @@
   };
 
   const pure = {packOf, packKinds, packsToTurnOn, packActions, cursorsWithActions, worldMarker, worldPlan, validManifestWindows, isEnabled, grantsOf, permissionLines, cardModel, trustLabel, storeModel, usesOf, sampleStore, sampleStoreList, sampleTimer, sampleMedia, migrateSaved, clampSize, accept,
-    logGate, resizeGate, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
+    logGate, resizeGate, frameSize, lookFor, route, mergeTextures, overCap, nameTaken, errorBadge, settingsModel, settingValues, windowOpts,
     panelModel, fitSetting, MAX_OPEN, isHub, hubPages, hubStatus, sideloaded, OFF_BY_DEFAULT, hotkeyBindings, OWN_HOTKEYS, HUB_HOTKEY, notifyGate, notifyAllowed, muteToggle, savedPluginPrefs, channelsOf, apiScopesOf, popupOpen, popupAt, popupPlaced};
   Object.assign(host, pure);
   if (typeof window !== "undefined") window.pluginHost = host;

@@ -342,9 +342,29 @@ test("sdk marks the body for a see-through window or a hub page", () => {
   sdk.on("frame", f => { got = f; });
   w.fromPage({ axidps: 1, type: "frame", clear: true, page: false });
   assert.deepStrictEqual([...cls].sort(), ["axidps-clear"]);
-  assert.deepStrictEqual(got, { clear: true, page: false });
+  assert.deepStrictEqual(got, { clear: true, page: false, fixW: false, fixH: false });
   w.fromPage({ axidps: 1, type: "frame", clear: false, page: true });
   assert.deepStrictEqual([...cls].sort(), ["axidps-page"]);
+});
+
+test("sdk marks a fixed width or height so the body fills or scrolls that way", () => {
+  const w = fakeWin();
+  const cls = new Set(), rootCls = new Set();
+  const tog = set => ({ toggle: (c, on) => { if (on) set.add(c); else set.delete(c); } });
+  w.document = { documentElement: { style: { setProperty() {} }, classList: tog(rootCls) },
+    body: { getBoundingClientRect: () => ({ width: 420, height: 40 }), classList: tog(cls) } };
+  const sdk = makeSdk(w);
+  let got = null;
+  sdk.on("frame", f => { got = f; });
+  w.fromPage({ axidps: 1, type: "frame", clear: false, page: false, fixW: true, fixH: true });
+  assert.deepStrictEqual([...cls].sort(), ["axidps-fixh", "axidps-fixw"]);
+  assert.deepStrictEqual([...rootCls], ["axidps-fixh"]);
+  assert.deepStrictEqual(got, { clear: false, page: false, fixW: true, fixH: true });
+  // The body's new size goes to the page at once.
+  assert.ok(w.posted.some(p => p.m.type === "resize" && p.m.w === 420), JSON.stringify(w.posted));
+  w.fromPage({ axidps: 1, type: "frame", clear: false, page: false, fixW: false, fixH: false });
+  assert.deepStrictEqual([...cls], []);
+  assert.deepStrictEqual([...rootCls], []);
 });
 
 // The page answers hello at once, so "frame" can come while the document is still loading (say,
