@@ -128,8 +128,11 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   to 4; **More stats** lists stats the window has no column for, so the footer can total what
   the rows leave out), and **Compact title bar**, **Compact footer** and **Compact rows**, which follow
   Compact on Appearance until you change one here.
-- A plugin's window has **Title bar**, **See-through background** and **Grows**, and a link to the
-  plugin's page for what the plugin itself does.
+- A plugin's window has **Width** and **Height** (**Auto** fits the plugin's content, **Fixed**
+  takes a size you set; with a fixed height, what doesn't fit scrolls), **Title bar**,
+  **See-through background** and **Grows**, and a link to the plugin's page for what the plugin
+  itself does. If the plugin supports it, a window that lists players also has **Rows before
+  scroll** and **Compact rows**. Pop-ups keep their own size.
 
 ## Moving windows
 
