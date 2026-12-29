@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.20 — December 28, 2026
+
+Keeps AxiDPS's saved fight results in step with AxiBridge 3.37.1.
+
+## Fixed
+
+- **Sigils in AxiBridge.** Fights saved by AxiDPS now tell sigil hits apart from skills with the same name, such as Sigil of Fire and the engineer's Flame Blast. Update AxiBridge to 3.37.1 as well. (#222)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.19 — December 28, 2026
 
 Set the size of plugin windows, and find AxiDPS in the Windows Start menu.
