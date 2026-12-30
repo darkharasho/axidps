@@ -35,6 +35,8 @@ pub const SUMS_PUBLIC_KEY: [u8; 32] =
 /// Ed25519 signature in standard base64 (padded) on one line; surrounding whitespace is ignored.
 pub const SUMS_SIG: &str = "SHA256SUMS.sig";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
+/// How soon a failed check is tried again while the installed files need a repair.
+const REPAIR_RETRY: Duration = Duration::from_secs(10 * 60);
 const WAIT_RECHECK: Duration = Duration::from_secs(60);
 const STATUS_FILE: &str = "update-status.json";
 
@@ -176,6 +178,24 @@ pub fn pick_latest<'a>(
         .map(|(_, r)| r)
 }
 
+/// The release that repairs a damaged install of `current`: a newer one when updates are on
+/// (`auto`), else `current` itself.
+fn pick_repair<'a>(
+    rs: &'a [Release],
+    current: &str,
+    os: Os,
+    beta: bool,
+    auto: bool,
+) -> Option<&'a Release> {
+    if auto && let Some(newer) = pick_latest(rs, current, os, beta) {
+        return Some(newer);
+    }
+    let current = Version::parse(current).ok()?;
+    rs.iter()
+        .filter(|r| !r.draft && asset_for(r, os).is_some())
+        .find(|r| parse_tag(&r.tag).as_ref() == Some(&current))
+}
+
 /// `<hex>  <name>` or `<hex> *<name>` lines, hex lowercased.
 pub fn parse_sha256sums(text: &str) -> HashMap<String, String> {
     text.lines()
@@ -223,6 +243,14 @@ pub fn gear_lever_managed(appimage: &Path, home: &Path) -> bool {
 
 /// One check: the status, and the release to install when there is one.
 pub fn check(current: &str, os: Os, beta: bool, fetch: Fetch) -> (Status, Option<Release>) {
+    check_with(current, fetch, |rs| pick_latest(rs, current, os, beta))
+}
+
+fn check_with(
+    current: &str,
+    fetch: Fetch,
+    pick: impl for<'a> Fn(&'a [Release]) -> Option<&'a Release>,
+) -> (Status, Option<Release>) {
     let status = |latest, state| Status {
         current: current.to_owned(),
         latest,
@@ -238,7 +266,7 @@ pub fn check(current: &str, os: Os, beta: bool, fetch: Fetch) -> (Status, Option
             eprintln!("axidps: update check failed: {e}");
             (status(None, State::CheckFailed), None)
         }
-        Ok(rs) => match pick_latest(&rs, current, os, beta) {
+        Ok(rs) => match pick(&rs) {
             None => (status(None, State::UpToDate), None),
             Some(r) => {
                 let latest = r.tag.strip_prefix('v').unwrap_or(&r.tag).to_owned();
@@ -719,6 +747,9 @@ struct Plan {
     /// Pre-releases are offered too (see [`pick_latest`]).
     beta: bool,
     managed: bool,
+    /// The installed files are damaged: this version's own release is installed again too, also
+    /// with automatic updates off (see [`pick_repair`]).
+    repair: bool,
     /// The tag already downloaded and waiting.
     have: Option<String>,
     dir: PathBuf,
@@ -727,11 +758,17 @@ struct Plan {
 
 /// One background cycle: check, then (when allowed) download and verify.
 fn cycle(plan: &Plan, fetch: Fetch, download: Download) -> Msg {
-    let (mut status, release) = check(&plan.current, plan.os, plan.beta, fetch);
+    let (mut status, release) = if plan.repair {
+        check_with(&plan.current, fetch, |rs| {
+            pick_repair(rs, &plan.current, plan.os, plan.beta, plan.auto)
+        })
+    } else {
+        check(&plan.current, plan.os, plan.beta, fetch)
+    };
     let Some(release) = release else {
         return Msg::Status(status);
     };
-    if !plan.auto {
+    if !plan.auto && !plan.repair {
         return Msg::Status(status);
     }
     if !plan.can_apply {
@@ -848,6 +885,8 @@ pub struct Updater {
     apply_blocked: bool,
     /// A check the user asked for; the next `tick` starts it.
     check_requested: bool,
+    /// The installed files are damaged (see [`Updater::repair`]).
+    repair: bool,
     /// The DLL in the game folder (the one a running game has loaded) is this build's.
     dll_current: bool,
     /// The running game has another version's DLL loaded (see [`Status::restart_game`]).
@@ -878,6 +917,7 @@ impl Updater {
             next_wait: now,
             apply_blocked: false,
             check_requested: false,
+            repair: false,
             dll_current: false,
             restart_game: false,
         }
@@ -945,6 +985,30 @@ impl Updater {
         }
     }
 
+    /// The installed files are damaged: fetches this version's release again (or a newer one)
+    /// and installs it like an update, once the game is closed. Returns whether it will; not
+    /// after several repairs of this version that didn't help.
+    pub fn repair(&mut self) -> bool {
+        let may = self
+            .config
+            .as_deref()
+            .is_some_and(|c| crate::integrity::may_repair(c, &self.current));
+        if may {
+            self.repair = true;
+            // Set directly, not through `request_check`: a check that is running doesn't know
+            // about the repair, so another must follow it.
+            self.check_requested = true;
+        }
+        may
+    }
+
+    /// The installed files are the ones the installer brought.
+    pub fn intact(&self) {
+        if let Some(c) = &self.config {
+            crate::integrity::clear_repairs(c);
+        }
+    }
+
     fn set_status(&mut self, status: Status) {
         // Every status carries whether the game needs a restart, whatever made it.
         let status = Status {
@@ -986,6 +1050,7 @@ impl Updater {
                 .appimage
                 .as_deref()
                 .is_some_and(|a| gear_lever_managed(a, &crate::run::home())),
+            repair: self.repair,
             have: self.ready.as_ref().map(|r| r.tag.clone()),
             dir: download_dir(os, self.appimage.as_deref(), &config),
             sums_key: SUMS_PUBLIC_KEY,
@@ -1033,6 +1098,12 @@ impl Updater {
     fn receive(&mut self, now: Instant) {
         while let Ok(msg) = self.rx.try_recv() {
             self.in_flight = false;
+            if self.repair
+                && let Msg::Status(s) = &msg
+                && matches!(s.state, State::CheckFailed | State::VerifyFailed)
+            {
+                self.next_check = now + REPAIR_RETRY;
+            }
             match msg {
                 Msg::Idle => {}
                 // A failed check must not hide a file that is already waiting.
@@ -1114,6 +1185,14 @@ impl Updater {
             );
             self.drop_ready();
             self.set_status(with(self.status_now(), State::VerifyFailed));
+            return;
+        }
+        if self.repair
+            && let Some(c) = &self.config
+            && let Err(e) = crate::integrity::count_repair(c, &self.current)
+        {
+            eprintln!("axidps: not repairing, the attempt can't be saved: {e}");
+            self.apply_blocked = true;
             return;
         }
         self.set_status(with(self.status_now(), State::Applying));
@@ -1532,6 +1611,7 @@ mod tests {
             auto,
             beta: false,
             managed,
+            repair: false,
             have: None,
             dir: dir.into(),
             sums_key: test_key().verifying_key().to_bytes(),
@@ -1707,6 +1787,61 @@ mod tests {
         assert_eq!(ready.sha, sha_hex(b"bits"));
         p.have = Some("v0.2.0".into());
         assert!(matches!(cycle(&p, &fetch, &never), Msg::Idle));
+    }
+
+    #[test]
+    fn repair_fetches_the_installed_version_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sums = format!("{}  axidps.AppImage\n", sha_hex(b"bits"));
+        let fetch = signed_fetch(Some(sign_sums(&test_key(), sums.as_bytes())));
+        let dl = |_: &str, w: &mut dyn Write| w.write_all(b"bits").map_err(UpdateError::Io);
+        let mut p = plan(tmp.path(), true, false);
+        p.current = "0.2.0".into();
+        // Up to date and intact: nothing to do.
+        assert!(matches!(cycle(&p, &fetch, &never), Msg::Status(s) if s.state == State::UpToDate));
+        // Damaged: the same version again, also with automatic updates off.
+        p.repair = true;
+        for auto in [true, false] {
+            p.auto = auto;
+            let Msg::Ready(_, ready) = cycle(&p, &fetch, &dl) else {
+                panic!("expected Ready")
+            };
+            assert_eq!(ready.tag, "v0.2.0");
+        }
+        // A newer release repairs it too, but only when updates are on.
+        p.current = "0.1.9".into();
+        assert!(matches!(cycle(&p, &fetch, &never), Msg::Status(s) if s.state == State::UpToDate));
+        p.auto = true;
+        assert!(matches!(cycle(&p, &fetch, &dl), Msg::Ready(..)));
+    }
+
+    #[test]
+    fn repair_waits_for_the_game_counts_and_gives_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut sup = Supervisor::new(vec![]);
+        let now = Instant::now();
+        let applied = std::cell::Cell::new(0);
+        let apply = |_: Os, _: &Path, _: Option<&Path>| -> io::Result<()> {
+            applied.set(applied.get() + 1);
+            Err(io::Error::other("test: no exit"))
+        };
+        for n in 1..=3 {
+            let mut u = ready_updater(tmp.path(), b"genuine");
+            u.in_flight = true;
+            assert!(u.repair() && u.check_requested);
+            u.try_apply_with(now, &mut sup, Os::Linux, true, &no_apply);
+            u.try_apply_with(now, &mut sup, Os::Linux, false, &apply);
+            assert_eq!(applied.get(), n);
+        }
+        let mut u = ready_updater(tmp.path(), b"genuine");
+        assert!(!u.repair());
+        u.intact();
+        assert!(u.repair());
+        // A failed download is tried again soon, not in six hours.
+        u.drop_ready();
+        u.tx.send(Msg::Status(status(State::CheckFailed))).unwrap();
+        u.receive(now);
+        assert_eq!(u.next_check, now + REPAIR_RETRY);
     }
 
     #[test]

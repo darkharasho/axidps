@@ -39,6 +39,16 @@ The DLL is loaded, but for a minute it and the overlay haven't been connected, s
 in game. The notification and the tray status say so, and so does the log. The launcher keeps
 restarting the overlay; the lines around it in the log say why it stops.
 
+## AxiDPS is damaged
+
+An install that was cut short (the PC shut down, an antivirus stepped in) can leave files
+missing or damaged. On Windows AxiDPS checks its files each time it starts. If some are bad, a
+notification says so, the log names them (`installed file(s) missing or damaged`), and AxiDPS
+downloads its installer again and runs it when the game closes, also with automatic updates off.
+After three repairs that didn't help it says "AxiDPS couldn't repair itself": check that your
+antivirus isn't blocking AxiDPS, then run the installer from the
+[releases page](https://github.com/darkharasho/axidps/releases/latest) yourself.
+
 ## Windows say "Waiting for axidps core."
 
 The overlay is running but core isn't sending it anything. The title bars say "waiting for

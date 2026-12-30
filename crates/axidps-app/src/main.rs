@@ -15,6 +15,7 @@ mod gamedir;
 mod gw2path;
 mod health;
 mod instance;
+mod integrity;
 #[cfg(target_os = "linux")]
 mod kwin;
 mod layout;
