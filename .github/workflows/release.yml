@@ -314,6 +314,16 @@ jobs:
           )
           ./packaging/windows/sign.ps1 -Files $files
 
+      # After signing, which changes the files. The installer writes this list first and the
+      # launcher checks the install against it (crates/axidps-app/src/integrity.rs).
+      - name: List the installed files
+        shell: bash
+        working-directory: stage
+        run: |
+          find . -type f ! -name files.sha256 -printf '%P\0' | sort -z | xargs -0 sha256sum > ../files.sha256
+          mv ../files.sha256 files.sha256
+          grep -q 'overlay/axidps-overlay.exe$' files.sha256
+
       # makensis is not part of the runner image, so install it. SIGN_PS1 makes it sign the
       # uninstaller as it is built (!uninstfinalize, NSIS >= 3.08), which needs the secrets here.
       - name: Build the installer
@@ -361,6 +371,11 @@ jobs:
             Write-Host "$($f.Name): $($sig.Status)"
             if ($sig.Status -ne 'Valid') { Write-Error "$($f.Name) is not validly signed"; exit 1 }
           }
+
+      # A list that doesn't match would make every install repair itself.
+      - name: Verify the installed files match their list
+        shell: bash
+        run: cd "$RUNNER_TEMP/axidps-install-check" && sha256sum --quiet -c files.sha256
 
       - name: Upload the installer
         shell: bash

@@ -571,6 +571,15 @@ pub fn run(
         },
     ]);
     let mut updater = Updater::new(Instant::now());
+    // Windows only: an AppImage is one file, replaced whole.
+    let mut files = (cfg!(windows))
+        .then(|| {
+            layout
+                .core
+                .parent()
+                .map(crate::integrity::check_in_background)
+        })
+        .flatten();
     #[cfg(windows)]
     let mut tray = crate::tray::Tray::new();
     let mut health = crate::health::Health::default();
@@ -615,6 +624,16 @@ pub fn run(
                 Some(crate::tray::TrayCmd::Quit) => stop.store(true, Ordering::SeqCst),
                 None => {}
             }
+        }
+        if let Some(found) = files.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            files = None;
+            let notice = files_checked(&found, &mut updater);
+            #[cfg(windows)]
+            if let Some((title, text)) = notice {
+                tray.notify(title, text);
+            }
+            #[cfg(not(windows))]
+            let _ = notice;
         }
         let now = Instant::now();
         if now >= next_check {
@@ -718,6 +737,47 @@ pub fn run(
     }
     supervisor.shutdown();
     Ok(())
+}
+
+/// Acts on the check of the installed files: damage makes the updater install them again.
+/// Returns the notification (title, text) for the player, if there is something to say.
+fn files_checked(
+    found: &crate::integrity::Check,
+    updater: &mut Updater,
+) -> Option<(&'static str, &'static str)> {
+    use crate::integrity::Check;
+    let bad = match found {
+        Check::Unknown => return None,
+        Check::Intact => {
+            updater.intact();
+            return None;
+        }
+        Check::Damaged(bad) => bad,
+    };
+    let repairing = updater.repair();
+    let some = &bad[..bad.len().min(5)];
+    eprintln!(
+        "axidps: {} installed file(s) missing or damaged ({}{}); {}",
+        bad.len(),
+        some.join(", "),
+        if bad.len() > some.len() { ", ..." } else { "" },
+        if repairing {
+            "installing them again once the game is closed"
+        } else {
+            "installing them again didn't help, so not trying again"
+        }
+    );
+    Some(if repairing {
+        (
+            "AxiDPS is damaged",
+            "Some of its files are missing or damaged. AxiDPS downloads them again and repairs itself when Guild Wars 2 closes.",
+        )
+    } else {
+        (
+            "AxiDPS couldn't repair itself",
+            "Some of its files are still missing or damaged. Check that your antivirus isn't blocking AxiDPS, then run its installer again.",
+        )
+    })
 }
 
 /// Does what waits for the game to be closed before the launcher quits with it: the game

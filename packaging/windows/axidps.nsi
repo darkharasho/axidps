@@ -115,6 +115,7 @@ SetCompressor /SOLID lzma
     Delete "$INSTDIR\axidps-core.exe"
     Delete "$INSTDIR\uninstall.exe"
     Delete "$INSTDIR\install-game.txt"
+    Delete "$INSTDIR\files.sha256"
     ${If} ${FileExists} "$INSTDIR\overlay\axidps-overlay.exe"
       RMDir /r "$INSTDIR\overlay"
     ${EndIf}
@@ -203,12 +204,19 @@ Section "Install"
   ${EndIf}
   !insertmacro StopApp
 
+  ; First the list of what this version installs (release.yml makes it; a local build has none):
+  ; if anything below is cut short, the launcher sees files that don't match it and repairs the
+  ; install (crates/axidps-app/src/integrity.rs).
+  SetOutPath "$INSTDIR"
+  Delete "$INSTDIR\files.sha256"
+  File /nonfatal "${STAGE}\files.sha256"
+
   ; drop stale Servo/page files from earlier versions (only from a folder that holds our overlay)
   ${If} ${FileExists} "$INSTDIR\overlay\axidps-overlay.exe"
     RMDir /r "$INSTDIR\overlay"
   ${EndIf}
   SetOutPath "$INSTDIR"
-  File /r "${STAGE}\*"
+  File /r /x files.sha256 "${STAGE}\*"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "Software\axidps" "InstallDir" "$INSTDIR"
