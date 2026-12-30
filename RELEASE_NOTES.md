@@ -3,6 +3,18 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.21 — December 30, 2026
+
+AxiDPS on Windows can now repair itself when an update doesn't finish.
+
+## Fixed
+
+- **Repairs itself after a broken update (Windows).** If an update was cut short, for example because the PC shut down, some of AxiDPS's files could be left damaged and the overlay might never come up. AxiDPS now checks its files each time it starts. If any are missing or damaged, it tells you, downloads them again and repairs itself when you close the game. This works from this version on. If your overlay is broken now, download and run the installer once. (#223)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.20 — December 28, 2026
 
 Keeps AxiDPS's saved fight results in step with AxiBridge 3.37.1.
