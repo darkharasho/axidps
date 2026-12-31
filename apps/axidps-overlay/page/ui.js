@@ -5969,7 +5969,9 @@ function flashRow(w) {
   const el = all.find(x => x.getClientRects().length > 0);
   if (!el) {
     // Under a closed disclosure (Advanced): open it, then light the row.
-    const adv = all.map(x => x.closest(".advbody")).find(Boolean), d = adv && adv.previousElementSibling;
+    // (A window page's rows aren't in the page at all until its Advanced opens.)
+    const adv = all.map(x => x.closest(".advbody")).find(Boolean);
+    const d = adv ? adv.previousElementSibling : all.length ? null : w.body.querySelector('section.on [data-gdisc^="adv:"]');
     if (d && d.dataset.gdisc && !w.disc[d.dataset.gdisc]) { w.disc[d.dataset.gdisc] = true; w.flash = f; renderAll(); flashRow(w); }
     return;
   }
