@@ -20,6 +20,7 @@ const axidpsWinOpts = (() => {
     share: v => v === true ? true : undefined, // damage with its % share of the rows counted (tables with Dmg)
     up: v => v === true ? true : undefined, // rows grow up: the window keeps its bottom edge in place
     wvw: v => typeof v === "boolean" ? v : undefined, // Only in WvW (inWvw); false switches off a plugin window's manifest default
+    counts: v => v === "players" || v === "all" ? v : undefined, // what it counts in WvW (counts.js); absent: as Combat & logs
     rows: v => Number.isFinite(v) ? Math.max(1, Math.min(MAX_ROWS, Math.round(v))) : undefined, // rows before scroll (built-in tables, plugin windows with rows)
     h: v => Number.isFinite(v) ? Math.max(MIN_H, Math.min(MAX_H, Math.round(v))) : undefined, // fixed height, px (Fights, plugin windows)
     footKeys: v => Array.isArray(v) ? v.filter(x => typeof x === "string").slice(0, 6) : undefined,
