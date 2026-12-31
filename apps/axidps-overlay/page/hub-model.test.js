@@ -1142,3 +1142,9 @@ test("lineUpTargets: every widthable window but Fights, plugins included", () =>
     { key: "darkharasho.conditions/conditions-1", id: "p3", widthable: true }, { key: "timeline", id: "timeline", widthable: false },
   ]), ["meter", "darkharasho.conditions/conditions-1"]);
 });
+
+test("settings search finds what a window counts in WvW", () => {
+  const all = H.searchEntries({windows: [{id: "meter", name: "Meter", note: "Damage", sets: ["counts"]}]});
+  for (const q of ["counts", "guards", "siege gates"])
+    assert.ok(H.searchSettings(q, all).some(e => e.label === "Counts" && e.page === "win:meter" && e.anchor === "counts"), q);
+});

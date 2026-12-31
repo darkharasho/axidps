@@ -1237,3 +1237,9 @@ test("total row adds up mitigation from old saves", () => {
   const r = computeRows(spec, { players: [{ name: "a", blocked: 2, evaded: 1 }, { name: "b", invulned: 4 }], seconds: 1, live: true }, String, 10);
   assert.strictEqual(statValue(r.rows[0].p, "mitigated", 1, true), 7);
 });
+
+test("an editable copy counts what its window did", () => {
+  const saved = {win: {meter: {counts: "all"}}};
+  C.copyState(saved, "meter", "c2", {cfg: false});
+  assert.strictEqual(saved.win.c2.counts, "all");
+});

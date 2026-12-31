@@ -19,6 +19,7 @@ pub mod live;
 pub mod live_condi;
 pub mod log_view;
 mod masters;
+pub mod meters;
 pub mod names;
 pub mod npc_names;
 pub mod output;

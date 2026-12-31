@@ -15,6 +15,7 @@ use axidps_core::assemble::{CondiReport, build_log_report};
 use axidps_core::combat_feed::{self, CombatFeed};
 use axidps_core::condi::Verdict;
 use axidps_core::live::{self, LiveStats, LiveWriter};
+use axidps_core::meters::{Meters, Want};
 use axidps_core::output::{resolve_log_dir, write_fight};
 use axidps_core::past_fights::{self, PastFights};
 use axidps_core::position::Positions;
@@ -219,6 +220,8 @@ fn condi_line(r: &CondiReport) -> String {
 /// The live stats feed and where it goes.
 struct Live {
     stats: LiveStats,
+    /// Extra meters for windows that count something else in WvW.
+    meters: Meters,
     around: Around,
     squad: Squad,
     /// Squad mates' positions, while a `position` plugin that may see the squad runs.
@@ -651,6 +654,7 @@ impl App {
         if let Some(l) = self.live.as_mut() {
             l.stats.after_step(&self.processor, &s, outcome.as_ref());
             frozen = l.stats.take_frozen();
+            l.meters.after_step(&s);
             // Who fought, by team: before `around` moves on to the next fight or map.
             if let (Some(v), Some(FightOutcome::Ended { registry, .. })) = (&mut frozen, &outcome) {
                 v.set_around(l.around.fight_record(&self.processor, registry));
@@ -829,6 +833,11 @@ impl App {
                         .set_min_enemies(rules::min_enemies_from_ui_json(&v));
                     self.processor
                         .set_enemy_gap_ms(rules::enemy_gap_ms_from_ui_json(&v));
+                    l.meters.set_want(Want::from_ui_json(&v));
+                    l.meters.set_rules(
+                        rules::regroup_ms_from_ui_json(&v),
+                        rules::enemy_gap_ms_from_ui_json(&v),
+                    );
                     self.processor
                         .set_log_modes(rules::log_modes_from_ui_json(&v));
                     self.mode_folders = rules::mode_folders_from_ui_json(&v);
@@ -897,6 +906,8 @@ impl App {
             }
         }
         l.past.poll(l.stats.state() == live::LiveState::Fight);
+        l.meters
+            .sync(l.stats.counting(), &self.processor, &l.stats);
         let wrote = live::write_feed(
             &mut l.writer,
             &mut l.stats,
@@ -910,6 +921,7 @@ impl App {
                 log_dir: Some(&self.dir),
             },
             Some(&mut l.past),
+            Some(&mut l.meters),
             &self.processor,
             now,
             now_unix_ms(),
@@ -1228,6 +1240,7 @@ fn main() -> ExitCode {
         app.processor.set_counting(live::Counting::SETTINGS_DEFAULT);
         app.live = Some(Live {
             stats,
+            meters: Meters::new(),
             around: Around::new(),
             squad: Squad::new(),
             positions: Positions::new(),

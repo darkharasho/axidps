@@ -229,6 +229,7 @@ impl Rings {
         if let Some(l) = s.app.live.as_mut() {
             l.past.set_session_start(since_ms);
             l.stats.clear();
+            l.meters.clear();
             l.around.clear();
             l.squad.clear();
             l.positions.clear();

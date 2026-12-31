@@ -166,3 +166,8 @@ test("ui.js declares each top-level function once (a second one silently replace
   const dup = names.filter((n, i) => names.indexOf(n) !== i);
   assert.deepStrictEqual(dup, []);
 });
+
+test("what a window counts in WvW survives a restart; only the known choices are kept", () => {
+  assert.deepStrictEqual(W.normalize({a: {counts: "players"}, b: {counts: "all"}, c: {counts: "x"}, d: {counts: true}, e: {counts: ""}}),
+    {a: {counts: "players"}, b: {counts: "all"}});
+});

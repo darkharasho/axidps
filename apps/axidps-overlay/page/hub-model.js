@@ -664,6 +664,7 @@ const axidpsHub = (() => {
   // The settings each window has on its own page (searchEntries' windows[].sets): label, anchor, words.
   const WINDOW_SETTINGS = {
     wvw: ["Only in WvW", "wvw", "world vs world borderlands eternal armistice bastion hide pve map"],
+    counts: ["Counts", "counts", "counts siege gates walls guards npc players only everything"],
     width: ["Width", "width", "size wider narrower resize fixed"],
     height: ["Height", "height", "size taller shorter resize fixed"],
     rows: ["Rows before scroll", "rows", "rows players scroll max maximum limit how many height taller shorter"],

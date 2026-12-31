@@ -320,6 +320,8 @@ function plugSettingClick(e) {
 }
 // Holds the last fight up until a new one has numbers (hold.js).
 const hold = axidpsHold.create();
+// The extra meters core runs for windows that count something else in WvW (counts.js).
+const counts = axidpsCounts.create();
 const ui = {
   live: null,          // core's live feed
   popShown: {},        // plugin pop-ups their plugin showed (window.show), by window key
@@ -374,7 +376,8 @@ let saved = {v: 1, pos: {}, open: {}, cfg: {}, theme: "midnight", opacity: 0.94,
 // {head, foot, rows} (each true/false; absent: Settings' Compact windows), bar: false (no title
 // bar), clear: true (see-through), share: true (Dmg cells add their % share of the players counted),
 // up: true (rows grow up: the bottom edge stays put, posOf), wvw: true/false (Only in WvW: hidden on
-// other maps, wvwHidden; false only against a plugin window's manifest default), h: px (a fixed height: Fights)}}. Only
+// other maps, wvwHidden; false only against a plugin window's manifest default), counts:
+// "players"/"all" (what it counts in WvW, counts.js; absent: as Combat & logs), h: px (a fixed height: Fights)}}. Only
 // what differs from the defaults is kept. Every option needs an entry in winopts.js too, or restore
 // drops it.
 const winSet = w => (w && saved.win && saved.win[w.key]) || {};
@@ -909,6 +912,7 @@ function renderAll() {
   syncNames();
   layoutGroups();
   applyCap();
+  syncMeters();
   document.body.classList.toggle("editing", ui.editing);
   document.body.classList.toggle("compact", !!saved.compact);
   document.body.classList.toggle("notitle", saved.titles === false);
@@ -1681,7 +1685,7 @@ addEventListener("wheel", e => {
 // ---- player tables (meter, support, defense) -----------------------------------------------
 
 // The feed with Clear fight marked, for the kit's texts.
-const statusView = () => ui.live && Object.assign({}, ui.live, {cleared: ui.cleared});
+const statusView = w => ui.live && Object.assign({}, feedOf(w), {cleared: clearedOf(w)});
 // Where the fight state shows (Options): a light and the fight time at the right of the footer
 // (green in combat, red out of it, grey with no core or after Clear fight), or the old text in
 // the title bar. A window without a footer (a big number) keeps the text.
@@ -1704,7 +1708,7 @@ function showsFightState(w) {
   return pick.k === w.key;
 }
 function fightState(w) {
-  const s = axidpsKit.fightStatus(statusView());
+  const s = axidpsKit.fightStatus(statusView(w));
   const shown = showsFightState(w);
   const foot = shown && saved.fightAt !== "title" && mainFoot(w);
   let fst = w.body.querySelector(".foot > .fst");
@@ -1716,7 +1720,7 @@ function fightState(w) {
       fst.innerHTML = `<em></em><i></i>`;
       foot.classList.add("hasfst");
     }
-    const live = statusView(), time = live && !live.cleared && live.state !== "idle"
+    const live = statusView(w), time = live && !live.cleared && live.state !== "idle"
       ? axidpsKit.clock(live.fight && live.fight.duration_ms) : "";
     const cls = "fst " + (s.live ? "live" : s.past ? "past" : live && !live.cleared ? "idle" : "none");
     if (fst.className !== cls) fst.className = cls;
@@ -1758,10 +1762,30 @@ function fitWidth(w) {
     if (w.def.render) w.def.render(w);
   }
 }
-function players() {
-  return ui.live && !ui.cleared ? (ui.live.players || []) : [];
+// Counts: a window of player rows over the current fight can count something else in WvW than Combat
+// & logs says. Charts can't: they draw from the history every window shares.
+const canCount = w => !!w && !!(w.def.table || (w.def.custom && w.def.spec.span === "fight" && w.def.spec.look !== "chart"));
+const countsOf = w => canCount(w) && winSet(w).counts || "";
+const countOpts = m => ({same: axidpsCounts.sameAs(m, coreOpt("wvw_gadgets"), coreOpt("wvw_npcs")), inWvw: ui.inWvw, cleared: ui.cleared});
+// The feed window `w` draws, and whether Clear fight holds it empty. No window: the ordinary ones.
+// (While the intro draws its copies of the windows, its made-up feed is all there is.)
+function feedOf(w) { const m = ui.introFeed ? "" : countsOf(w); return counts.view(m, ui.live, countOpts(m)); }
+function clearedOf(w) { const m = ui.introFeed ? "" : countsOf(w); return counts.cleared(m, ui.live, countOpts(m)); }
+// The extra meters the open windows need (saved.meters, read by core from ui.json). A window only
+// hidden for now (the world map, Only in WvW, PvP) still counts, so its numbers aren't lost.
+function syncMeters() {
+  if (ui.intro) return;
+  const open = wins.filter(isOpen).map(countsOf);
+  const want = axidpsCounts.MODES.map(([m]) => m).filter(m => m && open.includes(m));
+  if (want.join() === (saved.meters || []).join()) return;
+  if (want.length) saved.meters = want; else delete saved.meters;
+  save();
 }
-function emptyText() { return axidpsKit.emptyText(statusView()); }
+function players(w) {
+  const d = feedOf(w);
+  return d && !clearedOf(w) ? (d.players || []) : [];
+}
+function emptyText(w) { return axidpsKit.emptyText(statusView(w)); }
 
 const int = n => String(n || 0);
 // The footer's totals over `ps`: the window's own text (fallback) until its parts are picked in the
@@ -1778,12 +1802,13 @@ function footText(w, ps, valueOf, fallback) {
 function blankRows(w, n, page, cells) {
   if (!fullOn(w) || n >= page) return "";
   let out = "";
-  for (let i = n; i < page; i++) out += `<tr class="blank"><td colspan="${cells}">${i === 0 ? esc(emptyText()) : "&nbsp;"}</td></tr>`;
+  for (let i = n; i < page; i++) out += `<tr class="blank"><td colspan="${cells}">${i === 0 ? esc(emptyText(w)) : "&nbsp;"}</td></tr>`;
   return out;
 }
 function clearFight() {
   ui.cleared = true;
   hold.drop();
+  counts.clear();
   spanHistory.clear(); chartGen++;
   for (const x of wins) x.offset = 0;
   renderAll();
@@ -2045,7 +2070,7 @@ function tableWindow(def) {
       const c = w.cfg;
       const k = c.sortKey === "name" || cols.some(x => x.k === c.sortKey) ? c.sortKey : cols[0].k;
       fightState(w);
-      let ps = def.rows ? def.rows(players()) : players();
+      let ps = def.rows ? def.rows(players(w)) : players(w);
       const me = ps.find(p => p.me);
       if (c.groupOnly && me) ps = ps.filter(p => p.group === me.group);
       ps = ps.slice().sort((a, b) => {
@@ -2070,7 +2095,7 @@ function tableWindow(def) {
       }).join("") + blankRows(w, shown.length, rows, cols.length + (rk ? 2 : 1));
       const empty = w.body.querySelector(".empty");
       empty.style.display = shown.length || fullOn(w) ? "none" : "block";
-      empty.textContent = emptyText();
+      empty.textContent = emptyText(w);
       w.body.querySelector(".sum").textContent = ps.length ? footText(w, ps, (p, key) => axidpsCustom.statValue(p, key, 0, true), () => def.sum(ps, cols)) : "";
       w.body.querySelector(".scroll").textContent = ps.length > rows
         ? `${w.offset + 1}-${Math.min(ps.length, w.offset + rows)} of ${ps.length} (wheel)` : "";
@@ -2537,6 +2562,7 @@ function showFight(id) {
   ui.pastSeen = false;
   // Clear fight hid the last fight; picking one shows what was picked.
   ui.cleared = false;
+  counts.show();
   saveNow();
   renderAll();
 }
@@ -2984,10 +3010,10 @@ const statHead = s => axidpsCustom.headText(s);
 const statTip = s => STATS[s.key].tip + (s.as === "share" ? " (% of everyone shown)" :
   s.as === "per_s" && !STATS[s.key].rate ? " per second" : "");
 // The numbers a spec's span covers: the live feed (fight), else the history; nothing after Clear fight.
-function customView(spec) {
+function customView(spec, w) {
   if (spec.span === "fight" || viewingPast()) {
-    const f = ui.live && ui.live.fight;
-    return {players: players(), seconds: f ? (Number(f.duration_ms) || 0) / 1000 : 0, live: true};
+    const d = feedOf(w), f = d && d.fight;
+    return {players: players(w), seconds: f ? (Number(f.duration_ms) || 0) / 1000 : 0, live: true};
   }
   if (ui.cleared) return NO_VIEW;
   return spanHistory.view(spec.span) || NO_VIEW;
@@ -3142,13 +3168,13 @@ function renderCustom(w) {
   const rk = rankOn(w);
   fightState(w);
   if (spec.look === "chart") return drawChart(w, spec);
-  const view = customView(spec);
+  const view = customView(spec, w);
   if (spec.look === "number") {
     const s = spec.stats[0];
     const any = axidpsCustom.filterWho(view.players, spec.who).length > 0;
     const {rows} = axidpsCustom.computeRows(Object.assign({}, spec, {rows: "total"}), view, fmt, 0);
     w.body.querySelector(".big b").textContent = any ? customText(s, rows[0].values[0], null, rows[0].p, view, rows[0].shares && rows[0].shares[0]) : "–";
-    w.body.querySelector(".big small").textContent = any ? `${STATS[s.key].name} · ${spanText(spec.span)}` : emptyText();
+    w.body.querySelector(".big small").textContent = any ? `${STATS[s.key].name} · ${spanText(spec.span)}` : emptyText(w);
     return;
   }
   // limit: how many rows show at once; else Settings' Rows shown. The rest by wheel.
@@ -3169,7 +3195,7 @@ function renderCustom(w) {
   if (spec.look === "bars") {
     const s = spec.stats[0];
     let blanks = "";
-    if (fullOn(w)) for (let i = shown.length; i < page; i++) blanks += `<div class="bl blank">${i === 0 ? esc(emptyText()) : "&nbsp;"}</div>`;
+    if (fullOn(w)) for (let i = shown.length; i < page; i++) blanks += `<div class="bl blank">${i === 0 ? esc(emptyText(w)) : "&nbsp;"}</div>`;
     w.body.querySelector(".cbars").innerHTML = shown.map((r, i) => {
       // Whole row paints the strip; Full (Behind name) and Line paint the name, as in tables.
       const p = r.p, col = profCol(p.prof);
@@ -3212,7 +3238,7 @@ function renderCustom(w) {
   }
   const empty = w.body.querySelector(".empty");
   empty.style.display = shown.length || fullOn(w) ? "none" : "block";
-  empty.textContent = emptyText();
+  empty.textContent = emptyText(w);
   const who = spec.rows === "boons" ? [] : axidpsCustom.filterWho(view.players, spec.who);
   w.body.querySelector(".sum").textContent = !rows.length ? "" : spec.rows === "boons" ? footer
     : footText(w, who, (p, k) => axidpsCustom.statValue(p, k, view.seconds, !!view.live), () => footer);
@@ -4598,6 +4624,11 @@ function displayParts(x) {
         ui.footMore ? "only this window's stats" : "totals for stats the window doesn't show", false) : "") +
       (pick ? chip('data-fk=""', "Usual", false, "back to its usual totals", false) : "") + `</div></div>`;
   }
+  if (canCount(x)) {
+    const cur = countsOf(x);
+    out.adv = `<div class="opt" data-anchor="counts"><div>Counts<small>WvW damage to siege, gates, walls, guards and NPCs. Hits on your squad always count.</small></div>` +
+      `<div class="seg">${axidpsCounts.MODES.map(([m, t]) => `<button data-counts="${m}"${m === cur ? ' class="on"' : ""}>${esc(t)}</button>`).join("")}</div></div>` + out.adv;
+  }
   const c = compactOf(x), own = !!winSet(x).compact;
   const parts = COMPACT_PARTS.filter(([k]) => k === "head" || (k === "foot" ? hasFoot : !x.def.plugin || pluginRows(x)));
   // Compact, part by part: toggles, as Compact on Appearance until one is changed here.
@@ -5890,7 +5921,7 @@ function hubFindEntries(w) {
     windows: windowItems().map(i => {
       const x = winById(i.id);
       return {id: i.id, name: i.name, note: i.note,
-        sets: x ? ["wvw", widthable(x) && "width", heightable(x) && "height", growable(x) && "grow", (x.def.table || pluginRows(x)) && "rows", (lookable(x) || sizedPlugin(x)) && "look",
+        sets: x ? ["wvw", canCount(x) && "counts", widthable(x) && "width", heightable(x) && "height", growable(x) && "grow", (x.def.table || pluginRows(x)) && "rows", (lookable(x) || sizedPlugin(x)) && "look",
           x.def.custom && x.def.spec.look === "table" && hasPcts(x.def.spec) && "pcts", colTable(x) && "columns"].filter(Boolean) : []};
     }),
     ownKeys: hm.groups[0] ? hm.groups[0].rows : [],
@@ -5938,7 +5969,9 @@ function flashRow(w) {
   const el = all.find(x => x.getClientRects().length > 0);
   if (!el) {
     // Under a closed disclosure (Advanced): open it, then light the row.
-    const adv = all.map(x => x.closest(".advbody")).find(Boolean), d = adv && adv.previousElementSibling;
+    // (A window page's rows aren't in the page at all until its Advanced opens.)
+    const adv = all.map(x => x.closest(".advbody")).find(Boolean);
+    const d = adv ? adv.previousElementSibling : all.length ? null : w.body.querySelector('section.on [data-gdisc^="adv:"]');
     if (d && d.dataset.gdisc && !w.disc[d.dataset.gdisc]) { w.disc[d.dataset.gdisc] = true; w.flash = f; renderAll(); flashRow(w); }
     return;
   }
@@ -6491,6 +6524,8 @@ const hub = defineWindow({
       if (!x) return;
       if (t.closest("[data-wdtext]")) { startText(WD_TEXT + x.key); return; }
       if (t.closest("[data-httext]")) { startText(HT_TEXT + x.key); return; }
+      const ct = t.closest("[data-counts]");
+      if (ct) { setWin(x, {counts: ct.dataset.counts || undefined}); return; }
       const ws = t.closest("[data-ws]");
       if (ws) {
         const k = ws.dataset.ws;
@@ -7037,7 +7072,7 @@ function ownKeyText(fullId, fallback) {
 // and still lands on another moves beside it (as on opening it).
 function introCopies(tour) {
   const keep = {live: ui.live, cleared: ui.cleared}, closed = tour.map(w => w.el.classList.contains("closed"));
-  ui.live = axidpsIntro.feed(); ui.cleared = false;
+  ui.live = axidpsIntro.feed(); ui.cleared = false; ui.introFeed = true;
   try {
     for (const w of tour) {
       w.el.classList.remove("closed");
@@ -7060,7 +7095,7 @@ function introCopies(tour) {
     });
   } finally {
     tour.forEach((w, i) => { if (closed[i]) w.el.classList.add("closed"); w.drawn = undefined; });
-    ui.live = keep.live; ui.cleared = keep.cleared;
+    ui.live = keep.live; ui.cleared = keep.cleared; ui.introFeed = false;
   }
 }
 function startIntro() {
@@ -7222,8 +7257,12 @@ window.axidps = {
   update(feed) {
     // Where core saves the .zevtc logs right now (the Logs page shows it and Open folder opens it).
     if (feed && typeof feed.log_dir === "string") ui.logDirCore = feed.log_dir;
+    // The extra meters go to the windows that asked for them, not to plugins or the history.
+    const meters = feed && feed.meters;
+    if (meters) delete feed.meters;
     // The last fight stays up until a new one has numbers of its own (hold.js).
     const d = hold.view(feed);
+    counts.update(meters, d);
     // A past fight (the fight picker) is shown in every window but is not part of the history.
     const past = !!(d && d.past != null), was = ui.live && ui.live.past != null ? ui.live.past : null;
     const fightStart = !past && d && d.state === "fight" && !(ui.live && was == null && ui.live.state === "fight");
@@ -7255,6 +7294,8 @@ window.axidps = {
         dev: s.dev === true, devtools: s.devtools === true, storeAutoUpdate: s.storeAutoUpdate !== false,
         // Kept so core's combat feed doesn't blink off; plugin-host syncs it as plugins load.
         combat_feed: s.combat_feed === true, position_feed: s.position_feed === true,
+        // Kept so core's extra meters don't restart; syncMeters follows the open windows.
+        meters: Array.isArray(s.meters) ? axidpsCounts.MODES.map(([m]) => m).filter(m => m && s.meters.includes(m)) : [],
         merge: s.merge === true, groups: Array.isArray(s.groups) ? s.groups : [],
         snapGap: Number.isFinite(s.snapGap) ? s.snapGap : 6, fightAt: s.fightAt === "title" ? "title" : "foot",
         titles: s.titles !== false, titleSize: axidpsText.size(s.titleSize),
