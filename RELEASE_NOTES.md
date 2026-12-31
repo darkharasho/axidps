@@ -3,6 +3,22 @@
 Each stable release needs a section here: the release workflow uses it as the release notes and
 posts it to Discord. Pre-releases may have one; without it they get a placeholder.
 
+Version v1.7.22 — December 30, 2026
+
+Each window can now choose whether siege, gates, walls, guards and NPCs count in WvW.
+
+## New
+
+- **Choose what a window counts in WvW.** Open a window's page in the hub and look under **Advanced** for **Counts**. **Same as Combat & logs** is how it has always worked, **Players only** leaves out siege and guards, and **Everything** includes siege, gates, walls, guards and NPCs. To have both at once, make an editable copy of Meter and set the copy to Everything: your usual Meter stays players only, and the copy shows who is helping with a tower or a keep lord. It works for mitigation windows too. Saved logs still follow Combat & logs. (#224)
+
+## Fixed
+
+- **Settings search opens Advanced.** Searching for a setting under Advanced on a window's page now opens that section and takes you to it. (#224)
+
+## Get it
+
+AxiDPS updates itself. You can also install it from **AxiOM**, or download it from https://dps.axi.link.
+
 Version v1.7.21 — December 30, 2026
 
 AxiDPS on Windows can now repair itself when an update doesn't finish.
