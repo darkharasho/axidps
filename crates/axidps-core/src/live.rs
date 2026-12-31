@@ -829,6 +829,11 @@ impl LiveStats {
         self.counting = c;
     }
 
+    /// What is counted (the hub's settings, or an extra meter's own).
+    pub fn counting(&self) -> Counting {
+        self.counting
+    }
+
     /// The meter leaves `ev` out: a strike or condition tick on a critter, or on a WvW gadget or
     /// NPC that is switched off.
     fn skips(&self, reg: &Registry, ev: &Event) -> bool {
@@ -3120,8 +3125,8 @@ impl Extras<'_> {
 }
 
 /// Write the live feed: the stats snapshot (with `past`'s fight list, and its fight in place of
-/// the live numbers, in `around` too, while one is picked) plus `around`, `squad`, `logs` and
-/// `positions`, when
+/// the live numbers, in `around` too, while one is picked) plus `around`, `squad`, `logs`,
+/// `positions` and the extra `meters` that run, when
 /// any changed and a write is due (`last` ignores the interval, for a final write on exit).
 /// `Ok(true)` if it wrote.
 #[allow(clippy::too_many_arguments)]
@@ -3130,6 +3135,7 @@ pub fn write_feed(
     stats: &mut LiveStats,
     extras: &Extras,
     past: Option<&mut crate::past_fights::PastFights>,
+    meters: Option<&mut crate::meters::Meters>,
     p: &Processor,
     now: Instant,
     unix_ms: u64,
@@ -3138,7 +3144,8 @@ pub fn write_feed(
     let generation = stats
         .generation()
         .wrapping_add(extras.generation())
-        .wrapping_add(past.as_ref().map_or(0, |f| f.generation()));
+        .wrapping_add(past.as_ref().map_or(0, |f| f.generation()))
+        .wrapping_add(meters.as_ref().map_or(0, |m| m.generation()));
     let due = if last {
         writer.changed(generation)
     } else {
@@ -3164,6 +3171,9 @@ pub fn write_feed(
         o.insert("wvw".to_owned(), extras.wvw.value(p));
         if let Some(d) = extras.log_dir {
             o.insert("log_dir".to_owned(), Value::from(d.to_string_lossy()));
+        }
+        if let Some(m) = meters.and_then(|m| m.value()) {
+            o.insert("meters".to_owned(), m);
         }
     }
     writer.write(now, generation, &json)?;
@@ -6293,7 +6303,7 @@ mod tests {
         let mut w = LiveWriter::new(path.clone());
         let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
         feed_step(&mut p, &mut l, &mut a, add_player(5));
-        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, Instant::now(), 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, None, &p, Instant::now(), 0, false).unwrap());
         let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert!(v["around"]["players"].is_array());
@@ -6320,7 +6330,7 @@ mod tests {
         let t0 = Instant::now();
         let mut feed = |past: &mut PastFights, l: &mut LiveStats, s: u64| -> Value {
             let now = t0 + Duration::from_secs(s);
-            assert!(write_feed(&mut w, l, &extras(&a), Some(past), &p, now, 0, false).unwrap());
+            assert!(write_feed(&mut w, l, &extras(&a), Some(past), None, &p, now, 0, false).unwrap());
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
         };
         let fought = |v: &Value| {
@@ -6344,10 +6354,10 @@ mod tests {
         let t0 = Instant::now();
         let (one, two) = (Path::new("/logs/one"), Path::new("/logs/two"));
         let ex = |d: &'static Path| Extras { log_dir: Some(d), ..extras(&a) };
-        assert!(write_feed(&mut w, &mut l, &ex(one), None, &p, t0, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &ex(one), None, None, &p, t0, 0, false).unwrap());
         let later = t0 + Duration::from_secs(5);
-        assert!(!write_feed(&mut w, &mut l, &ex(one), None, &p, later, 0, false).unwrap());
-        assert!(write_feed(&mut w, &mut l, &ex(two), None, &p, later, 0, false).unwrap());
+        assert!(!write_feed(&mut w, &mut l, &ex(one), None, None, &p, later, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &ex(two), None, None, &p, later, 0, false).unwrap());
         let v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(v["log_dir"], "/logs/two");
@@ -6359,16 +6369,16 @@ mod tests {
         let mut w = LiveWriter::new(path.clone());
         let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
         let t0 = Instant::now();
-        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, t0, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, None, &p, t0, 0, false).unwrap());
         let later = t0 + Duration::from_millis(600);
-        assert!(!write_feed(&mut w, &mut l, &extras(&a), None, &p, later, 0, false).unwrap());
+        assert!(!write_feed(&mut w, &mut l, &extras(&a), None, None, &p, later, 0, false).unwrap());
         let before = l.generation();
         // Only Around sees this: LiveStats is not fed.
         let s = Step::Push(0, add_player(5));
         crate::replay::apply(&mut p, &s);
         a.after_step(&p, &s);
         assert_eq!(l.generation(), before);
-        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, later, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, None, &p, later, 0, false).unwrap());
         std::fs::remove_file(&path).unwrap();
     }
 
@@ -6381,7 +6391,7 @@ mod tests {
             feed_step(&mut p, &mut l, &mut a, add_player(id));
         }
         feed_step(&mut p, &mut l, &mut a, Event::Pov { id: 1 });
-        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, Instant::now(), 7, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, None, &p, Instant::now(), 7, false).unwrap());
         let mut v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert!(v.as_object_mut().unwrap().remove("around").is_some());
@@ -6398,13 +6408,13 @@ mod tests {
         let mut w = LiveWriter::new(path.clone());
         let (mut p, mut l, mut a) = (processor(), LiveStats::new(), crate::around::Around::new());
         let t0 = Instant::now();
-        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, t0, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, None, &p, t0, 0, false).unwrap());
         let s = Step::Push(0, add_player(5));
         crate::replay::apply(&mut p, &s);
         a.after_step(&p, &s);
         let soon = t0 + Duration::from_millis(100);
-        assert!(!write_feed(&mut w, &mut l, &extras(&a), None, &p, soon, 0, false).unwrap());
-        assert!(write_feed(&mut w, &mut l, &extras(&a), None, &p, soon, 0, true).unwrap());
+        assert!(!write_feed(&mut w, &mut l, &extras(&a), None, None, &p, soon, 0, false).unwrap());
+        assert!(write_feed(&mut w, &mut l, &extras(&a), None, None, &p, soon, 0, true).unwrap());
         std::fs::remove_file(&path).unwrap();
     }
 

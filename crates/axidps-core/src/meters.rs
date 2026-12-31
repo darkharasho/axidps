@@ -152,11 +152,17 @@ impl Meters {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::live::LiveState;
+    use crate::around::Around;
+    use crate::live::{Extras, LiveWriter, write_feed};
+    use crate::position::Positions;
     use crate::registry::tests::{add, name_events};
     use crate::rules::WvwRules;
+    use crate::saved_logs::SavedLogs;
+    use crate::squad::Squad;
+    use crate::wvw_feed::WvwFeed;
     use axidps_protocol::v2::{AgentKind, Event, NameField};
     use serde_json::json;
+    use std::time::Instant;
 
     const SIEGE: u32 = 50;
     const GUARD: u32 = 51;
@@ -469,5 +475,59 @@ mod tests {
         assert_eq!(row(&v["all"], "Char 1")["damage"], 500);
         assert_eq!(row(&v["players"], "Char 1")["damage"], 0);
         assert_eq!(w.stats.state(), LiveState::Fight);
+    }
+
+    /// Write the feed as core does, and read it back; `None` when no write was due.
+    fn feed(w: &mut World, out: &mut LiveWriter, meters: bool, at: Instant) -> Option<Value> {
+        let extras = Extras {
+            around: &Around::new(),
+            squad: &Squad::new(),
+            logs: &SavedLogs::new(),
+            positions: &Positions::new(),
+            wvw: &WvwFeed::new(),
+            log_dir: None,
+        };
+        let m = meters.then_some(&mut w.m);
+        write_feed(out, &mut w.stats, &extras, None, m, &w.p, at, 7, false)
+            .unwrap()
+            .then(|| serde_json::from_slice(&std::fs::read(out.path()).unwrap()).unwrap())
+    }
+
+    fn writer(name: &str) -> LiveWriter {
+        let dir = std::env::temp_dir().join(format!("axidps-meters-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        LiveWriter::new(dir.join(name))
+    }
+
+    #[test]
+    fn extra_meters_only_add_their_own_key_to_the_feed() {
+        let mut with = World::new(9, OFF, ALL);
+        let mut without = World::new(9, OFF, Want::default());
+        for w in [&mut with, &mut without] {
+            w.combat(0, true);
+            w.hit(1000, 1, ENEMY, 5000, 0);
+            w.hit(2000, 1, SIEGE, 500, 0);
+        }
+        let now = Instant::now();
+        let mut a = feed(&mut with, &mut writer("with.json"), true, now).unwrap();
+        let b = feed(&mut without, &mut writer("without.json"), true, now).unwrap();
+        assert!(b.get("meters").is_none());
+        let m = a.as_object_mut().unwrap().remove("meters").unwrap();
+        assert_eq!(row(&m["all"], "Char 1")["damage"], 5500);
+        assert_eq!(row(&a, "Char 1")["damage"], 5000);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn a_meter_change_makes_the_feed_due() {
+        let mut w = World::new(9, OFF, ALL);
+        let (mut out, now) = (writer("due.json"), Instant::now());
+        feed(&mut w, &mut out, true, now).unwrap();
+        let later = now + std::time::Duration::from_secs(5);
+        assert!(feed(&mut w, &mut out, true, later).is_none(), "no change");
+        w.m.set_want(Want::default());
+        w.sync();
+        let v = feed(&mut w, &mut out, true, later).expect("a dropped meter is a change");
+        assert!(v.get("meters").is_none());
     }
 }
