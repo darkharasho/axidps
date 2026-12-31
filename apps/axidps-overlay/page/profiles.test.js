@@ -329,3 +329,13 @@ test("leaving a mode with every profile listing one still leaves the empty profi
   assert.deepStrictEqual(P.decide(list, {char: "Ann", mode: "wvw", active: "PvP", home: "", auto: true}),
     {id: "Main", home: "Main", auto: false}, "home gone: any other profile");
 });
+
+test("what a window counts travels in a profile code", () => {
+  const src = withProfile();
+  src.profiles[0].layout.win = {c1: {counts: "all"}, meter: {counts: "players"}};
+  const dst = {profiles: [], custom: [], cfg: {}};
+  const r = P.importCode(dst, P.exportCode(src, "p1"), 16);
+  assert.ok(!r.error, r.error);
+  const got = Object.values(r.profile.layout.win).map(o => o.counts).sort();
+  assert.deepStrictEqual(got, ["all", "players"]);
+});
