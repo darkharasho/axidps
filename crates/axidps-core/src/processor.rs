@@ -712,7 +712,7 @@ impl Processor {
             rules: WvwRules {
                 min_enemies: 0,
                 save: crate::rules::LogModes::default(),
-                ..self.rules.clone()
+                ..self.rules
             },
             registry: self.registry.clone(),
             buffs: self.buffs.clone(),

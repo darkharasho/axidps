@@ -102,6 +102,8 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
 - **Only in WvW**: the window shows only on WvW maps (the borderlands, Eternal Battlegrounds, Edge of
   the Mists) and in Armistice Bastion, and hides everywhere else. It still shows while you arrange
   windows. Some plugins' WvW windows start with it on; switch it off to see them everywhere.
+- **Counts** (under Advanced; tables and your own windows showing this fight): what the window
+  counts in WvW. See [What a window counts in WvW](#what-a-window-counts-in-wvw).
 - **Size**: tables, bars and number windows fit their columns (**Auto**), or take a width you set
   (**Fixed**, then − and +, or click the number to type one). **Use for all tables** gives every
   such window this width, so they line up. The Fights window takes a **Width** the same way, and a
@@ -133,6 +135,29 @@ your own windows) to type your own; clear it to go back to the usual one. Then:
   **See-through background** and **Grows**, and a link to the plugin's page for what the plugin
   itself does. If the plugin supports it, a window that lists players also has **Rows before
   scroll** and **Compact rows**. Pop-ups keep their own size.
+
+### What a window counts in WvW
+
+**Combat & logs** decides whether damage to siege, gates, walls, guards and NPCs counts. A window
+can choose for itself, under **Advanced** on its page:
+
+- **Same as Combat & logs**: the usual.
+- **Players only**: damage to enemy players (and their pets).
+- **Everything**: siege, gates, walls, guards and NPCs too.
+
+For example, to see who is helping with a tower or a keep lord: on the Meter's page choose **Make an
+editable copy**, set the copy's **Counts** to **Everything**, and keep both on screen.
+
+Good to know:
+
+- Hits on your squad always count, whoever they come from. On Defense, or a window of blocks and
+  evades, the choice mostly decides whether the fight keeps going at a place with no enemy players.
+- Such a window has its own fight, so its time can differ from the others'. **Clear this fight**
+  blanks it until its own next fight.
+- A past fight shows the same saved numbers in every window. Which fights save a log is still up to
+  **Combat & logs**.
+- Details, Fight, Timeline, charts and plugins follow **Combat & logs**.
+- Outside WvW and Armistice Bastion it changes nothing.
 
 ## Moving windows
 
@@ -330,6 +355,9 @@ shared by all profiles. The **Profiles** page lists them.
 - The bin button deletes a profile.
 
 ## Combat & logs
+
+These apply to every window. One window can count something else: see
+[What a window counts in WvW](#what-a-window-counts-in-wvw).
 
 | Setting | What it does |
 | --- | --- |

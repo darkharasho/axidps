@@ -113,6 +113,9 @@ saves no log. Hitting a gate with gadgets off, or
 guards with NPCs off, leaves nothing behind; a fight with an enemy player in it is kept whole,
 gates and guards included.
 
+A window's own [Counts](overlay.md#what-a-window-counts-in-wvw) choice changes only that window, never
+which fights are saved.
+
 ## WvW, PvE and PvP
 
 On a WvW map, logs are WvW logs, as arcdps writes them. On any other PvE map AxiDPS records
