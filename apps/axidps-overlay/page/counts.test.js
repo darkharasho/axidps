@@ -92,3 +92,47 @@ test("sameAs: whether a choice counts what Combat & logs does", () => {
 test("the choices, in order", () => {
   assert.deepStrictEqual(C.MODES, [["", "Same as Combat & logs"], ["players", "Players only"], ["all", "Everything"]]);
 });
+
+// Core drops a meter once it isn't needed: Combat & logs now counts the same, or the player left
+// WvW. The ordinary meter's last fight is only the tail of the siege (it restarts every 30 s).
+test("a finished siege's numbers stay up after core drops its meter, until the next fight", () => {
+  for (const seen of ["last", "fight"]) {
+    const c = C.create(), same = at({same: true}), ended = main({state: "last"});
+    c.update({all: meter(seen, 54500, 99000)}, main());
+    c.update(undefined, ended);
+    const v = c.view("all", ended, same);
+    assert.deepStrictEqual([v.state, v.fight.duration_ms, v.players], ["last", 99000, rows(54500)], seen);
+    assert.deepStrictEqual(c.view("all", ended, at({inWvw: false})).players, rows(54500), "off WvW maps");
+    const next = main({players: rows(3)});
+    c.update(undefined, next);
+    assert.strictEqual(c.view("all", next, same), next, "the ordinary meter's next fight");
+  }
+});
+
+test("a dropped meter's numbers go with a character swap, not with a past fight", () => {
+  const c = C.create(), same = at({same: true}), ended = main({state: "last"});
+  c.update({all: meter("last", 900)}, ended);
+  c.update(undefined, main({past: 4, state: "fight"}));
+  c.update(undefined, ended);
+  assert.deepStrictEqual(c.view("all", ended, same).players, rows(900));
+  const idle = main({state: "idle"});
+  c.update(undefined, idle);
+  assert.strictEqual(c.view("all", idle, same), idle);
+});
+
+test("Clear fight still holds on a dropped meter's window", () => {
+  const c = C.create(), ended = main({state: "last"});
+  c.update({all: meter("last", 900)}, ended);
+  c.clear();
+  c.update(undefined, ended);
+  assert.strictEqual(c.cleared("all", ended, at({same: true, cleared: true})), true);
+});
+
+test("show() takes Clear fight back, as picking a fight does", () => {
+  const c = C.create();
+  c.update({all: meter("fight", 900)}, main());
+  c.clear();
+  c.show();
+  assert.strictEqual(c.cleared("all", main(), at()), false);
+  assert.deepStrictEqual(c.view("all", main(), at()).players, rows(900));
+});

@@ -80,6 +80,20 @@ impl Meters {
         self.slots[1].wanted = w.all;
     }
 
+    /// Drop every meter: a new game run (its agent ids mean nothing to the old numbers). The ones
+    /// still wanted start again at the next [`Meters::sync`].
+    pub fn clear(&mut self) {
+        for i in 0..self.slots.len() {
+            self.drop_meter(i);
+        }
+    }
+
+    fn drop_meter(&mut self, i: usize) {
+        if let Some(m) = self.slots[i].meter.take() {
+            self.base = self.base.wrapping_add(m.stats.generation()).wrapping_add(1);
+        }
+    }
+
     /// Follow the hub's regroup wait and "End when enemies stop" in the running meters (a new one
     /// takes them from the ordinary tracker).
     pub fn set_rules(&mut self, regroup_ms: u64, enemy_gap_ms: u64) {
@@ -95,13 +109,13 @@ impl Meters {
     /// have what that fight counted before.
     pub fn sync(&mut self, global: Counting, p: &Processor, stats: &LiveStats) {
         let wvw = p.map_type().is_some_and(counts_as_wvw);
-        for s in &mut self.slots {
+        for i in 0..self.slots.len() {
+            let s = &mut self.slots[i];
             let wanted = s.wanted && wvw;
             let same = s.counting == global;
             match &s.meter {
                 Some(m) if !wanted || (same && m.stats.state() != LiveState::Fight) => {
-                    self.base = self.base.wrapping_add(m.stats.generation()).wrapping_add(1);
-                    s.meter = None;
+                    self.drop_meter(i);
                 }
                 None if wanted && !same => {
                     self.base = self.base.wrapping_add(1);
@@ -454,6 +468,24 @@ mod tests {
         assert_eq!(w.all()["state"], "fight");
         w.step(Step::Tick(23_000));
         assert_eq!(w.all()["state"], "last");
+    }
+
+    /// Another game client took over: its squad, not the old one's.
+    #[test]
+    fn clear_forgets_the_old_game_run() {
+        let mut w = World::new(9, OFF, ALL);
+        w.combat(0, true);
+        w.hit(1000, 1, SIEGE, 500, 0);
+        let g = w.m.generation();
+        w.m.clear();
+        assert!(w.m.value().is_none());
+        assert_ne!(w.m.generation(), g);
+        let mut other = World::new(9, OFF, Want::default());
+        other.push(0, Event::AgentRemove { id: 6 });
+        w.m.sync(OFF, &other.p, &other.stats);
+        let v = w.all();
+        assert_eq!(v["players"].as_array().unwrap().len(), 5, "still wanted, forked afresh");
+        assert_eq!(row(&v, "Char 1")["damage"], 0);
     }
 
     #[test]

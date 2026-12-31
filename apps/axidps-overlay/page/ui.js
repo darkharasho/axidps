@@ -1768,9 +1768,9 @@ const canCount = w => !!w && !!(w.def.table || (w.def.custom && w.def.spec.span 
 const countsOf = w => canCount(w) && winSet(w).counts || "";
 const countOpts = m => ({same: axidpsCounts.sameAs(m, coreOpt("wvw_gadgets"), coreOpt("wvw_npcs")), inWvw: ui.inWvw, cleared: ui.cleared});
 // The feed window `w` draws, and whether Clear fight holds it empty. No window: the ordinary ones.
-// (The intro's windows show its own made-up feed.)
-function feedOf(w) { const m = ui.intro ? "" : countsOf(w); return counts.view(m, ui.live, countOpts(m)); }
-function clearedOf(w) { const m = ui.intro ? "" : countsOf(w); return counts.cleared(m, ui.live, countOpts(m)); }
+// (While the intro draws its copies of the windows, its made-up feed is all there is.)
+function feedOf(w) { const m = ui.introFeed ? "" : countsOf(w); return counts.view(m, ui.live, countOpts(m)); }
+function clearedOf(w) { const m = ui.introFeed ? "" : countsOf(w); return counts.cleared(m, ui.live, countOpts(m)); }
 // The extra meters the open windows need (saved.meters, read by core from ui.json). A window only
 // hidden for now (the world map, Only in WvW, PvP) still counts, so its numbers aren't lost.
 function syncMeters() {
@@ -2562,6 +2562,7 @@ function showFight(id) {
   ui.pastSeen = false;
   // Clear fight hid the last fight; picking one shows what was picked.
   ui.cleared = false;
+  counts.show();
   saveNow();
   renderAll();
 }
@@ -7069,7 +7070,7 @@ function ownKeyText(fullId, fallback) {
 // and still lands on another moves beside it (as on opening it).
 function introCopies(tour) {
   const keep = {live: ui.live, cleared: ui.cleared}, closed = tour.map(w => w.el.classList.contains("closed"));
-  ui.live = axidpsIntro.feed(); ui.cleared = false;
+  ui.live = axidpsIntro.feed(); ui.cleared = false; ui.introFeed = true;
   try {
     for (const w of tour) {
       w.el.classList.remove("closed");
@@ -7092,7 +7093,7 @@ function introCopies(tour) {
     });
   } finally {
     tour.forEach((w, i) => { if (closed[i]) w.el.classList.add("closed"); w.drawn = undefined; });
-    ui.live = keep.live; ui.cleared = keep.cleared;
+    ui.live = keep.live; ui.cleared = keep.cleared; ui.introFeed = false;
   }
 }
 function startIntro() {
@@ -7255,10 +7256,11 @@ window.axidps = {
     // Where core saves the .zevtc logs right now (the Logs page shows it and Open folder opens it).
     if (feed && typeof feed.log_dir === "string") ui.logDirCore = feed.log_dir;
     // The extra meters go to the windows that asked for them, not to plugins or the history.
-    counts.update(feed && feed.meters);
-    if (feed && feed.meters) delete feed.meters;
+    const meters = feed && feed.meters;
+    if (meters) delete feed.meters;
     // The last fight stays up until a new one has numbers of its own (hold.js).
     const d = hold.view(feed);
+    counts.update(meters, d);
     // A past fight (the fight picker) is shown in every window but is not part of the history.
     const past = !!(d && d.past != null), was = ui.live && ui.live.past != null ? ui.live.past : null;
     const fightStart = !past && d && d.state === "fight" && !(ui.live && was == null && ui.live.state === "fight");

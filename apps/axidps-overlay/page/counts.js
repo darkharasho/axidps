@@ -13,20 +13,34 @@ const axidpsCounts = (() => {
     return mode === "players" ? !gadgets && !npcs : mode === "all" ? !!gadgets && !!npcs : true;
   }
 
-  // The running meters, by name: {hold, d: what it shows, cleared}. In view and cleared, `main` is
+  // The meters, by name: {hold, d: what it shows, cleared, gone: core dropped it}. In view and cleared, `main` is
   // the ordinary feed and `o` is {same: the choice counts what Combat & logs does, inWvw, cleared:
   // Clear fight on the ordinary feed}.
   function create() {
     const run = {};
+    let was = null; // the ordinary feed's state at the last update, past fights aside
     // The meter window choice `mode` draws from, or null: the ordinary feed.
     const own = (mode, main) => mode && main && main.past == null && run[mode] || null;
     const waiting = (mode, main, o) => !!mode && !!main && main.past == null && !run[mode] && !o.same && o.inWvw;
     return {
-      update(meters) {
+      // `main`: the ordinary feed as shown (hold.js). Core drops a meter when it isn't needed any
+      // more (Combat & logs counts the same now, or the map isn't WvW). Its last fight stays up
+      // until the ordinary meter's next one, which has only the end of a long siege.
+      update(meters, main) {
+        const now = main && main.past == null ? main.state : null;
+        const next = now === "idle" || (now === "fight" && was !== "fight");
+        if (now) was = now;
         for (const k of EXTRA) {
           const m = meters && meters[k];
-          if (!m) { delete run[k]; continue; }
-          const r = run[k] || (run[k] = {hold: H.create(), d: null, cleared: false});
+          if (!m) {
+            const o = run[k];
+            if (!o) continue;
+            if (next || o.d.state === "idle") delete run[k];
+            else if (!o.gone) { o.gone = true; o.d = Object.assign({}, o.d, {state: "last"}); }
+            continue;
+          }
+          const r = run[k] && !run[k].gone ? run[k]
+            : (run[k] = {hold: H.create(), d: null, cleared: false, gone: false});
           const d = r.hold.view(m);
           if (d.state === "fight" && !(r.d && r.d.state === "fight")) r.cleared = false;
           r.d = d;
@@ -34,6 +48,10 @@ const axidpsCounts = (() => {
       },
       clear() {
         for (const r of Object.values(run)) { r.hold.drop(); r.cleared = true; }
+      },
+      // Clear fight taken back: a fight was picked to be shown.
+      show() {
+        for (const r of Object.values(run)) r.cleared = false;
       },
       view(mode, main, o) {
         const r = own(mode, main);
