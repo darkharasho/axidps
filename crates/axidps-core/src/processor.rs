@@ -590,6 +590,8 @@ pub struct Processor {
     /// as its `Map`, ahead of it, and are not sent again while they stay up: a map change keeps
     /// them. Squad roles are sent on change too, so they are kept the same way.
     tick_tags: (u64, Vec<Event>),
+    /// Keep each fight's events, for its log. Off for an extra meter's fork, which saves none.
+    keep_events: bool,
 }
 
 fn nonzero(id: u32) -> Option<u32> {
@@ -697,6 +699,44 @@ impl Processor {
             header_status: None,
             counting: Counting::default(),
             tick_tags: (0, Vec::new()),
+            keep_events: true,
+        }
+    }
+
+    /// Another tracker that knows everything this one does (agents, squad, buffs, map) but counts
+    /// by `counting`, for an extra meter ([`crate::meters`]). It has no fight yet: the squad's next
+    /// hit starts one. It saves no logs, so it keeps no fight events and discards no fight for
+    /// what only matters to a log (few enemies, a game mode switched off).
+    pub fn fork(&self, counting: Counting) -> Processor {
+        Processor {
+            rules: WvwRules {
+                min_enemies: 0,
+                save: crate::rules::LogModes::default(),
+                ..self.rules.clone()
+            },
+            registry: self.registry.clone(),
+            buffs: self.buffs.clone(),
+            casts: self.casts.clone(),
+            effects: self.effects.clone(),
+            server: self.server,
+            squad_markers: self.squad_markers,
+            wvw: self.wvw.clone(),
+            wvw_teams: self.wvw_teams,
+            condi: self.condi.clone(),
+            target: self.target,
+            active: None,
+            map: self.map,
+            pov: self.pov,
+            now_ms: self.now_ms,
+            last_hit_ms: None,
+            status: self.status,
+            unix_at: self.unix_at,
+            blocked: self.blocked,
+            pending_dropped: 0,
+            header_status: self.header_status,
+            counting,
+            tick_tags: self.tick_tags.clone(),
+            keep_events: false,
         }
     }
 
@@ -1332,7 +1372,9 @@ impl Processor {
     }
 
     fn record(&mut self, time_ms: u64, ev: &Event) {
-        if let Some(a) = self.active.as_mut() {
+        if self.keep_events
+            && let Some(a) = self.active.as_mut()
+        {
             a.fight.events.push((time_ms, *ev));
         }
     }
@@ -1586,7 +1628,9 @@ impl Processor {
             a.empty_since = None;
         }
         a.in_combat.extend(fighting);
-        a.fight.events.push((time_ms, *ev));
+        if self.keep_events {
+            a.fight.events.push((time_ms, *ev));
+        }
         if let Event::Pov { id } = *ev {
             a.fight.pov = Some(id);
         }
@@ -3065,6 +3109,42 @@ mod tests {
         ended(o);
         let o = skipped_fight(9, gadgets_off, &[(50, AgentKind::Gadget)]);
         assert!(skipped(&o), "{o:?}");
+    }
+
+    /// A tower with no enemy players: the ordinary fight restarts every 30 s, a fork counting
+    /// everything runs on.
+    #[test]
+    fn a_fork_counting_siege_keeps_an_empty_tower_fight_going() {
+        let mut main = wvw_min(0, 9, 1);
+        main.set_counting(OFF);
+        main.push(0, &other(50, AgentKind::Gadget, 3));
+        let mut all = main.fork(ON);
+        for p in [&mut main, &mut all] {
+            p.push(0, &combat(1, true));
+        }
+        let mut ended_main = 0;
+        for i in 1..120u64 {
+            ended_main += usize::from(main.push(i * 1000, &strike(1, 50)).is_some());
+            assert!(all.push(i * 1000, &strike(1, 50)).is_none());
+        }
+        assert_eq!(ended_main, 3);
+        assert_eq!(all.fight_start_ms(), Some(0));
+        let events = &all.active.as_ref().unwrap().fight.events;
+        assert!(events.is_empty(), "a fork keeps no events");
+    }
+
+    /// Forked mid-fight it has no fight, knows the squad, and starts one at the next hit.
+    #[test]
+    fn a_fork_mid_fight_starts_at_the_next_hit() {
+        let mut main = wvw_min(0, 9, 1);
+        main.push(0, &combat(1, true));
+        main.push(5000, &strike(1, 100));
+        let mut f = main.fork(ON);
+        assert_eq!(f.fight_start_ms(), None);
+        assert!(f.registry().is_side(1));
+        f.push(6000, &strike(1, 100));
+        assert_eq!(f.fight_start_ms(), Some(6000));
+        assert_eq!(main.fight_start_ms(), Some(0));
     }
 
     /// An enemy player in the fight keeps the log; so does the same fight outside WvW, or with
