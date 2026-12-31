@@ -1120,6 +1120,45 @@ impl LiveStats {
         self.generation += 1;
     }
 
+    /// A meter for the same squad with `counting` and no numbers, for an extra meter
+    /// ([`crate::meters`]): only what is kept in and out of fights carries over (agents' masters,
+    /// accounts and teams, the buff stacks, who shares).
+    pub fn fork(&self, counting: Counting) -> LiveStats {
+        LiveStats {
+            counting,
+            masters: self.masters.clone(),
+            wvw: self.wvw,
+            pov: self.pov,
+            buff_stacks: self.buff_stacks.clone(),
+            boon_map: self.boon_map,
+            roster: self.roster.clone(),
+            roster_pov: self.roster_pov,
+            by_account: self.by_account.clone(),
+            canon_of: self.canon_of.clone(),
+            live_of: self.live_of.clone(),
+            orphans: self.orphans,
+            relay_idle: self.relay_idle.clone(),
+            game_updated: self.game_updated,
+            ..LiveStats::new()
+        }
+    }
+
+    /// The part of the feed an extra meter carries: its state, fight and players, as
+    /// [`LiveStats::snapshot`] has them.
+    pub fn meter_value(&mut self, reg: &Registry) -> Value {
+        let (state, players) = match self.state {
+            LiveState::Idle => ("idle", self.rows(reg)),
+            LiveState::Fight => ("fight", self.rows(reg)),
+            LiveState::Last => ("last", self.last_rows.clone()),
+        };
+        let map = if self.state == LiveState::Idle { 0 } else { self.map };
+        json!({
+            "state": state,
+            "fight": {"duration_ms": self.duration_ms(), "map": map},
+            "players": players,
+        })
+    }
+
     /// Forget everything: a new game run (its agent ids mean nothing to the old numbers).
     pub fn clear(&mut self) {
         let (generation, counting) = (self.generation + 1, self.counting);
